@@ -476,9 +476,8 @@ pub fn replace_program(text: &str, new_program: &str) -> Option<String> {
         return None;
     }
     let array_end = after_key + text[after_key..].find("</array>")?;
-    if text[after_key..array_end].find("<string>").is_none() {
-        return None;
-    }
+    // The string has to be inside this array.
+    text[after_key..array_end].find("<string>")?;
     let open = after_key + text[after_key..].find("<string>")? + "<string>".len();
     let close = open + text[open..].find("</string>")?;
     let escaped = new_program
