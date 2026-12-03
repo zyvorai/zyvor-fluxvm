@@ -119,7 +119,7 @@ Exhaustive checklist. For the pitch, see [README.md](README.md); for who this is
 - **Admission policy limits** — caps on what a request is allowed to provision
 - **Bearer-token auth/RBAC** — on the REST API
 - **State layout** — durable per-VM state under a documented path structure, see [docs/operations.md — State layout](docs/operations.md#state-layout)
-- **Kairon on FluxVM's Kubernetes** — `fluxctl kube kairon install|status|upgrade|uninstall|selftest`: the pinned Kairon chart (digest-verified) on the cluster FluxVM made, node labels, optional production Secrets generated in process, health checks with a fix per failure, `kaironctl selftest` (checksum-verified) against registered FluxVM hosts. Offline-verified only, no live install yet ([docs/kairon-on-kube.md](docs/kairon-on-kube.md))
+- **Kairon on FluxVM's Kubernetes** — `fluxctl kube kairon install|auto|status|upgrade|uninstall|selftest` (`auto` checks tools, cluster, memory and registry first and installs only with `--yes`): the pinned Kairon chart (digest-verified) on the cluster FluxVM made, node labels, optional production Secrets generated in process, health checks with a fix per failure, `kaironctl selftest` (checksum-verified) against registered FluxVM hosts. Offline-verified only, no live install yet ([docs/kairon-on-kube.md](docs/kairon-on-kube.md))
 
 ## Storage
 
@@ -162,7 +162,9 @@ Exhaustive checklist. For the pitch, see [README.md](README.md); for who this is
 - Registries reach later nodes: a node that joins later (`kube cluster join`, `create --servers N`) gets `registries.yaml` copied from a live server before its k3s starts (not when joined from another Mac). Unit-tested only ([docs/apple-k3s-platform.md](docs/apple-k3s-platform.md))
 - Rosetta (`kube up --rosetta`) is fixed at creation, like the VM's size and `--cni`: it cannot be added to an existing cluster ([docs/kubernetes-on-mac.md](docs/kubernetes-on-mac.md#intel-only-images---rosetta)). Its live check in `test-kube-vz.sh` failed on 2026-12-02
 - `fluxctl kube explain` ([docs/kube-explain.md](docs/kube-explain.md)): the VM, the API, sleep, the supervisor agent, the login session and `kube doctor` findings in one list, worst first, each with the command to run. Unit-tested only; not run against a real cluster
-- Kubeza as the default distribution and Kairon auto-install are proposals, not features: nothing is implemented ([docs/kubeza-default.md](docs/kubeza-default.md))
+- `fluxctl kube drain NODE` / `kube uncordon NODE` ([docs/kubernetes-on-mac.md](docs/kubernetes-on-mac.md#maintenance-on-a-node-kube-drain)): plan first, `--yes` to evict; respects PodDisruptionBudgets, never deletes pods without a controller, refuses when no other node can take the pods. Unit-tested with a fake kubectl only.
+- `fluxctl kube resolver install|remove|status` ([docs/kubernetes-on-mac.md](docs/kubernetes-on-mac.md#cluster-names-on-the-mac-kube-resolver)): `/etc/resolver` files for `cluster.local` on a Mac; plan first, `--yes` runs sudo; other people's files are never touched. Unit-tested only; never run on a Mac with `--yes`.
+- `fluxctl kube lan forward --interface IFACE` ([docs/kubernetes-on-mac.md](docs/kubernetes-on-mac.md#the-api-from-another-computer-kube-lan-forward)): a foreground, time-limited relay of the API on one private address, optional Bonjour announcement; plan first, `--yes` opens it. Unit-tested only; not tried from another machine.
 - `fluxctl kube reach [--lan] [--json]` ([docs/kube-connect.md](docs/kube-connect.md)): lists every way of reaching the cluster from the Mac (kubeconfig, context, routes, `*.localhost` names) and what is missing, each with the command that fixes it; it runs nothing itself and exits 1 when a path is missing. Unit-tested only.
 - Certificate expiry in `fluxctl kube doctor` (`kube_certs.rs`): reads the cluster's certificates in the VM, warns under 30 days left, fails when expired, and prints the fix (restart k3s, which renews them near expiry). Read-only. Unit-tested only.
 - `fluxctl agents list|show|stop|restart|logs|repair|repoint`: `stop` unloads an agent and keeps its plist, `repoint` fixes a STALE agent whose program is gone (only with `--yes`). The `/v1/agents` routes that restart, repair or read a log need an admin token. Tested on hardware (2026-12-02, `scripts/agents-live-test.sh`, 41 checks) for the list, a stale-then-repoint cycle on a throwaway node agent and the failure paths; `repair` and `restart` against a real failing agent were not run.
@@ -172,8 +174,9 @@ Exhaustive checklist. For the pitch, see [README.md](README.md); for who this is
 - `kube cluster token rotate --server-secret` (rewritten: k3s generates the token and FluxVM distributes it to servers and agents). Unit-tested only; never run on a real cluster.
 
 #### Proposed, not implemented
-- Kubeza as the default distribution and Kairon auto-install ([docs/kubeza-default.md](docs/kubeza-default.md))
-- A `cluster.local` name resolver on the Mac, LAN publish of services, a join bundle and node provisioning, and persistent routes that survive a reboot ([docs/kube-connect.md](docs/kube-connect.md)); some code is declared (`kube_lan.rs`, `kube_resolver.rs`, `kube_provision.rs`) but no command calls it
+- Kubeza as the default distribution ([docs/kubeza-default.md](docs/kubeza-default.md))
+- Installing Kairon by default from `kube up` or `kube cluster create`, and registering this Mac as a Kairon node from `fluxctl` (use Kairon's `scripts/macos-node.sh`)
+- LAN publish of Services, a join bundle and node provisioning, and persistent routes that survive a reboot ([docs/kube-connect.md](docs/kube-connect.md))
 
 ### Built-in Docker engine coverage
 - The daemon's `docker.sock` now also answers `restart`, `kill` (KILL/TERM), `pause`/`unpause`, `top`, `stats`, `rename`, `events`, `network ls/inspect` and `volume ls/inspect` (honest minimal answers), and gives `build` and everything else a Docker-style error that says to use `fluxctl mac build` or `fluxctl docker up`; `/v1.43/...` prefixes now route

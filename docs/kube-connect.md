@@ -1,8 +1,10 @@
 # Connecting to a FluxVM cluster: design note
 
-Status: **proposal, not implemented.** This page describes what a user can reach today and what could be added to make clusters easy
-to connect to from a Mac mini and from other machines. Nothing in "The proposed connect features" exists in the code. Existing
-claims carry a verified or unverified mark with the doc they come from.
+Status: **design note, partly implemented.** This page describes what a user can reach today and what was proposed to make clusters
+easy to connect to from a Mac mini and from other machines. Implemented, unit-tested only: `kube reach` (item 1), `kube resolver`
+(item 2) and, for the API only, `kube lan forward` (item 3); how to use them is in
+[kubernetes-on-mac.md](kubernetes-on-mac.md). Items 4 to 6 have no command. Existing claims carry a verified or unverified mark
+with the doc they come from. The table below describes the state without the new commands.
 
 ## What is reachable today and from where
 
@@ -38,23 +40,26 @@ Until then, every connect feature below must work **without** a LAN address for 
 Without the entitlement the usable options are `apple.networks` (private layer-2 networks between guests, verified: macos.md L860)
 and `apple.usernet` (controlled NAT, partly verified).
 
-## The proposed connect features (proposal, not implemented)
+## The connect features
 
-1. **`fluxctl kube connect` (proposal, not implemented).** One command that prints or does the right thing for a given audience:
-   this Mac, another device, another Mac. (The name `kube connect NAME` already means "psql in the pod" for `kube add` apps;
-   it would need a different name, for example `kube reach`, or a subcommand.) It would only report state and name the steps.
-2. **`cluster.local` resolver (proposal, not implemented).** A file `/etc/resolver/cluster.local` pointing at the cluster DNS, plus
-   the `kube route` Service route, so `svc.cluster.local` resolves on the Mac. Needs root once. Check with
-   `dscacheutil -q host -a name <svc>.<ns>.svc.cluster.local` (not `nslookup`, which skips the macOS resolver order).
-3. **LAN publish with Bonjour (proposal, not implemented).** A longer-lived relative of `kube share`: relay the API (and chosen
-   Services) on one interface and advertise a service type such as `_fluxvm-kube._tcp`. `kube share` already builds a
-   `<mac>.local` name and a private-address filter (unit-tested), which this would reuse.
-4. **Provisioning descriptor and join bundle (proposal, not implemented).** A file describing the cluster for tools: API URL,
+1. **`fluxctl kube reach` (implemented).** Reports every way of reaching the cluster from this Mac and names the command for a
+   missing one. It runs nothing. (`kube connect NAME` already means "psql in the pod".)
+2. **`cluster.local` resolver (implemented: `kube resolver install|remove|status`).** `/etc/resolver` files pointing at the cluster
+   DNS, on top of the `kube route` Service route. Needs `--yes` and sudo. Never run on a Mac yet.
+3. **LAN access (implemented for the API only: `kube lan forward`).** A foreground relay on one private address of one interface,
+   optionally announced as `_fluxvm-kube._tcp`. TLS passes through, so the API server's own credentials are the authentication; the
+   relay adds no token of its own. Services are **not** relayed (they may have no authentication), there is no LaunchAgent and no
+   token file. Never tried from a second machine.
+4. **Provisioning descriptor and join bundle (not available).** A file describing the cluster for tools: API URL,
    CA, SANs, pod and Service ranges, node names. A second "join bundle" would carry what `kube cluster join --url` needs
    (URL, CA, binary hash). It would **not** carry a token (see Security).
-5. **Persistent routes (proposal, not implemented).** Today `kube route` is lost on reboot and goes stale when the VM's DHCP
+   `kube_provision.rs` has parsers for a descriptor and a bundle but no command: nothing applies the descriptor's registry, labels
+   or Rosetta fields, nothing consumes a bundle, a bundle's `https://<mac>.local` URL is not in the API certificate unless the
+   cluster was created with that `--tls-san`, and a node on another Mac still has no pod network across NAT.
+5. **Persistent routes (not available: there is no `kube route --persist`).** Today `kube route` is lost on reboot and goes stale when the VM's DHCP
    address changes. Proposal: a LaunchDaemon (root, installed once by a named step) or a supervise-time check that re-applies
-   them, and `kube route` reporting drift.
+   them, and `kube route` reporting drift. The LaunchDaemon drafted in `kube_provision.rs` must not be used as it is: it runs a
+   `fluxctl` that the user can overwrite as root, and passes a `--quiet` flag that `kube route` does not have.
 6. **Overlay for multi-Mac clusters (proposal, not implemented).** Joining across Macs today needs the user to supply a reachable
    address. Kubeza's `zkube-net` offers `--net-backend vxlan|hostgw|wireguard`, but its own doc says the wireguard backend "only
    plans commands" and is "fake-tested only" (zkube-net.md L55, L177, L187). So it is a design reference, not something to depend
@@ -64,8 +69,9 @@ and `apple.usernet` (controlled NAT, partly verified).
 
 - LAN exposure is **off by default**; loopback stays the default for every listener (as for the API and node ports today).
 - Exposure names **one explicit interface**, never all.
-- A **bearer token is required** for anything reachable from the LAN; unauthenticated relays are refused. (`kube share` has none
-  today and relies on private-address filtering and a timer, which is a weaker rule.)
+- Anything reachable from the LAN must **require a credential**. `kube lan forward` relays only the API, with TLS passing through,
+  so the API server's own authentication applies; a relay for Services would need its own bearer token and does not exist.
+  (`kube share` has none and relies on private-address filtering and a timer, which is a weaker rule.)
 - **Tokens never go in bundles, descriptors or Bonjour records.** Those carry names, URLs and CA fingerprints only; the join
   token travels separately (a mode-600 file, as in apple-k3s.md L128-139).
 - **Sudo steps are named, never run silently**: `/etc/resolver`, routes and LaunchDaemons print the exact command first, as
@@ -74,7 +80,7 @@ and `apple.usernet` (controlled NAT, partly verified).
 
 ## What is verified
 
-Of the proposals above: **nothing**.
+Of the features above, on hardware: **nothing**. `kube reach`, `kube resolver` and `kube lan forward` are unit-tested only.
 
 | Existing claim | Mark | Source |
 | --- | --- | --- |
@@ -90,9 +96,10 @@ Of the proposals above: **nothing**.
 
 ## Test plan on hardware
 
-1. **Second device reaches the API.** Enable LAN publish on one interface, pick a bearer token, then from a laptop or phone on
-   the same Wi-Fi: `curl -k -H "Authorization: Bearer $T" https://<mac>.local:<port>/version` succeeds; without the token it is
-   refused; from a different subnet or interface it is refused; after disabling it, the port is closed (`lsof -i`).
+1. **Second device reaches the API.** Run `kube lan forward --interface IF --yes`, copy the kubeconfig to a laptop on the same
+   Wi-Fi: `kubectl --kubeconfig COPY --server https://<mac-address>:<port> --tls-server-name 127.0.0.1 get nodes` succeeds;
+   `curl -k https://<mac-address>:<port>/api` without credentials is refused; the port is closed on every other address of the Mac
+   and after Ctrl-C (`lsof -i`).
 2. **Routes survive a reboot.** Install routes, check `netstat -rn | grep -E '10\.4[23]'`, reboot, log in, and check again with
    no manual step; then restart the VM so its address changes and confirm the routes follow. `curl` a pod IP and a ClusterIP.
 3. **`svc.cluster.local` from the Mac.** Install the resolver, then

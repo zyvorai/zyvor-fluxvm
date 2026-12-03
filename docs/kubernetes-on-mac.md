@@ -48,6 +48,9 @@ These were built and unit-tested, and the release packages were installed and ru
 | run the same images everywhere | `kube pin` | [`kube pin`](#the-same-bytes-everywhere-kube-pin) |
 | see everything at a glance | `kube ps`, `kube menubar` | [`kube ps`](#one-screen-kube-ps), [Menu bar](#in-the-menu-bar-kube-menubar) |
 | open a service on my phone | `kube share` | [`kube share`](#open-it-on-your-phone-kube-share) |
+| use `svc.cluster.local` names on the Mac | `kube route --install`, then `kube resolver install` | [`kube resolver`](#cluster-names-on-the-mac-kube-resolver) |
+| run `kubectl` against the cluster from another computer | `kube lan forward --interface en0` | [`kube lan forward`](#the-api-from-another-computer-kube-lan-forward) |
+| move pods off a node before maintenance | `kube drain NODE`, `kube uncordon NODE` | [`kube drain`](#maintenance-on-a-node-kube-drain) |
 | see the cluster in my shell prompt | `kube prompt` | [Prompt](#in-your-shell-prompt-kube-prompt) |
 | start, checkpoint and undo from Raycast | `integrations/raycast` | [Raycast](#raycast-alfred-and-shortcuts) |
 | know what is wrong | `kube doctor`, `kube explain` (one ranked list with the command to run; unit-tested only, see [kube-explain.md](kube-explain.md)), and a notification from `kube supervise` | [`kube doctor`](#when-something-is-wrong-kube-doctor), [Notifications](#a-notification-when-a-pod-breaks) |
@@ -125,6 +128,50 @@ fluxctl kube route --remove --install
 ```
 
 After that `curl http://<pod ip>:<port>` and `curl http://<service clusterIP>:<port>` work from the Mac. The routes are not saved across a reboot, and the VM's address (DHCP) can change when it restarts, so run `kube route --install` again if they stop answering. It knows k3s's default ranges only and refuses a cluster started with `--cluster-cidr` or `--service-cidr`. Whether the routes work end to end on a live cluster has not been checked yet.
+
+## Cluster names on the Mac: `kube resolver`
+
+```
+fluxctl kube route --install             # first: CoreDNS must be reachable
+fluxctl kube resolver install            # prints the plan and changes nothing
+fluxctl kube resolver install --yes      # runs it (sudo asks for your password)
+fluxctl kube resolver status [--json]
+fluxctl kube resolver remove [--yes]
+```
+
+`install` reads the cluster's `kube-dns` Service address and writes `/etc/resolver/cluster.local` and `/etc/resolver/svc.cluster.local` pointing at it, so macOS asks the cluster for those names. The plan shows every `sudo` command and the file contents. It refuses when the Service routes do not go through the VM's current address, when the DNS address is outside 10.43.0.0/16, and when a file at either path was not written by `fluxctl` (it is never overwritten; there is no force flag). `remove` deletes only files that carry the `# managed by fluxctl` line. There is one `cluster.local` on a Mac, so installing for a second cluster replaces the first cluster's files. Check with `dscacheutil -q host -a name kubernetes.default.svc.cluster.local`; `dig` and `nslookup` ignore `/etc/resolver`.
+
+Status: planning, refusals and execution order are unit-tested with a fake runner. **Not run on a Mac with `--yes`.** Whether macOS sends `.local` names to this resolver reliably, and the routes it depends on, have not been checked on a live cluster.
+
+## The API from another computer: `kube lan forward`
+
+```
+fluxctl kube lan forward --interface en0                 # prints the plan and opens nothing
+fluxctl kube lan forward --interface en0 --yes           # open until Ctrl-C, 60 min by default (--minutes, at most 480)
+fluxctl kube lan forward --interface en0 --announce --yes
+```
+
+A foreground TCP relay from one private address of one interface (`--bind` picks one; never 0.0.0.0, loopback, link-local or a public address) to the API on 127.0.0.1. Only private-network and link-local peers are let in, at most 64 connections. TLS is not terminated, so the API server's own certificate and credentials protect it: the other computer needs a copy of `~/.kube/fluxvm-NAME.yaml`, **which holds the cluster-admin key**, and runs
+
+```
+kubectl --kubeconfig fluxvm-NAME.yaml --server https://MAC-ADDRESS:6443 --tls-server-name 127.0.0.1 get nodes
+```
+
+Nothing is written or installed, and no LaunchAgent is made. `--announce` runs `dns-sd -R` (`_fluxvm-kube._tcp`, cluster name and port only) for as long as the relay runs; Bonjour shows it on every network the Mac is on, not only the chosen one. Only the API is relayed, never Services (use `kube share` for one, with its time limit). The kubeconfig must point at `--api-port` on 127.0.0.1, so a wrong port cannot expose something else. A k3s node on another Mac cannot join through this relay.
+
+Status: address, port and kubeconfig checks and the plan are unit-tested; the relay itself is the one `kube share` uses (loopback test). **Not run with `--yes` on a network, and not tried from a second machine.**
+
+## Maintenance on a node: `kube drain`
+
+```
+fluxctl kube drain dev-a1 --cluster dev            # prints the plan
+fluxctl kube drain dev-a1 --cluster dev --yes      # cordon and evict
+fluxctl kube uncordon dev-a1 --cluster dev         # let pods back (--dry-run shows the command)
+```
+
+`drain` runs `kubectl drain --ignore-daemonsets --delete-emptydir-data --force=false` through the kubectl on this machine (`--cluster NAME` or `--kube-context`, as for `kube upgrade`). PodDisruptionBudgets are respected and pods without a controller are never deleted; either one makes the drain fail, naming the pods, and the node stays cordoned. `--timeout` is 10 to 3600 seconds (120). It refuses when no other Ready, schedulable, untainted node could take the pods, unless you pass `--force`. It drains one node at a time and nothing calls it automatically: `kube down`, `kube sleep` and `kube upgrade` do not drain. **The `emptyDir` data of evicted pods is deleted.**
+
+Status: unit-tested against a fake kubectl, including the parsing of kubectl's messages. **Not run on a live cluster.**
 
 ## More than one node
 

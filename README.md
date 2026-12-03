@@ -104,6 +104,15 @@ fluxctl kube doctor             # check VPN, DNS, disk, clock and failing pods
 fluxctl kube open mailpit       # open a published service in the browser (http://mailpit.localhost)
 ```
 
+Opt-in extras, each printing a plan first and doing nothing without `--yes` (unit-tested only, not yet run on a live cluster or network; [guide](docs/kubernetes-on-mac.md#cluster-names-on-the-mac-kube-resolver)):
+
+```sh
+fluxctl kube resolver install              # svc.cluster.local names on the Mac (/etc/resolver, sudo; after `kube route --install`)
+fluxctl kube lan forward --interface en0   # the API for another computer on the same network, in the foreground
+fluxctl kube drain NODE --cluster NAME     # evict a node's pods before maintenance; `kube uncordon` lets them back
+fluxctl kube kairon auto                   # install Kairon if the cluster and this machine are ready for it
+```
+
 Limits, stated plainly: Apple silicon only. Restoring a sleeping cluster after the Mac sleeps or wakes needs an unlocked screen. Pod routes (`kube route --install`) need `sudo`. `kube explain` is unit-tested only, not yet run on a real cluster. See [Kubernetes on a Mac](docs/kubernetes-on-mac.md) and [why is my cluster unhealthy](docs/kube-explain.md).
 
 ## What's new
@@ -128,7 +137,7 @@ From the [CHANGELOG](CHANGELOG.md) (0.4.x, current release **0.4.21**) and recen
 | **FluxMesh personal cloud** | A host-to-host WireGuard overlay across home NAT/CGNAT: overlay IPAM, private DNS (`*.flux`), fail-closed ACLs compiled to Network Fabric, relay fallback, zero-touch enrollment (`fluxctl cloud`) and an optional public HTTPS/HTTP3 edge. Unit-tested, **not yet run on real hosts**, not in the macOS package ([docs/fluxmesh.md](docs/fluxmesh.md)) |
 | **Install on macOS** | Prebuilt macOS tarballs and the Homebrew formula were withdrawn after 0.4.21. Build from source, or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) (30-day trial) |
 | **MCP server for AI agents** | `fluxctl mcp serve` speaks the Model Context Protocol over stdio; read tools by default (including `mac_ps`, `mac_images` and `kube_apple_list|status|snapshot_ls|logs`), `--allow-write` adds VM create, clone, exec, snapshot, delete, power and capture, backups, pools and sandboxes ([docs/mcp.md](docs/mcp.md)) |
-| **Background services on a Mac** | `fluxctl agents` lists every FluxVM LaunchAgent (daemon, kube and Docker agents, helpers) with health and advice; also in Studio Home. Live-tested on one Mac (`scripts/agents-live-test.sh`, 41 checks passed on an Apple M6, macOS 27.3, 2026-12-02; [docs/agents.md](docs/agents.md)). `fluxctl kube explain` says why a `kube up` cluster is unhealthy; unit-tested only ([docs/kube-explain.md](docs/kube-explain.md)). The cluster group is `fluxctl kube cluster` (`kube apple` still works as an alias); `kube up --rosetta` is fixed at creation; nodes that join later get the cluster's `registries.yaml` (unit-tested only); `kube cluster token rotate --agent` passed on hardware, `--server-secret` is unit-tested only. `scripts/test-kube-vz.sh` on the M6, 2026-12-02: 20 passed, 3 failed (Rosetta and two supervisor timing checks). Kubeza as the default distribution and Kairon auto-install are proposals, not implemented ([docs/kubeza-default.md](docs/kubeza-default.md)) |
+| **Background services on a Mac** | `fluxctl agents` lists every FluxVM LaunchAgent (daemon, kube and Docker agents, helpers) with health and advice; also in Studio Home. Live-tested on one Mac (`scripts/agents-live-test.sh`, 41 checks passed on an Apple M6, macOS 27.3, 2026-12-02; [docs/agents.md](docs/agents.md)). `fluxctl kube explain` says why a `kube up` cluster is unhealthy; unit-tested only ([docs/kube-explain.md](docs/kube-explain.md)). The cluster group is `fluxctl kube cluster` (`kube apple` still works as an alias); `kube up --rosetta` is fixed at creation; nodes that join later get the cluster's `registries.yaml` (unit-tested only); `kube cluster token rotate --agent` passed on hardware, `--server-secret` is unit-tested only. `scripts/test-kube-vz.sh` on the M6, 2026-12-02: 20 passed, 3 failed (Rosetta and two supervisor timing checks). Kubeza as the default distribution is a proposal, not implemented ([docs/kubeza-default.md](docs/kubeza-default.md)) |
 | **VM fork** | `POST /v1/vms/{id}/fork` / `fluxctl vm fork`: snapshot a running FluxVM-engine VM once and restore N children with a shared read-only memory file and reflinked rootfs |
 | **VM import** | `POST /v1/images/import` / `fluxctl import-image`: OVA/OVF/VMDK/VHD(X)/qcow2 to raw disks, with offline GuestKit repair of the boot disk for virtio |
 | **Backups with quiesce** | Guest `fsfreeze` through QGA around the snapshot, plus list, delete and restore-backup |
