@@ -22,7 +22,7 @@ and `*.localhost` names, and the loop from a saved file to a running pod takes a
 Three groups, all talking to the same single-node cluster VM:
 
 * **Reach it from the Mac:** [`kube share`](#open-it-on-your-phone-kube-share) (open a service on your phone), [`kube prompt`](#in-your-shell-prompt-kube-prompt), [`kube host`](#call-your-mac-from-a-pod-kube-host) (pods call a service on the Mac) and the menu bar, Raycast, Alfred and Shortcuts entries.
-* **Operate it:** [`kube git`](#the-cluster-follows-your-branch-kube-git) (the cluster follows your branch), [`kube diff`](#what-changed-kube-diff-and-kube-timeline), [`kube doctor --fix`](#when-something-is-wrong-kube-doctor) and the [MCP tools](#let-an-ai-agent-operate-the-cluster-mcp-tools) for AI agents, which can run read-only.
+* **Operate it:** [`kube git`](#the-cluster-follows-your-branch-kube-git) (the cluster follows your branch), [`kube diff`](#what-changed-kube-diff-and-kube-timeline), [`kube doctor --fix`](#when-something-is-wrong-kube-doctor) and the [MCP tools](#let-an-ai-agent-operate-the-cluster-mcp-tools) for AI agents, which can run read-only. The LaunchAgents behind it are listed by [`fluxctl agents`](agents.md).
 * **Keep it tidy:** working hours and eco mode (see [Keep it running](#keep-it-running)), [`kube trim`](#give-disk-space-back-kube-trim), backup exclusion, and `kube trust --simulator` for the iOS simulator. `kube up --rosetta` runs amd64 images through the Mac's Rosetta.
 
 These were built and unit-tested, and the release packages were installed and run, but the features were not exercised against a live cluster for 0.4.17. Whether the VM's disk passes discards through to the Mac (for `kube trim`) is still unconfirmed.
@@ -50,7 +50,7 @@ These were built and unit-tested, and the release packages were installed and ru
 | open a service on my phone | `kube share` | [`kube share`](#open-it-on-your-phone-kube-share) |
 | see the cluster in my shell prompt | `kube prompt` | [Prompt](#in-your-shell-prompt-kube-prompt) |
 | start, checkpoint and undo from Raycast | `integrations/raycast` | [Raycast](#raycast-alfred-and-shortcuts) |
-| know what is wrong | `kube doctor`, and a notification from `kube supervise` | [`kube doctor`](#when-something-is-wrong-kube-doctor), [Notifications](#a-notification-when-a-pod-breaks) |
+| know what is wrong | `kube doctor`, `kube explain` (one ranked list with the command to run; unit-tested only, see [kube-explain.md](kube-explain.md)), and a notification from `kube supervise` | [`kube doctor`](#when-something-is-wrong-kube-doctor), [Notifications](#a-notification-when-a-pod-breaks) |
 | keep it all running | `kube supervise`, `kube agent install` | [Keep it running](#keep-it-running) |
 | have the cluster follow my git branch | `kube git install` | [`kube git`](#the-cluster-follows-your-branch-kube-git) |
 | let pods call a program on my Mac | `kube host NAME PORT` | [`kube host`](#call-your-mac-from-a-pod-kube-host) |
@@ -78,7 +78,7 @@ fluxctl kube down                                # stop the forward and the VM (
 fluxctl kube down --purge                        # delete the VM, the cluster's state and the kubeconfig
 ```
 
-`up` is idempotent: run it again to restart the VM or the forward. The first run downloads k3s and takes a few minutes.
+`up` is idempotent: run it again to restart the VM or the forward. It prints numbered progress steps on stderr (`[2/4 +41s] ...`) and ends with a "What next" block (`kube run`, `kube open`, `kube explain`, `kube doctor`). The first run downloads k3s and takes a few minutes.
 
 | Flag | Meaning |
 |---|---|
@@ -283,12 +283,23 @@ Mac's Rosetta and registers it for x86-64 programs at every boot, before k3s sta
 It needs Rosetta installed on the Mac (`fluxvm-vz-runner install-rosetta`; `fluxctl vz doctor` checks) and, like the VM's size, is
 fixed when the VM is created. `kube agent install` keeps the flag.
 
+If the cluster's VM already exists without Rosetta, `kube up --rosetta` stops with an error instead of ignoring the flag. The check runs over ssh after the VM starts (it looks for the `fluxvm-rosetta` unit in the guest); if ssh does not answer, `up` says so and changes nothing. Recreate it:
+`fluxctl kube down --name N --purge`, then `fluxctl kube up --name N --rosetta`. `--purge` deletes the cluster's state, so run
+`fluxctl kube checkpoint` or `fluxctl kube backup` first. The reverse (a Rosetta VM, the flag off) is fine.
+
 What this does and does not cover: it lets amd64 *programs* run. Kubernetes still pulls the image that matches the node, and an image
 published only for amd64 has no arm64 entry, so the pull itself may be refused before Rosetta is involved. Whether and how that works
 on this k3s is not yet proved (see the status line below); until it is, load such an image with `kube load` or build a multi-arch one.
 
-Status: the VM request, the boot-time unit and the flag are unit-tested. Not run: a real cluster with an amd64-only image, so no
-speed figure is given.
+**Found on hardware (Apple M6, macOS 27.3, 2026-12-02):** the amd64 pod test failed. After pulling the amd64 variant by hand
+(`sudo k3s ctr -n k8s.io images pull --platform linux/amd64 IMAGE:TAG`), a pod using the multi-arch *tag* with `imagePullPolicy: Never`
+resolved to the arm64 manifest, whose layers were never pulled, so it did not start. The recipe therefore has to name the **amd64
+manifest digest** (`IMAGE@sha256:...`, the per-platform manifest listed in the image index, not the index digest and not the tag) with
+`imagePullPolicy: Never`. `scripts/test-kube-vz.sh` now does this; that fix is written but not yet re-run. The built-in guidance
+(`kube_recipes.rs`) still shows the tag form and needs the same correction.
+
+Status: the VM request, the boot-time unit, the flag and the helpers behind the "created without Rosetta" check are unit-tested. On
+hardware the amd64 pod test failed as described above and has not been re-run with the digest. No speed figure is given.
 
 ## Without internet on first boot
 

@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! `fluxctl kube apple doctor NAME`: the checks that matter for a long-lived, possibly multi-server cluster, each with the
+//! `fluxctl kube cluster doctor NAME`: the checks that matter for a long-lived, possibly multi-server cluster, each with the
 //! command that fixes it. Facts are gathered through [`Host`]; the verdicts are pure functions of those facts.
 
 use super::host::Host;
@@ -94,7 +94,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                 "servers",
                 Level::Fail,
                 format!("{} of {} servers have joined", x.servers_joined, x.servers_wanted),
-                format!("fluxctl kube apple create {c} --servers {} --embedded-etcd ... (the same command resumes)", x.servers_wanted),
+                format!("fluxctl kube cluster create {c} --servers {} --embedded-etcd ... (the same command resumes)", x.servers_wanted),
             ));
         } else {
             v.push(f(
@@ -121,7 +121,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                 "quorum",
                 Level::Fail,
                 "no server could be asked",
-                format!("fluxctl kube apple start {c}"),
+                format!("fluxctl kube cluster start {c}"),
             )),
             Some(r) => {
                 let need = sha::majority(x.servers_joined);
@@ -134,7 +134,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                             x.servers_joined
                         ),
                         format!(
-                            "fluxctl kube apple start {c}; fluxctl kube apple logs {c} --node NODE"
+                            "fluxctl kube cluster start {c}; fluxctl kube cluster logs {c} --node NODE"
                         ),
                     ));
                 } else if r < x.servers_joined {
@@ -145,7 +145,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                             "{r} of {} servers Ready: one more failure loses quorum",
                             x.servers_joined
                         ),
-                        format!("fluxctl kube apple status {c}"),
+                        format!("fluxctl kube cluster status {c}"),
                     ));
                 } else {
                     v.push(f("quorum", Level::Ok, format!("all {r} servers Ready"), ""));
@@ -161,7 +161,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
             "vms",
             Level::Fail,
             format!("not running: {}", x.vms_not_running.join(", ")),
-            format!("fluxctl kube apple start {c}; or `recover {c}` if a VM is gone"),
+            format!("fluxctl kube cluster start {c}; or `recover {c}` if a VM is gone"),
         ));
     }
     // flags
@@ -173,7 +173,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                 "could not read the unit of: {}",
                 x.unreadable_units.join(", ")
             ),
-            "fluxctl kube apple status",
+            "fluxctl kube cluster status",
         ));
     }
     if x.flag_drift.is_empty() {
@@ -200,7 +200,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                         "",
                     ));
                 } else {
-                    v.push(f("endpoint", Level::Warn, "nothing answers on the API port: the forwarder is not running", format!("fluxctl kube apple tunnel {c} --install-agent (keeps it up), or `tunnel {c}`")));
+                    v.push(f("endpoint", Level::Warn, "nothing answers on the API port: the forwarder is not running", format!("fluxctl kube cluster tunnel {c} --install-agent (keeps it up), or `tunnel {c}`")));
                 }
             }
             EndpointKind::KubeVip => {
@@ -215,7 +215,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                         "",
                     ));
                 } else {
-                    v.push(f("endpoint", Level::Fail, format!("no kube-vip manifest on: {}", x.kube_vip_missing.join(", ")), format!("fluxctl kube apple join {c} --role server  (or write the manifest again)")));
+                    v.push(f("endpoint", Level::Fail, format!("no kube-vip manifest on: {}", x.kube_vip_missing.join(", ")), format!("fluxctl kube cluster join {c} --role server  (or write the manifest again)")));
                 }
             }
         }
@@ -231,13 +231,13 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
             "tunnel-agent",
             Level::Fail,
             "the LaunchAgent is installed but not loaded",
-            format!("fluxctl kube apple tunnel {c} --install-agent"),
+            format!("fluxctl kube cluster tunnel {c} --install-agent"),
         )),
         Some((false, _)) => v.push(f(
             "tunnel-agent",
             Level::Warn,
             "no LaunchAgent: the tunnel ends with the terminal or a reboot",
-            format!("fluxctl kube apple tunnel {c} --install-agent"),
+            format!("fluxctl kube cluster tunnel {c} --install-agent"),
         )),
         None => {}
     }
@@ -248,7 +248,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
             "kubeconfig",
             Level::Warn,
             "the kubeconfig file is missing",
-            format!("fluxctl kube apple kubeconfig {c}"),
+            format!("fluxctl kube cluster kubeconfig {c}"),
         )
     });
     // snapshots (embedded etcd only)
@@ -259,7 +259,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                 Level::Warn,
                 "no schedule of your own: k3s's default (every 12 hours, keep 5, local) applies",
                 format!(
-                    "fluxctl kube apple snapshot schedule {c} --cron '0 */6 * * *' --retention 20"
+                    "fluxctl kube cluster snapshot schedule {c} --cron '0 */6 * * *' --retention 20"
                 ),
             )),
             (Some(p), _) => {
@@ -273,7 +273,7 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                     "",
                 ));
                 if p.s3.is_none() {
-                    v.push(f("snapshot-offsite", Level::Warn, "snapshots stay on the servers' disks: losing the VMs loses them", format!("fluxctl kube apple snapshot schedule {c} ... --s3-bucket B --s3-endpoint E, or `snapshot pull`")));
+                    v.push(f("snapshot-offsite", Level::Warn, "snapshots stay on the servers' disks: losing the VMs loses them", format!("fluxctl kube cluster snapshot schedule {c} ... --s3-bucket B --s3-endpoint E, or `snapshot pull`")));
                 }
             }
         }
@@ -283,21 +283,21 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                 "snapshot-age",
                 Level::Warn,
                 "no snapshot exists yet",
-                format!("fluxctl kube apple snapshot save {c}"),
+                format!("fluxctl kube cluster snapshot save {c}"),
             )),
             Some(Some(a)) if a > 7 * 24 * HOUR => v.push(f(
                 "snapshot-age",
                 Level::Fail,
                 format!("the newest snapshot is {} days old", a / (24 * HOUR)),
                 format!(
-                    "fluxctl kube apple snapshot save {c}; check `snapshot ls {c}` and the schedule"
+                    "fluxctl kube cluster snapshot save {c}; check `snapshot ls {c}` and the schedule"
                 ),
             )),
             Some(Some(a)) if a > 36 * HOUR => v.push(f(
                 "snapshot-age",
                 Level::Warn,
                 format!("the newest snapshot is {} hours old", a / HOUR),
-                format!("fluxctl kube apple snapshot ls {c}"),
+                format!("fluxctl kube cluster snapshot ls {c}"),
             )),
             Some(Some(a)) => v.push(f(
                 "snapshot-age",
@@ -322,13 +322,13 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                 name,
                 Level::Ok,
                 format!("the {what} token was never rotated (it is the one made at creation)"),
-                format!("fluxctl kube apple token rotate {c} --{what}"),
+                format!("fluxctl kube cluster token rotate {c} --{what}"),
             )),
             Some(d) if d > 180 => v.push(f(
                 name,
                 Level::Warn,
                 format!("the {what} token was rotated {d} days ago"),
-                format!("fluxctl kube apple token rotate {c} --{what}"),
+                format!("fluxctl kube cluster token rotate {c} --{what}"),
             )),
             Some(d) => v.push(f(
                 name,
@@ -435,7 +435,7 @@ pub async fn doctor<H: Host>(h: &H, store: &Store, name: &str) -> Result<DoctorR
     })
 }
 
-/// The text `fluxctl kube apple doctor` prints.
+/// The text `fluxctl kube cluster doctor` prints.
 pub fn render(r: &DoctorReport) -> String {
     let mut s = String::new();
     for f in &r.findings {
@@ -592,5 +592,23 @@ mod tests {
         let t = render(&r);
         assert!(t.contains("warn  kubeconfig"));
         assert_eq!(t.matches("fix:").count(), 1, "{t}");
+    }
+
+    /// User-facing hints must name `fluxctl kube cluster`; `kube apple` is only an alias now.
+    #[test]
+    fn hints_do_not_use_the_old_command_name() {
+        let old = concat!("fluxctl kube", " apple");
+        for (file, src) in [
+            ("doctor.rs", include_str!("doctor.rs")),
+            ("model.rs", include_str!("model.rs")),
+            ("platform_cmd.rs", include_str!("platform_cmd.rs")),
+            ("restore_all.rs", include_str!("restore_all.rs")),
+            ("suc.rs", include_str!("suc.rs")),
+            ("host.rs", include_str!("host.rs")),
+            ("../mac_mcp.rs", include_str!("../mac_mcp.rs")),
+            ("../gateway/expose.rs", include_str!("../gateway/expose.rs")),
+        ] {
+            assert!(!src.contains(old), "{file} still tells the user to run `{old}`");
+        }
     }
 }

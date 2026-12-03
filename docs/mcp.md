@@ -104,7 +104,7 @@ credentials, or touch another session.
 
 ### macOS workflow and Apple-native k3s tools
 
-Ten more tools cover `fluxctl mac` and `fluxctl kube apple` ([mac-integrations.md](mac-integrations.md)). The two *write* tools need `--allow-write`; the rest are always offered.
+Ten more tools cover `fluxctl mac` and `fluxctl kube cluster` ([mac-integrations.md](mac-integrations.md)). The two *write* tools need `--allow-write`; the rest are always offered.
 
 | Tool | Effect | Source |
 |---|---|---|
@@ -115,9 +115,9 @@ Ten more tools cover `fluxctl mac` and `fluxctl kube apple` ([mac-integrations.m
 | `mac_run` *write* | Start an instance from a local image (`image`, `name`, `publish`, `cpus`, `memory`, `restart`, `labels`); no command, volume or environment; returns name and id | `POST /v1/vms`, `PATCH`, `POST .../start` |
 | `mac_exec` *write* | Run `command` in a running instance (`timeout_seconds` ≤ 600) | `POST /v1/vms/{id}/agent` |
 | `kube_apple_list` | Clusters on this Mac: phase, datastore, API port, version, node roles | local journals |
-| `kube_apple_status` | Node VM state, ssh, service, Ready, version, `/readyz` and problems; connects to nodes over ssh | `kube apple status` |
-| `kube_apple_snapshot_ls` | etcd snapshots (embedded-etcd clusters) with count and age of the newest | `kube apple snapshot ls` |
-| `kube_apple_logs` | Last `lines` (≤ 500) of a node's k3s journal; credential-looking lines are withheld | `kube apple logs` |
+| `kube_apple_status` | Node VM state, ssh, service, Ready, version, `/readyz` and problems; connects to nodes over ssh | `kube cluster status` |
+| `kube_apple_snapshot_ls` | etcd snapshots (embedded-etcd clusters) with count and age of the newest | `kube cluster snapshot ls` |
+| `kube_apple_logs` | Last `lines` (≤ 500) of a node's k3s journal; credential-looking lines are withheld | `kube cluster logs` |
 
 `cluster` may be omitted when there is exactly one. The `kube_apple_*` tools run on the Mac that holds the cluster's journal and ssh key, so point the server at a daemon on that Mac.
 | `session_events`, `session_artifacts` | Ledger and VM events; workspace changes | `GET {id}/events\|artifacts` |

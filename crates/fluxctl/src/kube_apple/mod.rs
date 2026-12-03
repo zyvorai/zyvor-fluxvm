@@ -8,6 +8,7 @@
 //! or passes the cluster token on a command line. See `docs/apple-k3s.md`.
 
 mod agent;
+mod distro;
 mod doctor;
 mod extras;
 pub(crate) mod gateway_choice;
@@ -207,8 +208,10 @@ pub enum TokenCommand {
         #[arg(long)]
         agent: bool,
         /// The cluster's server token (`k3s token rotate`; not run on real hardware).
+        // Not `--server`: the global `--server URL` of `fluxctl` already owns that name and that argument id, and sharing
+        // them made clap panic ("Mismatch between definition and access of `server`") on every `token rotate`.
         #[arg(long)]
-        server: bool,
+        server_secret: bool,
     },
 }
 
@@ -788,8 +791,8 @@ pub async fn run<A: VmApi>(api: &A, command: AppleCommand) -> Result<()> {
         AppleCommand::Remove { name, node, force, no_drain, yes } => {
             json(&ops::remove_node(&h, &store, &name, &ops::RemoveReq { node, force, yes, no_drain }).await?)
         }
-        AppleCommand::Token { command: TokenCommand::Rotate { name, agent, server } } => {
-            json(&ops::token_rotate(&h, &store, &name, &ops::RotateReq { agent, server }).await?)
+        AppleCommand::Token { command: TokenCommand::Rotate { name, agent, server_secret } } => {
+            json(&ops::token_rotate(&h, &store, &name, &ops::RotateReq { agent, server: server_secret }).await?)
         }
         AppleCommand::Platform { command } => platform_cmd::run(&h, &store, command).await,
         AppleCommand::Doctor { name, json: as_json, cis } => {

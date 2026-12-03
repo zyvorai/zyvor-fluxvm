@@ -1,8 +1,8 @@
-# The platform layer of `kube apple`
+# The platform layer of `kube cluster`
 
 Registries, hardening, add-on profiles, GitOps, load balancing, certificates, network policy, channel upgrades and multi-server
-restore, for clusters made by [`fluxctl kube apple`](apple-k3s.md). It reuses the generators of
-[`kube addons`](apple-k3s-addons.md) and delivers their output over the same pinned ssh connections as the rest of `kube apple`.
+restore, for clusters made by [`fluxctl kube cluster`](apple-k3s.md). It reuses the generators of
+[`kube addons`](apple-k3s-addons.md) and delivers their output over the same pinned ssh connections as the rest of `kube cluster`.
 
 **Status.** Unit-tested: the generators (golden text), the order and content of every remote step against a recording fake, input
 validation and secret handling. **Not run against a real cluster:** no VM was booted, no manifest below was applied, no
@@ -12,7 +12,7 @@ experiment on a cluster you can recreate.
 ## At `create`: `--registries-file`, `--embedded-registry`, `--harden cis`, `--addons`, `--cilium`
 
 ```
-fluxctl kube apple create dev --servers 3 --binary k3s-arm64 --sha256-file sha256sum-arm64.txt \
+fluxctl kube cluster create dev --servers 3 --binary k3s-arm64 --sha256-file sha256sum-arm64.txt \
   --addons metallb --harden cis --psa-level baseline \
   --registries-file registries.yaml --embedded-registry
 ```
@@ -32,14 +32,14 @@ once with them; with `--cilium` the restart is when its pod network goes away. T
 (files written, nodes restarted, notes). If that step fails the cluster exists; the error says so and names the retry:
 
 ```
-fluxctl kube apple platform apply dev --harden cis --restart     # same flags; idempotent
-fluxctl kube apple platform apply dev --harden cis --dry-run     # what would be written
+fluxctl kube cluster platform apply dev --harden cis --restart     # same flags; idempotent
+fluxctl kube cluster platform apply dev --harden cis --dry-run     # what would be written
 ```
 
-Agents that join later do not get `registries.yaml` by themselves; run `platform apply --registries-file ... --restart` again after joining them.
+Nodes that join later (`kube cluster join`, `create --servers N`) get `registries.yaml` copied from a live server of the cluster before their k3s starts, so they use the same mirrors; a node joined from another Mac does not. If the server has no such file nothing is copied, a failed copy fails the join, and a failed read of the file from the servers only prints a warning (the node joins without it). This is unit-tested only, not yet run on hardware. Changing the file on existing nodes still needs `platform apply --registries-file ... --restart`.
 `apply` does not take `--addons` (servers must agree on the components, and the units carry them).
 
-## `kube apple doctor NAME --cis`, `kube doctor --cis`
+## `kube cluster doctor NAME --cis`, `kube doctor --cis`
 
 Adds the read-only profile audit of `kube addons cis-check` to the report: per server, the secrets-encryption and kernel-defaults
 settings, Pod Security Admission, audit log and policy, two controller/kubelet settings, the four sysctls and the two files, each
@@ -49,9 +49,11 @@ does the same for the server VM of `kube up`.
 
 ## Multi-server snapshot restore
 
+A plain `snapshot restore` (without `--rejoin-servers`) on a cluster with more than one server is refused with a pointer to this flag, because the other servers would keep the old state (unit-tested). `--rejoin-servers` itself is unit-tested only; it has not been run on real servers.
+
 ```
-fluxctl kube apple snapshot restore dev on-demand-dev-s1-1700000000 --rejoin-servers [--from-node dev-s1]        # prints the plan
-fluxctl kube apple snapshot restore dev on-demand-dev-s1-1700000000 --rejoin-servers --yes
+fluxctl kube cluster snapshot restore dev on-demand-dev-s1-1700000000 --rejoin-servers [--from-node dev-s1]        # prints the plan
+fluxctl kube cluster snapshot restore dev on-demand-dev-s1-1700000000 --rejoin-servers --yes
 ```
 
 Follows the k3s procedure: every server answers and the snapshot exists on `--from-node` (default the first server) before anything
@@ -59,19 +61,19 @@ is stopped; then k3s is stopped on **all** servers, `--cluster-reset-restore-pat
 others are done one at a time: stop, move `/var/lib/rancher/k3s/server/db` aside to `db.pre-restore-STAMP` (delete it yourself later), start,
 wait until it has rejoined. The API is down from the first stop until the first server is up. Everything after the snapshot is lost. Agents
 are not touched. A server that is down blocks the restore (nothing is changed); start it, or `remove` it first. If the reset itself fails,
-the other servers are stopped but still hold their data; `fluxctl kube apple start NAME` brings the cluster back without the restore.
+the other servers are stopped but still hold their data; `fluxctl kube cluster start NAME` brings the cluster back without the restore.
 
 ## `upgrade --channel`: through the system-upgrade-controller
 
 ```
-fluxctl kube apple upgrade dev --channel stable [--drain] [--no-backup] [--allow-downgrade]
+fluxctl kube cluster upgrade dev --channel stable [--drain] [--no-backup] [--allow-downgrade]
 ```
 
 Installs system-upgrade-controller v0.21.1 from the pinned manifests (CRDs, then controller), then two `Plan`s that follow
 `https://update.k3s.io/v1-release/channels/CHANNEL` (`stable`, `latest`, `testing`, or a minor such as `v1.31`): servers one at a time, then
 agents. Before installing anything it checks that every node is Ready, resolves the channel's current release from a server, and refuses a
 downgrade or a jump over a minor release (the same rule as `upgrade --binary`); an etcd cluster gets a `pre-suc-STAMP` snapshot first. A SQLite cluster
-cannot be copied while running: take `kube apple backup` yourself and add `--no-backup`.
+cannot be copied while running: take `kube cluster backup` yourself and add `--no-backup`.
 
 Not the same as `--binary`: the cluster pulls the binary from the `rancher/k3s-upgrade` image, so the SHA-256 check on your Mac does not apply, and
 the journal's recorded k3s version and checksum are not updated (`status` reads the real versions). The upgrade runs inside the cluster after the
@@ -79,7 +81,7 @@ command returns; watch `kubectl -n system-upgrade get plans,jobs`. It needs the 
 
 ## Pinned manifests
 
-Every install below uses a manifest identified by version, URL and SHA-256 (`fluxctl kube apple platform pins` lists them). The server
+Every install below uses a manifest identified by version, URL and SHA-256 (`fluxctl kube cluster platform pins` lists them). The server
 downloads it over HTTPS, checks the digest and only then runs `kubectl apply` (server-side where the manifest is large); a mismatch stops
 before anything is applied. `--manifest-file FILE` sends a local copy instead (air-gapped use), checked on the Mac and again on the server against the pin or
 `--sha256`. The digests were computed from the upstream release assets on 2026-11-22 (versions from each project's latest-release API at
@@ -98,9 +100,9 @@ that time); they have not been compared with a second source, and nothing was ap
 ## GitOps: `platform gitops flux|argo`
 
 ```
-fluxctl kube apple platform gitops dev flux --repo git@github.com:acme/fleet.git --path clusters/dev \
+fluxctl kube cluster platform gitops dev flux --repo git@github.com:acme/fleet.git --path clusters/dev \
   --deploy-key-file ~/.ssh/fleet-deploy --known-hosts-file ./github-known-hosts
-fluxctl kube apple platform gitops dev argo --repo git@github.com:acme/fleet.git --path clusters/dev \
+fluxctl kube cluster platform gitops dev argo --repo git@github.com:acme/fleet.git --path clusters/dev \
   --deploy-key-file ~/.ssh/fleet-deploy --auto-sync
 ```
 
@@ -115,7 +117,7 @@ An https repository needs neither key nor host keys; credentials in the URL are 
 
 * `platform metallb NAME --address 10.89.0.200-10.89.0.220 [--pool default] [--no-auto-assign]`: installs MetalLB, waits for the controller (its admission webhook checks pools),
   then applies an `IPAddressPool` and an `L2Advertisement`. Use `--print-pool` to see the YAML without a cluster. Create the cluster with `--addons metallb`, or ServiceLB and MetalLB both answer. The addresses must be free and on the
-  nodes' network (the private 10.89.x.y network of `kube apple`), which the Mac does not route to by itself.
+  nodes' network (the private 10.89.x.y network of `kube cluster`), which the Mac does not route to by itself.
 * `platform cert-manager NAME`: installs cert-manager and waits for its three deployments. Create an issuer yourself.
 * `platform envoy-gateway NAME`: installs Envoy Gateway from the pinned `install.yaml` (server-side apply) and waits for `deployment/envoy-gateway` to be Available. It creates no GatewayClass or Gateway. `create --addons envoy-gateway` does the same after the cluster is up. See [docs/gateway.md](gateway.md).
 * `platform metrics-server NAME [--kubelet-insecure-tls]`: only for clusters created with metrics-server disabled (`--addons minimal`); refuses otherwise. k3s signs kubelet certificates with its own CA, which
@@ -124,7 +126,7 @@ An https repository needs neither key nor host keys; credentials in the URL are 
 ## `platform netpol`
 
 ```
-fluxctl kube apple platform netpol dev -n app [--allow-from ingress-nginx] [--allow-egress-cidr 10.0.0.0/8] [--no-dns] [--no-same-namespace] [--apply]
+fluxctl kube cluster platform netpol dev -n app [--allow-from ingress-nginx] [--allow-egress-cidr 10.0.0.0/8] [--no-dns] [--no-same-namespace] [--apply]
 ```
 
 Prints (or with `--apply` sends) `baseline-default-deny` (all ingress and egress), `baseline-allow-dns` (to kube-dns in kube-system, port 53), `baseline-allow-same-namespace`, one `baseline-allow-from-NS` per
@@ -134,4 +136,4 @@ Prints (or with `--apply` sends) `baseline-default-deny` (all ingress and egress
 ## Leftovers and things to verify
 
 Everything above on a real cluster; the guest needing `curl` and outbound HTTPS; Cilium's required restart sequence; SUC's `k3s-upgrade` image against the unit this tool installs (`/usr/local/bin/k3s`); whether k3s merges a `disable:` in a unit and drop-in as expected (this layer
-avoids it: add-on components go only in the unit); the CIS profile under a real scan; a restore with three servers.
+avoids it: add-on components go only in the unit); the CIS profile under a real scan; a restore with three servers (`--rejoin-servers`); that a node joined later gets the cluster's `registries.yaml` (unit-tested only).

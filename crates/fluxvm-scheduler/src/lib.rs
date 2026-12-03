@@ -1072,6 +1072,8 @@ impl VmManager {
         // constructor runs in (e.g. an unprivileged `cargo test`) — a
         // failure here shouldn't block VmManager from doing everything
         // else, only resource-control/metrics for VMs it launches.
+        // Linux only: macOS has no cgroups, and the warning would show on every `fluxctl` command there.
+        #[cfg(target_os = "linux")]
         if let Err(e) = fluxvm_cgroup::ensure_delegation() {
             tracing::warn!(
                 error = %e,

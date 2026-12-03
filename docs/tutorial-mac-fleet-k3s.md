@@ -65,8 +65,8 @@ Copy the server token from `mini-1` over a secure channel into a file of mode 06
 ([apple-k3s.md](apple-k3s.md#several-macs) has the full flags, including the verified k3s binary):
 
 ```bash
-fluxctl mac-fleet exec mini-1 -- fluxctl kube apple status dev      # the API address to use as --url
-fluxctl mac-fleet exec mini-2 -- fluxctl kube apple join remote --url https://mini-1.local:6443 \
+fluxctl mac-fleet exec mini-1 -- fluxctl kube cluster status dev      # the API address to use as --url
+fluxctl mac-fleet exec mini-2 -- fluxctl kube cluster join remote --url https://mini-1.local:6443 \
     --token-file ~/server-token --binary ~/k3s-arm64 --sha256-file ~/sha256sum-arm64.txt
 ```
 
@@ -76,7 +76,7 @@ to join is removed again, so you can run the command again.
 ## 5. Use it
 
 ```bash
-fluxctl mac-fleet exec mini-1 -- fluxctl kube apple kubeconfig dev --output ~/dev.yaml
+fluxctl mac-fleet exec mini-1 -- fluxctl kube cluster kubeconfig dev --output ~/dev.yaml
 KUBECONFIG=~/dev.yaml kubectl get nodes        # after copying the file to the machine where you run kubectl
 ```
 
@@ -102,6 +102,6 @@ source <(fluxctl completions zsh); source <(fluxctl mac complete-script zsh)    
 
 - Everything above on two real Macs: the ssh flow, the LaunchAgents started from an ssh session, and the first k3s creation.
 - The cross-Mac join (step 4): [cross-mac-networks.md](cross-mac-networks.md) says nothing has run on two real Macs yet, and the exact
-  flags of `kube apple join` may differ in your release (`fluxctl kube apple join --help`).
+  flags of `kube cluster join` may differ in your release (`fluxctl kube cluster join --help`).
 - `mac quickstart` drives the real `mac` and `kube` commands through the same binary; its flow is tested with a fake environment, not with a
   real macOS guest.

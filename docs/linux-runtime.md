@@ -24,7 +24,6 @@ hardening vocabulary. `vm` is a microVM with its own kernel. The default `auto` 
 | `fluxvm-procbox`, `procbox_sandbox.rs` ([procbox.md](procbox.md)) | rootless Landlock + seccomp **process** sandbox on the host kernel: no image, no rootfs, no cgroups | partly: a process tier, not a container |
 | QEMU, Cloud Hypervisor, Firecracker, the in-tree KVM engine, the jailer, `fluxvm-cgroup`, `spec_lint` | microVM backends on Linux; per-VM cgroup v2 | yes, for **VM sandboxes** (a Debian image), not for OCI images |
 | `fluxvm-image` `Puller`/`BlobStore`, `fluxvm-oci-init` `unpack` | native registry pull and layer unpacking (diff_id check, whiteouts, symlink-safe) | reused here |
-| [linux-containers-research.md](linux-containers-research.md) | recommends both tiers behind one front door | this document implements the front door for Linux |
 
 So Linux had microVMs for VM sandboxes and a weak process tier, but **no way to run an OCI image** on the host.
 

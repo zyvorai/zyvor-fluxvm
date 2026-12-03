@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Lifecycle events for `fluxctl mac` instances and `fluxctl kube apple` nodes, in the shape of the daemon's event log
+//! Lifecycle events for `fluxctl mac` instances and `fluxctl kube cluster` nodes, in the shape of the daemon's event log
 //! (`{ts, event, vm_id?, fields}`), so they travel the same stream and the same signed webhooks as the daemon's `vm.*` events.
 //!
 //! The daemon already logs raw VM events (`vm.start`, `vm.stop`, ...) but knows nothing of what a VM *is* to fluxctl: which

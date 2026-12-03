@@ -9,6 +9,10 @@ To run several Mac minis and Mac Studios as one VM API, see [mac-cloud.md](mac-c
 
 ## What is verified
 
+For the background LaunchAgents on a Mac (daemon, kube and Docker agents, helpers) see [`fluxctl agents`](agents.md); it has its own live-test record. `fluxctl kube explain` ([kube-explain.md](kube-explain.md)) is unit-tested only.
+
+`scripts/macos-live-test.sh` was re-run on an Apple M6 running macOS 27.3 on 2026-12-02 (debug build): all 54 checks passed. That covers create, SSH, port forward, shared folders, snapshot and restore (memory and disk), pause and resume, stop and restart, `fluxctl run` with its warm template, stacks, sandboxes (offline, allow-listed, speculate) and the warm pool. The script waits 30 seconds for the throwaway daemon's `/healthz`; on that run the daemon took about 26 seconds to answer after a fresh debug build, and four earlier attempts failed with "daemon did not start" until the wait was raised to 120 seconds in a local copy.
+
 On an Apple M4 running macOS 27.2 (Xcode 27, Rust 1.98):
 
 | Check | Result |
@@ -613,6 +617,27 @@ network and no agent, for example a debug shell, a log pipe or a custom control 
 - **Clients:** `fluxctl port-connect <vm> <name>` connects stdin and stdout (Ctrl-] detaches), locally or with `--server`. Over
   REST, the websocket `GET /v1/vms/{id}/ports/{name}` (admin) carries raw bytes both ways.
 - **Names:** 1-32 of `a-z`, `0-9`, `.`, `-` and `_`, starting with a letter or digit. Ports are fixed when the VM starts.
+
+## Helper LaunchAgents: `fluxctl helper-agent`
+
+Two helpers need Apple-restricted entitlements and so must be Developer ID signed ([macos-signing.md](macos-signing.md)):
+
+| Command | LaunchAgent | Holds |
+|---|---|---|
+| `fluxctl helper-agent vmnet ...` | `dev.zyvor.fluxvm.vmnetd` (the [vmnet broker](VMNET_BROKER.md)) | `com.apple.vm.networking` |
+| `fluxctl helper-agent usb ...` | `dev.zyvor.fluxvm.usbd` (`/Applications/FluxVMUSBAccess.app`) | `com.apple.developer.accessory-access.usb` |
+
+```sh
+fluxctl helper-agent vmnet install --package-dir <unpacked release>   # run the helper's build-install.sh, load the LaunchAgent
+fluxctl helper-agent vmnet uninstall                                 # unload and delete the plist; the installed binary stays
+fluxctl helper-agent vmnet status                                    # loaded, pid, last exit, and whether the signature can carry the entitlement
+```
+
+`install` first checks the signature and refuses to continue when the helper cannot work. Without `--package-dir` it builds from a source
+checkout, which gives an ad hoc signature, so for `vmnet` it stops unless you pass `--force`. `--force` installs anyway. The install
+script uses `sudo` itself; `fluxctl` never does. `usb` takes the same verbs and flags. Both appear in [`fluxctl agents`](agents.md).
+This describes what the command does from its source; it has not been recorded here as run on hardware. See the verification notes in
+[VMNET_BROKER.md](VMNET_BROKER.md).
 
 ## Private networks between guests
 

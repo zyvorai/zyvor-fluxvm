@@ -116,7 +116,7 @@ pub async fn upgrade_channel<R: Remote>(
     let backup_name = format!("pre-suc-{}", r.stamp());
     if st.datastore == Datastore::Sqlite && !req.no_backup {
         bail!(
-            "this cluster uses SQLite, which cannot be copied while running: take `fluxctl kube apple backup {}` first, then repeat with --no-backup",
+            "this cluster uses SQLite, which cannot be copied while running: take `fluxctl kube cluster backup {}` first, then repeat with --no-backup",
             st.name
         );
     }
@@ -187,7 +187,7 @@ pub async fn upgrade_channel<R: Remote>(
     )
     .await?;
     rep.watch = format!(
-        "fluxctl kube apple status {}   (or kubectl -n {NAMESPACE} get plans,jobs; the controller upgrades servers one at a time, then agents)",
+        "fluxctl kube cluster status {}   (or kubectl -n {NAMESPACE} get plans,jobs; the controller upgrades servers one at a time, then agents)",
         st.name
     );
     rep.note = "the upgrade now runs inside the cluster and takes a while; the journal's recorded k3s version is not updated".into();

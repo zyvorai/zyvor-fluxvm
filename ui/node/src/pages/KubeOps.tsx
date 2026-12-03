@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowUpCircle, ServerCog } from 'lucide-react';
-import { Button, Card, Pill, Sheet, api, usePoll } from '@fluxvm/ui-core';
+import { Button, Card, Pill, Sheet, Skeleton, api, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { useAct } from '../lib/act';
 import { CopyCmd } from './Images';
@@ -138,6 +138,8 @@ function ClusterOps({ name, notify }: { name: string; notify: Notify }) {
  *  confirmation, progress and plain-English failures with the explain command. */
 export function KubeOpsCard({ notify }: { notify: Notify }) {
   const p = usePoll(() => api.get<BackupListing>('/v1/k3s/backups'), 60000);
-  if (!p.data || p.data.clusters.length === 0) return null;
+  if (!p.data && p.error) return <Card title="Cluster operations"><p className="fx-error">Could not load cluster operations: {p.error.message}</p><Button size="sm" onClick={() => void p.refresh()}>Retry</Button></Card>;
+  if (!p.data) return <Skeleton h={80} />;
+  if (p.data.clusters.length === 0) return null;
   return <>{p.data.clusters.map((c) => <div className="fx-section" key={c.name}><ClusterOps name={c.name} notify={notify} /></div>)}</>;
 }

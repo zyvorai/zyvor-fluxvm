@@ -169,14 +169,21 @@ Running linux/amd64 images on an Apple-silicon cluster
    publish amd64.
 4. The node is still arm64, so containerd selects the arm64 manifest and fails with `no match for platform` for an
    amd64-only image. Pull the amd64 variant by hand, then tell Kubernetes not to pull:
-     sudo k3s ctr images pull --platform linux/amd64 docker.io/library/IMAGE:TAG
-   and in the pod spec use `imagePullPolicy: Never` (or `IfNotPresent` with the image already present).
+     sudo k3s ctr -n k8s.io images pull --platform linux/amd64 docker.io/library/IMAGE:TAG
+   (`-n k8s.io` matters: the kubelet only sees images in that containerd namespace) and in the pod spec use
+   `imagePullPolicy: Never` (or `IfNotPresent` with the image already present).
+   A multi-arch TAG is not enough: the kubelet still resolves the tag to the arm64 manifest, whose layers were
+   never pulled, and the pod fails with `failed to extract layer ... content digest ... not found`. Reference the
+   amd64 manifest by digest instead (a digest names one platform); find it with
+     sudo k3s ctr -n k8s.io images ls | grep IMAGE
+   then read the amd64 entry of the index it shows (`sudo k3s ctr -n k8s.io content get sha256:<index>`) and use
+   `docker.io/library/IMAGE@sha256:<amd64 manifest digest>` as the pod image.
 5. Expect: slower start and CPU-bound work, no AVX/AVX2 (some images, such as recent databases built for x86-64-v3,
    crash with `illegal instruction`), and JIT-heavy runtimes behaving worse. Do not run a database that way.
 6. If a pod crash-loops, `kubectl logs` and look for `Illegal instruction` or `exec format error` (the latter means
    Rosetta is not registered: repeat step 2).
 
-Steps 4 and 5 describe the usual behaviour of containerd and Rosetta; they have not been checked against a live cluster here.
+Step 4's failure with a multi-arch tag was seen on a real cluster (Apple M6, 2026-12-02). The digest workaround and step 5 have not been checked against a live cluster here.
 "
     .to_string()
 }

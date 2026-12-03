@@ -151,10 +151,10 @@ sum by (tenant) (fluxvm_vm_memory_used_bytes)
 sum(rate(fluxvm_central_http_requests_total{status=~"5.."}[5m]))
 ```
 
-## Instances, slots and `kube apple` nodes
+## Instances, slots and `kube cluster` nodes
 
 `fluxctl mac metrics` (stdout, or `--textfile` for node_exporter) adds what the daemon cannot know: instances by state, macOS slots used
-of 2, template store size, and `kube apple` node readiness and snapshot age. See [mac-integrations.md](mac-integrations.md).
+of 2, template store size, and `kube cluster` node readiness and snapshot age. See [mac-integrations.md](mac-integrations.md).
 
 ## Dashboard and alerts for the `vz` backend
 

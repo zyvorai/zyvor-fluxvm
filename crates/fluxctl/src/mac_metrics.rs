@@ -159,7 +159,7 @@ pub fn render(i: &Inputs) -> String {
         head(
             &mut o,
             "fluxvm_kube_apple_cluster_healthy",
-            "1 when kube apple status finds no problem",
+            "1 when kube cluster status finds no problem",
         );
         for c in clusters {
             let l = labels(n, &[("cluster", &c.name)]);

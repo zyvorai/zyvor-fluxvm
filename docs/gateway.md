@@ -55,7 +55,7 @@ Both install the release `install.yaml` of Envoy Gateway (Gateway API CRDs, Envo
 | URL | `https://github.com/envoyproxy/gateway/releases/download/v1.10.0/install.yaml` |
 | SHA-256 | `f87f4d59b983aa760da52a2a0002c612028106fe69beefdf3d30cfb03905944e` |
 
-The digest was computed from a download of that URL on 2026-11-22 and equals the digest GitHub lists for the release asset. The manifest is checked before `kubectl apply`; a different file is a hard error. For an air-gapped host use `--manifest-file FILE [--sha256 HEX]` on `platform envoy-gateway`. `fluxctl kube apple platform pins` lists every pin. The images that manifest runs are pinned by tag inside upstream's file, not by us.
+The digest was computed from a download of that URL on 2026-11-22 and equals the digest GitHub lists for the release asset. The manifest is checked before `kubectl apply`; a different file is a hard error. For an air-gapped host use `--manifest-file FILE [--sha256 HEX]` on `platform envoy-gateway`. `fluxctl kube cluster platform pins` lists every pin. The images that manifest runs are pinned by tag inside upstream's file, not by us.
 
 The add-on creates no GatewayClass or Gateway: you write your own, or use the demo. It turns nothing else off, so Envoy's `LoadBalancer` Services are answered by ServiceLB (or by MetalLB if you chose `--addons metallb` instead; the two profiles are alternatives, since `--addons` takes one value, so install MetalLB later with `platform metallb`).
 

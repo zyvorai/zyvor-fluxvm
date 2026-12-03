@@ -293,7 +293,7 @@ fn stderr_err(what: &str, stderr: &str) -> anyhow::Error {
     if unreachable.iter().any(|m| low.contains(m)) {
         let first = stderr.lines().next().unwrap_or("").trim();
         anyhow!(
-            "cannot reach a Kubernetes cluster ({first}). Start one with `fluxctl kube apple create NAME`, or pick an existing one with --cluster NAME or --kube-context CONTEXT (`kubectl config get-contexts` lists them)"
+            "cannot reach a Kubernetes cluster ({first}). Start one with `fluxctl kube cluster create NAME`, or pick an existing one with --cluster NAME or --kube-context CONTEXT (`kubectl config get-contexts` lists them)"
         )
     } else if stderr.trim().is_empty() {
         anyhow!("{what} failed")

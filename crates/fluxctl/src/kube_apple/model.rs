@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Data model, validation and the on-disk journal of `fluxctl kube apple`.
+//! Data model, validation and the on-disk journal of `fluxctl kube cluster`.
 //!
 //! The journal (`~/.fluxvm/apple-k3s/NAME.json`, mode 600) is written *before* every VM is created, so a crash between
 //! "ask the daemon for a VM" and "remember its id" can be repaired from the ownership labels (see `recover`).
@@ -403,7 +403,7 @@ impl Store {
     }
     pub fn require(&self, name: &str) -> Result<State> {
         self.load(name)?.with_context(|| {
-            format!("no apple k3s cluster named {name}; see `fluxctl kube apple list`")
+            format!("no apple k3s cluster named {name}; see `fluxctl kube cluster list`")
         })
     }
     pub fn save(&self, s: &State) -> Result<()> {

@@ -2,10 +2,10 @@
 
 > This is now the one k3s lifecycle for Mac and Linux: see [kubernetes-unified.md](kubernetes-unified.md). `fluxctl kube apple` is an alias of `fluxctl kube cluster`. Everything below describes the Mac (vz) backend; on Linux (QEMU) the guest is reached through a loopback ssh forward, and multi-node clusters, Rosetta and the LaunchAgent are Mac-only.
 
-`fluxctl kube apple` runs k3s in **persistent ARM64 Linux guests on Apple Virtualization, one VM per node**, and drives the whole
+`fluxctl kube cluster` runs k3s in **persistent ARM64 Linux guests on Apple Virtualization, one VM per node**, and drives the whole
 lifecycle from the Mac. It sits next to [`fluxctl kube up`](kubernetes-on-mac.md), which it does not replace:
 
-| | `kube up` | `kube apple` |
+| | `kube up` | `kube cluster` |
 |---|---|---|
 | k3s comes from | `get.k3s.io` on first boot (cloud-init) | a binary **you** downloaded, checked against its published SHA-256 on the Mac and again in the guest, or a preinstalled service |
 | SSH host key | not checked (addresses are recycled) | generated on the Mac and **pinned before the guest boots**; strict checking afterwards |
@@ -15,16 +15,17 @@ lifecycle from the Mac. It sits next to [`fluxctl kube up`](kubernetes-on-mac.md
 | Day-2 | checkpoints, dev loop, apps | `upgrade` with rollback, datastore `backup`/`restore`, `persist` checks, `status` that fails when unhealthy, `doctor`, token rotation, scheduled snapshots with S3, `remove`, `rebuild` |
 | Control plane | one server | `create --servers 3`: embedded etcd, failover forwarder or kube-vip endpoint, shared flags |
 
-Use `kube up` for a quick developer cluster with time travel; use `kube apple` when the cluster should be long-lived, pinned to a k3s
+Use `kube up` for a quick developer cluster with time travel; use `kube cluster` when the cluster should be long-lived, pinned to a k3s
 build you vetted, and spread over several VMs or Macs.
 
 For registries and mirrors, CIS hardening, add-on profiles, Cilium, GitOps (Flux, Argo CD), MetalLB, cert-manager, metrics-server, network policies,
 `upgrade --channel` and multi-server snapshot restore, see [apple-k3s-platform.md](apple-k3s-platform.md).
 
 > **Verification status.** The lifecycle logic is unit-tested against a fake host (order of operations, cleanup, redaction), and the
-> failover forwarder is tested over real loopback sockets. The shell scripts that run inside the guests, the Apple Virtualization
-> networking, `etcd-snapshot`/`cluster-reset`, the real `ssh` tunnels, multi-server etcd, kube-vip, token rotation, scheduled snapshots and S3,
-> node removal, the tunnel LaunchAgent and `rebuild` were **not run against real hardware**. Treat the first cluster as an acceptance test: see [What to verify on a Mac](#what-to-verify-on-a-mac).
+> failover forwarder is tested over real loopback sockets. **Run on real hardware** (Apple M6, macOS 27.3, 2026-12-02): agent token rotation
+> (`token rotate --agent`) passed. The shell scripts that run inside the guests, the Apple Virtualization
+> networking, `etcd-snapshot`/`cluster-reset`, the real `ssh` tunnels, multi-server etcd, kube-vip, **server**-token rotation (rewritten, unit-tested only), scheduled snapshots and S3,
+> node removal, the tunnel LaunchAgent, `rebuild` and `snapshot restore --rejoin-servers` were **not run against real hardware**. Treat the first cluster as an acceptance test: see [What to verify on a Mac](#what-to-verify-on-a-mac).
 
 ## Prerequisites
 
@@ -42,8 +43,8 @@ curl -LO "https://github.com/k3s-io/k3s/releases/download/$V/sha256sum-arm64.txt
 ## Create a single-server cluster
 
 ```sh
-fluxctl kube apple create dev --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt
-fluxctl kube apple tunnel dev            # 127.0.0.1:16443 -> the server's API, host key pinned
+fluxctl kube cluster create dev --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt
+fluxctl kube cluster tunnel dev            # 127.0.0.1:16443 -> the server's API, host key pinned
 KUBECONFIG=~/.kube/fluxvm-apple-dev.yaml kubectl get nodes
 ```
 
@@ -69,8 +70,8 @@ A prepared image with the k3s binary and `k3s.service` already installed uses `-
 ## More nodes
 
 ```sh
-fluxctl kube apple join dev                       # agent dev-a1 (binary copied from the server and verified)
-fluxctl kube apple join dev --node big --cpus 4   # a named node
+fluxctl kube cluster join dev                       # agent dev-a1 (binary copied from the server and verified)
+fluxctl kube cluster join dev --node big --cpus 4   # a named node
 ```
 
 Each node is its own VM on the cluster's private network. The token is read on the server (`node-token`), validated, and written to the
@@ -86,9 +87,9 @@ node. `--keep-failed` keeps it for inspection. If even the VM cannot be deleted,
 ### High availability: `create --servers 3`
 
 ```sh
-fluxctl kube apple create prod --servers 3 --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt \
+fluxctl kube cluster create prod --servers 3 --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt \
     --api-port 16443 --tls-san cluster.example --disable servicelb
-fluxctl kube apple tunnel prod --install-agent          # keeps the forwarder up (see below)
+fluxctl kube cluster tunnel prod --install-agent          # keeps the forwarder up (see below)
 KUBECONFIG=~/.kube/fluxvm-apple-prod.yaml kubectl get nodes
 ```
 
@@ -101,7 +102,7 @@ later with `join --role server` makes the cluster multi-server from then on.
 **Flags the servers must agree on.** k3s requires `--cluster-cidr`, `--service-cidr`, `--cluster-dns`, `--cluster-domain`, `--disable`
 and `--secrets-encryption` to match on every server. `create` takes them as `--cluster-cidr`, `--service-cidr`, `--cluster-dns`,
 `--cluster-domain`, `--disable NAME` (repeatable; Traefik is always disabled) and `--secrets-encryption`, records them in the journal and
-puts the same text in every server's unit, so they agree by construction. `kube apple doctor` reads each server's unit back and fails when
+puts the same text in every server's unit, so they agree by construction. `kube cluster doctor` reads each server's unit back and fails when
 one differs (someone edited it). `--tls-san` is applied to every server too.
 
 **The stable endpoint.** Two options, `--endpoint proxy|kube-vip`:
@@ -130,19 +131,19 @@ stable address. Copy the token privately (`sudo cat /var/lib/rancher/k3s/server/
 with mode 600 on the other Mac, then:
 
 ```sh
-fluxctl kube apple join remote --url https://cluster.example:6443 --token-file ./server-token \
+fluxctl kube cluster join remote --url https://cluster.example:6443 --token-file ./server-token \
     --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt
 ```
 
 The other Mac's FluxVM creates a VM and joins it; `remote` is only a local record (no local server). The two Macs must reach each other
-(see [cross-mac-networks](cross-mac-networks.md)); `kube apple` does not provision a load balancer and does not test the route. Three
+(see [cross-mac-networks](cross-mac-networks.md)); `kube cluster` does not provision a load balancer and does not test the route. Three
 servers on three Macs are needed to survive one Mac failing with embedded etcd. Test failover before relying on it.
 
 ## The kubeconfig and the tunnel
 
 ```sh
-fluxctl kube apple kubeconfig dev --output ./dev.yaml   # re-export; replaces the file atomically, mode 600
-fluxctl kube apple tunnel dev [--stop|--status]
+fluxctl kube cluster kubeconfig dev --output ./dev.yaml   # re-export; replaces the file atomically, mode 600
+fluxctl kube cluster tunnel dev [--stop|--status]
 ```
 
 The tunnel is `ssh -N -L 127.0.0.1:PORT:127.0.0.1:6443` with strict host-key checking, loopback only, `ExitOnForwardFailure`, and keepalives.
@@ -152,9 +153,9 @@ context `apple-NAME`.
 ## Status and health
 
 ```sh
-fluxctl kube apple status dev      # JSON; exit status 1 when not healthy
-fluxctl kube apple list
-fluxctl kube apple logs dev --node dev-a1 --lines 200
+fluxctl kube cluster status dev      # JSON; exit status 1 when not healthy
+fluxctl kube cluster list
+fluxctl kube cluster logs dev --node dev-a1 --lines 200
 ```
 
 `status` checks, per node: the VM state, ssh, the k3s unit, readiness and kubelet version; and for the cluster `/readyz`, the tunnel,
@@ -164,9 +165,9 @@ agents newer than the server (a skew violation) and a cluster still stuck in `Cr
 ## Stop, start and persistence
 
 ```sh
-fluxctl kube apple stop dev        # agents first: stop k3s, sync, stop the VM
-fluxctl kube apple start dev --tunnel   # server first; waits for the server Ready, then the agents, then all nodes
-fluxctl kube apple persist cycle dev    # mark, stop, start, verify
+fluxctl kube cluster stop dev        # agents first: stop k3s, sync, stop the VM
+fluxctl kube cluster start dev --tunnel   # server first; waits for the server Ready, then the agents, then all nodes
+fluxctl kube cluster persist cycle dev    # mark, stop, start, verify
 ```
 
 `persist mark` writes a random nonce into a ConfigMap (`kube-system/fluxvm-persist-canary`, i.e. the datastore) and into a file on the
@@ -177,21 +178,21 @@ For application data, deploy a workload on a local-path PersistentVolume and com
 ## etcd snapshots (`--embedded-etcd` clusters)
 
 ```sh
-fluxctl kube apple snapshot save dev [LABEL]       # k3s etcd-snapshot save
-fluxctl kube apple snapshot ls dev
-fluxctl kube apple snapshot delete dev NAME
-fluxctl kube apple snapshot prune dev --prefix on-demand --retention 5
-fluxctl kube apple snapshot pull dev NAME [--output FILE]   # private file + .sha256 on the Mac (contains the token)
-fluxctl kube apple snapshot restore dev NAME --yes          # cluster-reset on the server
+fluxctl kube cluster snapshot save dev [LABEL]       # k3s etcd-snapshot save
+fluxctl kube cluster snapshot ls dev
+fluxctl kube cluster snapshot delete dev NAME
+fluxctl kube cluster snapshot prune dev --prefix on-demand --retention 5
+fluxctl kube cluster snapshot pull dev NAME [--output FILE]   # private file + .sha256 on the Mac (contains the token)
+fluxctl kube cluster snapshot restore dev NAME --yes          # cluster-reset on the server
 ```
 
 Names are validated to letters, digits and `- _ .`. A SQLite cluster refuses these commands and says to use `backup`. A pulled snapshot can be given to
-`restore` (the datastore restore), which checks its digest first. Restoring with several servers: wipe the others' etcd data and rejoin them (k3s's rule).
+`restore` (the datastore restore), which checks its digest first. Restoring with several servers: plain `restore` is refused; use `--rejoin-servers` ([apple-k3s-platform.md](apple-k3s-platform.md)).
 
 ## Upgrade
 
 ```sh
-fluxctl kube apple upgrade dev --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt [--drain] [--no-backup]
+fluxctl kube cluster upgrade dev --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt [--drain] [--no-backup]
 ```
 
 1. Refuses an unhealthy cluster and a wrong digest (before sending anything).
@@ -209,8 +210,8 @@ Running it again with the same binary is a no-op.
 ## Backup and restore of the datastore
 
 ```sh
-fluxctl kube apple backup dev [--output FILE]
-fluxctl kube apple restore dev ~/.fluxvm/apple-k3s/backups/dev/dev-20261121-101500.tar.gz --yes
+fluxctl kube cluster backup dev [--output FILE]
+fluxctl kube cluster restore dev ~/.fluxvm/apple-k3s/backups/dev/dev-20261121-101500.tar.gz --yes
 ```
 
 * **SQLite** (default): k3s is stopped for the copy (seconds; a shell `trap` starts it again whatever happens), then `db/` and `token` are archived.
@@ -227,7 +228,7 @@ The journal is saved before the daemon is asked for a VM, and the VM's ownership
 resume by themselves for the common cases; `recover` does the explicit repair:
 
 ```sh
-fluxctl kube apple recover dev [--adopt-unlabelled] [--delete-orphans]
+fluxctl kube cluster recover dev [--adopt-unlabelled] [--delete-orphans]
 ```
 
 | Finding | What happens |
@@ -247,8 +248,8 @@ fluxctl kube apple recover dev [--adopt-unlabelled] [--delete-orphans]
 can still be known, and says what cannot:
 
 ```sh
-fluxctl kube apple rebuild dev                       # prints the plan; writes nothing
-fluxctl kube apple rebuild dev --accept-host-keys --api-port 16443 [--cpus ... --image ...]
+fluxctl kube cluster rebuild dev                       # prints the plan; writes nothing
+fluxctl kube cluster rebuild dev --accept-host-keys --api-port 16443 [--cpus ... --image ...]
 ```
 
 It lists the VMs that carry the cluster's ownership labels (`fluxvm.stack=apple-k3s-NAME`), refuses if they name more than one owner, never
@@ -281,9 +282,9 @@ If a guest cannot be reached, the journal is still written with what is known (p
 * No token is in a VM request or cloud-init, an argument, a script, the journal or a message (messages are scrubbed).
 
 ```sh
-fluxctl kube apple token rotate dev --agent          # the agent token
-fluxctl kube apple token rotate dev --server         # the server token (k3s token rotate)
-fluxctl kube apple token rotate dev --agent --server
+fluxctl kube cluster token rotate dev --agent          # the agent token
+fluxctl kube cluster token rotate dev --server-secret  # the server token (k3s token rotate); not `--server`, which is the global daemon URL flag
+fluxctl kube cluster token rotate dev --agent --server-secret
 ```
 
 New values are made on the Mac, sent on stdin, and recorded nowhere but the guests' root-only files; the journal keeps only a timestamp.
@@ -292,9 +293,12 @@ a short API outage).
 
 * **Agent token:** every server's `agent-token` file is replaced and the server restarted; then every agent's token file is replaced and the
   agent restarted. Running agents keep working throughout; the token is only used when a node (re-)registers.
-* **Server token:** `k3s token rotate` runs on one server with the old and new tokens passed on **stdin into the environment** (`K3S_TOKEN`,
-  `K3S_NEW_TOKEN`), never an argument; then every server gets the new value in `/etc/rancher/k3s/token` plus a `token-file:` drop-in and is
-  restarted. The report says whether k3s's own `server/token` file shows the new value.
+* **Server token** (rewritten; unit-tested only, not yet proven on hardware; only the agent-token rotation has passed on a real Mac): `k3s token rotate` runs on one server with only the **old** token (on **stdin into the environment** as `K3S_TOKEN`, never an
+  argument). k3s has no environment variable for the new token, so **k3s generates it** and rewrites `server/token`. FluxVM reads that file back and
+  checks it changed and is a full `K10...::server:` token; if the rotation failed or `server/token` is unchanged it stops before touching or restarting any
+  server and says nothing was changed. Otherwise exactly that value is sent on stdin to every server's `/etc/rancher/k3s/token` (plus a `token-file:`
+  drop-in), one server at a time, each restarted and waited for. A server that does not come back stops the rotation. The report says whether
+  `server/token` shows the value now in use.
 * A run that stops half-way is simply run again. **Backups and snapshots made before a server-token rotation need the old token to restore.**
 * Nodes that joined from another Mac keep the old token in their own files; rotate those from there.
 
@@ -304,12 +308,12 @@ k3s snapshots embedded etcd every 12 hours by default and keeps five. `snapshot 
 under `/etc/rancher/k3s/config.yaml.d/`, servers restarted one at a time):
 
 ```sh
-fluxctl kube apple snapshot schedule dev --cron "0 */6 * * *" --retention 20 --compress
-fluxctl kube apple snapshot schedule dev --cron "0 */6 * * *" --retention 20 \
+fluxctl kube cluster snapshot schedule dev --cron "0 */6 * * *" --retention 20 --compress
+fluxctl kube cluster snapshot schedule dev --cron "0 */6 * * *" --retention 20 \
     --s3-endpoint s3.example:9000 --s3-bucket k3s-snaps --s3-region eu-west-1 --s3-folder dev \
     --s3-credentials-file ~/.config/fluxvm/s3-creds        # mode 600: access_key=… / secret_key=… lines
-fluxctl kube apple snapshot schedule dev --show            # each server's non-secret config and the age of its newest snapshot
-fluxctl kube apple snapshot schedule dev --reset           # back to k3s's defaults
+fluxctl kube cluster snapshot schedule dev --show            # each server's non-secret config and the age of its newest snapshot
+fluxctl kube cluster snapshot schedule dev --reset           # back to k3s's defaults
 ```
 
 Credentials come from `--s3-credentials-file` (refused unless only you can read it) or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`; there is
@@ -320,9 +324,9 @@ hours (fails after 7 days). Whether an upload actually reached the bucket is not
 ## Removing a node: `remove`
 
 ```sh
-fluxctl kube apple remove dev dev-a2 --yes           # an agent
-fluxctl kube apple remove prod prod-s3 --yes         # a server of an HA cluster
-fluxctl kube apple remove prod prod-s3 --yes --force # the node is dead
+fluxctl kube cluster remove dev dev-a2 --yes           # an agent
+fluxctl kube cluster remove prod prod-s3 --yes         # a server of an HA cluster
+fluxctl kube cluster remove prod prod-s3 --yes --force # the node is dead
 ```
 
 In order: refuse to break etcd quorum (a server leaves only if a majority of the current members is Ready) and never remove the only server; cordon;
@@ -335,13 +339,13 @@ Removing one of three servers leaves a cluster that no longer survives another f
 ## The tunnel that stays up
 
 ```sh
-fluxctl kube apple tunnel dev --install-agent      # a LaunchAgent: dev.zyvor.fluxvm.k3s-tunnel.dev
-fluxctl kube apple tunnel dev --agent-status       # installed / loaded / pid
-fluxctl kube apple tunnel dev --remove-agent
-fluxctl kube apple tunnel dev --foreground         # what the agent runs
+fluxctl kube cluster tunnel dev --install-agent      # a LaunchAgent: dev.zyvor.fluxvm.k3s-tunnel.dev
+fluxctl kube cluster tunnel dev --agent-status       # installed / loaded / pid
+fluxctl kube cluster tunnel dev --remove-agent
+fluxctl kube cluster tunnel dev --foreground         # what the agent runs
 ```
 
-The agent runs `fluxctl kube apple tunnel NAME --foreground` at login and restarts it whenever it exits (launchd `KeepAlive`, 10 s throttle). With one
+The agent runs `fluxctl kube cluster tunnel NAME --foreground` at login and restarts it whenever it exits (launchd `KeepAlive`, 10 s throttle). With one
 server that is a single ssh tunnel; with several it is the failover forwarder plus an ssh tunnel per server. The guests' addresses are looked up
 again on each start, and the forwarder restarts a dead ssh tunnel itself every few seconds; when the number of servers in the journal changes it exits so
 launchd starts it with the new set. It is a LaunchAgent, not a daemon: it needs the logged-in session (the daemon's address and your ssh identity). The plist
@@ -350,14 +354,14 @@ holds no secret. If the daemon is not at its default address, run `tunnel` yours
 ## `doctor`
 
 ```sh
-fluxctl kube apple doctor dev [--json]
+fluxctl kube cluster doctor dev [--json]
 ```
 
 Each finding is `ok`, `warn` or `FAIL` with the command that fixes it; the exit status is non-zero when any fails. It checks: servers joined vs wanted, etcd quorum
 (degraded vs lost), an even server count, whether every VM runs, that every server's unit has the journal's shared flags, the forwarder or the kube-vip
 manifest on every server, the tunnel LaunchAgent, the kubeconfig file, the snapshot schedule, offsite copy and age (etcd clusters), and the age of the
 token rotations. It reads the cluster and the guests; it changes nothing. This is separate from `fluxctl kube doctor`, which checks the `kube up` clusters.
-`--cis` adds the read-only CIS profile audit of every server (see [apple-k3s-platform.md](apple-k3s-platform.md#kube-apple-doctor-name---cis-kube-doctor---cis)); `fluxctl kube doctor --cis` does the same for a `kube up` server.
+`--cis` adds the read-only CIS profile audit of every server (see [apple-k3s-platform.md](apple-k3s-platform.md#kube-cluster-doctor-name---cis-kube-doctor---cis)); `fluxctl kube doctor --cis` does the same for a `kube up` server. For a `kube up` cluster, [`fluxctl kube explain`](kube-explain.md) ranks what is wrong (unit-tested only), and [`fluxctl agents`](agents.md) lists the per-node LaunchAgents.
 
 ## Acceptance on hardware: `scripts/test-kube-apple.sh`
 
@@ -373,12 +377,10 @@ tunnel LaunchAgent (`--agent`), `rebuild` after moving the journal away, and `de
 precondition is missing, and lists skipped checks. `--self-test` runs the script against a fake `fluxctl` and `kubectl` to check its own logic (phase order,
 failure reporting, cleanup, exit codes, that S3 secrets stay out of arguments); that is all it proves.
 
-## What to verify on a Mac
-
 ## Delete
 
 ```sh
-fluxctl kube apple delete dev --yes
+fluxctl kube cluster delete dev --yes
 ```
 
 Stops the tunnel; deletes agents, then the server; then removes the journal, known-hosts file and kubeconfig. Only VMs the journal recorded
@@ -412,7 +414,7 @@ Not exercised against real hardware at the time of writing:
    (and failing back), the per-server kubeconfig contexts.
 10. `kube-vip`: the image pulls, the address follows the leader, the manifest's mounts and environment are right for k3s (the manifest was written from kube-vip's documented
     control-plane mode and has **never been run**).
-11. `token rotate --server`: that this k3s build reads `K3S_TOKEN` and `K3S_NEW_TOKEN` for `k3s token rotate`, whether `server/token` changes, and that a rotated cluster accepts a
+11. `token rotate --agent` passed on real hardware (2026-12-02). Still to run: `token rotate --server-secret`: that `server/token` holds the token k3s generated (verified on k3s v1.37.2: `k3s token rotate` has no environment variable for the new token), and that a rotated cluster accepts a
     new joining server. `--agent`: that running agents survive and a new agent joins with the new token.
 12. `snapshot schedule`: the `config.yaml.d` drop-in is honoured by the installed k3s, the cron fires, S3 uploads reach the bucket and prune there.
 13. `remove` of a server: that deleting the node object really removes the etcd member (k3s's controller does this; `fluxctl` only reports the log line and node list), and that
@@ -422,8 +424,11 @@ Not exercised against real hardware at the time of writing:
 
 `scripts/test-kube-apple.sh` automates 1 to 15 where it can (see above). Its `--self-test` only checks the script itself.
 
-Not implemented: automatic LAN load balancing beyond the forwarder and kube-vip, restoring etcd with multiple servers automatically (the other servers are still wiped and
-rejoined by hand), HA for clusters that join from another Mac (each Mac's servers are journalled where they run), and recovering the host keys, SHA-256 and sizing of a lost
+Restoring etcd on several servers is `snapshot restore NAME SNAPSHOT --rejoin-servers --yes` ([apple-k3s-platform.md](apple-k3s-platform.md)); it is unit-tested only, not yet run on three real servers. A plain `snapshot restore` on a cluster with more than one server is refused and points at that flag (the refusal is unit-tested).
+
+Also to verify: that a node joined later gets `registries.yaml` from a live server before its k3s starts (unit-tested only; see [apple-k3s-platform.md](apple-k3s-platform.md)).
+
+Not implemented: automatic LAN load balancing beyond the forwarder and kube-vip, HA for clusters that join from another Mac (each Mac's servers are journalled where they run), and recovering the host keys, SHA-256 and sizing of a lost
 journal (see `rebuild`).
 
 To put Kairon (Kubernetes-native VM orchestration) on a cluster made this way, and register Macs and Linux hosts as its VM nodes, see [kairon-on-kube.md](kairon-on-kube.md): `fluxctl kube kairon install`.

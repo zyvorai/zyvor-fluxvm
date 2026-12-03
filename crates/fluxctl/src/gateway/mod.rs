@@ -156,7 +156,7 @@ pub enum GatewayCommand {
 #[derive(Subcommand, Debug)]
 pub enum DemoCommand {
     /// Apply the demo fixture (namespace fluxvm-gateway-demo and GatewayClass fluxvm-demo-envoy) and wait until it is ready.
-    /// Needs Envoy Gateway on the cluster (`fluxctl kube apple create --addons envoy-gateway`).
+    /// Needs Envoy Gateway on the cluster (`fluxctl kube cluster create --addons envoy-gateway`).
     Apply {
         /// Print the kubectl commands and run none.
         #[arg(long)]

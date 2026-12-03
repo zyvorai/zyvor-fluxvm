@@ -55,6 +55,14 @@ fn socket_of(a: &ContextArgs) -> PathBuf {
 
 /// What `repair` did, in one sentence (and an error when nothing can be fixed).
 fn repair(dir: &Path) -> Result<String> {
+    repair_among(
+        dir,
+        vec![docker_host::default_socket(), docker_host::builtin_socket()],
+    )
+}
+
+/// `repair` with the candidate sockets given (the default socket first), so tests do not depend on the host.
+fn repair_among(dir: &Path, mut cands: Vec<PathBuf>) -> Result<String> {
     let meta = ctx::meta_path(dir);
     let host = std::fs::read_to_string(&meta)
         .ok()
@@ -63,7 +71,6 @@ fn repair(dir: &Path) -> Result<String> {
         .as_deref()
         .and_then(ctx::socket_of_host)
         .is_some_and(|p| p.file_name().is_some_and(|n| n == "docker.sock"));
-    let mut cands = vec![docker_host::default_socket(), docker_host::builtin_socket()];
     if first_builtin {
         cands.reverse();
     }
@@ -304,7 +311,15 @@ mod repair_tests {
     fn repair_of_a_dead_socket_explains_what_to_start() {
         let d = tempfile::tempdir().unwrap();
         ctx::install(d.path(), Path::new("/nonexistent-dir/dead.sock"), false).unwrap();
-        let e = repair(d.path()).unwrap_err().to_string();
+        let e = repair_among(
+            d.path(),
+            vec![
+                d.path().join("none-engine.sock"),
+                d.path().join("none-docker.sock"),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
         assert!(
             e.contains("does not answer") && e.contains("fluxctl docker up"),
             "{e}"
