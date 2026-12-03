@@ -6443,6 +6443,9 @@ fn print_completions(shell: clap_complete::Shell) -> Result<()> {
     Ok(())
 }
 
+/// Stack of each runtime worker thread. Only the pages a thread touches are committed.
+const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
+
 fn main() -> Result<()> {
     support_cmd::install_crash_hook();
     tracing_subscriber::fmt()
@@ -6477,6 +6480,8 @@ fn main() -> Result<()> {
         .map(|c| c.state_dir);
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        // The daemon nests large futures (an agent session create overflowed the 2 MiB default and aborted it).
+        .thread_stack_size(WORKER_STACK_BYTES)
         .build()
         .context("starting the async runtime")?
         .block_on(async move {

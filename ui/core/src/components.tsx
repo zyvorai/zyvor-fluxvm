@@ -172,10 +172,11 @@ export function ThemeToggle() {
   );
 }
 
-export function Hero({ eyebrow, title, accent, lede, children }: { eyebrow?: string; title: string; accent?: string; lede?: string; children?: ReactNode }) {
+export function Hero({ icon, eyebrow, title, accent, lede, children }: { icon?: ReactNode; eyebrow?: string; title: string; accent?: string; lede?: string; children?: ReactNode }) {
   return (
     <header className="fx-hero">
       <div className="fx-hero-glow" aria-hidden />
+      {icon ? <div className="fx-hero-icon">{icon}</div> : null}
       {eyebrow ? <div className="fx-eyebrow">{eyebrow}</div> : null}
       <h1>
         {title} {accent ? <span className="fx-gradient">{accent}</span> : null}

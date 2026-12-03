@@ -115,6 +115,12 @@ code, kbd, pre { font-family: var(--font-mono); }
 .fx-hero h1, .fx-login h1 { margin: 0; font-size: clamp(34px, 6.4vw, 72px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 700; animation: fxRise 0.8s var(--ease-apple) both; }
 .fx-gradient { background: linear-gradient(95deg, #64d2ff 0%, #0a84ff 38%, #5e5ce6 68%, #bf5af2 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .fx-lede { max-width: 640px; margin: 16px auto 0; color: var(--text-secondary); font-size: clamp(16px, 1.6vw, 20px); animation: fxRise 0.9s 0.08s var(--ease-apple) both; }
+.fx-hero-icon { display: flex; justify-content: center; margin-bottom: 18px; animation: fxRise 0.8s var(--ease-apple) both; }
+.fx-machine-mark { flex: none; }
+.fx-machine-mark.is-tile { border-radius: 28%; filter: drop-shadow(0 14px 28px rgba(79, 108, 255, 0.45)); transition: transform 0.35s var(--ease-apple), filter 0.35s var(--ease-apple); animation: fxMarkFloat 5s ease-in-out infinite; }
+.fx-machine-mark.is-tile:hover { transform: scale(1.07) rotate(-3deg); filter: drop-shadow(0 18px 36px rgba(150, 100, 255, 0.6)); animation: none; }
+@keyframes fxMarkFloat { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@media (prefers-reduced-motion: reduce) { .fx-hero-icon, .fx-machine-mark.is-tile { animation: none; transition: none; } }
 .fx-hero-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 26px; animation: fxRise 1s 0.16s var(--ease-apple) both; }
 .fx-section { margin-top: 28px; }
 .fx-section > h2 { font-size: var(--fs-h2); letter-spacing: -0.02em; margin: 0 0 14px; font-weight: 700; }

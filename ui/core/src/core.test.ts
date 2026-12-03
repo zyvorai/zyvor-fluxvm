@@ -57,6 +57,11 @@ describe('detectOs', () => {
     expect(detectOs({ backends: ['qemu', 'kvm'] })).toBe('linux');
     expect(detectOs({})).toBe('unknown');
   });
+  it('goes by the host flags, because a Mac daemon also lists the Linux backends', () => {
+    const migration = [{ backend: 'qemu' }, { backend: 'cloud-hypervisor' }];
+    expect(detectOs({ migration, host: { topology: false, hibernate: false } })).toBe('macos');
+    expect(detectOs({ migration, host: { topology: true, hibernate: true } })).toBe('linux');
+  });
 });
 
 describe('format', () => {

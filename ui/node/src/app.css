@@ -3,6 +3,7 @@
 .fx-logo.lg { width: 56px; height: 56px; border-radius: 15px; }
 .fx-logo.lg::after { inset: 14px 11px 14px 14px; }
 .vm-name { font-weight: 600; letter-spacing: -0.01em; }
+.vm-name .fx-machine-mark { vertical-align: -3px; margin-right: 8px; }
 .vm-err { color: var(--danger); font-size: 12px; margin-top: 2px; }
 .vm-stack { display: inline-block; margin-left: 8px; font-size: 11px; color: var(--text-tertiary); border: 1px solid var(--hairline-1); border-radius: 6px; padding: 1px 6px; }
 

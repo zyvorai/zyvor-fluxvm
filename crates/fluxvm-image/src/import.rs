@@ -146,7 +146,16 @@ async fn import_into(cfg: &Config, req: &ImportRequest, out_dir: &Path) -> Resul
     }
     let _ = fs::remove_dir_all(&staging);
 
-    let repair = if req.repair {
+    let repair = if req.repair && !cfg!(target_os = "linux") {
+        // The repair mounts the disk through loop devices; elsewhere keep the converted disk and say so.
+        Some(RepairReport {
+            warnings: vec![
+                "boot repair needs a Linux host and was skipped; the disk was imported unchanged"
+                    .into(),
+            ],
+            ..Default::default()
+        })
+    } else if req.repair {
         let disk = outputs[0].clone();
         let remove = req.remove_vmware_tools;
         let virtio_win = cfg.virtio_win_dir.clone();
@@ -176,10 +185,16 @@ async fn import_into(cfg: &Config, req: &ImportRequest, out_dir: &Path) -> Resul
     })
 }
 
-/// Copies a raw source, using a reflink where the filesystem supports one.
+/// Copies a raw source, using a reflink (an APFS clone on macOS) where the filesystem supports one.
 fn copy_raw(src: &Path, dst: &Path) -> Result<()> {
+    // macOS `cp` rejects the GNU flags.
+    let flags: &[&str] = if cfg!(target_os = "macos") {
+        &["-c"]
+    } else {
+        &["--reflink=auto", "--sparse=always"]
+    };
     let status = std::process::Command::new("cp")
-        .args(["--reflink=auto", "--sparse=always"])
+        .args(flags)
         .arg(src)
         .arg(dst)
         .status();
@@ -757,6 +772,27 @@ mod tests {
         assert!(s["notes"].is_null());
         let s = suggested_request("w", &disks[..1], Some(&ovf), None);
         assert!(s["firmware"].is_null() && s["notes"][0].as_str().unwrap().contains("UEFI"));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[tokio::test]
+    async fn a_repair_request_off_linux_imports_the_disk_and_says_it_was_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            state_dir: dir.path().join("state"),
+            ..Default::default()
+        };
+        let src = dir.path().join("disk.raw");
+        fs::write(&src, vec![7u8; 4096]).unwrap();
+        let req = ImportRequest {
+            source: src,
+            name: "vm1".into(),
+            repair: true,
+            remove_vmware_tools: false,
+        };
+        let res = import_image(&cfg, &req).await.unwrap();
+        assert_eq!(fs::read(&res.image).unwrap(), vec![7u8; 4096]);
+        assert!(res.repair.unwrap().warnings[0].contains("skipped"));
     }
 
     #[tokio::test]

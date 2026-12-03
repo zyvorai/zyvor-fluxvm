@@ -113,7 +113,7 @@ if ! bpftool prog load "$BPF/fluxvm_tc.bpf.o" "$PIN/egress" type classifier pinm
   rm -rf "$PIN/maps" "$PIN/egress"; mkdir -p "$PIN/maps"
   echo "  ⚠️  real fluxvm_egress rejected by this kernel's verifier ($(grep -oE 'processed [0-9]+ insns \(limit [0-9]+\)|too large' "$WORK/real-load.log" | tail -1))"
   echo "  ⚠️  using the STUB policy program: redirect mechanics are verified, real-policy ordering is NOT"
-  A=$(case "$(uname -m)" in x86_64) echo x86 ;; aarch64) echo arm64 ;; *) echo unsupported ;; esac)
+  A=$(case "$(uname -m)" in (x86_64) echo x86 ;; (aarch64) echo arm64 ;; (*) echo unsupported ;; esac)
   [[ "$A" != unsupported ]] || skip "no stub build support for $(uname -m)"
   MULTI=""; command -v gcc >/dev/null && MULTI="-I/usr/include/$(gcc -print-multiarch)"
   # shellcheck disable=SC2086

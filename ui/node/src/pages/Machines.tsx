@@ -3,7 +3,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { Copy, Play, Pause, Plus, RotateCw, Square, Trash2 } from 'lucide-react';
-import { Button, Card, EmptyState, Hero, Pill, Segmented, Sheet, Skeleton, api, fmtMiB, statusTone, usePoll, type Vm } from '@fluxvm/ui-core';
+import { Button, Card, EmptyState, Hero, MachineIcon, Pill, Segmented, Sheet, Skeleton, api, fmtMiB, statusTone, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { CreateMachine } from './CreateMachine';
 import { labelsMatch, parseQuery } from '../lib/labelFilter';
@@ -87,7 +87,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
 
   return (
     <>
-      <Hero eyebrow="Machines" title="Every machine," accent="one glance.">
+      <Hero icon={<MachineIcon tile size={96} />} eyebrow="Machines" title="Every machine," accent="one glance.">
         <Button variant="primary" size="lg" onClick={() => setCreating(true)}><Plus size={18} />New machine</Button>
       </Hero>
       <div className="fx-toolbar">
@@ -121,7 +121,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
               <tbody>
                 {shown.map((vm) => (
                   <tr key={vm.id}>
-                    <td><a className="vm-name" href={`#/machines/${vm.id}`}>{vm.name}</a>{vm.labels?.['fluxvm.stack'] ? <span className="vm-stack">{vm.labels['fluxvm.stack']}</span> : null}{vm.error ? <div className="vm-err">{vm.error}</div> : null}</td>
+                    <td><a className="vm-name" href={`#/machines/${vm.id}`}><MachineIcon size={16} />{vm.name}</a>{vm.labels?.['fluxvm.stack'] ? <span className="vm-stack">{vm.labels['fluxvm.stack']}</span> : null}{vm.error ? <div className="vm-err">{vm.error}</div> : null}</td>
                     <td><Pill tone={statusTone(vm.status)}>{vm.status}</Pill></td>
                     <td className="fx-muted">{vm.request?.apple?.init_config ? 'container' : vm.backend}</td>
                     <td className="fx-mono">{vm.guest_ip ? <>{vm.guest_ip} <Button size="sm" variant="ghost" onClick={() => copy(vm.guest_ip as string, 'IP address')} aria-label={`Copy IP of ${vm.name}`} title="Copy IP address"><Copy size={12} /></Button></> : '—'}</td>

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).
+
+- **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.
+
 - **`build-image` runs the guest's programs against a private `/dev`.** `packages`, `commands` and `enable_services` now run with a tmpfs holding `null`, `zero`, `full`, `random` and `urandom` mounted over the image's `/dev`, unmounted afterwards. The stand-in `/dev/null` file of the entry below did not work: on the current Ubuntu 24.04 cloud image `apt-get update` still failed with "cannot create /dev/null: Permission denied", and on Rocky 9 a changed `/dev/null` was left in the output image.
 
 - **`docker ps --filter` and the other list filters on the built-in `docker.sock` are honoured or refused, never ignored** ([docs/docker-engine.md](docs/docker-engine.md#filters)). `docker ps` ignored `filters`, so `docker rm -f $(docker ps -aq --filter name=x)` named every container. `docker ps`, `images`, `network ls`, `volume ls` and `events` now apply the common filters and answer 400 or 501 for the rest. `docker run --label` values are kept (they were dropped). `docker rm -l`, and `docker rmi --platform`, are refused; `docker rmi` without `-f` answers 409 when it would drop other names of the image or one a container uses. Unit and route tests only, no real docker CLI.
@@ -80,7 +84,7 @@ Automatic Docker context. Unit-tested (pure meta.json and config.json writers, i
 - New `fluxctl docker context install [--use] [--socket PATH]`, `uninstall` and `status [--json]`: a Docker CLI context named `fluxvm` pointing at the engine socket `fluxctl docker up` publishes, so `docker context ls` lists it and `docker --context fluxvm ps` works with no `DOCKER_HOST`. It never changes your current context unless you pass `--use`; it never touches a context with another name; unrelated `config.json` keys are kept; writes are atomic. A missing docker CLI is reported with the install hint, not as a failure.
 - `fluxctl docker up` (and `supervise`, which calls it) now makes the context at its end and prints one line saying so; a problem there is a note, never a failed `up`.
 - Studio: the Docker page has a "Docker context" card (state, plain-English summary, "Use FluxVM for docker" and "Start the engine" buttons that copy the fluxctl command) backed by the new read-only admin `GET /v1/docker/context`.
-- New explain codes `DOCKER_CLI_MISSING`, `DOCKER_CONTEXT_UNWRITABLE`, `DOCKER_CONFIG_INVALID` (`fluxctl explain CODE`). See [docs/docker-engine.md](docs/docker-engine.md#docker-context).
+- New explain codes `DOCKER_CLI_MISSING`, `DOCKER_CONTEXT_UNWRITABLE`, `DOCKER_CONFIG_INVALID` (`fluxctl explain CODE`). See [docs/docker-engine.md](docs/docker-engine.md#docker-context-docker---context-fluxvm).
 `fluxctl up`: one command from a fresh install to a running k3s cluster ([docs/up.md](docs/up.md)). Unit-tested with fakes (the host rules, the plan, the whole flow); **not run end to end, no VM was started, not run on a Mac, and the Studio card was not viewed in a browser when this entry was written**.
 
 - New `fluxctl up [--dry-run] [--yes] [--json]` when there is no `fluxvm.toml` (with a stack file, services, `-f` or `--fleet` it is the stack `up` as before; the new flags are refused for a stack instead of ignored). It checks the host (OS and CPU, `/dev/kvm` or Apple Virtualization, disk, memory, required programs), reuses the daemon or starts the macOS LaunchAgent, creates the default single-server cluster with the same code as `kube cluster create default` (k3s downloaded and verified against the release's SHA-256 list into `~/.fluxvm/up-cache/`; a stopped cluster is started, a half-created one resumed), waits until it is healthy and prints the next three commands. On a healthy setup it changes nothing and says so. Every warning and block names its fix and a `fluxctl explain` code (existing codes: `NO_KVM`, `MISSING_BINARIES`, `LOW_DISK`, `LOW_MEMORY`, `DAEMON_DOWN`, `UNSUPPORTED_HOST`, `K3S_NOT_READY`, `CHECK_FAILED`).
@@ -729,8 +733,7 @@ lock through `reqwest`).
   at it with `DOCKER_HOST=unix://…/docker.sock` (`brew install docker`). Containers map to OCI sandboxes; images to the
   FluxVM OCI cache. Supported: `pull`, `images`, `run`, `ps`, `rm`, `logs`, `exec`, `stop`. Not supported: `build`,
   Compose daemon, bind mounts, Docker networks. See
-  [docs/oci-sandboxes.md](docs/oci-sandboxes.md#docker-cli-docker_host) and
-  [docs/vs-desktop-hypervisors.md](docs/vs-desktop-hypervisors.md). Live: `scripts/docker-compat-live-test.sh`.
+  [docs/oci-sandboxes.md](docs/oci-sandboxes.md#docker-cli-docker_host). Live: `scripts/docker-compat-live-test.sh`.
 
 - **Step-up TOTP for exec and writes.** `[[auth.mfa]]` pairs a static API token with a TOTP secret file; guest exec,
   shells and (optionally) every write then need a current code in `X-Fluxvm-Totp` (`fluxctl --totp`). Codes are
