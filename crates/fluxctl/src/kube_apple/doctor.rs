@@ -608,7 +608,10 @@ mod tests {
             ("../mac_mcp.rs", include_str!("../mac_mcp.rs")),
             ("../gateway/expose.rs", include_str!("../gateway/expose.rs")),
         ] {
-            assert!(!src.contains(old), "{file} still tells the user to run `{old}`");
+            assert!(
+                !src.contains(old),
+                "{file} still tells the user to run `{old}`"
+            );
         }
     }
 }

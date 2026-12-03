@@ -246,10 +246,14 @@ pub async fn token_rotate<H: Host>(
                 )
             })?;
         if !token_ok(&new) || !new.starts_with("K10") || !new.contains("::server:") {
-            bail!("{via}: k3s's server/token does not hold a full server token after `k3s token rotate`; no server was touched or restarted and no token file was written, but k3s had already accepted the rotation: read /var/lib/rancher/k3s/server/token on {via}, copy it to /etc/rancher/k3s/token on every server and restart k3s there");
+            bail!(
+                "{via}: k3s's server/token does not hold a full server token after `k3s token rotate`; no server was touched or restarted and no token file was written, but k3s had already accepted the rotation: read /var/lib/rancher/k3s/server/token on {via}, copy it to /etc/rancher/k3s/token on every server and restart k3s there"
+            );
         }
         if new == old || new == before {
-            bail!("{via}: k3s's server/token did not change after `k3s token rotate`; no server was touched or restarted and no token file was written. If k3s did rotate, the new token is in server/token only after a restart of {via}: check `sudo cat /var/lib/rancher/k3s/server/token` there before running this again");
+            bail!(
+                "{via}: k3s's server/token did not change after `k3s token rotate`; no server was touched or restarted and no token file was written. If k3s did rotate, the new token is in server/token only after a restart of {via}: check `sudo cat /var/lib/rancher/k3s/server/token` there before running this again"
+            );
         }
         r.restarted
             .push(format!("{via}: token rotated in the datastore"));
@@ -567,7 +571,9 @@ pub async fn rebuild<H: Host>(
         bail!("{name:?} is not a valid cluster name");
     }
     if store.load(name)?.is_some() {
-        bail!("{name} already has a journal; use `fluxctl kube cluster recover {name}` to repair it");
+        bail!(
+            "{name} already has a journal; use `fluxctl kube cluster recover {name}` to repair it"
+        );
     }
     let _lock = store.lock(name)?;
     let labelled = h.list_labelled(name).await?;

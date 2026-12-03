@@ -52,7 +52,9 @@ pub struct Descriptor {
     pub rosetta: bool,
 }
 
-const TOP_KEYS: &[&str] = &["version", "cluster", "role", "join", "registry", "labels", "rosetta"];
+const TOP_KEYS: &[&str] = &[
+    "version", "cluster", "role", "join", "registry", "labels", "rosetta",
+];
 const JOIN_KEYS: &[&str] = &["url", "token_file"];
 const REGISTRY_KEYS: &[&str] = &["mirror"];
 
@@ -69,7 +71,11 @@ fn check_keys(v: &Value, allowed: &[&str], at: &str, problems: &mut Vec<String>)
         if allowed.contains(&k.as_str()) {
             continue;
         }
-        let path = if at.is_empty() { k.clone() } else { format!("{at}.{k}") };
+        let path = if at.is_empty() {
+            k.clone()
+        } else {
+            format!("{at}.{k}")
+        };
         if looks_secret(k) {
             problems.push(format!(
                 "{path}: refused, a descriptor never holds a secret; put it in a file and name it with join.token_file"
@@ -85,11 +91,14 @@ fn dns_label(s: &str) -> bool {
         && s.len() <= 63
         && !s.starts_with('-')
         && !s.ends_with('-')
-        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 fn valid_https_url(u: &str) -> bool {
-    let Some(rest) = u.strip_prefix("https://") else { return false };
+    let Some(rest) = u.strip_prefix("https://") else {
+        return false;
+    };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     !host.is_empty()
         && !host.contains('@')
@@ -134,19 +143,27 @@ pub fn validate(d: &Descriptor) -> Vec<String> {
     if let Some(r) = &d.registry {
         let m = r.mirror.strip_prefix("https://").unwrap_or(&r.mirror);
         if m.is_empty() || m.contains(char::is_whitespace) || m.contains('@') || m.ends_with('/') {
-            p.push(format!("registry.mirror: must be https://host[:port] or host[:port], got {:?}", r.mirror));
+            p.push(format!(
+                "registry.mirror: must be https://host[:port] or host[:port], got {:?}",
+                r.mirror
+            ));
         }
     }
     for (k, v) in &d.labels {
         let ok = |s: &str| {
             !s.is_empty()
                 && s.len() <= 63
-                && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
         };
         if !ok(k) {
             p.push(format!("labels: bad key {k:?}"));
         }
-        if v.len() > 63 || !v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
+        if v.len() > 63
+            || !v
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
             p.push(format!("labels.{k}: bad value"));
         }
     }
@@ -156,7 +173,8 @@ pub fn validate(d: &Descriptor) -> Vec<String> {
 /// Parse and validate a descriptor, reporting all problems at once. No error message echoes a field value that
 /// could be a secret (unknown fields are reported by name only).
 pub fn parse_descriptor(text: &str) -> Result<Descriptor> {
-    let v: Value = serde_json::from_str(text).map_err(|e| anyhow!("{DESCRIPTOR_FILE}: not valid JSON: {e}"))?;
+    let v: Value = serde_json::from_str(text)
+        .map_err(|e| anyhow!("{DESCRIPTOR_FILE}: not valid JSON: {e}"))?;
     let mut problems = Vec::new();
     if !v.is_object() {
         bail!("{DESCRIPTOR_FILE}: must be a JSON object");
@@ -169,7 +187,11 @@ pub fn parse_descriptor(text: &str) -> Result<Descriptor> {
         check_keys(r, REGISTRY_KEYS, "registry", &mut problems);
     }
     // Missing required fields and wrong types: report each by name, then stop before the typed parse.
-    for (key, kind) in [("version", "number"), ("cluster", "string"), ("role", "string")] {
+    for (key, kind) in [
+        ("version", "number"),
+        ("cluster", "string"),
+        ("role", "string"),
+    ] {
         match v.get(key) {
             None => problems.push(format!("{key}: required")),
             Some(x) => {
@@ -197,7 +219,11 @@ pub fn parse_descriptor(text: &str) -> Result<Descriptor> {
             return serde_json::from_str(text).map_err(Into::into);
         }
     }
-    bail!("{DESCRIPTOR_FILE} has {} problem(s):\n  - {}", problems.len(), problems.join("\n  - "))
+    bail!(
+        "{DESCRIPTOR_FILE} has {} problem(s):\n  - {}",
+        problems.len(),
+        problems.join("\n  - ")
+    )
 }
 
 // -------------------------------------------------------------------- bundle
@@ -213,7 +239,9 @@ pub fn fingerprint_der(der: &[u8]) -> String {
 }
 
 fn valid_fingerprint(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[derive(Debug, Clone)]
@@ -244,7 +272,11 @@ pub struct JoinBundle {
 pub fn bundle(i: &BundleInput) -> String {
     let b = JoinBundle {
         schema: BUNDLE_SCHEMA.into(),
-        api_url: format!("https://{}.local:{}", i.host.trim_end_matches(".local"), i.port),
+        api_url: format!(
+            "https://{}.local:{}",
+            i.host.trim_end_matches(".local"),
+            i.port
+        ),
         ca_sha256: i.ca_sha256.to_ascii_lowercase(),
         cluster: i.cluster.clone(),
         role: i.role.clone(),
@@ -256,10 +288,14 @@ pub fn bundle(i: &BundleInput) -> String {
 
 /// Parse and check a bundle; all problems at once.
 pub fn verify_bundle(text: &str) -> Result<JoinBundle> {
-    let v: Value = serde_json::from_str(text).map_err(|e| anyhow!("bundle: not valid JSON: {e}"))?;
+    let v: Value =
+        serde_json::from_str(text).map_err(|e| anyhow!("bundle: not valid JSON: {e}"))?;
     let mut p = Vec::new();
     if let Some(o) = v.as_object() {
-        for k in o.keys().filter(|k| looks_secret(k) && k.as_str() != "token_note") {
+        for k in o
+            .keys()
+            .filter(|k| looks_secret(k) && k.as_str() != "token_note")
+        {
             p.push(format!("{k}: refused, a bundle never carries a secret"));
         }
     }
@@ -267,14 +303,24 @@ pub fn verify_bundle(text: &str) -> Result<JoinBundle> {
         Ok(b) => b,
         Err(e) => {
             p.push(e.to_string());
-            bail!("bundle has {} problem(s):\n  - {}", p.len(), p.join("\n  - "));
+            bail!(
+                "bundle has {} problem(s):\n  - {}",
+                p.len(),
+                p.join("\n  - ")
+            );
         }
     };
     if b.schema != BUNDLE_SCHEMA {
-        p.push(format!("schema: expected {BUNDLE_SCHEMA}, got {:?}", b.schema));
+        p.push(format!(
+            "schema: expected {BUNDLE_SCHEMA}, got {:?}",
+            b.schema
+        ));
     }
     if !valid_https_url(&b.api_url) || !b.api_url.contains(".local:") {
-        p.push(format!("api_url: must be https://<host>.local:<port>, got {:?}", b.api_url));
+        p.push(format!(
+            "api_url: must be https://<host>.local:<port>, got {:?}",
+            b.api_url
+        ));
     }
     if !valid_fingerprint(&b.ca_sha256) {
         p.push("ca_sha256: must be 64 lower-case hex characters".into());
@@ -285,11 +331,19 @@ pub fn verify_bundle(text: &str) -> Result<JoinBundle> {
     if b.role != b.descriptor.role {
         p.push("role: differs from descriptor.role".into());
     }
-    p.extend(validate(&b.descriptor).into_iter().map(|m| format!("descriptor.{m}")));
+    p.extend(
+        validate(&b.descriptor)
+            .into_iter()
+            .map(|m| format!("descriptor.{m}")),
+    );
     if p.is_empty() {
         Ok(b)
     } else {
-        bail!("bundle has {} problem(s):\n  - {}", p.len(), p.join("\n  - "))
+        bail!(
+            "bundle has {} problem(s):\n  - {}",
+            p.len(),
+            p.join("\n  - ")
+        )
     }
 }
 
@@ -407,14 +461,27 @@ mod tests {
         let bad = r#"{"version":2,"cluster":"Bad Name","role":"agent",
             "join":{"url":"http://x","token_file":"rel/path"},"registry":{"mirror":"a b"}}"#;
         let e = parse_descriptor(bad).unwrap_err().to_string();
-        for needle in ["version", "cluster", "join.url", "token_file", "registry.mirror"] {
+        for needle in [
+            "version",
+            "cluster",
+            "join.url",
+            "token_file",
+            "registry.mirror",
+        ] {
             assert!(e.contains(needle), "{needle} missing in {e}");
         }
         assert!(e.contains("5 problem"), "{e}");
-        let e = parse_descriptor(r#"{"role":"agent"}"#).unwrap_err().to_string();
-        assert!(e.contains("version: required") && e.contains("cluster: required"), "{e}");
+        let e = parse_descriptor(r#"{"role":"agent"}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("version: required") && e.contains("cluster: required"),
+            "{e}"
+        );
         // `join` is optional for a first server, so it is only required once the rest parses: an agent without one.
-        let e = parse_descriptor(r#"{"version":1,"cluster":"c1","role":"agent"}"#).unwrap_err().to_string();
+        let e = parse_descriptor(r#"{"version":1,"cluster":"c1","role":"agent"}"#)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("join: an agent needs"), "{e}");
     }
 
@@ -423,7 +490,10 @@ mod tests {
         let s = r#"{"version":1,"cluster":"home","role":"agent","token":"K10supersecret",
             "join":{"url":"https://a:1","token_file":"/t","password":"hunter2"}}"#;
         let e = parse_descriptor(s).unwrap_err().to_string();
-        assert!(e.contains("token: refused") && e.contains("join.password: refused"), "{e}");
+        assert!(
+            e.contains("token: refused") && e.contains("join.password: refused"),
+            "{e}"
+        );
         assert!(!e.contains("supersecret") && !e.contains("hunter2"));
         let e = parse_descriptor(r#"{"version":1,"cluster":"h","role":"server","extra":1}"#)
             .unwrap_err()
@@ -434,7 +504,12 @@ mod tests {
     #[test]
     fn server_must_not_join() {
         let s = GOOD_AGENT.replace("\"agent\"", "\"server\"");
-        assert!(parse_descriptor(&s).unwrap_err().to_string().contains("refused for a server"));
+        assert!(
+            parse_descriptor(&s)
+                .unwrap_err()
+                .to_string()
+                .contains("refused for a server")
+        );
     }
 
     fn input() -> BundleInput {
@@ -458,7 +533,12 @@ mod tests {
         assert_eq!(b.cluster, "home");
         // A tampered bundle carrying a token is refused.
         let with = t.replacen('{', "{\"token\":\"abc\",", 1);
-        assert!(verify_bundle(&with).unwrap_err().to_string().contains("token: refused"));
+        assert!(
+            verify_bundle(&with)
+                .unwrap_err()
+                .to_string()
+                .contains("token: refused")
+        );
     }
 
     #[test]
@@ -469,7 +549,12 @@ mod tests {
         assert!(!valid_fingerprint(&f.to_uppercase()));
         let mut i = input();
         i.ca_sha256 = "abc".into();
-        assert!(verify_bundle(&bundle(&i)).unwrap_err().to_string().contains("ca_sha256"));
+        assert!(
+            verify_bundle(&bundle(&i))
+                .unwrap_err()
+                .to_string()
+                .contains("ca_sha256")
+        );
     }
 
     #[test]
@@ -477,22 +562,40 @@ mod tests {
         let p = routes_launch_agent_plist("/opt/bin/flux&ctl", "mini");
         assert!(p.contains("<string>dev.zyvor.fluxvm.kube-routes</string>"));
         assert!(p.contains("ROUTES") || p.contains("<key>RunAtLoad</key><true/>"));
-        assert!(p.contains("<integer>60</integer>") && p.contains("--install") && p.contains("--quiet"));
+        assert!(
+            p.contains("<integer>60</integer>") && p.contains("--install") && p.contains("--quiet")
+        );
         assert!(p.contains("flux&amp;ctl") && !p.contains("flux&ctl"));
         for tag in ["dict", "array", "plist"] {
-            assert_eq!(p.matches(&format!("<{tag}>")).count() + p.matches(&format!("<{tag} ")).count(),
-                       p.matches(&format!("</{tag}>")).count(), "{tag}");
+            assert_eq!(
+                p.matches(&format!("<{tag}>")).count() + p.matches(&format!("<{tag} ")).count(),
+                p.matches(&format!("</{tag}>")).count(),
+                "{tag}"
+            );
         }
         assert!(ROUTES_LABEL.starts_with("dev.zyvor.fluxvm."));
     }
 
     #[test]
     fn drift() {
-        let r = |d: &str, g: &str| Route { dest: d.into(), gateway: g.into() };
-        let want = [r("10.42.0.0/16", "192.168.64.5"), r("10.43.0.0/16", "192.168.64.5")];
+        let r = |d: &str, g: &str| Route {
+            dest: d.into(),
+            gateway: g.into(),
+        };
+        let want = [
+            r("10.42.0.0/16", "192.168.64.5"),
+            r("10.43.0.0/16", "192.168.64.5"),
+        ];
         assert!(routes_drift(&want, &want).is_empty());
         assert_eq!(routes_drift(&[], &want).len(), 2);
-        let cur = [r("10.42.0.0/16", "192.168.64.2"), r("10.43.0.0/16", "192.168.64.5"), r("1.0.0.0/8", "x")];
-        assert_eq!(routes_drift(&cur, &want), vec![Fix::Change(want[0].clone())]);
+        let cur = [
+            r("10.42.0.0/16", "192.168.64.2"),
+            r("10.43.0.0/16", "192.168.64.5"),
+            r("1.0.0.0/8", "x"),
+        ];
+        assert_eq!(
+            routes_drift(&cur, &want),
+            vec![Fix::Change(want[0].clone())]
+        );
     }
 }

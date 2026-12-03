@@ -84,7 +84,12 @@ pub struct Facts {
     pub doctor: Vec<DoctorFact>,
 }
 
-fn finding(sev: Severity, what: impl Into<String>, why: impl Into<String>, fix: Option<String>) -> Finding {
+fn finding(
+    sev: Severity,
+    what: impl Into<String>,
+    why: impl Into<String>,
+    fix: Option<String>,
+) -> Finding {
     Finding {
         severity: sev,
         what: what.into(),
@@ -207,8 +212,14 @@ pub fn explain(f: &Facts) -> Explanation {
     let mut seen = std::collections::HashSet::new();
     out.retain(|x| seen.insert((x.what.clone(), x.fix.clone())));
 
-    let problems = out.iter().filter(|x| x.severity == Severity::Problem).count();
-    let warnings = out.iter().filter(|x| x.severity == Severity::Warning).count();
+    let problems = out
+        .iter()
+        .filter(|x| x.severity == Severity::Problem)
+        .count();
+    let warnings = out
+        .iter()
+        .filter(|x| x.severity == Severity::Warning)
+        .count();
     let verdict = if let Some(first) = out.iter().find(|x| x.severity == Severity::Problem) {
         let more = if problems > 1 {
             format!(" (and {} more)", problems - 1)
@@ -494,7 +505,10 @@ mod tests {
             },
         ];
         let e = explain(&f);
-        assert_eq!(e.findings.iter().filter(|x| x.what == "Mac disk").count(), 1);
+        assert_eq!(
+            e.findings.iter().filter(|x| x.what == "Mac disk").count(),
+            1
+        );
         assert!(!e.has_problems());
     }
 

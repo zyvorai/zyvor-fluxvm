@@ -308,10 +308,7 @@ async fn copy_registries<H: Host>(h: &H, st: &State, node: &str) -> Result<()> {
     let tried = sources.len();
     let mut content = None;
     for s in sources {
-        if let Ok(out) = h
-            .ssh(st, &s, &script::read_registries_script(), None)
-            .await
-        {
+        if let Ok(out) = h.ssh(st, &s, &script::read_registries_script(), None).await {
             content = Some(String::from_utf8_lossy(&out).into_owned());
             break;
         }

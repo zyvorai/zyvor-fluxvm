@@ -133,7 +133,12 @@ fn xml_escape(s: &str) -> String {
 
 /// The LaunchAgent plist. Holds the env file's PATH, never its contents. `log` is `~/Library/Logs/kairon-node.log`
 /// (absolute: pass `home.join(LOG_REL)`).
-pub fn launch_agent_plist(program: &str, env_file_path: &str, node_name: &str, log: &str) -> String {
+pub fn launch_agent_plist(
+    program: &str,
+    env_file_path: &str,
+    node_name: &str,
+    log: &str,
+) -> String {
     let script = xml_escape(&wrapper_script(program, env_file_path));
     let node = xml_escape(node_name);
     let log = xml_escape(log);
@@ -224,7 +229,9 @@ pub fn plan(node_name: &str, api_url: &str, namespace: &str) -> Vec<Step> {
         },
         Step {
             id: "token",
-            summary: format!("create a {TOKEN_DURATION} token for {SERVICE_ACCOUNT} (kept in memory)"),
+            summary: format!(
+                "create a {TOKEN_DURATION} token for {SERVICE_ACCOUNT} (kept in memory)"
+            ),
             action: Action::Kubectl {
                 args: s(&[
                     "-n",
@@ -313,7 +320,12 @@ mod tests {
     #[test]
     fn no_secret_in_args_or_plist() {
         let p = plan("mac-1", "https://10.0.0.1:6443", "kairon-system");
-        let plist = launch_agent_plist("/opt/kairon-node", "/Users/u/.config/fluxvm/kairon-node.env", "mac-1", "/l");
+        let plist = launch_agent_plist(
+            "/opt/kairon-node",
+            "/Users/u/.config/fluxvm/kairon-node.env",
+            "mac-1",
+            "/l",
+        );
         assert!(!plist.contains(TOKEN) && !plist.contains("KAIRON_KUBE_TOKEN"));
         for a in all_args(&p) {
             assert!(!a.contains(TOKEN) && !a.to_lowercase().contains("bearer"));
@@ -326,17 +338,23 @@ mod tests {
     #[test]
     fn env_file_mode_and_quoting() {
         assert_eq!(ENV_FILE_MODE, 0o600);
-        assert!(plan("m", "u", "ns").iter().any(|st| matches!(
-            &st.action,
-            Action::WriteEnvFile { mode: 0o600, .. }
-        )));
+        assert!(
+            plan("m", "u", "ns")
+                .iter()
+                .any(|st| matches!(&st.action, Action::WriteEnvFile { mode: 0o600, .. }))
+        );
         let e = env_file_contents(&node_env("u", "/c", "it's", "n"));
         assert!(e.contains(r"KAIRON_KUBE_TOKEN='it'\''s'"));
     }
 
     #[test]
     fn plist_shape() {
-        let p = launch_agent_plist("/opt/a&b/kairon-node", "/h/.config/fluxvm/kairon-node.env", "mac-1", "/h/Library/Logs/kairon-node.log");
+        let p = launch_agent_plist(
+            "/opt/a&b/kairon-node",
+            "/h/.config/fluxvm/kairon-node.env",
+            "mac-1",
+            "/h/Library/Logs/kairon-node.log",
+        );
         assert!(p.contains("<key>Label</key><string>dev.zyvor.fluxvm.kairon-node</string>"));
         assert!(p.starts_with("<?xml"));
         assert!(p.contains("<key>KeepAlive</key><true/>"));
@@ -351,11 +369,15 @@ mod tests {
 
     #[test]
     fn rbac_parses() {
-        let docs: Vec<serde_yaml::Value> = serde_yaml::Deserializer::from_str(&rbac_manifest("ns1"))
-            .map(|d| serde_yaml::Value::deserialize(d).unwrap())
-            .collect();
+        let docs: Vec<serde_yaml::Value> =
+            serde_yaml::Deserializer::from_str(&rbac_manifest("ns1"))
+                .map(|d| serde_yaml::Value::deserialize(d).unwrap())
+                .collect();
         let kinds: Vec<_> = docs.iter().map(|d| d["kind"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["ServiceAccount", "ClusterRole", "ClusterRoleBinding"]);
+        assert_eq!(
+            kinds,
+            ["ServiceAccount", "ClusterRole", "ClusterRoleBinding"]
+        );
         assert_eq!(docs[2]["subjects"][0]["namespace"].as_str(), Some("ns1"));
         assert_eq!(docs[1]["rules"].as_sequence().unwrap().len(), 3);
     }
@@ -364,7 +386,21 @@ mod tests {
     fn plan_order_and_names() {
         let p = plan("mac-1", "u", "kairon-system");
         let ids: Vec<_> = p.iter().map(|x| x.id).collect();
-        assert_eq!(ids, ["rbac", "token", "ca", "env", "plist", "bootout", "bootstrap", "ready"]);
-        assert!(valid_node_name("mac-studio-1") && !valid_node_name("Mac_1") && !valid_node_name(""));
+        assert_eq!(
+            ids,
+            [
+                "rbac",
+                "token",
+                "ca",
+                "env",
+                "plist",
+                "bootout",
+                "bootstrap",
+                "ready"
+            ]
+        );
+        assert!(
+            valid_node_name("mac-studio-1") && !valid_node_name("Mac_1") && !valid_node_name("")
+        );
     }
 }

@@ -544,12 +544,16 @@ async fn rotating_the_server_token_lets_k3s_generate_it_and_distributes_that_val
     }
     // No token in any argument line or script, and no K3S_NEW_TOKEN / new-token anywhere.
     assert!(no_script_contains(&f, TOKEN) && no_script_contains(&f, ROTATED));
-    assert!(!f.scripts.borrow().iter().any(|(_, sc)| sc.contains("K3S_NEW_TOKEN") || sc.contains("new-token")));
     assert!(
-        !f.lines()
+        !f.scripts
+            .borrow()
             .iter()
-            .any(|l| l.contains(TOKEN) || l.contains(ROTATED) || l.contains("K3S_NEW_TOKEN") || l.contains("new-token"))
+            .any(|(_, sc)| sc.contains("K3S_NEW_TOKEN") || sc.contains("new-token"))
     );
+    assert!(!f.lines().iter().any(|l| l.contains(TOKEN)
+        || l.contains(ROTATED)
+        || l.contains("K3S_NEW_TOKEN")
+        || l.contains("new-token")));
     let l = f.lines();
     assert!(pos(&l, "rotate-server-secret") < pos(&l, "ssh ha write-server-secret"));
     assert!(pos(&l, "ssh ha restart") < pos(&l, "ssh ha-s2 write-server-secret"));
@@ -580,7 +584,10 @@ async fn a_rotation_that_leaves_server_token_unchanged_stops_before_any_server_i
         .await
         .unwrap_err()
     );
-    assert!(e.contains("no server was touched") && e.contains("did not change"), "{e}");
+    assert!(
+        e.contains("no server was touched") && e.contains("did not change"),
+        "{e}"
+    );
     assert!(!e.contains(TOKEN), "{e}");
     assert_eq!(count(&f, "write-server-secret"), 0);
     assert_eq!(count(&f, " restart"), 0);
