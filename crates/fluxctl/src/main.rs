@@ -568,6 +568,32 @@ enum KubeLanCommand {
 }
 
 #[derive(Subcommand)]
+enum KubeResolverCommand {
+    /// Write /etc/resolver/cluster.local (and svc.cluster.local) pointing at the cluster's DNS. Needs `fluxctl kube route
+    /// --install` first. Prints the plan; `--yes` runs the sudo commands.
+    /// `fluxctl kube resolver install`, then add `--yes`.
+    Install {
+        #[command(flatten)]
+        cluster: KubeArgs,
+        #[command(flatten)]
+        confirm: kube_resolver::Confirm,
+    },
+    /// Remove the resolver files fluxctl wrote (never others). Prints the plan; `--yes` runs it.
+    Remove {
+        #[command(flatten)]
+        confirm: kube_resolver::Confirm,
+    },
+    /// Whether the resolver files are there and still point at the cluster's DNS. Changes nothing.
+    Status {
+        #[command(flatten)]
+        cluster: KubeArgs,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum KubeCommand {
     /// Generated k3s configuration: add-on toggles, Cilium, registries and airgap, hardening, etcd HA and snapshots,
     /// node flags, kubeconfig merge, preflight checks, virtiofs volume and Rosetta recipes. Nothing here creates a cluster.
@@ -631,6 +657,11 @@ enum KubeCommand {
     Lan {
         #[command(subcommand)]
         command: KubeLanCommand,
+    },
+    /// Make `*.cluster.local` Service names resolve on this Mac through the cluster's DNS (writes /etc/resolver with sudo).
+    Resolver {
+        #[command(subcommand)]
+        command: KubeResolverCommand,
     },
     /// Kairon (Kubernetes-native VM orchestration) on this cluster: `install`, `status`, `upgrade`, `uninstall`, `selftest`. The pinned
     /// chart and kaironctl are verified; the k3s VM is the control plane and FluxVM hosts are the Kairon nodes.
@@ -6944,13 +6975,18 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         std::process::exit(code);
     }
 
-    // `kube drain | uncordon` talk to the cluster through kubectl; `kube lan` only touches this machine. None needs the daemon.
+    // `kube drain | uncordon` talk to the cluster through kubectl; `kube lan` and `kube resolver remove | status` only
+    // touch this machine. None needs the daemon.
     if matches!(
         &cli.command,
         Command::Kube {
             command: KubeCommand::Drain(_)
                 | KubeCommand::Uncordon(_)
                 | KubeCommand::Lan { .. }
+                | KubeCommand::Resolver {
+                    command: KubeResolverCommand::Remove { .. }
+                        | KubeResolverCommand::Status { .. }
+                }
         }
     ) {
         let Command::Kube { command } = cli.command else {
@@ -6962,6 +6998,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             KubeCommand::Lan {
                 command: KubeLanCommand::Forward { cluster, args },
             } => kube_lan::forward(&cluster.options()?, &args).await,
+            KubeCommand::Resolver {
+                command: KubeResolverCommand::Remove { confirm },
+            } => kube_resolver::remove(&confirm),
+            KubeCommand::Resolver {
+                command: KubeResolverCommand::Status { cluster, json },
+            } => kube_resolver::show_status(&cluster.options()?, json),
             _ => unreachable!(),
         };
     }
@@ -9444,9 +9486,13 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         KubeCommand::Reach { cluster, json, lan } => {
             kube_connect::run(api, &cluster.options()?, json, lan).await?;
         }
+        KubeCommand::Resolver {
+            command: KubeResolverCommand::Install { cluster, confirm },
+        } => kube_resolver::install(api, &cluster.options()?, &confirm).await?,
         KubeCommand::Drain(_)
         | KubeCommand::Uncordon(_)
-        | KubeCommand::Lan { .. } => unreachable!("run before the daemon is needed"),
+        | KubeCommand::Lan { .. }
+        | KubeCommand::Resolver { .. } => unreachable!("run before the daemon is needed"),
         KubeCommand::Env(a) => {
             let o = a.options()?;
             let kubeconfig = match &o.kubeconfig {
@@ -12531,5 +12577,14 @@ mod kube_wiring_cli_tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn resolver() {
+        assert!(parse(&["kube", "resolver", "install", "--name", "dev"]).is_ok());
+        assert!(parse(&["kube", "resolver", "remove", "--yes"]).is_ok());
+        assert!(parse(&["kube", "resolver", "status", "--json"]).is_ok());
+        assert!(parse(&["kube", "resolver", "install", "--force"]).is_err());
+        assert!(parse(&["kube", "resolver", "remove", "--dry-run", "--yes"]).is_err());
     }
 }
