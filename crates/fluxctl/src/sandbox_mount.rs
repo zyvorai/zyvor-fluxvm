@@ -5,7 +5,7 @@
 //!
 //! Off by default. Paths must be under a configured allowlist.
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -35,7 +35,11 @@ pub fn parse_mount(spec: &str) -> Result<BindMount> {
 
     let host = host.context("missing src=")?;
     let guest = guest.context("missing dst=")?;
-    Ok(BindMount { host, guest, read_only })
+    Ok(BindMount {
+        host,
+        guest,
+        read_only,
+    })
 }
 
 pub fn check_allowlist(path: &Path, allowlist: &[PathBuf]) -> Result<()> {
@@ -48,5 +52,8 @@ pub fn check_allowlist(path: &Path, allowlist: &[PathBuf]) -> Result<()> {
             return Ok(());
         }
     }
-    bail!("path {} is not under any configured allowlist", path.display());
+    bail!(
+        "path {} is not under any configured allowlist",
+        path.display()
+    );
 }
