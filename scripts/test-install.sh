@@ -97,6 +97,24 @@ if inst --version 7.7.7 --prefix "$ROOT/prefix4" >/dev/null 2>&1; then fail "a b
 if err="$(inst --version 1.2.3 --prefix "$ROOT/prefix5" 2>&1)"; then fail "a missing release must fail"; else ok "a missing release fails"; fi
 check "the error names the asset URL" grep -q "fluxvm-1.2.3-$PLAT.tar.gz" <<<"$err"
 
+# --- 'latest' is another product's release (mac-v*): fall back to the newest vX.Y.Z in the release list
+CURLSHIM="$ROOT/curlshim"; mkdir -p "$CURLSHIM"
+cat > "$CURLSHIM/curl" <<'SHIM'
+#!/bin/sh
+for a in "$@"; do url="$a"; done
+case "$url" in
+  */releases/latest) printf '%s' "https://github.com/o/r/releases/tag/$FAKE_LATEST" ;;
+  https://api.github.com/repos/o/r/releases\?per_page=100) printf '%s\n' "$FAKE_LIST" ;;
+  *) exit 22 ;;
+esac
+SHIM
+chmod +x "$CURLSHIM/curl"
+latest_dry() { PATH="$CURLSHIM:$PATH" FLUXVM_RELEASE_BASE=https://github.com/o/r/releases FAKE_LATEST="$1" FAKE_LIST="$2" HOME="$ROOT/home" bash "$INSTALL" --prefix "$ROOT/latest" --dry-run 2>&1 || true; }
+LIST='[{"tag_name": "mac-v0.2.0"},{"tag_name": "v1.10.0-rc.1"},{"tag_name": "v1.9.0"},{"tag_name": "v1.10.0"},{"tag_name":"v1.2.30"}]'
+check "latest: a vX.Y.Z tag is used as is" grep -q "download/v2.0.0/fluxvm-2.0.0-$PLAT.tar.gz" <<<"$(latest_dry v2.0.0 '[]')"
+check "latest: a mac-v* latest falls back to the newest engine release" grep -q "download/v1.10.0/fluxvm-1.10.0-$PLAT.tar.gz" <<<"$(latest_dry mac-v0.2.0 "$LIST")"
+check "latest: no engine release is reported plainly" grep -q "No published FluxVM engine release" <<<"$(latest_dry mac-v0.2.0 '[{"tag_name": "mac-v0.2.0"}]')"
+
 # --- 'latest' cannot be resolved from a file:// base
 if err="$(inst --prefix "$ROOT/prefix6" 2>&1)"; then fail "latest from file:// must fail"; else ok "latest from file:// fails"; fi
 check "the error says to pass --version" grep -q -- "--version" <<<"$err"

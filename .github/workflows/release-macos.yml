@@ -1,11 +1,9 @@
 name: Release (macOS package)
 
-# Builds the Apple-silicon package (fluxctl + the signed Virtualization.framework runner) for a version tag and attaches it,
-# with its checksum, to that tag's GitHub release (created as a DRAFT if it does not exist yet, so nothing is published
-# until someone publishes it). The Homebrew formula in packaging/homebrew is then updated with scripts/update-homebrew-formula.sh.
+# Builds the Apple-silicon package (fluxctl + the signed Virtualization.framework runner). Manual runs only: prebuilt
+# macOS tarballs and the Homebrew formula were withdrawn after 0.4.21 (README), so a version tag does not build or attach
+# one. A manual run with a tag input attaches the package to that tag's release (a DRAFT if new).
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -120,5 +118,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "$TAG" --notes "macOS (Apple silicon) package. Install with Homebrew once the formula is updated for $TAG."
+          extra=()
+          case "$TAG" in *-*) extra=(--prerelease) ;; esac
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft ${extra[@]+"${extra[@]}"} --title "$TAG" --notes "macOS (Apple silicon) package. Install with Homebrew once the formula is updated for $TAG."
           gh release upload "$TAG" target/package/*.tar.gz target/package/*.sha256 --clobber

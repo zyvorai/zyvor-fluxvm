@@ -5,7 +5,8 @@
 # by digest; the `merge` job joins them into one manifest list, signs it keyless, attests it, and refuses to finish
 # unless the signature verifies. See docs/container-image.md.
 #
-# Runs on a version tag or by hand. On a tag it waits for the release-linux.yml assets of the same tag.
+# Runs when release-linux.yml calls it for a version tag (after the tests passed and the tarballs were verified and
+# attached), or by hand for a release that already holds the tarballs. It does not trigger on tags by itself.
 name: publish-image
 
 on:
@@ -14,9 +15,12 @@ on:
       version:
         description: "Version to publish, e.g. 0.4.8 or 0.5.0-rc.1 (its v<version> release must hold the Linux tarballs)"
         required: true
-  push:
-    tags:
-      - "v*"
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to publish, with or without a leading v"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -40,11 +44,7 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            VER="${INPUT_VERSION#v}"
-          else
-            VER="${GITHUB_REF_NAME#v}"
-          fi
+          VER="${INPUT_VERSION#v}"
           if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
             echo "not a version: '$VER' (a moving tag such as 'latest' is never published)" >&2
             exit 1
@@ -81,7 +81,7 @@ jobs:
     continue-on-error: ${{ matrix.experimental }}
     timeout-minutes: 90
     permissions:
-      contents: read
+      contents: write   # the release is still a draft here, and drafts need push access to read
       packages: write
       id-token: write
       attestations: write
@@ -96,7 +96,7 @@ jobs:
           set -euo pipefail
           name="fluxvm-${VER}-linux-${ARCH}"
           mkdir -p dl stage
-          # On a tag push release-linux.yml is running in parallel; wait for its upload (up to 60 minutes).
+          # The upload normally precedes this job; the retry covers the API lagging behind and a manual run started early.
           for i in $(seq 1 60); do
             if gh release download "v${VER}" -D dl -p "${name}.tar.gz" -p "${name}.tar.gz.sha256" --clobber 2>/dev/null \
                && [ -s "dl/${name}.tar.gz" ] && [ -s "dl/${name}.tar.gz.sha256" ]; then break; fi
@@ -242,6 +242,8 @@ jobs:
           set -euo pipefail
           scripts/render-k8s.sh --version "$VER" --digest "$DIGEST" --out "fluxvm-k8s-${VER}.yaml"
           sha256sum "fluxvm-k8s-${VER}.yaml" > "fluxvm-k8s-${VER}.yaml.sha256"
+          extra=()
+          case "$VER" in *-*) extra=(--prerelease) ;; esac
           gh release view "v${VER}" >/dev/null 2>&1 \
-            || gh release create "v${VER}" --draft --title "v${VER}" --notes "Container image ${IMAGE}:${VER}@${DIGEST}"
+            || gh release create "v${VER}" --draft "${extra[@]}" --title "v${VER}" --notes "Container image ${IMAGE}:${VER}@${DIGEST}"
           gh release upload "v${VER}" "fluxvm-k8s-${VER}.yaml" "fluxvm-k8s-${VER}.yaml.sha256" --clobber

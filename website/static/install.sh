@@ -835,6 +835,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------- version
+# The newest vX.Y.Z release in the GitHub API list (drafts are not listed there without credentials; tags with a suffix,
+# such as -rc.1, are skipped). Used when "latest" is another product's release (FluxVM for Mac tags its own mac-v*).
+newest_engine_tag() {
+  local api="${FLUXVM_RELEASE_API:-}" list
+  if [ -z "$api" ]; then
+    case "$BASE" in
+      https://github.com/*/releases) api="${BASE#https://github.com/}"; api="https://api.github.com/repos/$api?per_page=100" ;;
+      *) return 1 ;;
+    esac
+  fi
+  list="$(curl -fsSL "$api")" || return 1
+  printf '%s\n' "$list" | grep -oE '"tag_name": *"v[0-9]+\.[0-9]+\.[0-9]+"' | sed 's/.*"v\([^"]*\)"$/\1/' |
+    sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | grep .
+}
 if [ "$VERSION" = "latest" ] && [ "$SKIP_DOWNLOAD" = 0 ] && [ -z "$MIRROR" ]; then
   case "$BASE" in
     file://*) die "cannot resolve 'latest' from a file:// base; pass --version." 64 ;;
@@ -843,10 +857,12 @@ if [ "$VERSION" = "latest" ] && [ "$SKIP_DOWNLOAD" = 0 ] && [ -z "$MIRROR" ]; th
   final="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$BASE/latest")" \
     || die "Could not reach $BASE/latest (is there a published release?)."
   VERSION="${final##*/}"
-  VERSION="${VERSION#v}"
-  if [ -z "$VERSION" ] || [ "$VERSION" = "latest" ]; then
-    die "Could not work out the latest version from $final."
-  fi
+  case "$VERSION" in
+    v[0-9]*) VERSION="${VERSION#v}" ;;
+    ""|latest|releases) die "Could not work out the latest version from $final." ;;
+    [0-9]*) ;;
+    *) VERSION="$(newest_engine_tag)" || die "No published FluxVM engine release (vX.Y.Z) found; $BASE/latest points at $final. Pass --version, or build from source." ;;
+  esac
 fi
 case "$VERSION" in
   *[!0-9A-Za-z._-]*|"") die "not a version: $VERSION" 64 ;;

@@ -15,17 +15,20 @@ installed everywhere, by `scripts/install.sh` ([install.md](install.md)), by han
 | Asset | Built by |
 |---|---|
 | `fluxvm-<version>-linux-x86_64.tar.gz`, `fluxvm-<version>-linux-aarch64.tar.gz`, each with a `.sha256` | `release-linux.yml` (the aarch64 build is a cross build and marked experimental) |
-| `fluxvm-<version>-macos-arm64.tar.gz` and its `.sha256` | `release-macos.yml` |
 | `fluxvm-k8s-<version>.yaml` and its `.sha256`, the Kubernetes manifest with the image digest pinned | `publish-image.yml` ([container-image.md](container-image.md)) |
 
 0.4.19 was published without any Linux asset (see [Releasing](#releasing-the-guestkit-pin)); use 0.4.20 or later.
+
+No macOS asset: prebuilt macOS tarballs were withdrawn after 0.4.21 (`release-macos.yml` is a manual build only).
 
 ## How a release becomes a tarball
 
 ![From version bump to installable tarballs](assets/kube/release-pipeline.svg)
 
-A version-bump PR (every crate, `Cargo.lock`, the changelog) is merged, then the tag is pushed. The tag starts `release-macos.yml`
-(a tarball attached to a draft release) and `release-linux.yml`. The Linux workflow runs these jobs:
+A version-bump PR (every crate, `Cargo.lock`, the changelog) is merged, then the tag is pushed. The tag starts `release-linux.yml`, which
+runs these jobs. First, `test` (`cargo build`, `cargo test --workspace` and the MicroVM gates on the tagged tree; the tag
+must match the `fluxctl` crate version, apart from a pre-release suffix) and `script-tests` (installer, package manifest,
+vendor lock and pull installer tests). Nothing is packaged if either fails. Then:
 
 1. **plan**: the architecture matrix. x86_64 is built natively; aarch64 is cross-built on x86_64 and marked experimental, so a failed
    aarch64 build does not stop the x86_64 tarball or the release, and a green run is not proof the aarch64 tarball exists.
@@ -40,7 +43,13 @@ A version-bump PR (every crate, `Cargo.lock`, the changelog) is merged, then the
    signs a release manifest and channel file for the pull installer (default channel `canary` at 100 %). With the `MIRROR_S3_URI`
    variable it syncs the mirror, channel files last.
 
-Publishing is followed by the Homebrew formula PR and the "current release" docs PR.
+5. **image** (tag pushes only): calls `publish-image.yml`, which builds and pushes the container image from the attached
+   tarballs and attaches the digest-pinned Kubernetes manifest ([container-image.md](container-image.md)).
+
+Then publish the draft release by hand. A tag with a hyphen (`v0.5.0-rc.1`) is created as a pre-release and `install.sh`
+does not pick it up as "latest". Leave "Set as the latest release" on for an engine release, and turn it off for any
+`mac-v*` release (`gh release create ... --latest=false`): `releases/latest` is what `install.sh` and `fluxctl upgrade`
+follow. A "current release" docs PR follows.
 
 If the Linux run cannot start, the same tarball can be built by hand from the tag in the same `ubuntu:22.04` container:
 `scripts/package-linux.sh`, then `scripts/check-glibc-floor.sh <dir> 2.35`, then attach `target/package/*.tar.gz` and `*.sha256` with
