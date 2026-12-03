@@ -18,7 +18,9 @@ pub fn cmd_domains(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("set") => {
-            let name = args.get(1).ok_or("usage: domains set NAME [--http N] [--https N]")?;
+            let name = args
+                .get(1)
+                .ok_or("usage: domains set NAME [--http N] [--https N]")?;
             set(name, None, None)
         }
         Some(other) => Err(format!("unknown domains subcommand: {other}")),

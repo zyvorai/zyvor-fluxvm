@@ -18,12 +18,17 @@ pub fn run(image: &str, advisories: Option<PathBuf>) -> Result<(), String> {
         return Ok(());
     }
     let data = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let advisories: Vec<serde_json::Value> = serde_json::from_str(&data).map_err(|e| e.to_string())?;
+    let advisories: Vec<serde_json::Value> =
+        serde_json::from_str(&data).map_err(|e| e.to_string())?;
     let mut hits = 0;
     for adv in &advisories {
         if let Some(pkg) = adv.get("package").and_then(|v| v.as_str()) {
             if image.contains(pkg) {
-                println!("HIT {} {}", adv.get("id").and_then(|v| v.as_str()).unwrap_or("?"), pkg);
+                println!(
+                    "HIT {} {}",
+                    adv.get("id").and_then(|v| v.as_str()).unwrap_or("?"),
+                    pkg
+                );
                 hits += 1;
             }
         }
