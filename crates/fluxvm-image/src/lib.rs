@@ -256,29 +256,27 @@ mod windows_validate_tests {
     }
 
     #[test]
-    fn staged_dev_null_is_a_world_writable_file_not_a_device_node() {
-        assert!(!STAGE_DEV_NULL.contains("mknod"), "{STAGE_DEV_NULL}");
-        // Run the script against a scratch directory instead of the real /dev.
-        let dir = tempfile::tempdir().unwrap();
-        let script = STAGE_DEV_NULL.replace("/dev", dir.path().join("dev").to_str().unwrap());
-        let run = || {
-            let out = std::process::Command::new("sh")
-                .args(["-c", &script])
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{out:?}");
-            String::from_utf8(out.stdout).unwrap()
-        };
-        let null = dir.path().join("dev/null");
-        assert_eq!(run().trim(), "created");
-        use std::os::unix::fs::PermissionsExt;
-        let mode = || fs::metadata(&null).unwrap().permissions().mode() & 0o777;
-        assert!(null.is_file());
-        assert_eq!(mode(), 0o666);
-        // An existing file is opened up but not reported as ours, so it is not removed.
-        fs::set_permissions(&null, fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(run().trim(), "");
-        assert_eq!(mode(), 0o666);
+    fn the_private_dev_goes_over_a_real_directory_and_creates_a_missing_one() {
+        let root = tempfile::tempdir().unwrap();
+        let dev = root.path().join("dev");
+        assert_eq!(guest_dev_dir(root.path()).unwrap(), (dev.clone(), true));
+        assert!(dev.is_dir());
+        // The image's own /dev, and what is in it, is left alone and not reported as ours to remove.
+        fs::write(dev.join("null"), b"shipped").unwrap();
+        assert_eq!(guest_dev_dir(root.path()).unwrap(), (dev.clone(), false));
+        assert_eq!(fs::read(dev.join("null")).unwrap(), b"shipped");
+    }
+
+    #[test]
+    fn the_private_dev_is_refused_over_a_symlink_or_a_file() {
+        // A symlink in an untrusted image would send the mount somewhere on the host.
+        let outside = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("dev")).unwrap();
+        assert!(guest_dev_dir(root.path()).is_err());
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("dev"), b"").unwrap();
+        assert!(guest_dev_dir(root.path()).is_err());
     }
 
     #[test]
@@ -297,8 +295,8 @@ mod windows_validate_tests {
 ///
 /// **Known limitation**: `guestkit::Guestfs::command` chroots without
 /// bind-mounting `/proc`, `/sys`, or `/dev` from the host first (unlike a
-/// full booted guest); only a stand-in `/dev/null` is staged, see
-/// [`with_staged_dev_null`]. Simple packages install fine; a package whose
+/// full booted guest); only a private `/dev` with the basic devices is
+/// mounted, see [`ChrootDev`]. Simple packages install fine; a package whose
 /// postinst script depends on `/proc` (common for kernel/systemd-adjacent
 /// packages) can fail here. No workaround today beyond passing an equivalent
 /// `commands` entry that bind-mounts what a specific package needs before
@@ -359,22 +357,22 @@ fn customize_image_blocking(image: &Path, req: &BuildImageRequest) -> Result<()>
             .context("writing /etc/hostname")?;
     }
 
-    if !req.packages.is_empty() || !req.commands.is_empty() {
-        with_staged_dev_null(&mut g, |g| {
-            if !req.packages.is_empty() {
-                install_packages_with_dns(g, &req.packages)?;
-            }
-            for cmd in &req.commands {
-                g.sh_raw(cmd)
-                    .with_context(|| format!("running command: {cmd}"))?;
-            }
-            Ok(())
-        })?;
-    }
+    if !req.packages.is_empty() || !req.commands.is_empty() || !req.enable_services.is_empty() {
+        // Everything here runs the guest's own programs (`systemctl enable` can run shell scripts too). Dropped, and so
+        // unmounted, before the guest filesystems are.
+        let _dev = ChrootDev::mount(&guest_root(&g)?)?;
 
-    for service in &req.enable_services {
-        g.command(&["systemctl", "enable", service])
-            .with_context(|| format!("enabling {service}"))?;
+        if !req.packages.is_empty() {
+            install_packages_with_dns(&mut g, &req.packages)?;
+        }
+        for cmd in &req.commands {
+            g.sh_raw(cmd)
+                .with_context(|| format!("running command: {cmd}"))?;
+        }
+        for service in &req.enable_services {
+            g.command(&["systemctl", "enable", service])
+                .with_context(|| format!("enabling {service}"))?;
+        }
     }
 
     if let Some(key) = &req.ssh_key {
@@ -386,30 +384,128 @@ fn customize_image_blocking(image: &Path, req: &BuildImageRequest) -> Result<()>
     Ok(())
 }
 
-/// Makes `/dev/null` a plain file every user can write, and prints `created` if there was none. A device node cannot be
-/// used here: guestkit mounts guest filesystems `nodev`, so opening one is "Permission denied".
-const STAGE_DEV_NULL: &str = "mkdir -p /dev || exit 1; \
-     if [ ! -e /dev/null ]; then : > /dev/null && chmod 666 /dev/null && echo created; \
-     elif [ -f /dev/null ]; then chmod 666 /dev/null; fi";
+/// Where the guest's root filesystem is mounted on the host: the shortest of guestkit's mountpoints.
+fn guest_root(g: &guestkit::Guestfs) -> Result<PathBuf> {
+    g.mountpoints()
+        .context("listing guest mountpoints")?
+        .values()
+        .min_by_key(|mountpoint| mountpoint.len())
+        .map(PathBuf::from)
+        .context("no guest filesystem is mounted")
+}
 
-/// Runs `f` with a stand-in `/dev/null` in the guest, and removes it afterwards if it was created here, so it does not
-/// end up in the output image. guestkit's chroot has no `/dev` from the host and a cloud image ships an empty one. The
-/// first redirect by root creates a root-only `/dev/null`, or `apt`'s unprivileged `_apt` user cannot create it at all,
-/// so `apt-get update` failed on Ubuntu with "cannot create /dev/null: Permission denied".
-fn with_staged_dev_null(
-    g: &mut guestkit::Guestfs,
-    f: impl FnOnce(&mut guestkit::Guestfs) -> Result<()>,
-) -> Result<()> {
-    let staged = g
-        .sh_raw(STAGE_DEV_NULL)
-        .context("creating /dev/null in the image")?;
-
-    let result = f(g);
-
-    if staged.trim() == "created" {
-        let _ = g.command(&["rm", "-f", "/dev/null"]);
+/// The guest's `/dev` as a host path, and whether it had to be created. Anything but a real directory is refused.
+fn guest_dev_dir(root: &Path) -> Result<(PathBuf, bool)> {
+    let dev = root.join("dev");
+    match fs::symlink_metadata(&dev) {
+        Ok(meta) if meta.is_dir() => Ok((dev, false)),
+        Ok(_) => bail!("/dev in the image is not a directory"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&dev).context("creating /dev in the image")?;
+            Ok((dev, true))
+        }
+        Err(e) => Err(e).context("reading /dev in the image"),
     }
-    result
+}
+
+/// Device nodes of the private `/dev`: name, major, minor.
+#[cfg(target_os = "linux")]
+const CHROOT_DEVICES: [(&str, u32, u32); 5] = [
+    ("null", 1, 3),
+    ("zero", 1, 5),
+    ("full", 1, 7),
+    ("random", 1, 8),
+    ("urandom", 1, 9),
+];
+
+/// A private `/dev` (a tmpfs with the basic device nodes) mounted over the guest's while its programs run, and unmounted
+/// on drop. A cloud image's own `/dev` cannot serve: guestkit mounts guest disks `nodev`, so a device node on them cannot
+/// be opened, and `apt`'s unprivileged `_apt` user failed with "cannot create /dev/null: Permission denied". Nothing
+/// written here reaches the output image.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct ChrootDev {
+    dir: PathBuf,
+    created: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl ChrootDev {
+    fn mount(root: &Path) -> Result<Self> {
+        use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+
+        let (dir, created) = guest_dev_dir(root)?;
+        let target = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
+        // SAFETY: every pointer is a NUL-terminated string that outlives the call.
+        let rc = unsafe {
+            libc::mount(
+                c"tmpfs".as_ptr(),
+                target.as_ptr(),
+                c"tmpfs".as_ptr(),
+                libc::MS_NOSUID | libc::MS_NOEXEC,
+                c"mode=0755,size=16m".as_ptr().cast(),
+            )
+        };
+        if rc != 0 {
+            let error = std::io::Error::last_os_error();
+            if created {
+                let _ = fs::remove_dir(&dir);
+            }
+            return Err(error).context("mounting a private /dev in the image");
+        }
+        let this = Self { dir, created };
+        for (name, major, minor) in CHROOT_DEVICES {
+            let node = this.dir.join(name);
+            let path = std::ffi::CString::new(node.as_os_str().as_bytes())?;
+            // SAFETY: `path` is a NUL-terminated string that outlives the call.
+            let rc = unsafe {
+                libc::mknod(
+                    path.as_ptr(),
+                    libc::S_IFCHR | 0o666,
+                    libc::makedev(major, minor),
+                )
+            };
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error())
+                    .with_context(|| format!("creating /dev/{name} in the image"));
+            }
+            // The umask applies to mknod.
+            fs::set_permissions(&node, fs::Permissions::from_mode(0o666))
+                .with_context(|| format!("opening up /dev/{name} in the image"))?;
+        }
+        Ok(this)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for ChrootDev {
+    fn drop(&mut self) {
+        use std::os::unix::ffi::OsStrExt;
+        if let Ok(target) = std::ffi::CString::new(self.dir.as_os_str().as_bytes()) {
+            // Detached at once even if a process the guest left behind still holds a file in it.
+            // SAFETY: `target` is a NUL-terminated string that outlives the call.
+            if unsafe { libc::umount2(target.as_ptr(), libc::MNT_DETACH) } != 0 {
+                tracing::warn!(
+                    "unmounting {}: {}",
+                    self.dir.display(),
+                    std::io::Error::last_os_error()
+                );
+                return;
+            }
+        }
+        if self.created {
+            let _ = fs::remove_dir(&self.dir);
+        }
+    }
+}
+
+/// guestkit's chroot customization is Linux-only.
+#[cfg(not(target_os = "linux"))]
+impl ChrootDev {
+    fn mount(root: &Path) -> Result<Self> {
+        let (dir, created) = guest_dev_dir(root)?;
+        let _ = Self { dir, created };
+        bail!("running programs inside an image needs Linux")
+    }
 }
 
 /// Installs `packages`, temporarily staging the host's `/etc/resolv.conf`
