@@ -34,6 +34,47 @@ pub fn vm(id: u128, name: &str, status: &str, age_days: i64, labels: &[(&str, &s
     })
 }
 
+/// For a test that closes a port and expects it to be free at once. That cannot be relied on in the shared test process:
+/// a child that another test is forking holds a copy of the listener until its `exec`, and so keeps the port busy.
+///
+/// Returns true in the caller's process, after running the named test again in a process of its own and checking that it
+/// passed there; the caller then returns. Returns false in that child, which runs the body.
+pub fn ran_alone(module: &str, test: &str) -> bool {
+    const ENV: &str = "FLUXVM_TEST_ALONE";
+    let module = module.split_once("::").map_or(module, |(_, rest)| rest);
+    let name = format!("{module}::{test}");
+    if std::env::var(ENV).is_ok_and(|v| v == name) {
+        return false;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name.as_str(), "--exact", "--test-threads=1"])
+        .env(ENV, &name)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "{name} on its own: {}\n{stdout}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    true
+}
+
+/// A loopback listener below every ephemeral range (Linux starts at 32768, macOS at 49152), so that once it is closed no
+/// `bind(0)` or outgoing connection of another process is handed the same port.
+pub fn listen_below_ephemeral() -> std::net::TcpListener {
+    const LOW: u32 = 12000;
+    const SPAN: u32 = 7000;
+    let start = std::process::id().wrapping_mul(13) % SPAN;
+    (0..SPAN)
+        .find_map(|i| {
+            let port = (LOW + (start + i) % SPAN) as u16;
+            std::net::TcpListener::bind(("127.0.0.1", port)).ok()
+        })
+        .expect("a free loopback port between 12000 and 19000")
+}
+
 type S = State<Arc<Fake>>;
 
 fn labels_of(v: &Value) -> BTreeMap<String, String> {

@@ -190,7 +190,10 @@ mod tests {
 
     #[test]
     fn a_listening_port_is_not_free() {
-        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        if crate::testkit::ran_alone(module_path!(), "a_listening_port_is_not_free") {
+            return;
+        }
+        let l = crate::testkit::listen_below_ephemeral();
         let p = l.local_addr().unwrap().port();
         assert!(!loopback_port_free(p));
         drop(l);

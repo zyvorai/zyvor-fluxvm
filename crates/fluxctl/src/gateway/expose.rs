@@ -991,7 +991,13 @@ mod tests {
 
     #[test]
     fn free_port_skips_a_port_that_is_really_taken() {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        if crate::testkit::ran_alone(
+            module_path!(),
+            "free_port_skips_a_port_that_is_really_taken",
+        ) {
+            return;
+        }
+        let l = crate::testkit::listen_below_ephemeral();
         let taken = l.local_addr().unwrap().port();
         assert!(!port_is_free(taken));
         let got = free_port(taken).expect("a free port above");
