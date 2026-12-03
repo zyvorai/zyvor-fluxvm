@@ -1338,13 +1338,16 @@ pub async fn up<A: VmApi>(api: &A, o: &KubeOptions) -> Result<PathBuf> {
         // The daemon API does not hand back the stored spec, so ask the guest whether it was built with Rosetta.
         // Exit 0: the unit exists. Exit 1: it does not. Anything else (ssh failed, VM still booting) proves nothing, and the
         // advice below deletes the cluster's state, so it is never given on a guess.
-        let code = ssh(&cluster, "test -e /etc/systemd/system/fluxvm-rosetta.service")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .ok()
-            .and_then(|s| s.code());
+        let code = ssh(
+            &cluster,
+            "test -e /etc/systemd/system/fluxvm-rosetta.service",
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()
+        .and_then(|s| s.code());
         match code {
             Some(0) | Some(1) => {
                 let has = code == Some(0);
@@ -3684,8 +3687,14 @@ mod tests {
         let msg = rosetta_mismatch(&o, &json!({"apple": {"cpus": 2}})).unwrap();
         assert!(msg.contains("\"dev\""), "{msg}");
         assert!(msg.contains("without Rosetta"), "{msg}");
-        assert!(msg.contains("fluxctl kube down --name dev --purge"), "{msg}");
-        assert!(msg.contains("fluxctl kube up --name dev --rosetta"), "{msg}");
+        assert!(
+            msg.contains("fluxctl kube down --name dev --purge"),
+            "{msg}"
+        );
+        assert!(
+            msg.contains("fluxctl kube up --name dev --rosetta"),
+            "{msg}"
+        );
         assert!(msg.contains("checkpoint"), "{msg}");
         assert!(rosetta_mismatch(&o, &json!({})).is_some());
         assert!(rosetta_mismatch(&o, &json!({"apple": {"rosetta": false}})).is_some());
@@ -3705,9 +3714,17 @@ mod tests {
 
     #[test]
     fn step_lines_and_what_next_read_well() {
-        assert_eq!(step_line(2, 6, 41, "installing k3s"), "[2/6 +41s] installing k3s");
+        assert_eq!(
+            step_line(2, 6, 41, "installing k3s"),
+            "[2/6 +41s] installing k3s"
+        );
         let w = what_next("dev");
-        for c in ["kube run IMAGE", "kube open dev", "kube explain", "kube doctor"] {
+        for c in [
+            "kube run IMAGE",
+            "kube open dev",
+            "kube explain",
+            "kube doctor",
+        ] {
             assert!(w.contains(c), "{w}");
         }
     }

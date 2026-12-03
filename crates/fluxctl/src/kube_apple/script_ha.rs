@@ -410,7 +410,9 @@ mod tests {
     fn rotation_scripts_carry_no_token_and_use_stdin_and_environment() {
         let r = rotate_server_secret_script();
         assert!(r.contains("read -r OLD") && r.contains("export K3S_TOKEN"));
-        assert!(!r.contains("K3S_NEW_TOKEN") && !r.contains("--new-token") && !r.contains("--token "));
+        assert!(
+            !r.contains("K3S_NEW_TOKEN") && !r.contains("--new-token") && !r.contains("--token ")
+        );
         assert!(!r.contains("read -r NEW"));
         let w = write_server_secret_script();
         assert!(w.contains("umask 077") && w.contains("cat > /etc/rancher/k3s/token"));

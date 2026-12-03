@@ -85,8 +85,7 @@ fn op(name: &str, body: &str) -> String {
 }
 
 /// Shell prologue: token from stdin into a 0600 temp file `$t`, removed on exit.
-const TOKEN_STAGE: &str =
-    "t=$(mktemp); trap 'rm -f \"$t\"' EXIT; chmod 600 \"$t\"; cat > \"$t\"; test -s \"$t\" || { echo 'empty token on stdin' >&2; exit 26; }; ";
+const TOKEN_STAGE: &str = "t=$(mktemp); trap 'rm -f \"$t\"' EXIT; chmod 600 \"$t\"; cat > \"$t\"; test -s \"$t\" || { echo 'empty token on stdin' >&2; exit 26; }; ";
 const ZKUBE: &str = "sudo -n \"$(command -v zkube)\"";
 
 impl Distro {
@@ -157,7 +156,10 @@ impl Distro {
         body.push_str(&format!("{ZKUBE} {a}"));
         if o.for_join {
             let url = o.join_url.as_deref().expect("for_join needs join_url");
-            let kc = o.admin_kubeconfig.as_deref().expect("for_join needs admin_kubeconfig");
+            let kc = o
+                .admin_kubeconfig
+                .as_deref()
+                .expect("for_join needs admin_kubeconfig");
             body.push_str(&format!(
                 "; {ZKUBE} node join --role server --server {url} --token-file \"$t\" --kubeconfig {kc} --json"
             ));
@@ -188,11 +190,21 @@ pub fn parse_install_json(out: &str) -> Result<()> {
         .chain(out.lines().rev().map(str::trim))
         .filter(|l| l.starts_with('{'))
         .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
-    match parsed.as_ref().and_then(|v| v.get("ok")).and_then(|v| v.as_bool()) {
+    match parsed
+        .as_ref()
+        .and_then(|v| v.get("ok"))
+        .and_then(|v| v.as_bool())
+    {
         Some(true) => Ok(()),
         Some(false) => {
-            let e = parsed.as_ref().and_then(|v| v.get("error")).and_then(|v| v.as_str());
-            bail!("zkube install failed: {}", scrub(e.unwrap_or("no error given")))
+            let e = parsed
+                .as_ref()
+                .and_then(|v| v.get("error"))
+                .and_then(|v| v.as_str());
+            bail!(
+                "zkube install failed: {}",
+                scrub(e.unwrap_or("no error given"))
+            )
         }
         None => bail!("zkube install gave no usable JSON: {}", scrub(out)),
     }
@@ -246,7 +258,10 @@ mod tests {
         assert_eq!(Distro::K3s.unit(Role::Server), "k3s");
         assert_eq!(Distro::K3s.unit(Role::Agent), "k3s-agent");
         assert_eq!(Distro::Kubeza.unit(Role::Server), "zkube-server");
-        assert_eq!(Distro::Kubeza.unit_service(Role::Agent), "zkube-agent.service");
+        assert_eq!(
+            Distro::Kubeza.unit_service(Role::Agent),
+            "zkube-agent.service"
+        );
         assert_eq!(Distro::all_units().len(), 4);
         assert_eq!(Distro::Kubeza.bin_path(), "/usr/local/bin/k3s");
         assert!(Distro::Kubeza.uses_own_unit_install() && !Distro::K3s.uses_own_unit_install());
@@ -258,7 +273,11 @@ mod tests {
         assert!(s.starts_with(": fluxvm-op kubeza-install-server;"));
         assert!(s.contains("--yes") && s.contains("--json"));
         assert!(s.contains("sudo -n"));
-        assert!(s.contains("--token-file \"$t\"") && s.contains("cat > \"$t\"") && s.contains("chmod 600"));
+        assert!(
+            s.contains("--token-file \"$t\"")
+                && s.contains("cat > \"$t\"")
+                && s.contains("chmod 600")
+        );
         assert!(s.contains("--node-name cp1") && s.contains("--tls-san 10.0.0.5"));
         assert!(!s.contains("/etc/rancher/k3s/token"));
         assert!(!s.contains("config.yaml "));
@@ -272,7 +291,9 @@ mod tests {
         x.airgap_dir = Some("/var/lib/airgap".into());
         let s = Distro::Kubeza.install_server_script(&x);
         assert!(!s.contains("--token-file") && !s.contains("cat >"));
-        assert!(s.contains("--cni flannel") && s.contains("--airgap-dir /var/lib/airgap --offline"));
+        assert!(
+            s.contains("--cni flannel") && s.contains("--airgap-dir /var/lib/airgap --offline")
+        );
     }
 
     #[test]
@@ -288,7 +309,9 @@ mod tests {
     #[test]
     fn agent_script() {
         let s = Distro::Kubeza.install_agent_script(&o());
-        assert!(s.contains("install agent --server https://10.0.0.5:6443 --token-file \"$t\" --yes"));
+        assert!(
+            s.contains("install agent --server https://10.0.0.5:6443 --token-file \"$t\" --yes")
+        );
         assert!(s.contains("sudo -n") && !s.contains("/etc/rancher/k3s/token"));
         assert!(!s.contains("agent-token"));
     }
@@ -313,7 +336,9 @@ mod tests {
         for bad in ["K10abc", "deadbeef", "hunter2", "AbCdEfGhIjKl"] {
             assert!(!e.contains(bad), "{e}");
         }
-        let g = parse_install_json("not json K10abcdefabcdefabcdefabcdef").unwrap_err().to_string();
+        let g = parse_install_json("not json K10abcdefabcdefabcdefabcdef")
+            .unwrap_err()
+            .to_string();
         assert!(g.contains("no usable JSON") && !g.contains("K10abc"));
         assert!(parse_install_json("{\"x\":1}").is_err());
     }

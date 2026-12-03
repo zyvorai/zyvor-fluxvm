@@ -1892,10 +1892,17 @@ async fn a_plain_snapshot_restore_on_several_servers_is_refused_before_anything_
     r.datastore = Datastore::Etcd;
     create(&f, &s, &r).await.unwrap();
     f.clear();
-    let e = snapshot_restore(&f, &s, "ha", "x1", true).await.unwrap_err().to_string();
+    let e = snapshot_restore(&f, &s, "ha", "x1", true)
+        .await
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("--rejoin-servers"), "{e}");
     assert!(e.contains("3 servers"), "{e}");
-    assert!(f.lines().is_empty(), "nothing may run on any server: {:?}", f.lines());
+    assert!(
+        f.lines().is_empty(),
+        "nothing may run on any server: {:?}",
+        f.lines()
+    );
 }
 
 #[tokio::test]

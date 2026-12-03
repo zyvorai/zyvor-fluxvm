@@ -272,7 +272,9 @@ pub fn read_token_script(role: Role) -> String {
 /// must never log it.
 pub fn read_registries_script() -> String {
     let p = crate::kube_registry::REGISTRIES_PATH;
-    format!(": fluxvm-op read-registries; set -eu; if sudo -n test -f {p}; then sudo -n cat {p}; fi")
+    format!(
+        ": fluxvm-op read-registries; set -eu; if sudo -n test -f {p}; then sudo -n cat {p}; fi"
+    )
 }
 
 // ---- etcd snapshots ---------------------------------------------------------------------------------------------

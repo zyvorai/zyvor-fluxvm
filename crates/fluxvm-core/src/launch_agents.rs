@@ -458,7 +458,9 @@ pub fn show(home: &Path, lc: &dyn Launchctl, query: &str) -> Result<AgentInfo, S
 pub fn stop(home: &Path, lc: &dyn Launchctl, query: &str) -> Result<String, String> {
     let (label, a) = find_installed(home, lc, query)?;
     if !a.loaded {
-        return Err(format!("{label} is not loaded, so there is nothing to stop"));
+        return Err(format!(
+            "{label} is not loaded, so there is nothing to stop"
+        ));
     }
     lc.bootout(&label)?;
     Ok(label)
@@ -915,7 +917,10 @@ mod tests {
 
     #[test]
     fn runs_are_read_from_launchctl_print() {
-        assert_eq!(parse_runs("x = {\n\tstate = waiting\n\truns = 41\n}"), Some(41));
+        assert_eq!(
+            parse_runs("x = {\n\tstate = waiting\n\truns = 41\n}"),
+            Some(41)
+        );
         assert_eq!(parse_runs("x = {\n\tstate = running\n}"), None);
         // `runs` must be the whole key: "run interval" and friends are not it.
         assert_eq!(parse_runs("\trun interval = 5 seconds\n"), None);
@@ -925,10 +930,18 @@ mod tests {
     fn stop_unloads_a_loaded_agent_and_leaves_its_plist() {
         let d = home_with(&[("dev.zyvor.fluxvm-node", "/bin/sh")]);
         let mut fake = Fake::default();
-        fake.printed.insert("dev.zyvor.fluxvm-node".into(), RUNNING.into());
-        assert_eq!(stop(d.path(), &fake, "node").unwrap(), "dev.zyvor.fluxvm-node");
+        fake.printed
+            .insert("dev.zyvor.fluxvm-node".into(), RUNNING.into());
+        assert_eq!(
+            stop(d.path(), &fake, "node").unwrap(),
+            "dev.zyvor.fluxvm-node"
+        );
         assert_eq!(*fake.calls.borrow(), vec!["bootout dev.zyvor.fluxvm-node"]);
-        assert!(d.path().join("Library/LaunchAgents/dev.zyvor.fluxvm-node.plist").is_file());
+        assert!(
+            d.path()
+                .join("Library/LaunchAgents/dev.zyvor.fluxvm-node.plist")
+                .is_file()
+        );
         // Not loaded: nothing to stop, and nothing was called.
         let fake = Fake::default();
         let e = stop(d.path(), &fake, "node").unwrap_err();
@@ -940,11 +953,17 @@ mod tests {
     fn replace_program_changes_only_the_first_program_string() {
         let t = "<key>Label</key><string>l</string><key>ProgramArguments</key>\n<array>\n<string>/old/fluxvm-agent</string>\n<string>node</string>\n<string>--name</string>\n</array>";
         let n = replace_program(t, "/new & better/fluxvm-agent").unwrap();
-        assert!(n.contains("<string>/new &amp; better/fluxvm-agent</string>"), "{n}");
+        assert!(
+            n.contains("<string>/new &amp; better/fluxvm-agent</string>"),
+            "{n}"
+        );
         assert!(n.contains("<string>node</string>") && n.contains("<string>--name</string>"));
         assert!(n.contains("<string>l</string>"), "the label is untouched");
         assert!(!n.contains("/old/"));
-        assert_eq!(parse_plist(&n).0.as_deref(), Some("/new & better/fluxvm-agent"));
+        assert_eq!(
+            parse_plist(&n).0.as_deref(),
+            Some("/new & better/fluxvm-agent")
+        );
         assert!(replace_program("<key>Label</key>", "/x").is_none());
     }
 
@@ -966,7 +985,9 @@ mod tests {
         let d = home_with(&[("dev.zyvor.fluxvm-node", "/gone/fluxvm-agent")]);
         let bin = tempfile::tempdir().unwrap();
         std::fs::write(bin.path().join("fluxvm-agent"), "x").unwrap();
-        let plist = d.path().join("Library/LaunchAgents/dev.zyvor.fluxvm-node.plist");
+        let plist = d
+            .path()
+            .join("Library/LaunchAgents/dev.zyvor.fluxvm-node.plist");
         let before = std::fs::read_to_string(&plist).unwrap();
         // A dry run says what it would do and writes nothing.
         let fake = Fake::default();
@@ -976,12 +997,16 @@ mod tests {
         assert!(fake.calls.borrow().is_empty());
         // For real, on a loaded agent: backup, new program, unload then load.
         let mut fake = Fake::default();
-        fake.printed.insert("dev.zyvor.fluxvm-node".into(), DEAD.into());
+        fake.printed
+            .insert("dev.zyvor.fluxvm-node".into(), DEAD.into());
         let r = repoint(d.path(), &fake, "node", None, bin.path(), false).unwrap();
         assert!(r.reloaded);
         assert_eq!(std::fs::read_to_string(&r.backup).unwrap(), before);
         let (prog, _) = parse_plist(&std::fs::read_to_string(&plist).unwrap());
-        assert_eq!(prog.unwrap(), bin.path().join("fluxvm-agent").display().to_string());
+        assert_eq!(
+            prog.unwrap(),
+            bin.path().join("fluxvm-agent").display().to_string()
+        );
         let calls = fake.calls.borrow().clone();
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0], "bootout dev.zyvor.fluxvm-node");
@@ -1001,8 +1026,15 @@ mod tests {
         let e = repoint(d.path(), &Fake::default(), "gha", None, bin.path(), false).unwrap_err();
         assert!(e.contains("--program"), "{e}");
         // An explicit program must exist.
-        let e = repoint(d.path(), &Fake::default(), "gha", Some(Path::new("/nope/x")), bin.path(), false)
-            .unwrap_err();
+        let e = repoint(
+            d.path(),
+            &Fake::default(),
+            "gha",
+            Some(Path::new("/nope/x")),
+            bin.path(),
+            false,
+        )
+        .unwrap_err();
         assert!(e.contains("not a file"), "{e}");
     }
 

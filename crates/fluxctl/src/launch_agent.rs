@@ -272,8 +272,7 @@ fn parse_status(text: &str, loaded: bool, plist: &Path, log: &Path) -> serde_jso
 mod tests {
     #[test]
     fn status_is_parsed_from_launchctl_print_for_any_label() {
-        let text =
-            "dev.zyvor.fluxvm.kube = {\n\tstate = running\n\truns = 3\n\tpid = 4242\n\tlast exit code = 0\n}\n";
+        let text = "dev.zyvor.fluxvm.kube = {\n\tstate = running\n\truns = 3\n\tpid = 4242\n\tlast exit code = 0\n}\n";
         let v = parse_status(text, true, Path::new("/p.plist"), Path::new("/l.log"));
         assert_eq!(v["running"], true);
         assert_eq!(v["runs"], 3);

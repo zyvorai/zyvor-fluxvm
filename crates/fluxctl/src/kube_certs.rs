@@ -90,7 +90,11 @@ pub fn check_from_certs(certs: &[(String, i64)], now: i64) -> Check {
         name: NAME,
         level,
         detail,
-        fix: if level == Level::Ok { String::new() } else { FIX.into() },
+        fix: if level == Level::Ok {
+            String::new()
+        } else {
+            FIX.into()
+        },
         remedy: None,
     }
 }
@@ -126,20 +130,37 @@ mod tests {
 
     #[test]
     fn parses_double_space_single_digit_day() {
-        assert_eq!(parse_enddate("notAfter=Dec  2 13:00:00 2027 GMT"), Some(DEC2_2027));
+        assert_eq!(
+            parse_enddate("notAfter=Dec  2 13:00:00 2027 GMT"),
+            Some(DEC2_2027)
+        );
     }
 
     #[test]
     fn parses_two_digit_day_and_epoch() {
-        assert_eq!(parse_enddate("notAfter=Dec 12 13:00:00 2027 GMT"), Some(DEC2_2027 + 10 * 86_400));
+        assert_eq!(
+            parse_enddate("notAfter=Dec 12 13:00:00 2027 GMT"),
+            Some(DEC2_2027 + 10 * 86_400)
+        );
         assert_eq!(parse_enddate("notAfter=Jan  1 00:00:00 1970 GMT"), Some(0));
-        assert_eq!(parse_enddate("notAfter=Mar  1 00:00:00 2024 GMT"), Some(1_709_251_200));
+        assert_eq!(
+            parse_enddate("notAfter=Mar  1 00:00:00 2024 GMT"),
+            Some(1_709_251_200)
+        );
     }
 
     #[test]
     fn malformed_is_none() {
-        for s in ["", "garbage", "notAfter=", "notAfter=Foo  2 13:00:00 2027 GMT", "notAfter=Dec 32 13:00:00 2027 GMT",
-            "notAfter=Dec  2 25:00:00 2027 GMT", "notAfter=Dec  2 13:00:00 2027", "Dec  2 13:00:00 2027 GMT"] {
+        for s in [
+            "",
+            "garbage",
+            "notAfter=",
+            "notAfter=Foo  2 13:00:00 2027 GMT",
+            "notAfter=Dec 32 13:00:00 2027 GMT",
+            "notAfter=Dec  2 25:00:00 2027 GMT",
+            "notAfter=Dec  2 13:00:00 2027",
+            "Dec  2 13:00:00 2027 GMT",
+        ] {
             assert_eq!(parse_enddate(s), None, "{s}");
         }
     }
@@ -188,7 +209,10 @@ mod tests {
     #[test]
     fn script_output_ignores_malformed_lines() {
         let out = "/a.crt\tnotAfter=Dec  2 13:00:00 2027 GMT\nnoise\n/b.crt\tnotAfter=bogus\n\n";
-        assert_eq!(parse_script_output(out), vec![("/a.crt".to_string(), DEC2_2027)]);
+        assert_eq!(
+            parse_script_output(out),
+            vec![("/a.crt".to_string(), DEC2_2027)]
+        );
     }
 
     #[test]

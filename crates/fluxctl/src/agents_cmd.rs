@@ -215,7 +215,9 @@ pub fn run(cmd: Option<AgentsCommand>) -> Result<i32> {
         },
         AgentsCommand::Stop { name } => match la::stop(&home, &la::System, &name) {
             Ok(label) => {
-                println!("stopped {label} (its plist is still there: `fluxctl agents restart {name}` loads it again)");
+                println!(
+                    "stopped {label} (its plist is still there: `fluxctl agents restart {name}` loads it again)"
+                );
                 Ok(0)
             }
             Err(e) => {
