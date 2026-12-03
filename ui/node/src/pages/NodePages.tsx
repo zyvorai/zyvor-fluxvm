@@ -20,6 +20,12 @@ const NET_TABS: { value: NetTab; label: string }[] = [
   { value: 'inspect', label: 'Inspect' },
 ];
 
+const fmtBytes = (n: number): string => {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const i = Math.min(units.length - 1, n > 0 ? Math.floor(Math.log2(n) / 10) : 0);
+  return `${+(n / 1024 ** i).toFixed(1)} ${units[i]}`;
+};
+
 export function NetworkPage({ notify }: { notify: Notify }) {
   const route = useRoute();
   const asked = route.query.get('tab');
@@ -33,7 +39,7 @@ export function NetworkPage({ notify }: { notify: Notify }) {
     <>
       <Hero eyebrow="Network" title="Decide what" accent="can reach out." lede="Outbound policy, virtual networks, security groups and load-balanced services, with a live view of what the datapath sees." />
       <div className="fx-grid cols-4">
-        {summary.loading && !s ? [0, 1, 2, 3].map((i) => <Skeleton key={i} h={104} />) : stats.map(([k, v]) => <Stat key={k} label={k.replace(/_/g, ' ')} value={v as number} tone="info" />)}
+        {summary.loading && !s ? [0, 1, 2, 3].map((i) => <Skeleton key={i} h={104} />) : stats.map(([k, v]) => <Stat key={k} label={k.replace(/_/g, ' ')} value={k === 'bytes' ? fmtBytes(v as number) : (v as number)} tone="info" />)}
       </div>
       <Tabs value={tab} tabs={NET_TABS} onChange={setTab} />
       <div className="fx-section">
