@@ -67,13 +67,16 @@ the Secret so `status` fails once it has expired and names the fix. The per-node
 `migration.adapterHostPath`, which this command does not set. These CAs are self-signed and for evaluation; use cert-manager or
 your own CA for a real deployment (Kairon says the same). Existing Secrets are reused on `upgrade`; `--rotate-certs` replaces them.
 
-## Planned: install by default
+## `kube kairon auto`: install when it makes sense
 
-Not implemented. The idea: `fluxctl kube up` and `fluxctl kube cluster create` would run the Kairon install after the cluster is
-ready, so a new cluster has the control plane without a second command. It would be opt-out with `--no-kairon`, a failure would
-never fail the cluster create (it would print the retry command), and it would be skipped offline. Today you run
-`fluxctl kube kairon install` yourself. A pure decision function and a non-fatal wrapper for this exist in
-`crates/fluxctl/src/kube_kairon/auto.rs`, but the module is not declared in `kube_kairon/mod.rs`, so it is not even compiled, and no `--no-kairon` flag exists.
+```sh
+fluxctl kube kairon auto                # looks, prints the decision and the install plan, changes nothing
+fluxctl kube kairon auto --yes          # the same pinned install as `kube kairon install`
+```
+
+`auto` reads first: `helm` and `kubectl` on PATH, the cluster answers, whether the `kairon` Helm release is already there, the nodes' allocatable memory (at least 3072 MiB in total) and whether `ghcr.io` answers. If Kairon is installed and healthy it does nothing (exit 0). If a check fails, or the release is there but unhealthy, it says why and changes nothing (exit 1). Otherwise it prints the install plan, and only `--yes` runs it. It takes the flags of `install` (`--production`, `--node`, `--ui`, ...). Undo with `fluxctl kube kairon uninstall`.
+
+Nothing installs Kairon on its own: `kube up` and `kube cluster create` are unchanged, and there is no default-on mode. Unit-tested against a fake runner; **not run on a live cluster.**
 
 ## Status
 

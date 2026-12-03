@@ -96,7 +96,7 @@ Eleven use cases map onto what is implemented today — nothing below is aspirat
 | Host Metal/MLX inference for offline VZ sandboxes (`host_gpu`, `fluxctl infer`) | [docs/host-inference.md](host-inference.md) |
 | Background services on a Mac (`fluxctl agents`: every FluxVM LaunchAgent in one list, logs, restart, repoint; live-tested on one Mac) | [docs/agents.md](agents.md) |
 | Why is my `kube up` cluster unhealthy (`fluxctl kube explain`; unit-tested only, not yet run on a real cluster) | [docs/kube-explain.md](kube-explain.md) |
-| Connecting to a cluster from a Mac or another machine: what is reachable today (design note, proposal only, nothing in its proposed section is implemented) | [docs/kube-connect.md](kube-connect.md) |
+| Connecting to a cluster from a Mac or another machine: what is reachable today (design note; `kube reach`, `kube resolver` and `kube lan forward` exist, unit-tested only, the rest is not available) | [docs/kube-connect.md](kube-connect.md) |
 | AI agents over MCP (`fluxctl mcp serve`: Hermes Agent, Claude Code, Cursor; tools, setup, workflows) | [docs/mcp.md](mcp.md) |
 | REST API reference, auth/RBAC, VM JSON contract | [docs/api.md](api.md) |
 | Day-2 operations (jailer, cgroups, pools, catalog, storage, fleet, state layout) | [docs/operations.md](operations.md) |

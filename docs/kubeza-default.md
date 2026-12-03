@@ -7,13 +7,11 @@ Provenance: the zkube install facts below (units `zkube-server` and `zkube-agent
 `config.yaml`, `--token-file`) were read from the Kubeza source and install docs. Nothing has run in a FluxVM VM. A Kubeza
 v1.0.0 release is being cut; it is not yet published, so there is still nothing to pin.
 
-What exists in code today: nothing. A search of `crates/fluxctl/src/` (`main.rs`, `kube_host.rs`, `kube_apple/`) finds no
-mention of Kubeza or `zkube`, no `--distro` flag on `kube up` or `kube cluster create` (the only `distro` option in
-`main.rs` belongs to `catalog sign`, which labels a guest image), and no `--zkube-binary` flag. Everything below that
-names `--distro`, `--zkube-binary`, `zkube` steps or unit names is proposed, not implemented. Today `kube up` and `kube cluster`
-install plain k3s only.
-An untracked draft, `crates/fluxctl/src/kube_apple/distro.rs` (pure functions for the two distros), exists in the working tree but is not declared
-as a module, so it is not compiled or reachable.
+What a user can do today: nothing. There is no `--distro` flag on `kube up` or `kube cluster create` (the only `distro` option in
+`main.rs` belongs to `catalog sign`, which labels a guest image) and no `--zkube-binary` flag. `kube up` and `kube cluster`
+install plain k3s only. `crates/fluxctl/src/kube_apple/distro.rs` holds pure functions for the two distros; it is compiled and
+unit-tested but no command calls it. Everything below that names `--distro`, `--zkube-binary`, `zkube` steps or unit names is
+proposed, not implemented.
 
 ## Decision and why
 
