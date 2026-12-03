@@ -14,7 +14,8 @@ ROOT="$(mktemp -d "${TMPDIR:-/tmp}/fluxvm-install-test.XXXXXX")"
 trap 'rm -rf "$ROOT"' EXIT
 
 case "$(uname -s)/$(uname -m)" in
-  Darwin/arm64) PLAT=macos-arm64 ;;
+  # Prebuilt macOS packages are no longer published (install.sh refuses them), so a Mac runs the package tests as a Linux host.
+  Darwin/arm64) PLAT=linux-x86_64; export FLUXVM_FORCE_OS=Linux FLUXVM_FORCE_ARCH=x86_64 ;;
   Linux/x86_64) PLAT=linux-x86_64 ;;
   Linux/aarch64|Linux/arm64) PLAT=linux-aarch64 ;;
   *) echo "skip: no package platform for $(uname -s)/$(uname -m)"; exit 0 ;;
@@ -47,6 +48,11 @@ make_release() {
 inst() { FLUXVM_RELEASE_BASE="file://$REL" HOME="$ROOT/home" bash "$INSTALL" "$@"; }
 
 mkdir -p "$ROOT/home"
+if [ "$(uname -s)" = Darwin ]; then
+  out="$(env -u FLUXVM_FORCE_OS -u FLUXVM_FORCE_ARCH HOME="$ROOT/home" bash "$INSTALL" --prefix "$ROOT/mac" 2>&1 || true)"
+  check "macOS: a package install is refused and says what to use instead" grep -q "Prebuilt macOS packages are no longer published" <<<"$out"
+  check "macOS: the refusal installs nothing" test ! -e "$ROOT/mac"
+fi
 make_release 9.9.9
 make_release 9.9.10
 P="$ROOT/prefix"

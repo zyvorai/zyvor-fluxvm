@@ -14,7 +14,9 @@ if [[ ! -d "$CACHE/node_modules/playwright-core" ]]; then
   mkdir -p "$CACHE"; (cd "$CACHE" && npm init -y >/dev/null 2>&1 && npm install "playwright-core@$PW_VERSION" >/dev/null 2>&1)
 fi
 PIDS=(); T=""
-cleanup() { for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null || true; done; [[ -n "$T" ]] && rm -rf "$T"; return 0; }
+# Wait for central and the simulated Mac to exit before removing their directory: one still writing its state makes rm fail
+# ("Directory not empty"), and under `set -e` that turned a passing run into exit status 1.
+cleanup() { for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done; [[ -n "$T" ]] && rm -rf "$T"; return 0; }
 trap cleanup EXIT
 if [[ -z "${FLOWS_URL:-}" ]]; then
   BIN="${BIN:-../../target/debug/fluxvm-agent}"
