@@ -41,14 +41,15 @@ Use the tarball that matches `--platform`; the architectures are not interchange
 
 ## How it is published
 
-[`publish-image.yml`](../.github/workflows/publish-image.yml), on a `v*` tag or by hand (`workflow_dispatch`, input
-`version`; a moving tag such as `latest` is rejected):
+[`publish-image.yml`](../.github/workflows/publish-image.yml), called by `release-linux.yml` on a `v*` tag after the tests passed
+and the tarballs were attached, or by hand (`workflow_dispatch`, input `version`; a moving tag such as `latest` is
+rejected):
 
 1. **plan** validates the version and computes the tags: `<ver>` always, `<major>.<minor>` for final releases only. No
    manifest is ever tagged `latest`.
 2. **build** (per architecture, on a runner of that architecture): downloads `fluxvm-<ver>-linux-<arch>.tar.gz` from the
    `v<ver>` release, checks its `.sha256`, builds the image with `provenance: mode=max` and `sbom: true`, and pushes it by
-   digest only. On a tag push it waits up to 60 minutes for `release-linux.yml` to upload the tarball. The arm64 leg is
+   digest only. It retries for up to 60 minutes if the tarball is not there yet. The arm64 leg is
    `continue-on-error` because the arm64 package is still experimental.
 3. **merge** joins the pushed digests with `docker buildx imagetools create`, then:
    - signs the manifest list keyless (`cosign sign`, GitHub OIDC, recorded in the Rekor log);

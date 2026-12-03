@@ -34,17 +34,8 @@ have not all been green; see the pull requests for their state.
 
 ## Quick start
 
-**Install with Homebrew** (Apple silicon, macOS 14 or later):
-
-```bash
-brew install zyvorai/tap/fluxvm      # step by step, with the MCP client setup: install-macos.md
-fluxctl run                      # a throwaway Debian VM and a shell
-brew services start fluxvm       # the daemon in the background, API on 127.0.0.1:7788
-```
-
-The package is built from each version tag (see [`packaging/homebrew`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/packaging/homebrew/README.md)) and contains `fluxctl`, the
-signed `fluxvm-vz-runner`, `fluxvm-vz-switch`, `fluxvm-blockd` and `fluxvm-usernet` side by side, which is where the daemon looks for
-them. Or build from source:
+**Build from source** (Apple silicon, macOS 14 or later). Prebuilt tarballs and the Homebrew formula were withdrawn after
+0.4.21; [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) is the packaged alternative.
 
 ```bash
 xcode-select --install          # compiler for the Swift runner

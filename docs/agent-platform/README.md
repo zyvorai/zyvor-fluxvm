@@ -30,7 +30,7 @@ vz · KVM · Firecracker · Cloud Hypervisor · QEMU
 
 ## Install
 
-macOS (Apple silicon, macOS 14 or newer) and Linux (x86_64):
+Linux (x86_64). On a Mac there is no prebuilt package since 0.4.21: build from source ([install.md](../install.md)).
 
 ```bash
 curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash                      # download, verify, install
@@ -38,13 +38,12 @@ curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --serv
 fluxctl --version && curl -s http://127.0.0.1:7788/healthz       # {"ok":true} once the daemon runs
 ```
 
-The installer needs no sudo or Homebrew, verifies the package's SHA-256, and is reversible (`--uninstall`); the options and
-what it changes are in [install.md](../install.md). Homebrew (`brew install zyvorai/tap/fluxvm`) is the alternative on
-a Mac.
+The installer needs no sudo, verifies the package's SHA-256, and is reversible (`--uninstall`); the options and
+what it changes are in [install.md](../install.md).
 
 **Sessions ship in 0.4.8+; current is 0.4.21.** `fluxctl agent --help` should list verbs. On a Mac, add `--host-gpu`
 (or `runtime.host_gpu`) so an offline guest can call the host Metal/MLX OpenAI endpoint ([host-inference.md](../host-inference.md)).
-If `agent` is missing, upgrade (`curl … \| bash` or `brew upgrade zyvorai/tap/fluxvm`) or build from source
+If `agent` is missing, upgrade (`curl … \| bash`) or build from source
 ([install.md](../install.md)).
 
 Linux hosts use the same installer when the release has a `linux-x86_64` asset (check the release page: the package is
