@@ -1756,7 +1756,17 @@ async fn publish_services<A: VmApi>(
 /// The per-cluster lock `kube supervise` holds for as long as it runs, released by the OS when the process ends (so a
 /// crash leaves no stale lock). Two supervisors on one cluster race each other's sleep and wake, which has destroyed a
 /// test cluster's root disk.
-pub(crate) struct SuperviseLock(#[allow(dead_code)] std::fs::File);
+pub(crate) struct SuperviseLock(std::fs::File);
+
+/// Unlock explicitly: closing the file alone is not enough. A `flock` belongs to the open file, which a child this process
+/// is forking shares until its `exec` closes the descriptor, so the lock would outlive its holder for that moment.
+impl Drop for SuperviseLock {
+    fn drop(&mut self) {
+        use std::os::unix::io::AsRawFd;
+        // SAFETY: flock on a file descriptor this value owns.
+        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
 
 impl SuperviseLock {
     pub(crate) fn acquire(cluster: &str) -> Result<Self> {
@@ -2545,8 +2555,12 @@ mod tests {
         );
         // Another cluster is independent, and the lock is free again once the holder is gone.
         let _other = SuperviseLock::acquire_in(&dir, "other").unwrap();
+        // A second descriptor on the same open file is what a child forked by another thread holds until its `exec`.
+        // Dropping the lock must free it even then.
+        let inherited = first.0.try_clone().unwrap();
         drop(first);
         SuperviseLock::acquire_in(&dir, "dev").unwrap();
+        drop(inherited);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
