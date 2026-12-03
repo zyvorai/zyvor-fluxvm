@@ -1,265 +1,359 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Kairon as the default control plane: after `kube up` / `kube cluster create`, run the existing install step without ever
-//! failing the create. The decision is pure ([`decide`]); [`run_after_create`] is a thin, non-fatal wrapper around an [`Installer`].
+//! `fluxctl kube kairon auto`: install Kairon only when it makes sense, and say why when it does not. It looks first
+//! (tools, cluster, existing release, node memory, chart registry), prints the decision and the install plan, and changes
+//! the cluster only with `--yes`, through the same pinned and digest-verified install as `kube kairon install`. It is
+//! safe to run again. Nothing calls it on its own: `kube up` and `kube cluster create` install no Kairon.
 
-use super::model::Profile;
-use anyhow::Result;
-use serde_json::{Value, json};
+use super::exec::{Cmd, Runner};
+use super::{Ctx, InstallArgs, collect, health, install, model, target};
+use anyhow::{Context, Result, bail};
+use serde_json::Value;
 
-/// Below this much free memory the control plane would starve the cluster, so Kairon is skipped.
-pub const MIN_FREE_MEM_MIB: u64 = 3072;
+/// Below this much allocatable memory in the cluster the control plane would starve it.
+pub const MIN_NODE_MEM_MIB: u64 = 3072;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Release {
+    Absent,
+    Healthy,
+    Unhealthy,
+}
 
 #[derive(Debug, Clone)]
-pub struct AutoInputs {
-    pub no_kairon_flag: bool,
-    /// `FLUXVM_KAIRON=0|1`; `None` when unset or unparsable.
-    pub env_override: Option<bool>,
-    pub offline: bool,
-    pub helm_present: bool,
+pub struct Facts {
     pub kubectl_present: bool,
+    pub helm_present: bool,
+    pub cluster_reachable: bool,
+    pub release: Release,
+    /// Allocatable memory of all nodes; `None` when the cluster did not say.
+    pub node_mem_mib: Option<u64>,
     pub registry_reachable: bool,
-    pub already_deployed_and_healthy: bool,
-    pub free_mem_mib: Option<u64>,
-    pub profile: Profile,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AutoPlan {
-    Install { profile: Profile },
-    Skip { reason: String },
+pub enum Decision {
+    Install,
+    /// Already there and healthy.
+    Nothing(String),
+    Skip(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AutoOutcome {
-    Installed,
-    Skipped(String),
-    Failed(String),
-}
-
-/// Parse `FLUXVM_KAIRON` (`0|1|false|true|off|on|no|yes`).
-pub fn parse_env(v: Option<&str>) -> Option<bool> {
-    match v?.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "on" | "yes" => Some(true),
-        "0" | "false" | "off" | "no" => Some(false),
-        _ => None,
-    }
-}
-
-fn retry(name: &str) -> String {
-    format!("fluxctl kube kairon install --name {name}")
-}
-
-/// Pure decision. Precedence: `--no-kairon` beats `FLUXVM_KAIRON` beats default-on; then environment checks.
-pub fn decide(i: &AutoInputs, name: &str) -> AutoPlan {
-    let skip = |reason: String| AutoPlan::Skip { reason };
-    if i.no_kairon_flag {
-        return skip(format!("Kairon skipped (--no-kairon). Install later with `{}`.", retry(name)));
-    }
-    if i.env_override == Some(false) {
-        return skip(format!("Kairon skipped (FLUXVM_KAIRON=0). Install later with `{}`.", retry(name)));
-    }
-    if i.already_deployed_and_healthy {
-        return skip("Kairon is already installed and healthy; nothing to do.".into());
-    }
-    if i.offline {
-        return skip(format!("Kairon skipped: offline mode. When online, run `{}`.", retry(name)));
-    }
-    if !i.kubectl_present || !i.helm_present {
-        let missing = match (i.kubectl_present, i.helm_present) {
+pub fn decide(f: &Facts, name: &str) -> Decision {
+    let skip = |s: String| Decision::Skip(s);
+    if !f.kubectl_present || !f.helm_present {
+        let missing = match (f.kubectl_present, f.helm_present) {
             (false, false) => "kubectl and helm are",
             (false, true) => "kubectl is",
             _ => "helm is",
         };
-        return skip(format!("Kairon skipped: {missing} not on PATH. Install it, then run `{}`.", retry(name)));
+        return skip(format!("{missing} not on PATH"));
     }
-    if let Some(m) = i.free_mem_mib {
-        if m < MIN_FREE_MEM_MIB {
+    if !f.cluster_reachable {
+        return skip(format!(
+            "the cluster does not answer (`fluxctl kube status --name {name}`)"
+        ));
+    }
+    match f.release {
+        Release::Healthy => {
+            return Decision::Nothing("Kairon is already installed and healthy".into());
+        }
+        Release::Unhealthy => {
             return skip(format!(
-                "Warning: Kairon skipped: only {m} MiB free memory (need {MIN_FREE_MEM_MIB} MiB). Free some memory, then run `{}`.",
-                retry(name)
+                "Kairon is installed but not healthy; see `fluxctl kube kairon status --name {name}`"
             ));
         }
+        Release::Absent => {}
     }
-    if !i.registry_reachable {
-        return skip(format!("Kairon skipped: the chart registry is unreachable. Retry with `{}`.", retry(name)));
+    if let Some(m) = f.node_mem_mib
+        && m < MIN_NODE_MEM_MIB
+    {
+        return skip(format!(
+            "the cluster has only {m} MiB of allocatable memory (Kairon needs a cluster with {MIN_NODE_MEM_MIB} MiB)"
+        ));
     }
-    AutoPlan::Install { profile: i.profile }
+    if !f.registry_reachable {
+        return skip("the chart registry ghcr.io is unreachable".into());
+    }
+    Decision::Install
 }
 
-/// The side-effecting half, injected so tests need no cluster.
-pub trait Installer {
-    fn install(&self, profile: Profile) -> Result<()>;
-    fn registry_reachable(&self) -> bool;
-    /// Idempotence probe: Kairon already deployed and healthy on this cluster.
-    fn deployed_and_healthy(&self) -> bool {
-        false
+/// A Kubernetes memory quantity as nodes report it, in MiB.
+fn mib(q: &str) -> Option<u64> {
+    for (suffix, per_mib) in [("Ki", 1024u64), ("Mi", 1), ("Gi", 0)] {
+        if let Some(n) = q.strip_suffix(suffix) {
+            let n: u64 = n.parse().ok()?;
+            return Some(match per_mib {
+                0 => n.saturating_mul(1024),
+                d => n / d,
+            });
+        }
     }
+    q.parse::<u64>().ok().map(|b| b / (1024 * 1024))
 }
 
-/// Run the Kairon step after a create. Never returns an error; install failure becomes `Failed` with a retry hint.
-/// `i.registry_reachable` and `i.already_deployed_and_healthy` are filled from the installer here.
-pub fn run_after_create(inst: &dyn Installer, name: &str, mut i: AutoInputs) -> AutoOutcome {
-    i.already_deployed_and_healthy = i.already_deployed_and_healthy || inst.deployed_and_healthy();
-    // Only probe the network when it could matter.
-    i.registry_reachable = if i.offline || i.no_kairon_flag { true } else { inst.registry_reachable() };
-    match decide(&i, name) {
-        AutoPlan::Skip { reason } => AutoOutcome::Skipped(reason),
-        AutoPlan::Install { profile } => match inst.install(profile) {
-            Ok(()) => AutoOutcome::Installed,
-            Err(e) => {
-                let first = format!("{e:#}").lines().next().unwrap_or("unknown error").to_string();
-                AutoOutcome::Failed(format!("Kairon install failed ({first}). The cluster is fine; retry with `{}`.", retry(name)))
-            }
-        },
-    }
+fn allocatable_mib(nodes_json: &str) -> Option<u64> {
+    let v: Value = serde_json::from_str(nodes_json).ok()?;
+    let items = v["items"].as_array().filter(|a| !a.is_empty())?;
+    items
+        .iter()
+        .map(|n| n["status"]["allocatable"]["memory"].as_str().and_then(mib))
+        .sum()
 }
 
-pub fn outcome_json(o: &AutoOutcome) -> Value {
-    match o {
-        AutoOutcome::Installed => json!({"kairon": "installed", "detail": Value::Null}),
-        AutoOutcome::Skipped(r) => json!({"kairon": "skipped", "detail": r}),
-        AutoOutcome::Failed(m) => json!({"kairon": "failed", "detail": m}),
+/// Reads only: nothing here changes the cluster or this machine.
+fn probe(r: &dyn Runner, a: &InstallArgs) -> Result<Facts> {
+    let mut f = Facts {
+        kubectl_present: r.has("kubectl"),
+        helm_present: r.has("helm"),
+        cluster_reachable: false,
+        release: Release::Absent,
+        node_mem_mib: None,
+        registry_reachable: false,
+    };
+    if !f.kubectl_present || !f.helm_present {
+        return Ok(f);
+    }
+    let c = Ctx {
+        r,
+        t: target(&a.common)?,
+    };
+    let nodes = c.kubectl(&["get", "nodes", "-o", "json"])?;
+    if !nodes.ok() {
+        return Ok(f);
+    }
+    f.cluster_reachable = true;
+    f.node_mem_mib = allocatable_mib(&nodes.stdout);
+    // `list` succeeds with an empty list when there is no release, so a failure is a real failure, not "absent".
+    let list = c.helm(&["list", "-n", model::NAMESPACE, "--all", "-q"])?;
+    if !list.ok() {
+        bail!("could not list the Helm releases: {}", list.why());
+    }
+    if list.stdout.lines().any(|l| l.trim() == model::RELEASE) {
+        f.release = if health::failed(&collect(&c)) {
+            Release::Unhealthy
+        } else {
+            Release::Healthy
+        };
+        return Ok(f);
+    }
+    // Any HTTP answer (ghcr.io says 401 to this) means the registry can be reached.
+    f.registry_reachable = r
+        .run(&Cmd::new(
+            "curl",
+            [
+                "-sS",
+                "--proto",
+                "=https",
+                "--max-time",
+                "10",
+                "-o",
+                "/dev/null",
+                "https://ghcr.io/v2/",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+        ))?
+        .ok();
+    Ok(f)
+}
+
+/// Exit code 0 when Kairon is (now) there or the plan was shown, 1 when it was skipped or is unhealthy.
+pub(super) fn run(r: &dyn Runner, a: &InstallArgs, yes: bool) -> Result<i32> {
+    let name = &a.common.name;
+    match decide(&probe(r, a)?, name) {
+        Decision::Nothing(why) => {
+            println!("{why}; nothing to do.");
+            Ok(0)
+        }
+        Decision::Skip(why) => {
+            println!("Kairon not installed by this run: {why}. Nothing was changed.");
+            Ok(1)
+        }
+        Decision::Install if a.dry_run || !yes => {
+            println!("Kairon can be installed on cluster {name}.");
+            let mut plan = a.clone();
+            plan.dry_run = true;
+            install(r, &plan, false)?;
+            println!("\nthis was only the plan. Run the same command with --yes to do it");
+            Ok(0)
+        }
+        Decision::Install => {
+            let code = install(r, a, false).with_context(|| {
+                format!(
+                    "Kairon install failed; the cluster itself is unaffected. `fluxctl kube kairon status --name {name}` shows what is there, `fluxctl kube kairon uninstall --name {name}` removes it"
+                )
+            })?;
+            Ok(code)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use crate::kube_kairon::exec::fake::Fake;
 
-    struct Fake {
-        fail: bool,
-        reg: bool,
-        deployed: bool,
-        calls: Cell<u32>,
-    }
-    impl Fake {
-        fn new() -> Self {
-            Fake { fail: false, reg: true, deployed: false, calls: Cell::new(0) }
-        }
-    }
-    impl Installer for Fake {
-        fn install(&self, _p: Profile) -> Result<()> {
-            self.calls.set(self.calls.get() + 1);
-            if self.fail { anyhow::bail!("helm exploded\nsecond line") } else { Ok(()) }
-        }
-        fn registry_reachable(&self) -> bool {
-            self.reg
-        }
-        fn deployed_and_healthy(&self) -> bool {
-            self.deployed
-        }
-    }
-
-    fn inputs() -> AutoInputs {
-        AutoInputs {
-            no_kairon_flag: false,
-            env_override: None,
-            offline: false,
-            helm_present: true,
+    fn facts() -> Facts {
+        Facts {
             kubectl_present: true,
+            helm_present: true,
+            cluster_reachable: true,
+            release: Release::Absent,
+            node_mem_mib: Some(3900),
             registry_reachable: true,
-            already_deployed_and_healthy: false,
-            free_mem_mib: Some(8192),
-            profile: Profile::Evaluation,
         }
     }
-    fn is_skip(p: &AutoPlan) -> bool {
-        matches!(p, AutoPlan::Skip { .. })
-    }
-    fn reason(p: AutoPlan) -> String {
-        match p {
-            AutoPlan::Skip { reason } => reason,
-            other => panic!("expected skip, got {other:?}"),
+
+    fn skipped(f: Facts, needle: &str) {
+        match decide(&f, "dev") {
+            Decision::Skip(r) => assert!(r.contains(needle), "{r}"),
+            d => panic!("{d:?}"),
         }
     }
 
     #[test]
-    fn default_installs() {
-        assert_eq!(decide(&inputs(), "c"), AutoPlan::Install { profile: Profile::Evaluation });
+    fn decisions() {
+        assert_eq!(decide(&facts(), "dev"), Decision::Install);
+        skipped(
+            Facts {
+                helm_present: false,
+                ..facts()
+            },
+            "helm is",
+        );
+        skipped(
+            Facts {
+                cluster_reachable: false,
+                ..facts()
+            },
+            "does not answer",
+        );
+        skipped(
+            Facts {
+                release: Release::Unhealthy,
+                ..facts()
+            },
+            "not healthy",
+        );
+        skipped(
+            Facts {
+                node_mem_mib: Some(2000),
+                ..facts()
+            },
+            "2000 MiB",
+        );
+        skipped(
+            Facts {
+                registry_reachable: false,
+                ..facts()
+            },
+            "ghcr.io",
+        );
+        assert_eq!(
+            decide(
+                &Facts {
+                    node_mem_mib: None,
+                    ..facts()
+                },
+                "dev"
+            ),
+            Decision::Install
+        );
+        assert!(matches!(
+            decide(
+                &Facts {
+                    release: Release::Healthy,
+                    ..facts()
+                },
+                "dev"
+            ),
+            Decision::Nothing(_)
+        ));
     }
+
     #[test]
-    fn flag_beats_env() {
-        let mut i = inputs();
-        i.no_kairon_flag = true;
-        i.env_override = Some(true);
-        assert!(is_skip(&decide(&i, "c")));
+    fn memory_quantities() {
+        assert_eq!(mib("4096000Ki"), Some(4000));
+        assert_eq!(mib("4Gi"), Some(4096));
+        assert_eq!(mib("512Mi"), Some(512));
+        assert_eq!(mib("2097152"), Some(2));
+        assert_eq!(mib("x"), None);
+        let j = r#"{"items":[{"status":{"allocatable":{"memory":"2Gi"}}},{"status":{"allocatable":{"memory":"1Gi"}}}]}"#;
+        assert_eq!(allocatable_mib(j), Some(3072));
+        assert_eq!(allocatable_mib(r#"{"items":[]}"#), None);
     }
-    #[test]
-    fn env_off_skips_and_on_installs() {
-        let mut i = inputs();
-        i.env_override = Some(false);
-        assert!(is_skip(&decide(&i, "c")));
-        i.env_override = Some(true);
-        assert!(!is_skip(&decide(&i, "c")));
+
+    fn args(kc: &std::path::Path) -> InstallArgs {
+        let mut a = crate::kube_kairon::tests::args(false);
+        a.common.kubeconfig = Some(kc.to_path_buf());
+        a
     }
-    #[test]
-    fn env_parse() {
-        assert_eq!(parse_env(Some("0")), Some(false));
-        assert_eq!(parse_env(Some("1")), Some(true));
-        assert_eq!(parse_env(Some("x")), None);
-        assert_eq!(parse_env(None), None);
+
+    fn changes(f: &Fake) -> Vec<String> {
+        f.shown()
+            .into_iter()
+            .filter(|c| {
+                [" apply ", " upgrade ", " label ", " delete ", "helm pull"]
+                    .iter()
+                    .any(|w| c.contains(w))
+            })
+            .collect()
     }
+
     #[test]
-    fn offline_skips() {
-        let mut i = inputs();
-        i.offline = true;
-        assert!(reason(decide(&i, "dev")).contains("fluxctl kube kairon install --name dev"));
-    }
-    #[test]
-    fn missing_helm_skips() {
-        let mut i = inputs();
-        i.helm_present = false;
-        let r = reason(decide(&i, "dev"));
-        assert!(r.contains("helm") && r.contains("--name dev"));
-    }
-    #[test]
-    fn low_memory_skips_with_warning() {
-        let mut i = inputs();
-        i.free_mem_mib = Some(2048);
-        let r = reason(decide(&i, "dev"));
-        assert!(r.contains("Warning") && r.contains("2048") && r.contains("--name dev"));
-        i.free_mem_mib = None; // unknown memory does not block
-        assert!(!is_skip(&decide(&i, "dev")));
-    }
-    #[test]
-    fn registry_unreachable_skips() {
-        let mut i = inputs();
-        i.registry_reachable = false;
-        assert!(is_skip(&decide(&i, "dev")));
-    }
-    #[test]
-    fn already_deployed_skips_without_install() {
-        let mut f = Fake::new();
-        f.deployed = true;
-        let o = run_after_create(&f, "dev", inputs());
-        assert!(matches!(o, AutoOutcome::Skipped(_)));
-        assert_eq!(f.calls.get(), 0);
-    }
-    #[test]
-    fn install_failure_is_failed_not_err() {
-        let mut f = Fake::new();
-        f.fail = true;
-        match run_after_create(&f, "dev", inputs()) {
-            AutoOutcome::Failed(m) => {
-                assert!(m.contains("helm exploded") && !m.contains("second line"));
-                assert!(m.contains("fluxctl kube kairon install --name dev"));
-            }
-            o => panic!("{o:?}"),
+    fn without_yes_it_only_reads() {
+        let kc = tempfile::NamedTempFile::new().unwrap();
+        for (dry, yes) in [(false, false), (true, false)] {
+            let f = Fake::default();
+            f.rule("get nodes", 0, r#"{"items":[]}"#);
+            let mut a = args(kc.path());
+            a.dry_run = dry;
+            assert_eq!(run(&f, &a, yes).unwrap(), 0);
+            assert!(changes(&f).is_empty(), "{:?}", f.shown());
         }
     }
+
     #[test]
-    fn success_is_installed() {
-        let f = Fake::new();
-        assert_eq!(run_after_create(&f, "dev", inputs()), AutoOutcome::Installed);
-        assert_eq!(f.calls.get(), 1);
+    fn a_digest_mismatch_fails_with_a_way_back_and_changes_nothing() {
+        let kc = tempfile::NamedTempFile::new().unwrap();
+        let f = Fake::default();
+        f.rule("get nodes", 0, r#"{"items":[]}"#);
+        f.rule("status kairon", 1, "");
+        f.rule(
+            "helm pull",
+            0,
+            "Digest: sha256:0000000000000000000000000000000000000000000000000000000000000000\n",
+        );
+        let e = run(&f, &args(kc.path()), true).unwrap_err();
+        let e = format!("{e:#}");
+        assert!(
+            e.contains("not the pinned") && e.contains("kube kairon uninstall"),
+            "{e}"
+        );
+        assert!(!f.shown().iter().any(|c| c.contains("upgrade --install")));
     }
+
     #[test]
-    fn json_shape() {
-        assert_eq!(outcome_json(&AutoOutcome::Installed)["kairon"], "installed");
-        assert_eq!(outcome_json(&AutoOutcome::Skipped("r".into()))["detail"], "r");
-        assert_eq!(outcome_json(&AutoOutcome::Failed("m".into()))["kairon"], "failed");
+    fn an_unreachable_registry_or_cluster_skips() {
+        let kc = tempfile::NamedTempFile::new().unwrap();
+        for rule in ["ghcr.io/v2", "get nodes"] {
+            let f = Fake::default();
+            f.rule(rule, 7, "");
+            f.rule("get nodes", 0, r#"{"items":[]}"#);
+            assert_eq!(run(&f, &args(kc.path()), true).unwrap(), 1);
+            assert!(changes(&f).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_existing_release_is_not_installed_over() {
+        let kc = tempfile::NamedTempFile::new().unwrap();
+        let f = Fake::default();
+        f.rule("helm --kubeconfig", 0, "kairon\n");
+        assert_eq!(run(&f, &args(kc.path()), true).unwrap(), 1);
+        assert!(changes(&f).is_empty());
     }
 }

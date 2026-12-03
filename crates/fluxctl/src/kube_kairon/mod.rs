@@ -7,7 +7,7 @@
 //! Everything it installs is pinned and verified: the Helm chart by its registry digest (`helm pull` must report the pinned
 //! manifest digest) and `kaironctl` by the release's `SHA256SUMS`. All outside calls go through [`exec::Runner`].
 
-pub(crate) mod auto;
+mod auto;
 mod certs;
 mod exec;
 mod health;
@@ -91,6 +91,15 @@ struct InstallArgs {
 }
 
 #[derive(Args, Clone)]
+struct AutoArgs {
+    #[command(flatten)]
+    install: InstallArgs,
+    /// Install, when the checks pass. Without it only the decision and the plan are printed.
+    #[arg(long, short = 'y', conflicts_with = "dry_run")]
+    yes: bool,
+}
+
+#[derive(Args, Clone)]
 struct UninstallArgs {
     #[command(flatten)]
     common: Common,
@@ -114,6 +123,10 @@ struct SelftestArgs {
 enum KaironCommand {
     /// Install the pinned Kairon release (evaluation profile, or `--production`), label the nodes you name, and check it works.
     Install(InstallArgs),
+    /// Install Kairon only if it makes sense here: checks helm, kubectl, the cluster, an existing release, its memory and
+    /// the chart registry, prints the decision and the plan, and with `--yes` runs the same pinned install as `install`.
+    /// Safe to run again. Exits 1 when it skipped. `fluxctl kube kairon auto`, then `fluxctl kube kairon auto --yes`.
+    Auto(AutoArgs),
     /// Plain-English health checks with a fix per failure: CRDs, controller, dashboard, node agent, webhook, nodes. Exits 1 on a failure.
     Status(Common),
     /// Apply the pinned release's CRDs first (Helm only does that on the first install), then upgrade the release.
@@ -129,6 +142,7 @@ pub async fn run(a: KaironArgs) -> Result<i32> {
     match a.command {
         KaironCommand::Install(i) => install(&r, &i, false),
         KaironCommand::Upgrade(i) => install(&r, &i, true),
+        KaironCommand::Auto(a) => auto::run(&r, &a.install, a.yes),
         KaironCommand::Status(c) => status(&r, &c),
         KaironCommand::Uninstall(u) => uninstall(&r, &u),
         KaironCommand::Selftest(s) => selftest(&r, &s),
@@ -695,7 +709,7 @@ fn selftest(r: &dyn Runner, a: &SelftestArgs) -> Result<i32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use exec::fake::Fake;
 
@@ -709,7 +723,7 @@ mod tests {
         }
     }
 
-    fn args(production: bool) -> InstallArgs {
+    pub(in crate::kube_kairon) fn args(production: bool) -> InstallArgs {
         InstallArgs {
             common: Common {
                 name: "x".into(),
