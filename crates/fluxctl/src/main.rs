@@ -555,6 +555,19 @@ enum KubeGitCommand {
 }
 
 #[derive(Subcommand)]
+enum KubeLanCommand {
+    /// Relay the API from one private address of one interface to this Mac's 127.0.0.1, in the foreground, until Ctrl-C
+    /// or `--minutes`. TLS passes through, so clients still need the cluster's kubeconfig. Prints the plan; `--yes` opens
+    /// it. `fluxctl kube lan forward --interface en0`, then add `--yes`.
+    Forward {
+        #[command(flatten)]
+        cluster: KubeArgs,
+        #[command(flatten)]
+        args: kube_lan::ForwardArgs,
+    },
+}
+
+#[derive(Subcommand)]
 enum KubeCommand {
     /// Generated k3s configuration: add-on toggles, Cilium, registries and airgap, hardening, etcd HA and snapshots,
     /// node flags, kubeconfig merge, preflight checks, virtiofs volume and Rosetta recipes. Nothing here creates a cluster.
@@ -614,6 +627,11 @@ enum KubeCommand {
     Drain(kube_drain::DrainArgs),
     /// Let pods onto a drained node again: `fluxctl kube uncordon dev-a1 --cluster dev`.
     Uncordon(kube_drain::UncordonArgs),
+    /// Open the cluster's API to other machines on one private network. Opt-in: nothing is exposed without `--yes`.
+    Lan {
+        #[command(subcommand)]
+        command: KubeLanCommand,
+    },
     /// Kairon (Kubernetes-native VM orchestration) on this cluster: `install`, `status`, `upgrade`, `uninstall`, `selftest`. The pinned
     /// chart and kaironctl are verified; the k3s VM is the control plane and FluxVM hosts are the Kairon nodes.
     Kairon(kube_kairon::KaironArgs),
@@ -6926,12 +6944,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         std::process::exit(code);
     }
 
-    // `kube drain | uncordon` talk to the cluster through kubectl. None needs the daemon.
+    // `kube drain | uncordon` talk to the cluster through kubectl; `kube lan` only touches this machine. None needs the daemon.
     if matches!(
         &cli.command,
         Command::Kube {
             command: KubeCommand::Drain(_)
                 | KubeCommand::Uncordon(_)
+                | KubeCommand::Lan { .. }
         }
     ) {
         let Command::Kube { command } = cli.command else {
@@ -6940,6 +6959,9 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         return match command {
             KubeCommand::Drain(a) => tokio::task::block_in_place(|| kube_drain::run_drain(a)),
             KubeCommand::Uncordon(a) => tokio::task::block_in_place(|| kube_drain::run_uncordon(a)),
+            KubeCommand::Lan {
+                command: KubeLanCommand::Forward { cluster, args },
+            } => kube_lan::forward(&cluster.options()?, &args).await,
             _ => unreachable!(),
         };
     }
@@ -9423,7 +9445,8 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
             kube_connect::run(api, &cluster.options()?, json, lan).await?;
         }
         KubeCommand::Drain(_)
-        | KubeCommand::Uncordon(_) => unreachable!("run before the daemon is needed"),
+        | KubeCommand::Uncordon(_)
+        | KubeCommand::Lan { .. } => unreachable!("run before the daemon is needed"),
         KubeCommand::Env(a) => {
             let o = a.options()?;
             let kubeconfig = match &o.kubeconfig {
@@ -12464,5 +12487,49 @@ mod kube_wiring_cli_tests {
         assert!(parse(&["kube", "uncordon", "n1", "--dry-run"]).is_ok());
         assert!(parse(&["kube", "drain"]).is_err());
         assert!(parse(&["kube", "drain", "n1", "--dry-run", "--yes"]).is_err());
+    }
+
+    #[test]
+    fn lan_forward() {
+        assert!(parse(&["kube", "lan", "forward", "--interface", "en0"]).is_ok());
+        assert!(
+            parse(&[
+                "kube",
+                "lan",
+                "forward",
+                "--interface",
+                "en0",
+                "--name",
+                "dev",
+                "--yes"
+            ])
+            .is_ok()
+        );
+        // The interface is never implied, and there is no way to expose Services or to persist the relay.
+        assert!(parse(&["kube", "lan", "forward"]).is_err());
+        assert!(
+            parse(&[
+                "kube",
+                "lan",
+                "forward",
+                "--interface",
+                "en0",
+                "--service",
+                "8080"
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(&[
+                "kube",
+                "lan",
+                "forward",
+                "--interface",
+                "en0",
+                "--dry-run",
+                "--yes"
+            ])
+            .is_err()
+        );
     }
 }
