@@ -34,6 +34,20 @@ jobs:
           ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
           path: guestkit
 
+      # The zyvor-build runners run as one user on one machine, so they share $HOME/.cargo. rust-cache cleans
+      # $CARGO_HOME/bin and the registry when it saves, which deleted rustup under a job on a neighbouring runner
+      # (`cargo: command not found` between its build and test steps). Each runner gets its own Cargo home.
+      - name: Give this runner its own Cargo home
+        run: |
+          home="$HOME/.cargo-runners/$RUNNER_NAME"
+          home="${home// /-}"
+          if [[ ! -x "$home/bin/rustup" ]]; then
+            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs \
+              | CARGO_HOME="$home" sh -s -- -y --default-toolchain none --no-modify-path
+          fi
+          echo "CARGO_HOME=$home" >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -54,6 +68,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: fluxvm
+          # true (the default) empties $CARGO_HOME/bin before saving, rustup included.
+          cache-bin: false
 
       - name: cargo build --workspace
         working-directory: fluxvm
