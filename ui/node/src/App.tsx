@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Archive, Bell, BookOpen, Layers, Bot, BarChart3, Boxes, Container, Cpu, Disc3, GitBranch, HardDrive, Home, LayoutDashboard, LogOut, Network, Laptop, Package, Rocket, ScrollText, Server } from 'lucide-react';
+import { Archive, Bell, BookOpen, Layers, Bot, BarChart3, Boxes, Container, Cpu, Disc3, GitBranch, HardDrive, Home, LayoutDashboard, LogOut, Network, Laptop, Package, Rocket, ScrollText } from 'lucide-react';
 import {
-  GlobalNav, LoginCard, Toasts, api, navigate, onUnauthorized, setToken, toggleTheme,
+  GlobalNav, LoginCard, MachineIcon, Toasts, api, navigate, onUnauthorized, setToken, toggleTheme,
   useCapabilities, useRoute, type NavGroup, type ToastItem, type Vm,
 } from '@fluxvm/ui-core';
 import { NAV } from './nav';
@@ -35,7 +35,7 @@ import { GlobalSearch, useFocusFromRoute } from './pages/GlobalSearch';
 
 export type Notify = (text: string, tone?: 'ok' | 'bad') => void;
 
-const icons: Record<string, ReactNode> = { '/': <Home size={16} />, '/overview': <LayoutDashboard size={16} />, '/machines': <Server size={16} />, '/network': <Network size={16} />, '/backups': <Archive size={16} />, '/branches': <GitBranch size={16} />, '/volumes': <HardDrive size={16} />, '/kubernetes': <Container size={16} />, '/apps': <Rocket size={16} />, '/docker': <Package size={16} />, '/mac': <Laptop size={16} />, '/mac-fleet': <Laptop size={16} />, '/sandboxes': <Boxes size={16} />, '/agents': <Bot size={16} />, '/images': <Disc3 size={16} />, '/host': <Cpu size={16} />, '/access': <ScrollText size={16} />, '/audit': <ScrollText size={16} />, '/events': <ScrollText size={16} />, '/alerts': <Bell size={16} />, '/templates': <Layers size={16} />, '/cheatsheet': <BookOpen size={16} />, '/usage': <BarChart3 size={16} /> };
+const icons: Record<string, ReactNode> = { '/': <Home size={16} />, '/overview': <LayoutDashboard size={16} />, '/machines': <MachineIcon size={18} />, '/network': <Network size={16} />, '/backups': <Archive size={16} />, '/branches': <GitBranch size={16} />, '/volumes': <HardDrive size={16} />, '/kubernetes': <Container size={16} />, '/apps': <Rocket size={16} />, '/docker': <Package size={16} />, '/mac': <Laptop size={16} />, '/mac-fleet': <Laptop size={16} />, '/sandboxes': <Boxes size={16} />, '/agents': <Bot size={16} />, '/images': <Disc3 size={16} />, '/host': <Cpu size={16} />, '/access': <ScrollText size={16} />, '/audit': <ScrollText size={16} />, '/events': <ScrollText size={16} />, '/alerts': <Bell size={16} />, '/templates': <Layers size={16} />, '/cheatsheet': <BookOpen size={16} />, '/usage': <BarChart3 size={16} /> };
 
 export function App() {
   const route = useRoute();

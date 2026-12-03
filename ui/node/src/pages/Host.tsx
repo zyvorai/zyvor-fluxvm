@@ -133,7 +133,7 @@ export function HostPage({ notify, os }: { notify: Notify; os: 'linux' | 'macos'
             <Card title="Pressure"><Facts path="/v1/host/pressure" empty="Pressure stall information is not available (Linux only)." /></Card>
             <Card title="Topology"><Facts path="/v1/host/topology" empty="No topology reported." /></Card>
             <Card title="Confidential computing"><Facts path="/v1/host/confidential" empty="Not reported." /></Card>
-            <Card title="Hibernation"><Facts path="/v1/host/hibernation" empty="Hibernation facts are not reported on this host." /></Card>
+            {os !== 'macos' ? <Card title="Hibernation"><Facts path="/v1/host/hibernation" empty="Hibernation facts are not reported on this host." /></Card> : null}
           </div>
         ) : t === 'gpus' ? <GpusTab notify={notify} /> : t === 'pool' ? <MacPoolTab notify={notify} /> : (
           <div className="fx-grid cols-2">

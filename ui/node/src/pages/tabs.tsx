@@ -33,7 +33,19 @@ function useAction(notify: Notify, refresh: () => Promise<unknown> | void) {
 }
 
 /* ------------------------------------------------------------------ Network */
-export function NetworkTab({ id, notify }: { id: string; notify: Notify }) {
+export function NetworkTab({ id, backend, notify }: { id: string; backend: string; notify: Notify }) {
+  // Split so that a vz machine never polls the Linux-only routes.
+  if (backend === 'vz') {
+    return (
+      <Card title="Network">
+        <p className="fx-muted">Per-machine outbound rules and traffic counters need the Linux datapath, so they are not available for a machine on a Mac. A machine created with the userspace gateway (<code>apple.usernet</code>) takes its outbound policy from <code>PUT /v1/vms/{id}/usernet/policy</code>.</p>
+      </Card>
+    );
+  }
+  return <LinuxNetworkTab id={id} notify={notify} />;
+}
+
+function LinuxNetworkTab({ id, notify }: { id: string; notify: Notify }) {
   const [view, setView] = useState<'flows' | 'drops' | 'stats'>('flows');
   const data = usePoll(async () => {
     const path = view === 'drops' ? 'drops?limit=100' : view;

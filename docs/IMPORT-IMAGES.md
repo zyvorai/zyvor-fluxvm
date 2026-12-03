@@ -224,7 +224,7 @@ That matches FluxVM's default for `fluxctl oci pull` and `fluxctl sandbox run`
 - `fluxctl kube up --rosetta` lets amd64 *binaries* run in the cluster VM.
   Kubernetes may still refuse to *pull* an amd64-only image for an arm64
   node; `kube load` sidesteps that pull. See
-  [kubernetes-on-mac.md](kubernetes-on-mac.md#intel-only-images-rosetta).
+  [kubernetes-on-mac.md](kubernetes-on-mac.md#intel-only-images---rosetta).
 
 Check before you export or pull:
 

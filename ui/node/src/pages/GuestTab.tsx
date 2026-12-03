@@ -9,7 +9,7 @@ import { SshKeysCard } from './SshKeysCard';
 import { type ExecResult, MAX_UPLOAD_BYTES, baseName, download, execFailure, execTone, fromBase64, isAbsPath, toBase64 } from '../lib/exec';
 
 /** Run commands and move files through the guest agent. */
-export function GuestTab({ id, running, notify }: { id: string; running: boolean; notify: Notify }) {
+export function GuestTab({ id, running, qga, notify }: { id: string; running: boolean; qga: boolean; notify: Notify }) {
   const [cmd, setCmd] = useState('uname -a');
   const [timeout, setTimeoutS] = useState('30');
   const [res, setRes] = useState<ExecResult | null>(null);
@@ -97,7 +97,7 @@ export function GuestTab({ id, running, notify }: { id: string; running: boolean
         <input ref={pick} type="file" hidden onChange={(e) => e.target.files?.[0] && put(e.target.files[0])} />
         <Button busy={busy === 'put'} onClick={() => pick.current?.click()}><Upload size={14} />Choose a file…</Button>
       </Card>
-      <SshKeysCard id={id} notify={notify} />
+      {qga ? <SshKeysCard id={id} notify={notify} /> : null}
     </div>
   );
 }

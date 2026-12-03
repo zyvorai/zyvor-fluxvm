@@ -67,7 +67,7 @@ RESULT="$(python3 - "$UDP_HOST" "$TCP_HOST" <<'PY'
 import socket, sys, time
 udp, tcp = int(sys.argv[1]), int(sys.argv[2])
 out = []
-# UDP: retry a few times, the guest's server may take a moment to bind.
+# UDP: retry a few times, the server in the guest may take a moment to bind.
 got = None
 for _ in range(10):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2)
