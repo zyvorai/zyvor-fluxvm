@@ -49,6 +49,14 @@ function CatalogTab({ notify }: { notify: Notify }) {
   const [del, setDel] = useState<string | null>(null);
   const [clone, setClone] = useState<string | null>(null);
   const [target, setTarget] = useState('');
+  const [rename, setRename] = useState<string | null>(null);
+  const [exp, setExp] = useState<string | null>(null);
+  const [path, setPath] = useState('');
+  const [imp, setImp] = useState(false);
+  const [impName, setImpName] = useState('');
+  const [impSource, setImpSource] = useState('');
+  const impProblem = nameProblem(impName) || (impSource.startsWith('/') ? '' : 'Use an absolute path on the node.');
+  const at = (n: string) => `/v1/images/catalog/${encodeURIComponent(n)}`;
   const rows = list.data ?? [];
   const problem = nameProblem(name) || (isSource(source) ? '' : 'Use an https:// URL or an absolute path on the node.');
   const submit = async () => {
@@ -62,6 +70,7 @@ function CatalogTab({ notify }: { notify: Notify }) {
         <p className="fx-muted" style={{ margin: 0 }}>Named, checksum-pinned base images. Machines reference them by name.</p>
         <span className="fx-row-actions">
           <Button onClick={() => run('clean', () => api.post('/v1/images/catalog/clean', {}), 'Catalog cleaned', list.refresh)} busy={busy === 'clean'}>Clean up</Button>
+          <Button onClick={() => setImp(true)}>Import OVA / disk</Button>
           <Button variant="primary" onClick={() => setAdd(true)}><Plus size={16} />Add image</Button>
         </span>
       </div>
@@ -82,6 +91,8 @@ function CatalogTab({ notify }: { notify: Notify }) {
                     <span className="fx-row-actions">
                       <Button size="sm" variant="ghost" aria-label={locked ? `Unlock ${n}` : `Lock ${n}`} busy={busy === 'ro' + n} onClick={() => run('ro' + n, () => api.post(`/v1/images/catalog/${encodeURIComponent(n)}/read-only`, { read_only: !locked }), locked ? `${n} unlocked` : `${n} locked`, list.refresh)}>{locked ? <LockOpen size={14} /> : <Lock size={14} />}</Button>
                       <Button size="sm" variant="ghost" onClick={() => (setClone(n), setTarget(''))}>Clone</Button>
+                      <Button size="sm" variant="ghost" disabled={locked} title={locked ? 'Unlock it first' : undefined} onClick={() => (setRename(n), setTarget(n))}>Rename</Button>
+                      <Button size="sm" variant="ghost" onClick={() => (setExp(n), setPath(''))}>Export</Button>
                       <CopyCmd notify={notify} cmd={fluxctlFor('catalog remove', n)} />
                       <Button size="sm" variant="ghost" aria-label={`Delete ${n}`} disabled={locked} title={locked ? 'Unlock it first' : undefined} onClick={() => setDel(n)}><Trash2 size={14} /></Button>
                     </span>
@@ -103,6 +114,21 @@ function CatalogTab({ notify }: { notify: Notify }) {
         <Field label="New name">{(id) => <input id={id} className="fx-input" value={target} onChange={(e) => setTarget(e.target.value)} />}</Field>
         {target && nameProblem(target) ? <p className="fx-error" role="alert">{nameProblem(target)}</p> : null}
         <div className="fx-actions"><Button variant="primary" busy={busy === 'clone'} disabled={!!nameProblem(target)} onClick={async () => { if (clone && (await run('clone', () => api.post(`/v1/images/catalog/${encodeURIComponent(clone)}/clone`, { target_name: target }), `${target} created`, list.refresh))) setClone(null); }}>Clone</Button><Button onClick={() => setClone(null)}>Cancel</Button></div>
+      </Sheet>
+      <Sheet open={!!rename} title={`Rename ${rename ?? ''}`} onClose={() => setRename(null)}>
+        <Field label="New name">{(id) => <input id={id} className="fx-input" value={target} onChange={(e) => setTarget(e.target.value)} />}</Field>
+        {target && nameProblem(target) ? <p className="fx-error" role="alert">{nameProblem(target)}</p> : null}
+        <div className="fx-actions"><Button variant="primary" busy={busy === 'ren'} disabled={!!nameProblem(target) || target === rename} onClick={async () => { if (rename && (await run('ren', () => api.post(`${at(rename)}/rename`, { new_name: target }), `Renamed to ${target}`, list.refresh))) setRename(null); }}>Rename</Button><Button onClick={() => setRename(null)}>Cancel</Button></div>
+      </Sheet>
+      <Sheet open={!!exp} title={`Export ${exp ?? ''}`} onClose={() => setExp(null)}>
+        <Field label="Destination file on the node" hint="An absolute path. The daemon writes it, not your browser.">{(id) => <input id={id} className="fx-input fx-mono" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/me/Downloads/image.qcow2" />}</Field>
+        <div className="fx-actions"><Button variant="primary" busy={busy === 'exp'} disabled={!path.startsWith('/')} onClick={async () => { if (exp && (await run('exp', () => api.post(`${at(exp)}/export`, { path }), `Exported to ${path}`))) setExp(null); }}>Export</Button><Button onClick={() => setExp(null)}>Cancel</Button></div>
+      </Sheet>
+      <Sheet open={imp} title="Import an OVA, OVF or disk" onClose={() => setImp(false)}>
+        <Field label="Name">{(id) => <input id={id} className="fx-input" value={impName} onChange={(e) => setImpName(e.target.value)} />}</Field>
+        <Field label="File on the node" hint="Absolute path to a .ova, .ovf or disk image.">{(id) => <input id={id} className="fx-input fx-mono" value={impSource} onChange={(e) => setImpSource(e.target.value)} />}</Field>
+        {(impName || impSource) && impProblem ? <p className="fx-error" role="alert">{impProblem}</p> : null}
+        <div className="fx-actions"><Button variant="primary" busy={busy === 'imp'} disabled={!!impProblem} onClick={async () => { let image = ''; if (await run('imp', async () => { image = str((await api.post<Row>('/v1/images/import', { name: impName, source: impSource })).image); }, 'Imported', list.refresh)) { if (image) notify(`Boot disk: ${image}`); setImp(false); setImpName(''); setImpSource(''); } }}>Import</Button><Button onClick={() => setImp(false)}>Cancel</Button></div>
       </Sheet>
       <Confirm what={del} busy={busy === 'del'} onClose={() => setDel(null)} onConfirm={async () => { if (del && (await run('del', () => api.del(`/v1/images/catalog/${encodeURIComponent(del)}`), `${del} removed`, list.refresh))) setDel(null); }} />
     </>

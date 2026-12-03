@@ -34,12 +34,12 @@ export function Overview({ vms, setVms }: { vms: Vm[]; setVms: (v: Vm[]) => void
     streamEvents(
       '/v1/events/stream',
       (m) => {
-        setLive(true);
         const d = m.data;
         setEvents((e) => [{ at: Date.now(), name: pick(d, 'type', 'kind', 'event') || m.event, who: pick(d, 'vm_name', 'name', 'vm_id', 'id'), detail: pick(d, 'message', 'status', 'detail') }, ...e].slice(0, 60));
         list.refresh();
       },
       ac.signal,
+      setLive,
     ).finally(() => setLive(false));
     return () => ac.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -178,6 +178,8 @@ Running linux/amd64 images on an Apple-silicon cluster
      sudo k3s ctr -n k8s.io images ls | grep IMAGE
    then read the amd64 entry of the index it shows (`sudo k3s ctr -n k8s.io content get sha256:<index>`) and use
    `docker.io/library/IMAGE@sha256:<amd64 manifest digest>` as the pod image.
+   Pull that name too, or the kubelet reports `ErrImageNeverPull`:
+     sudo k3s ctr -n k8s.io images pull --platform linux/amd64 docker.io/library/IMAGE@sha256:<amd64 manifest digest>
 5. Expect: slower start and CPU-bound work, no AVX/AVX2 (some images, such as recent databases built for x86-64-v3,
    crash with `illegal instruction`), and JIT-heavy runtimes behaving worse. Do not run a database that way.
 6. If a pod crash-loops, `kubectl logs` and look for `Illegal instruction` or `exec format error` (the latter means

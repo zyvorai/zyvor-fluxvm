@@ -159,6 +159,9 @@ if [ "$DO_ROSETTA" = 1 ]; then
 &/g' | grep '"architecture":"amd64"' | grep -o 'sha256:[0-9a-f]\{64\}' | head -1)"
                     else DIGEST="$IDX"; fi
                 fi
+                # A pull by tag leaves no image under the repo@digest name, so with pull policy Never the kubelet finds nothing:
+                # pull that name too (the layers are already there).
+                [ -z "$DIGEST" ] || guest sudo k3s ctr -n k8s.io images pull --platform linux/amd64 "docker.io/library/alpine@$DIGEST" >/dev/null 2>&1 || true
                 if [ -z "$DIGEST" ]; then
                     fail "rosetta amd64 digest" "no amd64 manifest digest for $IMG; images ls: $(echo "$LS" | tr '\n' ' ') | content: $(guest sudo k3s ctr -n k8s.io content ls 2>&1 | head | tr '\n' ' ')"
                 else

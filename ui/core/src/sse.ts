@@ -12,7 +12,7 @@ export interface SseMessage {
  * Server-sent events over fetch: `EventSource` cannot send an Authorization header, and the bearer must never
  * go in the URL. Reconnects with backoff until `signal` aborts.
  */
-export async function streamEvents(path: string, onMessage: (m: SseMessage) => void, signal: AbortSignal): Promise<void> {
+export async function streamEvents(path: string, onMessage: (m: SseMessage) => void, signal: AbortSignal, onState?: (open: boolean) => void): Promise<void> {
   let delay = 1000;
   while (!signal.aborted) {
     try {
@@ -25,6 +25,8 @@ export async function streamEvents(path: string, onMessage: (m: SseMessage) => v
       if (res.status === 401) throw new Unauthorized();
       if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
       delay = 1000;
+      // A quiet daemon sends nothing but comments, so "connected" is the response, not the first event.
+      onState?.(true);
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = '';
       for (;;) {
@@ -41,6 +43,7 @@ export async function streamEvents(path: string, onMessage: (m: SseMessage) => v
     } catch (e) {
       if (signal.aborted || e instanceof Unauthorized) return;
     }
+    onState?.(false);
     await new Promise((r) => setTimeout(r, delay));
     delay = Math.min(delay * 2, 15000);
   }
