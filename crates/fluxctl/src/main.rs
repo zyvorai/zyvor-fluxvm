@@ -70,9 +70,9 @@ mod kube_apple;
 mod kube_apps;
 mod kube_backup;
 mod kube_backups;
+mod kube_certs;
 mod kube_chaos;
 mod kube_checkpoint;
-mod kube_certs;
 mod kube_cis;
 mod kube_connect;
 mod kube_cp;
@@ -608,6 +608,12 @@ enum KubeCommand {
         #[arg(long)]
         delete_data: bool,
     },
+    /// Move the pods off a node before maintenance: shows the plan and, with `--yes`, runs `kubectl drain` (respects
+    /// PodDisruptionBudgets, never deletes pods without a controller). The node stays cordoned until `kube uncordon`.
+    /// `fluxctl kube drain dev-a1 --cluster dev`, then add `--yes`.
+    Drain(kube_drain::DrainArgs),
+    /// Let pods onto a drained node again: `fluxctl kube uncordon dev-a1 --cluster dev`.
+    Uncordon(kube_drain::UncordonArgs),
     /// Kairon (Kubernetes-native VM orchestration) on this cluster: `install`, `status`, `upgrade`, `uninstall`, `selftest`. The pinned
     /// chart and kaironctl are verified; the k3s VM is the control plane and FluxVM hosts are the Kairon nodes.
     Kairon(kube_kairon::KaironArgs),
@@ -6920,6 +6926,24 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         std::process::exit(code);
     }
 
+    // `kube drain | uncordon` talk to the cluster through kubectl. None needs the daemon.
+    if matches!(
+        &cli.command,
+        Command::Kube {
+            command: KubeCommand::Drain(_)
+                | KubeCommand::Uncordon(_)
+        }
+    ) {
+        let Command::Kube { command } = cli.command else {
+            unreachable!()
+        };
+        return match command {
+            KubeCommand::Drain(a) => tokio::task::block_in_place(|| kube_drain::run_drain(a)),
+            KubeCommand::Uncordon(a) => tokio::task::block_in_place(|| kube_drain::run_uncordon(a)),
+            _ => unreachable!(),
+        };
+    }
+
     // Listing, verifying, pruning and scheduling k3s backups only read and write files: no daemon needed.
     if let Command::Kube { command } = &cli.command {
         match command {
@@ -9398,6 +9422,8 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         KubeCommand::Reach { cluster, json, lan } => {
             kube_connect::run(api, &cluster.options()?, json, lan).await?;
         }
+        KubeCommand::Drain(_)
+        | KubeCommand::Uncordon(_) => unreachable!("run before the daemon is needed"),
         KubeCommand::Env(a) => {
             let o = a.options()?;
             let kubeconfig = match &o.kubeconfig {
@@ -12083,13 +12109,30 @@ mod tier2_cli_tests {
     /// shared the argument id `server`, and clap panicked while reading the globals on every `token rotate`.
     #[test]
     fn kube_apple_token_rotate_does_not_clash_with_the_global_server_flag() {
-        for flags in [&["--agent"][..], &["--server-secret"], &["--agent", "--server-secret"]] {
+        for flags in [
+            &["--agent"][..],
+            &["--server-secret"],
+            &["--agent", "--server-secret"],
+        ] {
             let mut args = vec!["kube", "apple", "token", "rotate", "dev"];
             args.extend_from_slice(flags);
             let c = cli(&args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
-            assert!(c.server.is_none(), "{args:?} must not set the global --server URL");
+            assert!(
+                c.server.is_none(),
+                "{args:?} must not set the global --server URL"
+            );
         }
-        let c = cli(&["--server", "http://h:7788", "kube", "apple", "token", "rotate", "dev", "--agent"]).unwrap();
+        let c = cli(&[
+            "--server",
+            "http://h:7788",
+            "kube",
+            "apple",
+            "token",
+            "rotate",
+            "dev",
+            "--agent",
+        ])
+        .unwrap();
         assert_eq!(c.server.as_deref(), Some("http://h:7788"));
     }
 
@@ -12394,5 +12437,32 @@ mod branch_cli_tests {
             json!({"count": 2, "name_prefix": "w", "identity": "preserve", "parallelism": 4,
                    "ready": {"tcp": 22}, "ready_timeout_seconds": 30, "hooks": [["touch", "/tmp/x"]]})
         );
+    }
+}
+
+#[cfg(test)]
+mod kube_wiring_cli_tests {
+    use super::*;
+
+    /// The whole command tree is too deep for a test thread's default stack.
+    fn parse(args: &'static [&'static str]) -> Result<(), clap::error::ErrorKind> {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                Cli::try_parse_from(std::iter::once("fluxctl").chain(args.iter().copied()))
+                    .map(|_| ())
+                    .map_err(|e| e.kind())
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn drain_and_uncordon() {
+        assert!(parse(&["kube", "drain", "n1", "--cluster", "dev", "--yes"]).is_ok());
+        assert!(parse(&["kube", "uncordon", "n1", "--dry-run"]).is_ok());
+        assert!(parse(&["kube", "drain"]).is_err());
+        assert!(parse(&["kube", "drain", "n1", "--dry-run", "--yes"]).is_err());
     }
 }
