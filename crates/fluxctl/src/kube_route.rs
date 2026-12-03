@@ -107,6 +107,14 @@ fn run_all(commands: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Whether both ranges are routed through the cluster VM's current address. `None` when the VM or its address is not
+/// known.
+pub(crate) async fn routes_current<A: VmApi>(api: &A, o: &KubeOptions) -> Option<bool> {
+    let (id, _) = api.find(&o.name).await.ok()??;
+    let ip = api.guest_ip(id).await.ok()??;
+    Some(state(&routing_table(), &ip) == State::Current)
+}
+
 /// `fluxctl kube route [--install | --remove]`.
 pub async fn run<A: VmApi>(
     api: &A,

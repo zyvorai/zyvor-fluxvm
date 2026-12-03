@@ -14,9 +14,9 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// The command that makes the `*.localhost` / local-name resolver work (asks for a password).
-/// ASSUMPTION: no such fluxctl command exists yet; adjust when the resolver setup is decided.
-pub const RESOLVER_FIX: &str = "fluxctl kube trust --install";
+/// The command that makes `*.cluster.local` names resolve on this Mac. It shows its plan; `--yes` runs it and asks for a
+/// password.
+pub const RESOLVER_FIX: &str = "fluxctl kube resolver install";
 
 /// Which ways in work. `None` means "not applicable or not known": no step is planned for it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -146,8 +146,8 @@ pub fn plan(f: &Facts) -> Vec<Step> {
     if p.resolver_ok == Some(false) {
         v.push(step(
             "resolver",
-            "set up the name resolver",
-            "names do not resolve system-wide yet",
+            "set up the cluster.local resolver (shows its plan; add --yes to do it)",
+            "the resolver files on this Mac are incomplete",
             format!("{RESOLVER_FIX} --name {n}"),
             true,
         ));
@@ -205,14 +205,19 @@ fn tcp_up(port: u16) -> bool {
 
 impl Probe for HostProbe {
     fn kubeconfig_written(&self) -> bool {
-        kube_host::home_kube(&self.o).map(|p| p.exists()).unwrap_or(false)
+        kube_host::home_kube(&self.o)
+            .map(|p| p.exists())
+            .unwrap_or(false)
     }
     fn context_merged(&self) -> bool {
         let Ok(home) = std::env::var("HOME") else {
             return false;
         };
         std::fs::read_to_string(std::path::Path::new(&home).join(".kube").join("config"))
-            .map(|t| t.lines().any(|l| l.trim() == format!("name: {}", self.o.name)))
+            .map(|t| {
+                t.lines()
+                    .any(|l| l.trim() == format!("name: {}", self.o.name))
+            })
             .unwrap_or(false)
     }
     fn api_forward_up(&self) -> bool {
@@ -225,28 +230,21 @@ impl Probe for HostProbe {
         tcp_up(80)
     }
     fn resolver_ok(&self) -> Option<bool> {
-        None // no existing probe: unknown, so no step
+        // The resolver is opt-in: a Mac without it is not "missing" anything, one with half of it is.
+        let dir = std::path::Path::new(crate::kube_resolver::RESOLVER_DIR);
+        let files = crate::kube_resolver::read_files(dir).ok()?;
+        let st = crate::kube_resolver::status(&files, None);
+        (!files.is_empty() && !st.foreign_file).then_some(st.installed)
     }
     fn lan_published(&self) -> Option<bool> {
         self.lan
     }
 }
 
-async fn routes_state<A: VmApi>(api: &A, o: &KubeOptions) -> Option<bool> {
-    let (id, _) = api.find(&o.name).await.ok()??;
-    let ip = api.guest_ip(id).await.ok()??;
-    let table = std::process::Command::new("netstat")
-        .args(["-rn", "-f", "inet"])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
-    Some(kube_route::state(&table, &ip) == kube_route::State::Current)
-}
-
 /// `fluxctl kube connect [--json] [--lan]`: prints the plan; never runs a command. Exits 1 when something is missing.
 pub async fn run<A: VmApi>(api: &A, o: &KubeOptions, json: bool, lan: bool) -> Result<()> {
     let probe = HostProbe {
-        routes: routes_state(api, o).await,
+        routes: kube_route::routes_current(api, o).await,
         lan: lan.then_some(false), // no probe for "published to the LAN": --lan always names the step
         o: o.clone(),
     };
@@ -320,7 +318,10 @@ mod tests {
         f.paths.routes_ok = Some(false);
         let s = plan(&f);
         assert_eq!(s.len(), 1);
-        assert_eq!(s[0].run.as_deref(), Some("fluxctl kube route --install --name dev"));
+        assert_eq!(
+            s[0].run.as_deref(),
+            Some("fluxctl kube route --install --name dev")
+        );
         assert!(s[0].needs_sudo);
         assert!(render(&s).contains("asks for your password"));
     }
@@ -350,7 +351,15 @@ mod tests {
         let ids: Vec<_> = plan(&f).into_iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
-            ["kubeconfig", "context", "api-forward", "names", "lan", "routes", "resolver"]
+            [
+                "kubeconfig",
+                "context",
+                "api-forward",
+                "names",
+                "lan",
+                "routes",
+                "resolver"
+            ]
         );
     }
 
