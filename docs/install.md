@@ -251,9 +251,24 @@ git clone https://github.com/zyvorai/guestkit        # the directory must be nam
 git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"   # the tag the release is built with (v1.2.9 for 0.4.21)
 cd zyvor-fluxvm
 # macOS: xcode-select --install && brew install hivex
-# Linux (the same packages CI installs with scripts/ci-install-apt-deps.sh): sudo apt-get install -y libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
+# Linux (Debian/Ubuntu): sudo apt-get install -y build-essential pkg-config libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
 cargo build --release -p fluxctl
 target/release/fluxctl --version
+```
+
+On Linux, to run the daemon from this build, also build the eBPF objects and install them with the unit. The default
+dataplane is eBPF and required, so without the objects the daemon starts and `/healthz` answers, but `/readyz` answers
+503 (`missing BPF object /usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o`):
+
+```bash
+sudo ./scripts/bootstrap-host.sh vmbr0                       # QEMU, Cloud Hypervisor, Firecracker, a bridge
+./scripts/build-ebpf.sh                                      # writes dist/bpf/
+sudo install -m 0755 target/release/fluxctl /usr/local/bin/fluxctl
+sudo mkdir -p /usr/lib/fluxvm/bpf && sudo cp dist/bpf/*.o /usr/lib/fluxvm/bpf/
+sudo install -m 0644 config.example.toml /etc/fluxvm.toml     # only if you have none
+sudo install -m 0644 packaging/systemd/fluxvm.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm
+curl -i http://127.0.0.1:7788/readyz                          # 200 when ready
 ```
 
 On a Mac the build also builds and ad hoc signs the `vz` runner.
