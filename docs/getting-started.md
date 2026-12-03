@@ -37,7 +37,9 @@ sudo mkdir -p /usr/lib/fluxvm/bpf && sudo cp dist/bpf/*.o /usr/lib/fluxvm/bpf/
 ./scripts/preflight.sh                    # now that fluxctl is installed, check the host
 
 # 3. Run a VM — edit examples/qemu.json to point at your base image + SSH pubkey (worked example: the README quickstart).
-sudo fluxctl --config /etc/fluxvm.toml create --spec examples/qemu.json
+# On AppArmor hosts (Ubuntu), `sudo fluxctl` cannot read a spec owned by you under /home, so copy it first.
+sudo install -m 0644 examples/qemu.json /var/lib/fluxvm/qemu.json
+sudo fluxctl --config /etc/fluxvm.toml create --spec /var/lib/fluxvm/qemu.json
 
 # Day-2
 fluxctl list
