@@ -21,16 +21,22 @@ cd zyvor-fluxvm
 directory name (the repository is called `zyvor-guestkit` on GitHub now, and the old name redirects); cloning by the new name would create `zyvor-guestkit`, which the
 path does not find.
 
+Building on Debian or Ubuntu needs these packages first:
+`sudo apt-get install -y build-essential pkg-config libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev`.
+To run the daemon as a service for other software (Kairon, for example), see [From source](install.md#alternatives-homebrew-source).
+
 ```bash
 # 1. Prepare the host once — packages, Cloud Hypervisor, Firecracker, a bridge.
 sudo ./scripts/bootstrap-host.sh vmbr0
-./scripts/preflight.sh                    # confirm every tool is on PATH
 
 # 2. Build (current stable Rust toolchain) and install the CLI.
 cargo build --release
 sudo install -m 0755 target/release/fluxctl /usr/local/bin/fluxctl
 sudo install -m 0755 target/release/fluxvm-hypervisor /usr/local/bin/fluxvm-hypervisor
 sudo install -m 0644 config.example.toml /etc/fluxvm.toml
+./scripts/build-ebpf.sh                   # eBPF objects, required by the default dataplane
+sudo mkdir -p /usr/lib/fluxvm/bpf && sudo cp dist/bpf/*.o /usr/lib/fluxvm/bpf/
+./scripts/preflight.sh                    # now that fluxctl is installed, check the host
 
 # 3. Run a VM — edit examples/qemu.json to point at your base image + SSH pubkey.
 sudo fluxctl --config /etc/fluxvm.toml create --spec examples/qemu.json
