@@ -195,7 +195,9 @@ else
 fi
 
 section "the stand-in /dev/null didn't leak into the output image"
-# Only one that appeared during this run counts: a base image may ship its own, which is older.
+# build-image runs the guest's programs against a private /dev mounted over the image's own, so nothing written there
+# reaches the output. Only a /dev/null that appeared during this run counts: a base image may ship its own, which is older.
+ls -la "${MOUNT_DIR}/dev" | head -20 || true
 if [ "${MOUNT_DIR}/dev/null" -nt "${TMP}/spec.json" ]; then
     fail "a /dev/null created during the build was left in the image"
 else
