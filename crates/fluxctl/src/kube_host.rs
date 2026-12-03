@@ -1275,17 +1275,94 @@ fn api_needle() -> String {
     format!("127.0.0.1:{GUEST_API_PORT}")
 }
 
+/// An error when `--rosetta` was asked for but the existing VM's spec (the create request the daemon stores) does
+/// not have `apple.rosetta` on. Rosetta is a virtiofs share fixed at VM creation, so `up` cannot add it later. The
+/// reverse (the VM has it, the flag is off) is fine. A spec without the field counts as off.
+pub(crate) fn rosetta_mismatch(o: &KubeOptions, vm_spec: &Value) -> Option<String> {
+    if !o.rosetta || vm_spec["apple"]["rosetta"].as_bool() == Some(true) {
+        return None;
+    }
+    let n = &o.name;
+    Some(format!(
+        "the VM for cluster {n:?} was created without Rosetta, and Rosetta is fixed at VM creation: `--rosetta` cannot be added to it, so linux/amd64 pods would fail. To fix it, run `fluxctl kube down --name {n} --purge` and then `fluxctl kube up --name {n} --rosetta`. Warning: --purge deletes the cluster's state; run `fluxctl kube checkpoint` or `fluxctl kube backup` first if you need it."
+    ))
+}
+
+/// Numbered progress lines with the seconds since `up` began, e.g. `[2/4 +41s] installing k3s`.
+struct Steps {
+    started: Instant,
+    total: usize,
+    n: usize,
+}
+
+fn step_line(n: usize, total: usize, secs: u64, msg: &str) -> String {
+    format!("[{n}/{total} +{secs}s] {msg}")
+}
+
+impl Steps {
+    fn new(total: usize) -> Self {
+        Steps {
+            started: Instant::now(),
+            total,
+            n: 0,
+        }
+    }
+    fn next(&mut self, msg: &str) {
+        self.n += 1;
+        eprintln!(
+            "{}",
+            step_line(self.n, self.total, self.started.elapsed().as_secs(), msg)
+        );
+    }
+}
+
+/// The closing hint block of `up` (stderr).
+fn what_next(name: &str) -> String {
+    format!(
+        "What next:\n  fluxctl kube run IMAGE      run an image in the cluster\n  fluxctl kube open {name}    open a published service\n  fluxctl kube explain        what is running and why\n  fluxctl kube doctor         check the setup if something looks wrong"
+    )
+}
+
 /// `fluxctl kube up`: idempotent. Returns the kubeconfig path.
 pub async fn up<A: VmApi>(api: &A, o: &KubeOptions) -> Result<PathBuf> {
+    let mut steps = Steps::new(4);
     // A sleeping cluster resumes from its sleep checkpoint (seconds) instead of cold-booting.
     if crate::kube_checkpoint::is_asleep(api, o).await {
         // `wake` ends in `up`, so the future is boxed; by then the VM runs and this branch is not taken again.
         eprintln!("{}", Box::pin(crate::kube_checkpoint::wake(api, o)).await?);
     }
+    let existed = api.find(&o.name).await?.is_some();
+    steps.next("starting the VM and waiting for Kubernetes (first boot installs k3s)");
     let cluster = ensure_vm(api, o).await?;
+    if existed && o.rosetta {
+        // The daemon API does not hand back the stored spec, so ask the guest whether it was built with Rosetta.
+        // Exit 0: the unit exists. Exit 1: it does not. Anything else (ssh failed, VM still booting) proves nothing, and the
+        // advice below deletes the cluster's state, so it is never given on a guess.
+        let code = ssh(&cluster, "test -e /etc/systemd/system/fluxvm-rosetta.service")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .ok()
+            .and_then(|s| s.code());
+        match code {
+            Some(0) | Some(1) => {
+                let has = code == Some(0);
+                if let Some(msg) = rosetta_mismatch(o, &json!({"apple": {"rosetta": has}})) {
+                    bail!("{msg}");
+                }
+            }
+            _ => eprintln!(
+                "could not check whether {} was created with Rosetta (ssh did not answer); not changing anything",
+                o.name
+            ),
+        }
+    }
+    steps.next("writing the kubeconfig");
     if write_kubeconfig(&cluster, &o.name)? {
         eprintln!("wrote {}", cluster.kubeconfig.display());
     }
+    steps.next("adding the kubectl context");
     if !o.no_merge && o.kubeconfig.is_none() {
         match merge_default_kubeconfig(o, false) {
             Ok(true) => eprintln!(
@@ -1298,6 +1375,7 @@ pub async fn up<A: VmApi>(api: &A, o: &KubeOptions) -> Result<PathBuf> {
             ),
         }
     }
+    steps.next("forwarding the API server");
     match ensure_forward(o, &cluster)? {
         Some(pid) => eprintln!(
             "forwarding the API server to 127.0.0.1:{} (pid {pid})",
@@ -1308,6 +1386,7 @@ pub async fn up<A: VmApi>(api: &A, o: &KubeOptions) -> Result<PathBuf> {
             cluster.api_port
         ),
     }
+    eprintln!("{}", what_next(&o.name));
     Ok(cluster.kubeconfig)
 }
 
@@ -3593,6 +3672,44 @@ mod tests {
             .check()
             .is_err()
         );
+    }
+
+    #[test]
+    fn rosetta_mismatch_names_the_cluster_and_the_fix() {
+        let o = KubeOptions {
+            name: "dev".into(),
+            rosetta: true,
+            ..KubeOptions::default()
+        };
+        let msg = rosetta_mismatch(&o, &json!({"apple": {"cpus": 2}})).unwrap();
+        assert!(msg.contains("\"dev\""), "{msg}");
+        assert!(msg.contains("without Rosetta"), "{msg}");
+        assert!(msg.contains("fluxctl kube down --name dev --purge"), "{msg}");
+        assert!(msg.contains("fluxctl kube up --name dev --rosetta"), "{msg}");
+        assert!(msg.contains("checkpoint"), "{msg}");
+        assert!(rosetta_mismatch(&o, &json!({})).is_some());
+        assert!(rosetta_mismatch(&o, &json!({"apple": {"rosetta": false}})).is_some());
+    }
+
+    #[test]
+    fn rosetta_mismatch_is_fine_when_on_or_not_asked() {
+        let on = KubeOptions {
+            rosetta: true,
+            ..KubeOptions::default()
+        };
+        assert!(rosetta_mismatch(&on, &json!({"apple": {"rosetta": true}})).is_none());
+        let off = KubeOptions::default();
+        assert!(rosetta_mismatch(&off, &json!({})).is_none());
+        assert!(rosetta_mismatch(&off, &json!({"apple": {"rosetta": true}})).is_none());
+    }
+
+    #[test]
+    fn step_lines_and_what_next_read_well() {
+        assert_eq!(step_line(2, 6, 41, "installing k3s"), "[2/6 +41s] installing k3s");
+        let w = what_next("dev");
+        for c in ["kube run IMAGE", "kube open dev", "kube explain", "kube doctor"] {
+            assert!(w.contains(c), "{w}");
+        }
     }
 
     #[test]

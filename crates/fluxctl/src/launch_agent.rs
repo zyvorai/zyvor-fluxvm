@@ -252,11 +252,16 @@ fn parse_status(text: &str, loaded: bool, plist: &Path, log: &Path) -> serde_jso
             })
             .map(str::to_owned)
     };
+    let pid = field("pid").and_then(|p| p.parse::<u32>().ok());
     serde_json::json!({
         "installed": plist.is_file(),
         "loaded": loaded,
         "state": field("state"),
-        "pid": field("pid").and_then(|p| p.parse::<u32>().ok()),
+        "pid": pid,
+        // Loaded is not running: a job that crashes at once is loaded between restarts. `running` says a process exists now,
+        // `runs` how many times launchd has started it (a big number with no pid is a crash loop).
+        "running": pid.is_some(),
+        "runs": field("runs").and_then(|r| r.parse::<u32>().ok()),
         "last_exit_code": field("last exit code"),
         "plist": plist,
         "log": log,
@@ -268,8 +273,10 @@ mod tests {
     #[test]
     fn status_is_parsed_from_launchctl_print_for_any_label() {
         let text =
-            "dev.zyvor.fluxvm.kube = {\n\tstate = running\n\tpid = 4242\n\tlast exit code = 0\n}\n";
+            "dev.zyvor.fluxvm.kube = {\n\tstate = running\n\truns = 3\n\tpid = 4242\n\tlast exit code = 0\n}\n";
         let v = parse_status(text, true, Path::new("/p.plist"), Path::new("/l.log"));
+        assert_eq!(v["running"], true);
+        assert_eq!(v["runs"], 3);
         assert_eq!(v["loaded"], true);
         assert_eq!(v["state"], "running");
         assert_eq!(v["pid"], 4242);
@@ -278,6 +285,17 @@ mod tests {
         let gone = parse_status("", false, Path::new("/p.plist"), Path::new("/l.log"));
         assert_eq!(gone["loaded"], false);
         assert!(gone["pid"].is_null());
+        assert_eq!(gone["running"], false);
+        // Loaded but no process: the crash-loop shape the kube agent test used to pass as "loaded".
+        let looping = parse_status(
+            "x = {\n\tstate = waiting\n\truns = 40\n\tlast exit code = 1\n}\n",
+            true,
+            Path::new("/p.plist"),
+            Path::new("/l.log"),
+        );
+        assert_eq!(looping["loaded"], true);
+        assert_eq!(looping["running"], false);
+        assert_eq!(looping["runs"], 40);
     }
 
     #[test]
@@ -314,10 +332,15 @@ mod tests {
     fn the_guard_refuses_homebrew_and_busy_ports_unless_forced() {
         let home = std::env::temp_dir().join(format!("fluxvm-guard-{}", std::process::id()));
         std::fs::create_dir_all(home.join("Library/LaunchAgents")).unwrap();
-        let free = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().to_string()
-        };
+        // A port that is free right now: another parallel test may take a released one, so check it before using it.
+        let free = (0..50)
+            .find_map(|_| {
+                let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let a = l.local_addr().unwrap().to_string();
+                drop(l);
+                (!port_in_use(&a)).then_some(a)
+            })
+            .expect("no free port found in 50 tries");
         let src = Path::new("/Users/me/src/target/release/fluxctl");
         let brew = Path::new("/opt/homebrew/Cellar/fluxvm/0.4.4/bin/fluxctl");
 

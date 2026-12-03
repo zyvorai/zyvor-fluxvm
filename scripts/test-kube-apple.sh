@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: Apache-2.0
-# Hardware acceptance of `fluxctl kube apple`: everything docs/apple-k3s.md says was only unit-tested against a fake host.
+# Hardware acceptance of `fluxctl kube cluster`: everything docs/apple-k3s.md says was only unit-tested against a fake host.
 # Boots a throwaway cluster of persistent ARM64 Linux guests on Apple Virtualization, drives the real lifecycle (create, join,
 # status, persist, etcd snapshots and the schedule, token rotation, failover with three servers, node removal, rebuild of a lost
 # journal, the tunnel LaunchAgent, delete) and removes it again.
@@ -72,7 +72,7 @@ case "$*" in
   *"kube apple rebuild"*"--accept-host-keys"*) n="$(echo "$*" | sed 's/.*kube apple rebuild \([^ ]*\).*/\1/')"; echo '{}' > "$FLUXVM_APPLE_K3S_HOME/$n.json" ;;
 esac
 case "$*" in
-  "doctor") echo "ok    daemon                 running"; echo "ok    login session          unlocked" ;;
+  "doctor"|"doctor --classic") echo "ok    daemon                 running"; echo "ok    login session          unlocked" ;;
   *"kube apple status"*) grep -q "kube apple create" "$FAKE_LOG" || exit 1; echo '{"healthy": true, "problems": []}' ;;
   *"kube apple doctor"*) echo "ok    quorum             all servers Ready" ;;
   *"kube apple list"*) echo '[{"name": "k3s-accept", "phase": "ready"}]' ;;
@@ -252,7 +252,7 @@ check "rotate the agent token" KA token rotate "$NAME" --agent
 check "cluster Ready after the agent token rotation" wait_for 240 nodes_ready $((SERVERS + 1))
 check "a new agent joins with the rotated token" KA join "$NAME"
 check "new agent Ready" wait_for 240 nodes_ready $((SERVERS + 2))
-check "rotate the server token" KA token rotate "$NAME" --server
+check "rotate the server token" KA token rotate "$NAME" --server-secret
 check "cluster Ready after the server token rotation" wait_for 240 nodes_ready $((SERVERS + 2))
 check "status healthy after both rotations" KA status "$NAME"
 

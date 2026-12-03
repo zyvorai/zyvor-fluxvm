@@ -175,7 +175,7 @@ connection per command does not exhaust descriptors. The same relay carries the 
 
 - **Install.** `fluxvm-vz-runner install --config <json>` installs from an IPSW and writes `hardware.bin`, `identity.bin` and
   `auxiliary.bin` beside the disk. It was run by hand on an Apple M4 with macOS 27.0.1 as the guest. Through the API it is
-  `apple.install: true`, which is unit-tested against a fake runner and not yet run against a real IPSW ([section 14](#14-what-is-verified)).
+  `apple.install: true`, which was run end to end through `POST /v1/vms` with a cached IPSW on an M4 (a macOS 27.0.1 guest, by hand; [macos.md](macos.md#macos-guests)) and is also unit-tested against a fake runner ([section 14](#14-what-is-verified)).
 - **Clone.** `POST /v1/vms` with `apple: {guest_os: "macos"}` and `image` set to the template's `disk.raw` clones the disk and takes
   `hardware.bin` and `auxiliary.bin` from beside it. The machine identifier is deliberately not copied: the runner gives every clone its
   own, so two clones are two machines, each with its own serial number. Keep the clone's state directory on the same APFS volume as
@@ -281,9 +281,9 @@ Virtualization.framework's NAT keeps guests apart. `apple.networks` adds a secon
 `apple.vmnet` (macOS 26+) gives one VM its own vmnet network (`shared` or `host-only`) with a stable DHCP reservation for its MAC and
 TCP/UDP host forwards. Each runner owns its network; VMs sharing one network need the broker designed in
 the broker in [VMNET_BROKER.md](VMNET_BROKER.md): `apple.vmnet.name` makes a network shared, and `fluxvm-vmnetd` hands it to each runner
-over XPC with Apple's serialisation. The broker is written but its runtime has **not** been verified (see section 14); an unnamed
+over XPC with Apple's serialisation. The broker is written but cannot be used on a Mac without Apple's provisioning profile for `com.apple.vm.networking` (diagnosed on hardware, see section 14 and [VMNET_BROKER.md](VMNET_BROKER.md)); an unnamed
 `apple.vmnet` stays per runner. `apple.bridge_interface` puts the guest on the host's LAN; it needs `network.mode = "user"` with no `forwards` and a runner
-signed with `com.apple.vm.networking`. The two are mutually exclusive. **Neither the per-VM vmnet network, the bridge nor the shared broker has been verified on hardware.**
+signed with `com.apple.vm.networking`. The two are mutually exclusive. **A guest on the per-VM vmnet network, the bridge or the shared broker has not run on hardware**: without that entitlement the guest's interface fails with `Internal Network Error`, and admission now refuses `apple.vmnet` and `apple.bridge_interface` up front.
 
 ## 7. Storage and snapshots
 
@@ -547,11 +547,14 @@ All hardware checks below ran on an Apple M4 with macOS 27.2 ([macos.md](macos.m
 | **Verified by live script** | `asif_overlay` on a Debian 13 guest (macOS 27.2 host): a 64 MiB guest write lands in `disk-overlay.asif`, base `root.raw` unchanged; `apple.vsock_services`; `apple.usb_controllers` / `usb_bus` | `scripts/vz-asif-overlay-live-test.sh`, `scripts/vz-vsock-services-live-test.sh`, `scripts/vz-usb-buses-live-test.sh` |
 | **Verified by hand only** | Snapshot save and restore of a macOS 27.0.1 guest through the API (both returned 200, VM running with its address after restore; guest processes not checked) | one manual run, see [macos.md](macos.md#snapshots-of-macos-guests) |
 | **Verified by hand only** | macOS IPSW install with a macOS 27.0.1 guest; the FileVault-off template and key login on a fresh clone | manual runs ([macos.md](macos.md#macos-guests)) |
-| **Implemented, not verified on hardware** | Installing macOS through the API (`apple.install`); first-boot keys; `provision_*`; vmnet; bridge; clipboard; multi-display; balloon reclaim; custom Virtio's bulk queue | unit tests, a fake runner, or admission checks only |
+| **Verified by hand only** | Installing macOS through the API (`apple.install`) and `provision_*` with a macOS 27.0.1 guest on an M4: installed, provisioned and reachable over SSH with no one at the console | manual run ([macos.md](macos.md#macos-guests)) |
+| **Implemented, not verified on hardware** | First-boot keys; bridge; clipboard; multi-display; balloon reclaim | unit tests, a fake runner, or admission checks only |
+| **Diagnosed, not usable without Apple's profile** | vmnet networks (`apple.vmnet`, named or not) and the shared broker: `vmnet_network_create` succeeds without the restricted entitlement, but a guest on it gets `Internal Network Error`; with `com.apple.vm.networking` ad-hoc signed the kernel kills the process at launch | [VMNET_BROKER.md](VMNET_BROKER.md#what-is-verified), [macos.md](macos.md) hardware log |
 | **Implemented, not covered by a named live test** | Idle stages (balloon, pause, hibernate), memory-pressure admission, nested virtualization, Rosetta in full VMs, audio, `agent-micro` (built and booted by hand on an M4, where `scripts/e2e-smoke.sh` passed with the guest agent answering over vsock; never built or booted in CI) | |
 | **Unit-tested only** | Container published ports, volumes, restart and health checks, `secret_env`, stacks of containers, `--fleet` placement | |
 | **Not verified** | Multi-Mac clusters (placement was checked only on one Mac plus fake nodes, below), Thunderbolt RDMA, any Intel Mac, the Linux-only crates (`fluxvm-procbox`, `fluxvm-container-*`, `fluxvm-microvm`, `fluxvm-kube`, the eBPF agent) | |
-| **Written, not verified at runtime** | The shared vmnet broker (`fluxvm-vmnetd`) and physical USB passthrough (`FluxVMUSBAccess.app`): built and ad-hoc signed, but killed at launch on a SIP-on host (see below) | [VMNET_BROKER.md](VMNET_BROKER.md) |
+| **Written, not verified at runtime** | Physical USB passthrough (`FluxVMUSBAccess.app`): built and ad-hoc signed, but killed at launch on a SIP-on host; the shared broker (`fluxvm-vmnetd`) runs signed without the restricted entitlement, but no guest can use its network (row above) | [VMNET_BROKER.md](VMNET_BROKER.md) |
+| **Verified** | The background LaunchAgents commands (`fluxctl agents list/show/stop/restart/logs/repair/repoint`) on an Apple M6, macOS 27.3, 2026-12-02: 41 checks, 0 failed | `scripts/agents-live-test.sh` ([agents.md](agents.md#tested)) |
 
 ### Verification of #198/#199 (2026-10-10, one Apple M4, macOS 27.2)
 

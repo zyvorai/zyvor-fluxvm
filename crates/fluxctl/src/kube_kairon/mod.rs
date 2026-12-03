@@ -7,10 +7,12 @@
 //! Everything it installs is pinned and verified: the Helm chart by its registry digest (`helm pull` must report the pinned
 //! manifest digest) and `kaironctl` by the release's `SHA256SUMS`. All outside calls go through [`exec::Runner`].
 
+pub(crate) mod auto;
 mod certs;
 mod exec;
 mod health;
 mod kaironctl;
+mod mac_node;
 mod model;
 
 use anyhow::{Context, Result, bail};
@@ -142,7 +144,7 @@ fn target(c: &Common) -> Result<Target> {
     };
     if !kubeconfig.is_file() {
         bail!(
-            "no kubeconfig at {}. Create the cluster first with `fluxctl kube up` (or `fluxctl kube apple create`), \
+            "no kubeconfig at {}. Create the cluster first with `fluxctl kube up` (or `fluxctl kube cluster create`), \
              or pass --kubeconfig for another cluster FluxVM made",
             kubeconfig.display()
         );

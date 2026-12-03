@@ -13,6 +13,8 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
 const TOKEN: &str = "K10deadbeef0123::server:s3cr3tvalue";
+/// The token the fake `k3s token rotate` generates and leaves in `server/token`.
+const ROTATED: &str = "K10cafe0123456789::server:generatedbyk3s";
 const BIN: &[u8] = b"BINARY";
 
 struct FVm {
@@ -74,11 +76,15 @@ struct Fake {
     etcd_members: RefCell<Vec<String>>,
     snapshot_config: RefCell<String>,
     newest_age: Cell<Option<u64>>,
-    /// What `k3s token rotate` was given: `OLD\nNEW\n`.
+    /// What `k3s token rotate` was given on stdin: `OLD\n`.
     rotated: RefCell<Option<String>>,
     dir_secret: RefCell<String>,
     leak_stdin: Cell<bool>,
+    /// A `k3s token rotate` that succeeds but leaves `server/token` as it was.
+    rotate_keeps_token: Cell<bool>,
     member_log: Cell<bool>,
+    /// What `/etc/rancher/k3s/registries.yaml` holds on a server (empty: no file).
+    registries: RefCell<String>,
 }
 
 impl Fake {
@@ -109,7 +115,9 @@ impl Fake {
             rotated: RefCell::default(),
             dir_secret: RefCell::new(TOKEN.into()),
             leak_stdin: Cell::new(false),
+            rotate_keeps_token: Cell::new(false),
             member_log: Cell::new(false),
+            registries: RefCell::default(),
         }
     }
     fn log(&self, s: impl Into<String>) {
@@ -138,7 +146,7 @@ impl Fake {
 }
 
 /// Scripts that begin with `: fluxvm-op NAME;` are classified by that name.
-const OPS: [&str; 15] = [
+const OPS: [&str; 17] = [
     "write-dropin",
     "remove-dropin",
     "restart",
@@ -154,6 +162,8 @@ const OPS: [&str; 15] = [
     "disable-unit",
     "kube-vip-probe",
     "kube-vip",
+    "read-registries",
+    "platform-write",
 ];
 
 fn tag(script: &str) -> &'static str {
@@ -409,6 +419,7 @@ impl Host for Fake {
                 format!("k3s version {v} (abc123)").into_bytes()
             }
             "sha" => "c".repeat(64).into_bytes(),
+            "read-registries" => self.registries.borrow().clone().into_bytes(),
             "read-token" => TOKEN.as_bytes().to_vec(),
             "private-ip" => b"10.89.1.2".to_vec(),
             "read-binary" => BIN.to_vec(),
@@ -476,8 +487,8 @@ impl Host for Fake {
             },
             "rotate-server-secret" => {
                 let s = String::from_utf8_lossy(stdin.unwrap_or_default()).into_owned();
-                if let Some(new) = s.lines().nth(1) {
-                    *self.dir_secret.borrow_mut() = new.to_owned();
+                if !self.rotate_keeps_token.get() {
+                    *self.dir_secret.borrow_mut() = ROTATED.to_owned();
                 }
                 *self.rotated.borrow_mut() = Some(s);
                 vec![]
@@ -851,6 +862,70 @@ async fn join_sends_the_token_on_stdin_only_and_never_logs_it() {
     assert_eq!(f.vms.borrow()[1].labels.as_ref().unwrap().1, Role::Agent);
 }
 
+const REG: &str = "configs:\n  \"reg.example\":\n    auth:\n      password: hunter2pw\n";
+
+fn unit_pos(f: &Fake) -> usize {
+    let l = f.lines();
+    pos(&l, "ssh dev-a1 unit")
+}
+
+#[tokio::test]
+async fn join_copies_registries_from_a_server_before_the_unit_starts_and_never_logs_it() {
+    let (_d, s, f) = setup();
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    *f.registries.borrow_mut() = REG.into();
+    f.clear();
+    join(&f, &s, &join_req("dev")).await.unwrap();
+    let l = f.lines();
+    assert!(pos(&l, "ssh dev read-registries") < pos(&l, "ssh dev-a1 platform-write (stdin"));
+    assert!(pos(&l, "ssh dev-a1 platform-write (stdin") < unit_pos(&f));
+    let seen = f.stdin_seen.borrow();
+    let w = seen
+        .iter()
+        .find(|(n, t, _)| n == "dev-a1" && t == "platform-write")
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&w.2), REG);
+    assert!(!l.join("\n").contains("hunter2pw"));
+    let journal = std::fs::read_to_string(s.path("dev")).unwrap();
+    assert!(!journal.contains("hunter2pw"));
+}
+
+#[tokio::test]
+async fn join_without_a_registries_file_writes_nothing() {
+    let (_d, s, f) = setup();
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    f.clear();
+    join(&f, &s, &join_req("dev")).await.unwrap();
+    let l = f.lines();
+    assert!(l.iter().any(|x| x.contains("ssh dev read-registries")));
+    assert!(!l.iter().any(|x| x.contains("platform-write")));
+    assert!(s.require("dev").unwrap().node("dev-a1").unwrap().joined);
+}
+
+#[tokio::test]
+async fn join_continues_when_reading_registries_fails() {
+    let (_d, s, f) = setup();
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    *f.registries.borrow_mut() = REG.into();
+    f.fail_on("dev:read-registries", "ssh broke");
+    f.clear();
+    join(&f, &s, &join_req("dev")).await.unwrap();
+    assert!(!f.lines().iter().any(|x| x.contains("platform-write")));
+    assert!(s.require("dev").unwrap().node("dev-a1").unwrap().joined);
+}
+
+#[tokio::test]
+async fn failed_registries_write_fails_the_join_with_the_content_scrubbed() {
+    let (_d, s, f) = setup();
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    *f.registries.borrow_mut() = REG.into();
+    f.leak_stdin.set(true);
+    f.fail_on("dev-a1:platform-write", "disk full");
+    let e = join(&f, &s, &join_req("dev")).await.unwrap_err();
+    assert!(!format!("{e:#}").contains("hunter2pw"));
+    assert!(!f.lines().join("\n").contains("hunter2pw"));
+}
+
 #[tokio::test]
 async fn failed_join_removes_the_node_again_and_redacts_the_token() {
     let (_d, s, f) = setup();
@@ -957,6 +1032,8 @@ async fn external_join_reads_a_private_token_file_and_records_a_local_node() {
     assert!(st.server().is_none());
     // Without a local server there is nothing to ask for readiness: the node is recorded as joined.
     assert!(!f.lines().iter().any(|l| l.contains("read-token")));
+    // A node joined from another Mac has no server here to copy registries.yaml from.
+    assert!(!f.lines().iter().any(|l| l.contains("read-registries")));
     let mut copy = r;
     copy.node = Some("remote-b".into());
     copy.install = Install::FromServer;
@@ -1581,7 +1658,7 @@ async fn unknown_clusters_are_reported() {
             .await
             .unwrap_err()
             .to_string()
-            .contains("kube apple list")
+            .contains("kube cluster list")
     );
     assert!(stop(&f, &s, "nope").await.is_err());
 }
@@ -1805,6 +1882,20 @@ async fn snapshot_restore_needs_yes_and_waits_for_the_server() {
     snapshot_restore(&f, &s, "dev", "x1", true).await.unwrap();
     let l = f.lines();
     assert!(pos(&l, "snapshot-restore") < pos(&l, "ssh dev nodes"));
+}
+
+#[tokio::test]
+async fn a_plain_snapshot_restore_on_several_servers_is_refused_before_anything_runs() {
+    let (_d, s, f) = setup();
+    let mut r = create_req("ha");
+    r.servers = 3;
+    r.datastore = Datastore::Etcd;
+    create(&f, &s, &r).await.unwrap();
+    f.clear();
+    let e = snapshot_restore(&f, &s, "ha", "x1", true).await.unwrap_err().to_string();
+    assert!(e.contains("--rejoin-servers"), "{e}");
+    assert!(e.contains("3 servers"), "{e}");
+    assert!(f.lines().is_empty(), "nothing may run on any server: {:?}", f.lines());
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 # One k3s lifecycle for Mac and Linux
 
-FluxVM had two k3s paths: `fluxctl kube up` (cloud-init provisioned, a dev front door) and `fluxctl kube apple` (journalled,
+FluxVM had two k3s paths: `fluxctl kube up` (cloud-init provisioned, a dev front door) and `fluxctl kube apple` (now `kube cluster`; journalled,
 checksum-verified, HA, upgrade, backup, recovery), the second written for Apple Virtualization only. On Linux `kube up` and
 `docker up` never finished: they waited forever for "the guest's address", because QEMU user-mode networking gives the guest no
 address the host can reach (found on a Linux x86_64 KVM host).
@@ -43,6 +43,10 @@ the daemon.
   directory, ownership labels, pinned host keys, kubeconfig `~/.kube/fluxvm-apple-<name>.yaml`) is unchanged.
 * On Linux, `docker up` and `kube up` now create the VM with the loopback ssh forward. A VM an older build made on Linux has no
   forward and was never reachable: delete it and run `up` again.
+
+## Verification
+
+Unit-tested against the fake host; the Mac (vz) backend has been run on real hardware only in part (Apple M6, macOS 27.3, 2026-12-02: agent token rotation passed; see [apple-k3s.md](apple-k3s.md#what-to-verify-on-a-mac)). On Linux, `--servers N>1`, `join` of a local node, `--rosetta` and `tunnel --install-agent` are refused as in the table above. User-facing hints now say `fluxctl kube cluster`, not `kube apple`; the alias still works and prints a deprecation note.
 
 ## Not done
 

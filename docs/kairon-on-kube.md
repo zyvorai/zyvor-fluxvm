@@ -2,7 +2,7 @@
 
 Kairon is Kubernetes-native VM orchestration: **Kubernetes declares, Kairon orchestrates, FluxVM executes.**
 `fluxctl kube kairon` puts the Kairon control plane on the k3s cluster FluxVM created (`fluxctl kube up` or
-`fluxctl kube apple create`), checks that it works, and tells you in plain English what to fix when it does not.
+`fluxctl kube cluster create`), checks that it works, and tells you in plain English what to fix when it does not.
 
 ```
  the k3s cluster FluxVM made               FluxVM hosts (Kairon nodes)
@@ -24,7 +24,7 @@ with nowhere to place a VM; `status` and `selftest` say so.
 ## Install
 
 ```sh
-fluxctl kube up                              # or: fluxctl kube apple create ...; writes ~/.kube/fluxvm-fluxvm-kube.yaml
+fluxctl kube up                              # or: fluxctl kube cluster create ...; writes ~/.kube/fluxvm-fluxvm-kube.yaml
 fluxctl kube kairon install                  # the evaluation profile: nothing else to prepare
 fluxctl kube kairon install --node kvm-1     # or label a FluxVM host as a Kairon node in the same step
 fluxctl kube kairon status                   # re-run the health checks any time
@@ -66,6 +66,14 @@ by default (`--cert-days`; the script's 30 days would silently start rejecting e
 the Secret so `status` fails once it has expired and names the fix. The per-node data-plane Secret is not made: it only matters with
 `migration.adapterHostPath`, which this command does not set. These CAs are self-signed and for evaluation; use cert-manager or
 your own CA for a real deployment (Kairon says the same). Existing Secrets are reused on `upgrade`; `--rotate-certs` replaces them.
+
+## Planned: install by default
+
+Not implemented. The idea: `fluxctl kube up` and `fluxctl kube cluster create` would run the Kairon install after the cluster is
+ready, so a new cluster has the control plane without a second command. It would be opt-out with `--no-kairon`, a failure would
+never fail the cluster create (it would print the retry command), and it would be skipped offline. Today you run
+`fluxctl kube kairon install` yourself. A pure decision function and a non-fatal wrapper for this exist in
+`crates/fluxctl/src/kube_kairon/auto.rs`, but the module is not declared in `kube_kairon/mod.rs`, so it is not even compiled, and no `--no-kairon` flag exists.
 
 ## Status
 
@@ -112,7 +120,7 @@ Registering a host: join the Linux/KVM machine that runs the FluxVM daemon to th
 
 ## Macs
 
-The control plane lives in the k3s VM (`kube up` or `kube apple create`). A Mac joins as a Kairon **node**, not as part of the
+The control plane lives in the k3s VM (`kube up` or `kube cluster create`). A Mac joins as a Kairon **node**, not as part of the
 control plane:
 
 1. On the Mac, run the daemon on the vz backend in the logged-in session: `fluxctl serve`, or the LaunchAgents from

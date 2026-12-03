@@ -30,6 +30,7 @@ export function KubeWorkloads({ cluster, notify }: { cluster: string; notify: No
   }
   if (!d) return <Skeleton h={200} />;
   const pick = <T extends { namespace: string }>(l: T[]) => inNamespace(l, ns);
+  const none = !pick(d.deployments).length && !pick(d.statefulsets).length && !pick(d.daemonsets).length && !pick(d.services).length;
   return (
     <>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
@@ -38,6 +39,7 @@ export function KubeWorkloads({ cluster, notify }: { cluster: string; notify: No
           {namespaces.map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
       </div>
+      {none ? <Card><EmptyState title="No workloads" body={ns ? `Nothing runs in the ${ns} namespace.` : 'This cluster has no deployments, stateful sets, daemon sets or services yet.'} /></Card> : null}
       <ReplicatedTable title="Deployments" kind="deployments" rows={pick(d.deployments)} now={now} busy={busy} act={act} />
       <ReplicatedTable title="StatefulSets" kind="statefulsets" rows={pick(d.statefulsets)} now={now} busy={busy} act={act} />
       <ReplicatedTable title="DaemonSets" kind="daemonsets" rows={pick(d.daemonsets)} now={now} busy={busy} act={act} />

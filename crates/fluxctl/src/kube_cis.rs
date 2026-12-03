@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! `kube doctor --cis` and `kube apple doctor --cis`: the read-only CIS profile audit of `kube addons cis-check`
+//! `kube doctor --cis` and `kube cluster doctor --cis`: the read-only CIS profile audit of `kube addons cis-check`
 //! ([`crate::kube_harden::cis_audit`]) folded into the doctor reports. One script reads a server's settings; the parser and
 //! the verdict mapping are pure. It checks that the profile's settings are in place, not a CIS benchmark result.
 
@@ -24,7 +24,7 @@ const SYSCTLS: [&str; 4] = [
 ];
 
 /// Prints the settings the audit needs in three marked sections. The k3s settings come from the platform drop-in when one
-/// exists (what `kube apple platform apply --harden cis` writes), otherwise from `config.yaml` (what `kube addons config` writes).
+/// exists (what `kube cluster platform apply --harden cis` writes), otherwise from `config.yaml` (what `kube addons config` writes).
 pub fn gather_script() -> String {
     let mut s = format!(
         "for f in {PLATFORM_DROPIN} /etc/rancher/k3s/config.yaml; do \

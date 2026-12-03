@@ -169,15 +169,16 @@ pub fn flags_drift(expected: &SharedFlags, node: &str, got: &SharedFlags) -> Vec
 
 // ---- token rotation ---------------------------------------------------------------------------------------------
 
-/// Rotates the server token on this server with `k3s token rotate`. Stdin: the old token, a newline, the new token, a
-/// newline. They reach k3s in its environment, never in an argument. Whether this k3s build reads `K3S_NEW_TOKEN` was not
-/// checked on a running cluster; if it does not, k3s refuses and nothing changes.
+/// Rotates the server token on this server with `k3s token rotate`. Stdin: the old token and a newline; it reaches k3s in
+/// its environment (`K3S_TOKEN`, to authenticate), never in an argument. The new token is NOT given by us: `k3s token
+/// rotate` has no environment variable for it, so k3s generates one and rewrites [`SERVER_DIR`]`/token`, which the caller
+/// reads back with [`server_dir_secret_script`].
 pub fn rotate_server_secret_script() -> String {
     op(
         "rotate-server-secret",
         &format!(
-            "set -eu; IFS= read -r OLD; IFS= read -r NEW; export K3S_TOKEN=\"$OLD\" K3S_NEW_TOKEN=\"$NEW\"; \
-             sudo -n --preserve-env=K3S_TOKEN,K3S_NEW_TOKEN {K3S_BIN} token rotate >&2"
+            "set -eu; IFS= read -r OLD; export K3S_TOKEN=\"$OLD\"; \
+             sudo -n --preserve-env=K3S_TOKEN {K3S_BIN} token rotate >&2"
         ),
     )
 }
@@ -195,7 +196,7 @@ pub fn write_server_secret_script() -> String {
     )
 }
 
-/// The token k3s itself keeps (`server/token`), to see whether a rotation reached it.
+/// The token k3s itself keeps (`server/token`): where `k3s token rotate` leaves the new token it generated.
 pub fn server_dir_secret_script() -> String {
     op(
         "read-server-dir-secret",
@@ -408,8 +409,9 @@ mod tests {
     #[test]
     fn rotation_scripts_carry_no_token_and_use_stdin_and_environment() {
         let r = rotate_server_secret_script();
-        assert!(r.contains("read -r OLD") && r.contains("K3S_NEW_TOKEN"));
-        assert!(!r.contains("--new-token") && !r.contains("--token "));
+        assert!(r.contains("read -r OLD") && r.contains("export K3S_TOKEN"));
+        assert!(!r.contains("K3S_NEW_TOKEN") && !r.contains("--new-token") && !r.contains("--token "));
+        assert!(!r.contains("read -r NEW"));
         let w = write_server_secret_script();
         assert!(w.contains("umask 077") && w.contains("cat > /etc/rancher/k3s/token"));
         assert!(!w.contains("K10"));

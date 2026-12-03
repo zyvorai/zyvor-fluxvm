@@ -520,7 +520,7 @@ async fn a_server_that_does_not_come_back_stops_the_agent_rotation_before_the_ag
 }
 
 #[tokio::test]
-async fn rotating_the_server_token_uses_stdin_and_the_environment_never_an_argument() {
+async fn rotating_the_server_token_lets_k3s_generate_it_and_distributes_that_value() {
     let (_d, s, f) = setup();
     ha_with_agent(&f, &s).await;
     let r = ops::token_rotate(
@@ -535,30 +535,56 @@ async fn rotating_the_server_token_uses_stdin_and_the_environment_never_an_argum
     .await
     .unwrap();
     assert!(r.server_secret_rotated && !r.agent_secret_rotated);
+    // k3s was given only the old token, on stdin; we supplied no new one.
     let rot = f.rotated.borrow().clone().unwrap();
-    let mut it = rot.lines();
-    assert_eq!(
-        it.next(),
-        Some(TOKEN),
-        "the old token, read from the server"
-    );
-    let new = it.next().unwrap().to_owned();
-    assert_ne!(new, TOKEN);
-    assert!(no_script_contains(&f, TOKEN) && no_script_contains(&f, &new));
+    assert_eq!(rot, format!("{TOKEN}\n"));
+    // The value k3s left in server/token is what every server's token file receives, over stdin.
     for n in ["ha", "ha-s2", "ha-s3"] {
-        assert_eq!(stdin_of(&f, n, "write-server-secret"), [new.clone()]);
+        assert_eq!(stdin_of(&f, n, "write-server-secret"), [ROTATED.to_owned()]);
     }
+    // No token in any argument line or script, and no K3S_NEW_TOKEN / new-token anywhere.
+    assert!(no_script_contains(&f, TOKEN) && no_script_contains(&f, ROTATED));
+    assert!(!f.scripts.borrow().iter().any(|(_, sc)| sc.contains("K3S_NEW_TOKEN") || sc.contains("new-token")));
+    assert!(
+        !f.lines()
+            .iter()
+            .any(|l| l.contains(TOKEN) || l.contains(ROTATED) || l.contains("K3S_NEW_TOKEN") || l.contains("new-token"))
+    );
     let l = f.lines();
     assert!(pos(&l, "rotate-server-secret") < pos(&l, "ssh ha write-server-secret"));
     assert!(pos(&l, "ssh ha restart") < pos(&l, "ssh ha-s2 write-server-secret"));
+    assert!(pos(&l, "ssh ha-s2 restart") < pos(&l, "ssh ha-s3 write-server-secret"));
     assert_eq!(r.server_secret_confirmed_in_k3s_dir, Some(true));
     assert!(r.notes.iter().any(|n| n.contains("OLD server token")));
-    assert!(
-        !std::fs::read_to_string(s.path("ha"))
-            .unwrap()
-            .contains(&new)
-    );
+    let j = std::fs::read_to_string(s.path("ha")).unwrap();
+    assert!(!j.contains(ROTATED) && !j.contains(TOKEN));
     assert!(s.require("ha").unwrap().server_secret_rotated.is_some());
+}
+
+#[tokio::test]
+async fn a_rotation_that_leaves_server_token_unchanged_stops_before_any_server_is_touched() {
+    let (_d, s, f) = setup();
+    ha_with_agent(&f, &s).await;
+    f.rotate_keeps_token.set(true);
+    let e = format!(
+        "{:#}",
+        ops::token_rotate(
+            &f,
+            &s,
+            "ha",
+            &RotateReq {
+                agent: false,
+                server: true
+            }
+        )
+        .await
+        .unwrap_err()
+    );
+    assert!(e.contains("no server was touched") && e.contains("did not change"), "{e}");
+    assert!(!e.contains(TOKEN), "{e}");
+    assert_eq!(count(&f, "write-server-secret"), 0);
+    assert_eq!(count(&f, " restart"), 0);
+    assert_eq!(s.require("ha").unwrap().server_secret_rotated, None);
 }
 
 #[tokio::test]

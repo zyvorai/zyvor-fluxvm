@@ -60,7 +60,7 @@ Config-file only: there is no `fluxctl` subcommand to add or remove sinks, and c
 events the daemon writes (and not the `fluxvm-agent central` activity log). The queue is in memory: events queued when the daemon stops
 are lost, not dead-lettered.
 
-## macOS instance and `kube apple` events
+## macOS instance and `kube cluster` events
 
 `fluxctl mac watch --record-to <state_dir>` appends `mac.*` and `kube.apple.*` events (instance created, started, stopped, macOS slots
 full, k3s node or cluster changes) to the same log, so a sink with `events = ["mac.", "kube.apple."]` receives them. They carry ids,

@@ -342,7 +342,7 @@ fields: Name, CPUPerc, CPUPercent, MemUsage, MemBytes, DiskRead, DiskWrite, Disk
         #[command(subcommand)]
         command: crate::mac_compose::ComposeCommand,
     },
-    /// Recorded lifecycle events of instances and `kube apple` nodes (`mac.*`, `kube.apple.*`) from the daemon's event log.
+    /// Recorded lifecycle events of instances and `kube cluster` nodes (`mac.*`, `kube.apple.*`) from the daemon's event log.
     /// `mac watch --record-to DIR` produces them. `-f` keeps printing new ones.
     #[command(after_help = "Examples:
   fluxctl mac events --since 1h
@@ -370,7 +370,7 @@ filters to new events; `--since` applies to the history that is printed first.")
         #[arg(long)]
         json: bool,
     },
-    /// Watch instances (and, with `--kube`, `kube apple` nodes) and print one event per change: created, started, paused,
+    /// Watch instances (and, with `--kube`, `kube cluster` nodes) and print one event per change: created, started, paused,
     /// resumed, stopped, failed, removed, `mac.slots.full|free`, node and cluster changes. The first poll is the baseline.
     /// `--record-to DIR` also appends them to DIR/events.jsonl, the daemon's state directory, so `fluxctl events`, the SSE
     /// stream and `[[event_sinks]]` webhooks (`events = ["mac.", "kube.apple."]`) carry them. See docs/mac-integrations.md.
@@ -381,7 +381,7 @@ filters to new events; `--since` applies to the history that is printed first.")
         /// Stop after N polls (0 = until interrupted).
         #[arg(long, default_value_t = 0)]
         polls: u32,
-        /// Also watch the local `kube apple` clusters.
+        /// Also watch the local `kube cluster` clusters.
         #[arg(long)]
         kube: bool,
         /// This Mac's name in the fleet, put on every event as `node`.
@@ -393,13 +393,13 @@ filters to new events; `--since` applies to the history that is printed first.")
         #[arg(long)]
         json: bool,
     },
-    /// Prometheus text: instances by state, macOS slots used (of 2), template store size and, with `--kube`, `kube apple`
+    /// Prometheus text: instances by state, macOS slots used (of 2), template store size and, with `--kube`, `kube cluster`
     /// node readiness and snapshot age. `--textfile PATH` writes it atomically for node_exporter's textfile collector.
     Metrics {
         /// Value of the `node` label (this Mac's name in the fleet).
         #[arg(long)]
         node: Option<String>,
-        /// Also read the `kube apple` clusters (connects to each node over ssh).
+        /// Also read the `kube cluster` clusters (connects to each node over ssh).
         #[arg(long)]
         kube: bool,
         #[arg(long, value_name = "PATH")]

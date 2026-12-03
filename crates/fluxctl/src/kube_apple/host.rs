@@ -392,7 +392,7 @@ impl<A: VmApi> Host for RealHost<'_, A> {
             }
             self.stop_tunnel(st);
             bail!(
-                "the forwarder started but 127.0.0.1:{} does not answer (run `fluxctl kube apple tunnel {} --foreground` to see why)",
+                "the forwarder started but 127.0.0.1:{} does not answer (run `fluxctl kube cluster tunnel {} --foreground` to see why)",
                 st.api_port,
                 st.name
             );

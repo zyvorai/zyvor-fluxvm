@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { Camera, Moon, RotateCcw, Sun, Trash2 } from 'lucide-react';
-import { Button, Card, Field, Pill, Sheet, api, ago, usePoll } from '@fluxvm/ui-core';
+import { Button, Card, EmptyState, Field, Pill, Sheet, Skeleton, api, ago, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { type KubeCheckpoint, type KubeSnapshot, checkpointLabelNow, checkpointLabelOk, checkpointsOf } from '../lib/kube';
 import { rowsOf } from '../lib/generic';
@@ -35,6 +35,9 @@ export function KubeCheckpoints({ cluster, workers, notify }: { cluster: string;
     }
   };
   if (workers) return <Card title="Checkpoints"><p className="fx-muted">This cluster has worker nodes. A checkpoint is a snapshot of one machine, which cannot put nodes on a private network back consistently. Checkpoints work on a cluster made without workers.</p></Card>;
+  if (vm.error && !vm.data) return <Card title="Checkpoints"><p className="fx-error">Could not load the cluster machine: {vm.error.message}</p><Button size="sm" onClick={() => void vm.refresh()}>Retry</Button></Card>;
+  if (vm.loading && !vm.data) return <Skeleton h={120} />;
+  if (!vm.data) return <Card title="Checkpoints"><EmptyState title="No machine for this cluster" body={`No machine named ${cluster} was found on this host, so there is nothing to checkpoint.`} /></Card>;
   const running = vm.data?.status === 'running';
   const asleep = !running && list.some((c) => c.kind === 'sleep');
   const sleepNow = () => run('sleep', async () => {
@@ -73,7 +76,7 @@ export function KubeCheckpoints({ cluster, workers, notify }: { cluster: string;
           ))}
         </ol>
       ) : null}
-      {list.length === 0 ? <p className="fx-muted">No checkpoints. A checkpoint saves the cluster with its memory in about a second, so Restore brings back every object and running pod exactly as they were. {running ? '' : 'Start the cluster to save one.'}</p> : (
+      {snaps.error && !snaps.data ? <p className="fx-error">Could not load checkpoints: {snaps.error.message} <Button size="sm" onClick={() => void snaps.refresh()}>Retry</Button></p> : snaps.loading && !snaps.data ? <Skeleton h={80} /> : list.length === 0 ? <p className="fx-muted">No checkpoints. A checkpoint saves the cluster with its memory in about a second, so Restore brings back every object and running pod exactly as they were. {running ? '' : 'Start the cluster to save one.'}</p> : (
         <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>Checkpoint</th><th>Saved</th><th /></tr></thead><tbody>
           {list.map((c) => (
             <tr key={c.tag}>

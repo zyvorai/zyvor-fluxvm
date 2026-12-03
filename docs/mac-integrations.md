@@ -1,6 +1,6 @@
 # Mac integrations: MCP tools, lifecycle events, metrics
 
-Three additions that make the macOS workflow (`fluxctl mac`) and Apple-native k3s (`fluxctl kube apple`) visible to agents, webhooks
+Three additions that make the macOS workflow (`fluxctl mac`) and Apple-native k3s (`fluxctl kube cluster`) visible to agents, webhooks
 and Prometheus. Everything here is unit-tested with fakes. **Nothing was run against a live daemon, a real macOS VM, a k3s node, an
 MCP client, a webhook receiver or a Prometheus.**
 
@@ -58,7 +58,7 @@ Run `mac watch` under launchd to keep it going. Without `--record-to` it only pr
 | `fluxvm_mac_instances` | `state` (creating, running, paused, stopped, failed, unknown; zeros included) | gauge |
 | `fluxvm_mac_slots_used`, `fluxvm_mac_slots_max` | | slots held (running or paused) of 2 |
 | `fluxvm_mac_templates`, `fluxvm_mac_template_store_bytes` | | the local template store |
-| `fluxvm_kube_apple_cluster_healthy` | `cluster` | `kube apple status` found no problem |
+| `fluxvm_kube_apple_cluster_healthy` | `cluster` | `kube cluster status` found no problem |
 | `fluxvm_kube_apple_node_up`, `fluxvm_kube_apple_node_ready` | `cluster`, `k8s_node`, `role` | VM running; Kubernetes Ready (absent when unknown) |
 | `fluxvm_kube_apple_snapshots`, `fluxvm_kube_apple_snapshot_age_seconds` | `cluster` | etcd snapshots; age of the newest |
 | `fluxvm_mac_collect_ok` | `source` (daemon, store) | 0 when a part could not be read, so a gap is not a zero |
@@ -104,7 +104,7 @@ line and falls back to the `-<unix seconds>` suffix of k3s's snapshot names.
 ## Backlog (not done)
 
 - A daemon-side `POST /v1/events` so `mac watch` need not write to the state directory (needed for a remote daemon; today `--record-to` requires local access).
-- Emit events from the commands themselves (`mac run`, `rm`, `kube apple create|join|upgrade`) instead of polling, which misses short-lived changes between polls and cannot say who or why.
+- Emit events from the commands themselves (`mac run`, `rm`, `kube cluster create|join|upgrade`) instead of polling, which misses short-lived changes between polls and cannot say who or why.
 - Readiness and upgrade events for k3s nodes (Ready flips) in `watch`: today `--kube` sees VM state and journal phase only, because Ready needs SSH.
 - `mac metrics --serve ADDR` (an HTTP endpoint) and an HA-aware aggregation into central's `/metrics`; today it is a textfile or stdout exporter.
 - Per-instance CPU, memory and disk series (`mac stats` data), with the cardinality bound `fleet-metrics.md` applies.

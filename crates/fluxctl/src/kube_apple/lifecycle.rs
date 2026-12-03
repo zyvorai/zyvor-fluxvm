@@ -153,7 +153,7 @@ async fn ensure_vm<H: Host>(h: &H, store: &Store, st: &mut State, node: &str) ->
             return Ok(false);
         }
         bail!(
-            "{node}: the VM {} recorded in the journal no longer exists; run `fluxctl kube apple recover {}`",
+            "{node}: the VM {} recorded in the journal no longer exists; run `fluxctl kube cluster recover {}`",
             n.vm_name,
             st.name
         );
@@ -167,7 +167,7 @@ async fn ensure_vm<H: Host>(h: &H, store: &Store, st: &mut State, node: &str) ->
             .any(|l| l.id == vm.id && l.owner == st.owner);
         if !ours {
             bail!(
-                "a VM named {} already exists and is not owned by this cluster; refusing to touch it (run `fluxctl kube apple recover {}` to inspect)",
+                "a VM named {} already exists and is not owned by this cluster; refusing to touch it (run `fluxctl kube cluster recover {}` to inspect)",
                 n.vm_name,
                 st.name
             );
@@ -294,6 +294,46 @@ async fn bootstrap_node<H: Host>(
     Ok(())
 }
 
+/// Copies the cluster's `registries.yaml` from a live server to a joining node, before its k3s unit starts (k3s reads the file
+/// only at start). A missing file or an unreadable server means the node simply has none, as before. The content carries
+/// registry credentials: it travels on stdin only and is scrubbed from any error. A failed write fails the join, since a node
+/// silently without its mirrors would pull from the wrong place.
+async fn copy_registries<H: Host>(h: &H, st: &State, node: &str) -> Result<()> {
+    let sources: Vec<String> = st
+        .servers()
+        .iter()
+        .filter(|n| n.joined && n.name != node)
+        .map(|n| n.name.clone())
+        .collect();
+    let tried = sources.len();
+    let mut content = None;
+    for s in sources {
+        if let Ok(out) = h
+            .ssh(st, &s, &script::read_registries_script(), None)
+            .await
+        {
+            content = Some(String::from_utf8_lossy(&out).into_owned());
+            break;
+        }
+    }
+    if content.is_none() && tried > 0 {
+        // Not silent: a node that starts without the cluster's mirrors pulls from the wrong place.
+        eprintln!(
+            "warning: could not read registries.yaml from any of {tried} server(s); {node} joins without it (run `fluxctl kube cluster platform apply --registries-file ... --restart` if the cluster has one)"
+        );
+    }
+    let Some(c) = content.filter(|c| !c.trim().is_empty()) else {
+        return Ok(());
+    };
+    let w = super::platform::write_file_script(super::platform::REGISTRIES_PATH, "0600");
+    if let Err(e) = h.ssh(st, node, &w, Some(c.as_bytes())).await {
+        let msg = redact(&e.to_string(), &c);
+        let msg = redact(&msg, c.trim());
+        bail!("could not copy registries.yaml to {node}: {msg}");
+    }
+    Ok(())
+}
+
 pub(super) async fn export_kubeconfig<H: Host>(
     h: &H,
     st: &State,
@@ -382,7 +422,7 @@ pub async fn create<H: Host>(h: &H, store: &Store, req: &CreateReq) -> Result<Cr
         Some(s) if s.phase == Phase::Ready => {
             if joined_servers(&s) >= usize::from(s.servers_wanted) {
                 bail!(
-                    "{} already exists; see `fluxctl kube apple status {}`",
+                    "{} already exists; see `fluxctl kube cluster status {}`",
                     req.name,
                     req.name
                 )
@@ -498,7 +538,7 @@ pub(super) fn joined_servers(st: &State) -> usize {
 
 fn next_hint(st: &State) -> String {
     format!(
-        "fluxctl kube apple tunnel {0}{1}; then: KUBECONFIG=<kubeconfig> kubectl get nodes",
+        "fluxctl kube cluster tunnel {0}{1}; then: KUBECONFIG=<kubeconfig> kubectl get nodes",
         st.name,
         if st.uses_proxy() {
             " (a forwarder over every server's tunnel; add --install-agent to keep it up)"
@@ -559,7 +599,7 @@ async fn add_servers<H: Host>(
             keep_failed: true,
         };
         join_inner(h, store, &req).await.with_context(|| {
-            format!("adding a control-plane node to {name}; run `fluxctl kube apple create {name} ...` again to continue")
+            format!("adding a control-plane node to {name}; run `fluxctl kube cluster create {name} ...` again to continue")
         })?;
     }
 }
@@ -665,7 +705,7 @@ async fn join_inner<H: Host>(h: &H, store: &Store, req: &JoinReq) -> Result<Join
             let st = store.require(&req.cluster)?;
             if st.phase != Phase::Ready {
                 bail!(
-                    "{} is not ready; finish `fluxctl kube apple create {}` first",
+                    "{} is not ready; finish `fluxctl kube cluster create {}` first",
                     st.name,
                     st.name
                 );
@@ -741,6 +781,9 @@ async fn join_inner<H: Host>(h: &H, store: &Store, req: &JoinReq) -> Result<Join
     let result: Result<Option<String>> = async {
         ensure_vm(h, store, &mut st, &node).await?;
         h.wait_ssh(&st, &node).await?;
+        if req.external.is_none() {
+            copy_registries(h, &st, &node).await?;
+        }
         let (sans, flags): (Vec<String>, SharedFlags) = if req.role == Role::Server {
             (st.tls_sans.clone(), st.flags.clone())
         } else {
@@ -1065,7 +1108,7 @@ pub async fn start<H: Host>(
     for n in st.ordered() {
         let vm = h.find_vm(&n.vm_name).await?.with_context(|| {
             format!(
-                "{}: its VM is gone; run `fluxctl kube apple recover {name}`",
+                "{}: its VM is gone; run `fluxctl kube cluster recover {name}`",
                 n.name
             )
         })?;
@@ -1133,7 +1176,7 @@ pub async fn persist_verify<H: Host>(
     let c = st
         .canary
         .clone()
-        .context("no canary; run `fluxctl kube apple persist mark` first")?;
+        .context("no canary; run `fluxctl kube cluster persist mark` first")?;
     let server = server_name(&st)?;
     let boot = sh(h, &st, &server, &script::boot_id_script()).await?;
     let (disk, cm) =
@@ -1796,6 +1839,14 @@ pub async fn snapshot_restore<H: Host>(
     snap_name(snap)?;
     let st = store.require(name)?;
     let server = etcd_only(&st)?;
+    if st.servers().len() > 1 {
+        // Restoring on one server alone leaves the others holding the old cluster state; they must be wiped and rejoined.
+        bail!(
+            "{name} has {} servers: restoring on one of them would leave the others on the old state. \
+             Use `snapshot restore {name} {snap} --rejoin-servers --yes`, which stops them all, restores on one and rejoins the rest",
+            st.servers().len()
+        );
+    }
     let _lock = store.lock(name)?;
     sh(h, &st, &server, &script::snapshot_restore_script(snap)).await?;
     wait_ready(h, &st, std::slice::from_ref(&server), None).await?;

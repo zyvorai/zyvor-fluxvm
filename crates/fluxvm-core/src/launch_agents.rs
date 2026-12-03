@@ -5,8 +5,10 @@
 //! Mac (the daemon, the Kubernetes and Docker agents, per-worker keepers, the fleet node agent, the vmnet and USB helpers)
 //! in one list, with a plain-English health and what to do.
 //!
-//! Read-only except [`repair`] (loads an installed agent that launchd does not have loaded) and [`restart`]
-//! (`launchctl kickstart -k`). It never edits or deletes a plist and never uses sudo. On other systems the list is empty.
+//! Read-only except [`repair`] (loads an installed agent that launchd does not have loaded), [`restart`]
+//! (`launchctl kickstart -k`), [`stop`] (`launchctl bootout`, the plist stays) and [`repoint`], the only call that writes a
+//! plist: it points a stale agent at a program that exists, keeps a `.bak` of the old file, and only on request. Nothing
+//! here deletes a plist or uses sudo. On other systems the list is empty.
 //! The decisions ([`classify`], [`plan_repairs`], [`resolve`], [`parse_plist`]) are pure and tested; the launchctl calls
 //! go through [`Launchctl`], which tests fake.
 
@@ -39,6 +41,9 @@ pub struct AgentInfo {
     pub state: Option<String>,
     pub pid: Option<u32>,
     pub last_exit_code: Option<i32>,
+    /// How many times launchd has started it. A big number with no `pid` is a crash loop.
+    #[serde(default)]
+    pub runs: Option<u32>,
     pub program: Option<String>,
     pub program_exists: bool,
     pub plist: PathBuf,
@@ -63,6 +68,10 @@ pub trait Launchctl {
     fn bootstrap(&self, plist: &Path) -> Result<(), String>;
     /// `launchctl kickstart -k gui/<uid>/<label>`.
     fn kickstart(&self, label: &str) -> Result<(), String>;
+    /// `launchctl bootout gui/<uid>/<label>`: unload it; its plist stays.
+    fn bootout(&self, _label: &str) -> Result<(), String> {
+        Err("this launchctl cannot unload agents".into())
+    }
 }
 
 /// The real launchctl of the logged-in user.
@@ -98,6 +107,14 @@ impl Launchctl for System {
     }
     fn kickstart(&self, label: &str) -> Result<(), String> {
         let o = Self::run(&["kickstart", "-k", &format!("{}/{label}", Self::domain())])?;
+        if o.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&o.stderr).trim().to_owned())
+        }
+    }
+    fn bootout(&self, label: &str) -> Result<(), String> {
+        let o = Self::run(&["bootout", &format!("{}/{label}", Self::domain())])?;
         if o.status.success() {
             Ok(())
         } else {
@@ -199,6 +216,19 @@ pub fn parse_print(text: &str) -> (Option<String>, Option<u32>, Option<i32>) {
     )
 }
 
+/// `runs = N` from `launchctl print`: how many times launchd has started the job.
+pub fn parse_runs(text: &str) -> Option<u32> {
+    text.lines().find_map(|l| {
+        l.trim()
+            .strip_prefix("runs")?
+            .trim()
+            .strip_prefix('=')?
+            .trim()
+            .parse()
+            .ok()
+    })
+}
+
 /// Health and what to do, from what launchd and the file system say.
 pub fn classify(
     label: &str,
@@ -280,6 +310,7 @@ fn inspect(label: &str, plist: &Path, lc: &dyn Launchctl) -> AgentInfo {
         .as_deref()
         .map(parse_print)
         .unwrap_or((None, None, None));
+    let runs = printed.as_deref().and_then(parse_runs);
     let program_exists = program.as_deref().is_none_or(|p| Path::new(p).exists());
     let log = log.map(PathBuf::from);
     let (health, what_to_do) = classify(
@@ -297,6 +328,7 @@ fn inspect(label: &str, plist: &Path, lc: &dyn Launchctl) -> AgentInfo {
         state,
         pid,
         last_exit_code,
+        runs,
         program,
         program_exists,
         plist: plist.to_owned(),
@@ -400,6 +432,201 @@ pub fn restart(home: &Path, lc: &dyn Launchctl, query: &str) -> Result<String, S
     Ok(label)
 }
 
+fn find_installed(
+    home: &Path,
+    lc: &dyn Launchctl,
+    query: &str,
+) -> Result<(String, AgentInfo), String> {
+    let report = list(home, lc);
+    let labels: Vec<String> = report.agents.iter().map(|a| a.label.clone()).collect();
+    let label = resolve(query, &labels)?;
+    let a = report
+        .agents
+        .into_iter()
+        .find(|a| a.label == label)
+        .ok_or("not installed")?;
+    Ok((label, a))
+}
+
+/// One agent in full, by label or short name.
+pub fn show(home: &Path, lc: &dyn Launchctl, query: &str) -> Result<AgentInfo, String> {
+    find_installed(home, lc, query).map(|(_, a)| a)
+}
+
+/// Unloads one agent (`launchctl bootout`). Its plist stays, so `restart` or `repair` loads it again, and it comes back at the
+/// next login unless the plist is removed with the agent's own `uninstall`.
+pub fn stop(home: &Path, lc: &dyn Launchctl, query: &str) -> Result<String, String> {
+    let (label, a) = find_installed(home, lc, query)?;
+    if !a.loaded {
+        return Err(format!("{label} is not loaded, so there is nothing to stop"));
+    }
+    lc.bootout(&label)?;
+    Ok(label)
+}
+
+/// `text` with the program (the first `ProgramArguments` string) replaced by `new_program`, XML-escaped. The arguments after it,
+/// and everything else in the file, stay as they were. `None` when the plist has no `ProgramArguments` string.
+pub fn replace_program(text: &str, new_program: &str) -> Option<String> {
+    let key = text.find("<key>ProgramArguments</key>")?;
+    let after_key = key + "<key>ProgramArguments</key>".len();
+    // The value must be an array; an empty or missing one would otherwise hit a later key's string.
+    if !text[after_key..].trim_start().starts_with("<array>") {
+        return None;
+    }
+    let array_end = after_key + text[after_key..].find("</array>")?;
+    if text[after_key..array_end].find("<string>").is_none() {
+        return None;
+    }
+    let open = after_key + text[after_key..].find("<string>")? + "<string>".len();
+    let close = open + text[open..].find("</string>")?;
+    let escaped = new_program
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    Some(format!("{}{}{}", &text[..open], escaped, &text[close..]))
+}
+
+/// The program a stale agent should run now: the same binary name next to `exe_dir`, for the two FluxVM binaries an agent runs.
+/// Anything else (a script, a tool from another install) is never guessed: pass `--program`.
+pub fn suggest_program(old_program: &str, exe_dir: &Path) -> Option<PathBuf> {
+    let name = Path::new(old_program).file_name()?.to_str()?;
+    if !matches!(name, "fluxctl" | "fluxvm-agent") {
+        return None;
+    }
+    let p = exe_dir.join(name);
+    p.is_file().then_some(p)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RepointResult {
+    pub label: String,
+    pub old_program: Option<String>,
+    pub new_program: String,
+    pub plist: PathBuf,
+    /// The copy of the old plist, `<plist>.bak`.
+    pub backup: PathBuf,
+    /// Nothing was written (a dry run).
+    pub dry_run: bool,
+    /// The agent was loaded again with the new program.
+    pub reloaded: bool,
+}
+
+/// Points a stale agent (its program is gone) at a program that exists, keeps `<plist>.bak`, and loads it again. The one call
+/// in this module that writes a plist. The program is `program`, or the same binary next to `exe_dir`; it must exist.
+pub fn repoint(
+    home: &Path,
+    lc: &dyn Launchctl,
+    query: &str,
+    program: Option<&Path>,
+    exe_dir: &Path,
+    dry_run: bool,
+) -> Result<RepointResult, String> {
+    let (label, a) = find_installed(home, lc, query)?;
+    if a.health != Health::StaleProgram {
+        return Err(format!(
+            "{label} runs a program that exists ({}); there is nothing to repoint",
+            a.program.as_deref().unwrap_or("none")
+        ));
+    }
+    let new = match program {
+        Some(p) => p.to_owned(),
+        None => a
+            .program
+            .as_deref()
+            .and_then(|old| suggest_program(old, exe_dir))
+            .ok_or_else(|| {
+                format!(
+                    "cannot tell which program {label} should run now: pass --program PATH (it was {})",
+                    a.program.as_deref().unwrap_or("not recorded")
+                )
+            })?,
+    };
+    if !new.is_file() {
+        return Err(format!("{} is not a file", new.display()));
+    }
+    let text = std::fs::read_to_string(&a.plist).map_err(|e| format!("reading the plist: {e}"))?;
+    let new_text = replace_program(&text, &new.display().to_string())
+        .ok_or("the plist has no ProgramArguments to change")?;
+    let mut backup = a.plist.clone().into_os_string();
+    backup.push(".bak");
+    let backup = PathBuf::from(backup);
+    let mut res = RepointResult {
+        label: label.clone(),
+        old_program: a.program.clone(),
+        new_program: new.display().to_string(),
+        plist: a.plist.clone(),
+        backup: backup.clone(),
+        dry_run,
+        reloaded: false,
+    };
+    if dry_run {
+        return Ok(res);
+    }
+    // The plist can hold tokens in EnvironmentVariables, so the backup and the new file keep the original's mode (never wider
+    // than 0600 for the backup), the backup is never written through a symlink, and the new plist replaces the old one in
+    // one rename so a crash cannot leave it truncated.
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mode = std::fs::metadata(&a.plist)
+        .map(|m| m.permissions().mode() & 0o777)
+        .unwrap_or(0o600);
+    let _ = std::fs::remove_file(&backup); // a stale or planted `.bak` (even a symlink) is replaced, not followed
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode & 0o600)
+            .open(&backup)
+            .map_err(|e| format!("writing {}: {e}", backup.display()))?;
+        f.write_all(text.as_bytes())
+            .map_err(|e| format!("writing {}: {e}", backup.display()))?;
+    }
+    let mut tmp = a.plist.clone().into_os_string();
+    tmp.push(".new");
+    let tmp = PathBuf::from(tmp);
+    let _ = std::fs::remove_file(&tmp);
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp)
+            .map_err(|e| format!("writing the plist: {e}"))?;
+        f.write_all(new_text.as_bytes())
+            .map_err(|e| format!("writing the plist: {e}"))?;
+    }
+    std::fs::rename(&tmp, &a.plist).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("replacing the plist: {e}")
+    })?;
+    if a.loaded {
+        lc.bootout(&label)?;
+    }
+    lc.bootstrap(&a.plist).map_err(|e| {
+        format!("{e} (the agent is now unloaded: fix the cause and run `fluxctl agents repair`; the old plist is at {})", backup.display())
+    })?;
+    res.reloaded = true;
+    Ok(res)
+}
+
+/// What was appended to `path` since byte `offset`, and the new offset: for following a log. A file that got shorter (rotated
+/// or truncated) is read again from the start. At most 1 MiB per call.
+pub fn read_from(path: &Path, offset: u64) -> std::io::Result<(String, u64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    const MAX: u64 = 1024 * 1024;
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let start = if len < offset { 0 } else { offset };
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::new();
+    f.take(MAX).read_to_end(&mut buf)?;
+    Ok((
+        String::from_utf8_lossy(&buf).into_owned(),
+        start + buf.len() as u64,
+    ))
+}
+
 /// The last `lines` lines of a text file, reading at most the last 256 KiB so a huge log costs the same as a small one.
 pub fn tail(path: &Path, lines: usize) -> std::io::Result<String> {
     use std::io::{Read, Seek, SeekFrom};
@@ -470,6 +697,10 @@ mod tests {
         }
         fn kickstart(&self, label: &str) -> Result<(), String> {
             self.calls.borrow_mut().push(format!("kickstart {label}"));
+            Ok(())
+        }
+        fn bootout(&self, label: &str) -> Result<(), String> {
+            self.calls.borrow_mut().push(format!("bootout {label}"));
             Ok(())
         }
     }
@@ -680,5 +911,115 @@ mod tests {
             "{e}"
         );
         assert!(log_tail(h.path(), &fake, "nope", 5).is_err());
+    }
+
+    #[test]
+    fn runs_are_read_from_launchctl_print() {
+        assert_eq!(parse_runs("x = {\n\tstate = waiting\n\truns = 41\n}"), Some(41));
+        assert_eq!(parse_runs("x = {\n\tstate = running\n}"), None);
+        // `runs` must be the whole key: "run interval" and friends are not it.
+        assert_eq!(parse_runs("\trun interval = 5 seconds\n"), None);
+    }
+
+    #[test]
+    fn stop_unloads_a_loaded_agent_and_leaves_its_plist() {
+        let d = home_with(&[("dev.zyvor.fluxvm-node", "/bin/sh")]);
+        let mut fake = Fake::default();
+        fake.printed.insert("dev.zyvor.fluxvm-node".into(), RUNNING.into());
+        assert_eq!(stop(d.path(), &fake, "node").unwrap(), "dev.zyvor.fluxvm-node");
+        assert_eq!(*fake.calls.borrow(), vec!["bootout dev.zyvor.fluxvm-node"]);
+        assert!(d.path().join("Library/LaunchAgents/dev.zyvor.fluxvm-node.plist").is_file());
+        // Not loaded: nothing to stop, and nothing was called.
+        let fake = Fake::default();
+        let e = stop(d.path(), &fake, "node").unwrap_err();
+        assert!(e.contains("not loaded"), "{e}");
+        assert!(fake.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn replace_program_changes_only_the_first_program_string() {
+        let t = "<key>Label</key><string>l</string><key>ProgramArguments</key>\n<array>\n<string>/old/fluxvm-agent</string>\n<string>node</string>\n<string>--name</string>\n</array>";
+        let n = replace_program(t, "/new & better/fluxvm-agent").unwrap();
+        assert!(n.contains("<string>/new &amp; better/fluxvm-agent</string>"), "{n}");
+        assert!(n.contains("<string>node</string>") && n.contains("<string>--name</string>"));
+        assert!(n.contains("<string>l</string>"), "the label is untouched");
+        assert!(!n.contains("/old/"));
+        assert_eq!(parse_plist(&n).0.as_deref(), Some("/new & better/fluxvm-agent"));
+        assert!(replace_program("<key>Label</key>", "/x").is_none());
+    }
+
+    #[test]
+    fn only_the_two_fluxvm_binaries_are_guessed_for_a_stale_agent() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("fluxvm-agent"), "x").unwrap();
+        assert_eq!(
+            suggest_program("/gone/target/release/fluxvm-agent", d.path()),
+            Some(d.path().join("fluxvm-agent"))
+        );
+        // The binary is not next to us, or it is a script: never guessed.
+        assert_eq!(suggest_program("/gone/fluxctl", d.path()), None);
+        assert_eq!(suggest_program("/gone/start-gha.sh", d.path()), None);
+    }
+
+    #[test]
+    fn repoint_fixes_a_stale_agent_keeps_a_backup_and_reloads_it() {
+        let d = home_with(&[("dev.zyvor.fluxvm-node", "/gone/fluxvm-agent")]);
+        let bin = tempfile::tempdir().unwrap();
+        std::fs::write(bin.path().join("fluxvm-agent"), "x").unwrap();
+        let plist = d.path().join("Library/LaunchAgents/dev.zyvor.fluxvm-node.plist");
+        let before = std::fs::read_to_string(&plist).unwrap();
+        // A dry run says what it would do and writes nothing.
+        let fake = Fake::default();
+        let r = repoint(d.path(), &fake, "node", None, bin.path(), true).unwrap();
+        assert!(r.dry_run && !r.reloaded);
+        assert_eq!(std::fs::read_to_string(&plist).unwrap(), before);
+        assert!(fake.calls.borrow().is_empty());
+        // For real, on a loaded agent: backup, new program, unload then load.
+        let mut fake = Fake::default();
+        fake.printed.insert("dev.zyvor.fluxvm-node".into(), DEAD.into());
+        let r = repoint(d.path(), &fake, "node", None, bin.path(), false).unwrap();
+        assert!(r.reloaded);
+        assert_eq!(std::fs::read_to_string(&r.backup).unwrap(), before);
+        let (prog, _) = parse_plist(&std::fs::read_to_string(&plist).unwrap());
+        assert_eq!(prog.unwrap(), bin.path().join("fluxvm-agent").display().to_string());
+        let calls = fake.calls.borrow().clone();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0], "bootout dev.zyvor.fluxvm-node");
+        assert!(calls[1].starts_with("bootstrap "));
+    }
+
+    #[test]
+    fn repoint_refuses_a_healthy_agent_a_script_and_a_missing_program() {
+        let bin = tempfile::tempdir().unwrap();
+        std::fs::write(bin.path().join("fluxvm-agent"), "x").unwrap();
+        // The program exists: nothing to repoint.
+        let d = home_with(&[("dev.zyvor.fluxvm-node", "/bin/sh")]);
+        let e = repoint(d.path(), &Fake::default(), "node", None, bin.path(), false).unwrap_err();
+        assert!(e.contains("nothing to repoint"), "{e}");
+        // A stale script is not guessed.
+        let d = home_with(&[("dev.zyvor.fluxvm-gha", "/gone/start-gha.sh")]);
+        let e = repoint(d.path(), &Fake::default(), "gha", None, bin.path(), false).unwrap_err();
+        assert!(e.contains("--program"), "{e}");
+        // An explicit program must exist.
+        let e = repoint(d.path(), &Fake::default(), "gha", Some(Path::new("/nope/x")), bin.path(), false)
+            .unwrap_err();
+        assert!(e.contains("not a file"), "{e}");
+    }
+
+    #[test]
+    fn following_a_log_returns_only_what_was_appended_and_survives_truncation() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.log");
+        std::fs::write(&f, "one\ntwo\n").unwrap();
+        let (t, off) = read_from(&f, 0).unwrap();
+        assert_eq!(t, "one\ntwo\n");
+        let mut w = std::fs::OpenOptions::new().append(true).open(&f).unwrap();
+        std::io::Write::write_all(&mut w, b"three\n").unwrap();
+        let (t, off2) = read_from(&f, off).unwrap();
+        assert_eq!(t, "three\n");
+        assert_eq!(read_from(&f, off2).unwrap().0, "");
+        // Truncated (rotated): read again from the start.
+        std::fs::write(&f, "new\n").unwrap();
+        assert_eq!(read_from(&f, off2).unwrap().0, "new\n");
     }
 }

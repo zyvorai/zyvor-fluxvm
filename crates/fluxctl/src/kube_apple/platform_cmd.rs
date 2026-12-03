@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! `fluxctl kube apple platform ...` and the small hooks the other `kube apple` commands call: the command line for the
+//! `fluxctl kube cluster platform ...` and the small hooks the other `kube apple` commands call: the command line for the
 //! platform layer (apply, gitops, metallb, cert-manager, metrics-server, netpol, pins), `upgrade --channel`,
 //! `snapshot restore --rejoin-servers` and `doctor --cis`. The work itself is in [`super::platform`], [`super::suc`],
 //! [`super::gitops`], [`super::recipes`], [`super::netpol`] and [`super::restore_all`].
@@ -493,7 +493,7 @@ pub async fn after_create<H: Host>(
     let r = HostRemote { h, st: &st };
     let retry = |e: anyhow::Error| {
         anyhow::anyhow!(
-            "{name} was created, but the platform settings were not all applied: {e:#}; re-run `fluxctl kube apple platform apply {name} --restart` with the same flags"
+            "{name} was created, but the platform settings were not all applied: {e:#}; re-run `fluxctl kube cluster platform apply {name} --restart` with the same flags"
         )
     };
     let mut rep =
@@ -570,7 +570,7 @@ pub async fn restore_rejoin<H: Host>(
 /// The CIS audit of every server, as doctor findings (`doctor --cis`). Only servers whose VM answers are asked.
 pub async fn cis_findings<R: Remote>(r: &R, cluster: &str) -> Vec<Finding> {
     let mut out = vec![];
-    let fix = format!("fluxctl kube apple platform apply {cluster} --harden cis --restart");
+    let fix = format!("fluxctl kube cluster platform apply {cluster} --harden cis --restart");
     for node in r.servers() {
         match r.run(&node, &crate::kube_cis::gather_script(), None).await {
             Ok(text) => {
@@ -591,7 +591,7 @@ pub async fn cis_findings<R: Remote>(r: &R, cluster: &str) -> Vec<Finding> {
                 name: "CIS config",
                 level: Level::Warn,
                 detail: format!("{node}: could not read its settings: {e:#}"),
-                fix: format!("fluxctl kube apple start {cluster}"),
+                fix: format!("fluxctl kube cluster start {cluster}"),
             }),
         }
     }
@@ -617,7 +617,7 @@ mod tests {
         assert!(
             f.iter()
                 .filter(|x| x.level == Level::Fail)
-                .all(|x| x.fix == "fluxctl kube apple platform apply dev --harden cis --restart")
+                .all(|x| x.fix == "fluxctl kube cluster platform apply dev --harden cis --restart")
         );
     }
 

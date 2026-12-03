@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! The VM request, the shell scripts run in the guests and the ssh command lines of `fluxctl kube apple`, as pure
+//! The VM request, the shell scripts run in the guests and the ssh command lines of `fluxctl kube cluster`, as pure
 //! functions of validated inputs. No script here takes the cluster token: it only ever travels on stdin.
 
 use super::model::*;
@@ -266,6 +266,13 @@ pub fn read_token_script(role: Role) -> String {
             "set -eu; if sudo -n test -s {TOKEN_PATH}; then sudo -n cat {TOKEN_PATH}; else sudo -n cat {SERVER_DIR}/token; fi"
         ),
     }
+}
+
+/// Prints the cluster's `registries.yaml` from a server, or nothing when it has none. Credential-bearing output: callers
+/// must never log it.
+pub fn read_registries_script() -> String {
+    let p = crate::kube_registry::REGISTRIES_PATH;
+    format!(": fluxvm-op read-registries; set -eu; if sudo -n test -f {p}; then sudo -n cat {p}; fi")
 }
 
 // ---- etcd snapshots ---------------------------------------------------------------------------------------------
@@ -753,6 +760,7 @@ mod tests {
         ] {
             assert!(!s.contains("K10"));
         }
+        assert!(read_registries_script().starts_with(": fluxvm-op read-registries;"));
         assert!(write_token_script().contains("umask 077"));
         assert!(read_token_script(Role::Agent).ends_with("agent-token"));
         assert!(write_agent_token_script().contains("umask 077"));

@@ -114,7 +114,7 @@ echo "== git"
 ( cd "$WORK/repo" && "$FLUXCTL" kube git install "${C[@]}" ) >"$WORK/git.log" 2>&1
 if [ -x "$WORK/repo/.git/hooks/post-checkout" ]; then pass "git install writes the post-checkout hook"; else fail "git install" "no hook: $(tail -2 "$WORK/git.log" | tr '\n' ' ')"; fi
 check "git status runs" bash -c "cd '$WORK/repo' && '$FLUXCTL' kube git status --name '$NAME' --api-port '$API_PORT'"
-( cd "$WORK/repo" && "$FLUXCTL" kube git uninstall "${C[@]}" ) >/dev/null 2>&1
+( cd "$WORK/repo" && "$FLUXCTL" kube git uninstall ) >/dev/null 2>&1   # takes no --name/--api-port
 [ ! -e "$WORK/repo/.git/hooks/post-checkout" ] && pass "git uninstall removes the hook" || fail "git uninstall" "hook still there"
 
 # ---- host: a Mac program as a Service in the cluster ---------------------------------------------
@@ -134,11 +134,39 @@ kill "$RELAY_PID" 2>/dev/null; kill "$HOST_PID" 2>/dev/null; HOST_PID=""
 echo "== rosetta"
 if [ "$DO_ROSETTA" = 1 ]; then
     if /usr/bin/pgrep -q oahd 2>/dev/null || [ -d /Library/Apple/usr/libexec/oah ]; then
-        kubec down >/dev/null 2>&1
+        # Rosetta is fixed when the VM is created (docs/kubernetes-on-mac.md): a plain `down` keeps the VM, so `up --rosetta` would
+        # reuse one that has no Rosetta share and no fluxvm-rosetta unit. Start from nothing.
+        kubec down --purge >/dev/null 2>&1
         if kubec up --kubeconfig "$KUBECONFIG_FILE" --cni flannel --rosetta >"$WORK/rosetta.log" 2>&1; then
-            A="$(kubectl run e2e-amd64 --rm -i --restart=Never --quiet --image=amd64/alpine --overrides='{"spec":{"nodeSelector":{"kubernetes.io/arch":"arm64"}}}' -- uname -m 2>&1 || true)"
-            if echo "$A" | grep -q "x86_64"; then pass "an amd64 image runs under Rosetta"
-            else fail "rosetta" "uname said: $(echo "$A" | head -2 | tr '\n' ' ')"; fi
+            guest() { "$FLUXCTL" ssh "$NAME" "$@"; }
+            # 1. The guest registered Rosetta with binfmt_misc (the boot-time unit mounted the virtiofs share).
+            if guest ls /proc/sys/fs/binfmt_misc/rosetta >/dev/null 2>&1; then pass "rosetta is registered in the guest (binfmt_misc)"
+            else fail "rosetta registration" "no /proc/sys/fs/binfmt_misc/rosetta; unit: $(guest systemctl status fluxvm-rosetta --no-pager 2>&1 | tail -3 | tr '\n' ' ')"; fi
+            # 2. The node is arm64, so containerd would pick the arm64 manifest for an amd64 image: pull the amd64 one by hand,
+            #    into the k8s.io namespace the kubelet reads, and tell Kubernetes not to pull (docs: kube_recipes.rs, rosetta guidance).
+            IMG=docker.io/library/alpine:3.20
+            if PULL="$(guest sudo k3s ctr -n k8s.io images pull --platform linux/amd64 "$IMG" 2>&1)"; then
+                # The tag is multi-arch and the CRI resolves it to the arm64 manifest (whose layers were never pulled): run by the
+                # amd64 manifest digest instead, which names a single platform. The row in `images ls` carries the index digest;
+                # the index (ctr content get) lists the per-platform manifests.
+                LS="$(guest sudo k3s ctr -n k8s.io images ls 2>&1 || true)"
+                IDX="$(echo "$LS" | awk -v r="$IMG" '$1 == r { print $3; exit }')"
+                DIGEST=""
+                if [ -n "$IDX" ]; then
+                    BODY="$(guest sudo k3s ctr -n k8s.io content get "$IDX" 2>/dev/null | tr -d ' \n\t' || true)"
+                    if echo "$BODY" | grep -q '"manifests"'; then
+                        DIGEST="$(echo "$BODY" | sed 's/{"mediaType"/\
+&/g' | grep '"architecture":"amd64"' | grep -o 'sha256:[0-9a-f]\{64\}' | head -1)"
+                    else DIGEST="$IDX"; fi
+                fi
+                if [ -z "$DIGEST" ]; then
+                    fail "rosetta amd64 digest" "no amd64 manifest digest for $IMG; images ls: $(echo "$LS" | tr '\n' ' ') | content: $(guest sudo k3s ctr -n k8s.io content ls 2>&1 | head | tr '\n' ' ')"
+                else
+                    A="$(kubectl run e2e-amd64 --rm -i --restart=Never --quiet --image="docker.io/library/alpine@$DIGEST" --image-pull-policy=Never --overrides='{"spec":{"nodeSelector":{"kubernetes.io/arch":"arm64"}}}' -- uname -m 2>&1 || true)"
+                    if echo "$A" | grep -q "x86_64"; then pass "an amd64 image runs under Rosetta"
+                    else fail "rosetta" "uname said: $(echo "$A" | head -2 | tr '\n' ' ') | $(kubectl describe pod e2e-amd64 2>&1 | grep -iE 'Warning|Failed|Reason|Error' | head -3 | tr '\n' ' ') | content: $(guest sudo k3s ctr -n k8s.io content ls 2>&1 | head | tr '\n' ' ')"; fi
+                fi
+            else fail "rosetta amd64 pull" "$(echo "$PULL" | tail -2 | tr '\n' ' ')"; fi
         else fail "rosetta up" "$(tail -3 "$WORK/rosetta.log" | tr '\n' ' ')"; fi
     else skip "rosetta" "Rosetta is not installed on this Mac (softwareupdate --install-rosetta)"; fi
 else skip "rosetta" "--skip-rosetta"; fi
@@ -146,6 +174,7 @@ else skip "rosetta" "--skip-rosetta"; fi
 # ---- supervise --active ------------------------------------------------------------------------
 echo "== supervise --active"
 if [ "$DO_SUPERVISE" = 1 ]; then
+    "$FLUXCTL" --version >/dev/null 2>&1 || true   # warm-up: the first launch of a fresh debug binary can sit in dyld for minutes
     # A window that excludes now: one minute, an hour from now. The cluster should be put to sleep after 2 quiet minutes.
     START="$(date -v+1H +%H:%M)"; END="$(date -v+1H -v+1M +%H:%M)"
     "${KUBE[@]}" supervise "${C[@]}" --active "$START-$END" --every 10 >"$WORK/supervise.log" 2>&1 &
@@ -181,8 +210,21 @@ if [ "$DO_AGENT" = 1 ]; then
         # Brew-style: the plist must name a path that survives an upgrade (opt/), never a versioned Cellar path.
         grep -q "/Cellar/" "$HOME/Library/LaunchAgents/dev.zyvor.fluxvm.kube.plist" && fail "stable path" "plist names a Cellar path" || pass "plist names no versioned Cellar path"
         # A second supervisor outside launchd must be refused while the first runs (the lock).
+        # First the agent's own supervisor must be running AND hold the lock: "loaded" alone also describes a crash loop, in
+        # which no process holds the lock between launchd restarts. Poll for both instead of sleeping.
+        LOCK="/tmp/fluxvm-run-$(id -u)/kube-$NAME.supervise.lock"
+        HELD=0
+        echo "  waiting for the first launch of the binary (up to 240 s)"
+        for _ in $(seq 1 120); do
+            S2="$("$FLUXCTL" kube agent status 2>/dev/null)"
+            if echo "$S2" | grep -q '"running": true' && [ -n "$(lsof -t "$LOCK" 2>/dev/null)" ]; then HELD=1; break; fi
+            sleep 2
+        done
+        if [ "$HELD" = 1 ]; then pass "the agent's supervisor is running and holds the lock"
+        else fail "agent supervisor" "never ran with the lock held: $(echo "$S2" | tr -d '\n ' | head -c 240); log: $(tail -3 "$HOME/Library/Logs/fluxvm-kube.log" 2>/dev/null | tr '\n' ' ')"; fi
         "${KUBE[@]}" supervise "${C[@]}" --every 10 >"$WORK/dup.log" 2>&1 &
-        DUP=$!; sleep 8
+        DUP=$!
+        for _ in $(seq 1 10); do grep -q "already running" "$WORK/dup.log" 2>/dev/null && break; sleep 2; done
         grep -q "already running" "$WORK/dup.log" && pass "a duplicate supervisor is refused" || fail "duplicate supervisor" "$(tail -2 "$WORK/dup.log" | tr '\n' ' ')"
         kill "$DUP" 2>/dev/null
         check "agent uninstall" "${KUBE[@]}" agent uninstall
@@ -192,6 +234,6 @@ else skip "launch agent" "pass --agent to install and exercise dev.zyvor.fluxvm.
 # ---- report -------------------------------------------------------------------------------------
 echo
 echo "passed ${#PASS[@]}, failed ${#FAIL[@]}, skipped ${#SKIP[@]}"
-for s in "${SKIP[@]}"; do echo "  skipped: $s"; done
-for f in "${FAIL[@]}"; do echo "  FAILED:  $f"; done
+if [ "${#SKIP[@]}" -gt 0 ]; then for s in "${SKIP[@]}"; do echo "  skipped: $s"; done; fi
+if [ "${#FAIL[@]}" -gt 0 ]; then for f in "${FAIL[@]}"; do echo "  FAILED:  $f"; done; fi
 [ ${#FAIL[@]} -eq 0 ]

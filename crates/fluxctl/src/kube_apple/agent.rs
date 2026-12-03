@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! A launchd LaunchAgent that keeps the API tunnel (or, for a multi-server cluster, the failover forwarder) of one cluster
-//! up: `fluxctl kube apple tunnel NAME --foreground`, started at login and restarted whenever it exits (the guests'
+//! up: `fluxctl kube cluster tunnel NAME --foreground`, started at login and restarted whenever it exits (the guests'
 //! addresses are looked up again on each start). A LaunchAgent, not a daemon: the Virtualization framework and the user's ssh
 //! identity belong to the logged-in session. Nothing secret is written into the plist.
 

@@ -103,7 +103,7 @@ pub async fn restore_all<R: Remote>(
     for s in &servers {
         if let Err(e) = r.run(s, ": fluxvm-op restore-ping; true", None).await {
             bail!(
-                "{s} does not answer ({e:#}); a server that is down cannot be wiped and rejoined: start it, or remove it with `kube apple remove` first. Nothing was changed"
+                "{s} does not answer ({e:#}); a server that is down cannot be wiped and rejoined: start it, or remove it with `kube cluster remove` first. Nothing was changed"
             );
         }
     }
@@ -124,7 +124,7 @@ pub async fn restore_all<R: Remote>(
         );
     }
     let recover = format!(
-        "the cluster may be stopped: `fluxctl kube apple start {}` starts it again (without the restore)",
+        "the cluster may be stopped: `fluxctl kube cluster start {}` starts it again (without the restore)",
         st.name
     );
     for s in &servers {
@@ -138,7 +138,7 @@ pub async fn restore_all<R: Remote>(
     // the reset script starts k3s itself
     wait_up(r, &from, Role::Server)
         .await
-        .map_err(|e| anyhow::anyhow!("{from} did not come up after the restore: {e:#}; check `fluxctl kube apple logs {} --node {from}`", st.name))?;
+        .map_err(|e| anyhow::anyhow!("{from} did not come up after the restore: {e:#}; check `fluxctl kube cluster logs {} --node {from}`", st.name))?;
     let mut rep = RestoreAllReport {
         restored_on: from.clone(),
         ..Default::default()

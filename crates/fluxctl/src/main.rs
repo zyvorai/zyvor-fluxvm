@@ -72,11 +72,15 @@ mod kube_backup;
 mod kube_backups;
 mod kube_chaos;
 mod kube_checkpoint;
+mod kube_certs;
 mod kube_cis;
+mod kube_connect;
 mod kube_cp;
 mod kube_dev;
 mod kube_diff;
 mod kube_doctor;
+mod kube_drain;
+mod kube_explain;
 mod kube_forward;
 mod kube_git;
 mod kube_harden;
@@ -85,6 +89,7 @@ mod kube_hostsvc;
 mod kube_ingress;
 mod kube_kairon;
 mod kube_kubeconfig;
+mod kube_lan;
 mod kube_logs;
 mod kube_mcp;
 mod kube_menubar;
@@ -97,9 +102,11 @@ mod kube_policy;
 mod kube_preflight;
 mod kube_project;
 mod kube_prompt;
+mod kube_provision;
 mod kube_ps;
 mod kube_recipes;
 mod kube_registry;
+mod kube_resolver;
 mod kube_route;
 mod kube_secrets;
 mod kube_share;
@@ -561,6 +568,28 @@ enum KubeCommand {
     Up(KubeArgs),
     /// The VM, its address, whether the API answers and where the kubeconfig is, as JSON.
     Status(KubeArgs),
+    /// Why the cluster is unhealthy and the exact command to run: the VM, the API, sleep, the supervisor agent, the Mac's
+    /// login session and `kube doctor`'s findings in one list, worst first. Exits 1 when something is a problem.
+    Explain {
+        #[command(flatten)]
+        cluster: KubeArgs,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Every way of reaching this cluster from the Mac (kubeconfig, context, routes, `*.localhost` names, LAN) in one
+    /// list: what works, what is missing and the exact command that fixes each. Runs nothing itself; exits 1 when a
+    /// path is missing. (`kube connect` is the psql shell, so this is `reach`.)
+    Reach {
+        #[command(flatten)]
+        cluster: KubeArgs,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+        /// Also say what is needed to open the cluster to other devices on the LAN.
+        #[arg(long)]
+        lan: bool,
+    },
     /// Run a service you usually need next to your app, with its usual port on 127.0.0.1 and a connection string: `fluxctl kube add postgres`.
     /// Postgres, Redis, MySQL, MongoDB, RabbitMQ, NATS, Mailpit (mail catcher) and Grafana. Data is kept on a volume.
     Add {
@@ -1201,7 +1230,7 @@ enum Command {
     },
     /// Gateway API on Envoy Gateway: `expose` a Service in one command (and `unexpose`, `list`), or `publish` a listener to 127.0.0.1, `explain` one request step by step (dns, tcp, tls, http,
     /// backend), `check` a file of such probes, `inspect` an HTTPRoute, and a `demo`. Install Envoy Gateway with
-    /// `kube apple create --addons envoy-gateway`. Ported from Zyvor Setura. See docs/gateway.md.
+    /// `kube cluster create --addons envoy-gateway`. Ported from Zyvor Setura. See docs/gateway.md.
     Gateway {
         #[command(subcommand)]
         command: gateway::GatewayCommand,
@@ -9363,6 +9392,12 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
                 serde_json::to_string_pretty(&kube_host::status(api, &a.options()?).await?)?
             );
         }
+        KubeCommand::Explain { cluster, json } => {
+            kube_explain::run(api, &cluster.options()?, json).await?;
+        }
+        KubeCommand::Reach { cluster, json, lan } => {
+            kube_connect::run(api, &cluster.options()?, json, lan).await?;
+        }
         KubeCommand::Env(a) => {
             let o = a.options()?;
             let kubeconfig = match &o.kubeconfig {
@@ -12042,6 +12077,20 @@ mod tier2_cli_tests {
         assert_eq!(c.server.as_deref(), Some("h:7788"));
         let c = cli(&["--context", "lab", "list"]).unwrap();
         assert_eq!(c.context.as_deref(), Some("lab"));
+    }
+
+    /// `kube cluster token rotate --server-secret` (it was `--server`) must not clash with the global `--server URL`: the two
+    /// shared the argument id `server`, and clap panicked while reading the globals on every `token rotate`.
+    #[test]
+    fn kube_apple_token_rotate_does_not_clash_with_the_global_server_flag() {
+        for flags in [&["--agent"][..], &["--server-secret"], &["--agent", "--server-secret"]] {
+            let mut args = vec!["kube", "apple", "token", "rotate", "dev"];
+            args.extend_from_slice(flags);
+            let c = cli(&args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+            assert!(c.server.is_none(), "{args:?} must not set the global --server URL");
+        }
+        let c = cli(&["--server", "http://h:7788", "kube", "apple", "token", "rotate", "dev", "--agent"]).unwrap();
+        assert_eq!(c.server.as_deref(), Some("http://h:7788"));
     }
 
     #[test]

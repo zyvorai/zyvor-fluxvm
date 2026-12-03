@@ -611,6 +611,13 @@ async fn run_checks<A: VmApi>(api: &A, o: &KubeOptions) -> Result<Vec<Check>> {
             .and_then(|s| s.parse::<i64>().ok())
             .map(|g| g - mac_now),
     ));
+    // Certificate expiry: read-only; a guest that cannot answer just leaves this check out.
+    if let Ok(out) = kube_host::guest_sh(api, o, &crate::kube_certs::certs_script()).await {
+        checks.push(crate::kube_certs::check_from_certs(
+            &crate::kube_certs::parse_script_output(&out),
+            mac_now,
+        ));
+    }
     match guest("sudo k3s kubectl get pods -A --no-headers").await {
         Ok(out) => checks.extend(pods(&parse_pods(&out))),
         Err(e) => checks.push(Check::fail(

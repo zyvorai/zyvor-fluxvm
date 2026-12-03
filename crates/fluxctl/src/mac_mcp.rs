@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! `fluxctl mcp serve` tools for the macOS workflow (`fluxctl mac`) and for Apple-native k3s (`fluxctl kube apple`).
+//! `fluxctl mcp serve` tools for the macOS workflow (`fluxctl mac`) and for Apple-native k3s (`fluxctl kube cluster`).
 //!
 //! The conventions of `mcp.rs` hold: reads are always listed, writes only with `--allow-write`, one tool result is capped,
 //! errors are text the model can read. Specific to these tools:
@@ -238,7 +238,7 @@ pub fn choose_cluster(arg: Option<&str>, existing: &[String]) -> Result<String> 
         }
         None => match existing {
             [one] => Ok(one.clone()),
-            [] => bail!("no kube apple cluster on this Mac (see kube_apple_list)"),
+            [] => bail!("no Kubernetes cluster on this Mac (see kube_apple_list)"),
             many => bail!("several clusters ({}); pass cluster", many.join(", ")),
         },
     }
@@ -448,7 +448,7 @@ pub fn tools(remote: Arc<Remote>) -> Vec<Tool> {
         ),
         tool(
             "kube_apple_list",
-            "List the Apple-native k3s clusters on this Mac (`fluxctl kube apple`): phase, datastore, API port, version and each node's role. Read from the local journals; no token, kubeconfig or key is included.",
+            "List the Apple-native k3s clusters on this Mac (`fluxctl kube cluster`): phase, datastore, API port, version and each node's role. Read from the local journals; no token, kubeconfig or key is included.",
             object(json!({}), &[]),
             false,
             &remote,

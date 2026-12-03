@@ -6,8 +6,9 @@
 //! (`?dry_run=true` only says which); `POST /v1/agents/{label}/restart` restarts one. Nothing here edits or deletes a
 //! plist. The Studio Home page has a "Background services" card. Empty on a machine without launchd.
 
+use crate::Role;
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, Query},
     http::StatusCode,
 };
@@ -22,6 +23,14 @@ pub(crate) fn routes() -> axum::Router<Arc<VmManager>> {
         .route("/v1/agents/repair", axum::routing::post(repair))
         .route("/v1/agents/{label}/restart", axum::routing::post(restart))
         .route("/v1/agents/{label}/log", axum::routing::get(log))
+}
+
+/// Restarting or loading a service, and reading a daemon log, change or reveal host state: admin tokens only.
+fn admin(role: Role) -> Result<(), (StatusCode, String)> {
+    if role != Role::Admin {
+        return Err((StatusCode::FORBIDDEN, "admin role required".into()));
+    }
+    Ok(())
 }
 
 fn home() -> Option<std::path::PathBuf> {
@@ -44,19 +53,25 @@ struct RepairQuery {
     dry_run: bool,
 }
 
-async fn repair(Query(q): Query<RepairQuery>) -> Json<Vec<RepairResult>> {
+async fn repair(
+    Extension(role): Extension<Role>,
+    Query(q): Query<RepairQuery>,
+) -> Result<Json<Vec<RepairResult>>, (StatusCode, String)> {
+    admin(role)?;
     let out = tokio::task::spawn_blocking(move || match home() {
         Some(h) if cfg!(target_os = "macos") => la::repair(&h, &la::System, q.dry_run),
         _ => vec![],
     })
     .await
     .unwrap_or_default();
-    Json(out)
+    Ok(Json(out))
 }
 
 async fn restart(
+    Extension(role): Extension<Role>,
     Path(label): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    admin(role)?;
     let r = tokio::task::spawn_blocking(move || match home() {
         Some(h) if cfg!(target_os = "macos") => la::restart(&h, &la::System, &label),
         _ => Err("LaunchAgents exist only on macOS".to_owned()),
@@ -80,9 +95,11 @@ fn default_lines() -> usize {
 }
 
 async fn log(
+    Extension(role): Extension<Role>,
     Path(label): Path<String>,
     Query(q): Query<LogQuery>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    admin(role)?;
     let r = tokio::task::spawn_blocking(move || match home() {
         Some(h) if cfg!(target_os = "macos") => {
             la::log_tail(&h, &la::System, &label, q.lines).map(|t| (label, t))
@@ -100,6 +117,12 @@ async fn log(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_admins_pass() {
+        assert!(admin(Role::Admin).is_ok());
+        assert!(admin(Role::ReadOnly).is_err());
+    }
 
     #[test]
     fn the_routes_are_registered_under_v1() {
