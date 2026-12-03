@@ -66,12 +66,26 @@ jobs:
           want="${TAG#v}"
           [ "$have" = "$want" ] || [ "$have" = "${want%%-*}" ] || {
             echo "tag $TAG does not match crates/fluxctl version $have" >&2; exit 1; }
+      # The zyvor-build runners run as one user on one machine, so they share $HOME/.cargo. rust-cache cleans
+      # $CARGO_HOME/bin and the registry when it saves, which deleted rustup under a job on a neighbouring runner
+      # (`cargo: command not found` between its build and test steps). Each runner gets its own Cargo home.
+      - name: Give this runner its own Cargo home
+        run: |
+          home="$HOME/.cargo-runners/$RUNNER_NAME"
+          home="${home// /-}"
+          if [[ ! -x "$home/bin/rustup" ]]; then
+            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs \
+              | CARGO_HOME="$home" sh -s -- -y --default-toolchain none --no-modify-path
+          fi
+          echo "CARGO_HOME=$home" >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@stable
       - name: Install system dependencies
         run: fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: fluxvm
+          cache-bin: false
       - name: cargo build --workspace
         working-directory: fluxvm
         run: cargo build --workspace --all-targets
