@@ -19,3 +19,4 @@ export * from './screen';
 export * from './VmDisplay';
 export * from './VncScreen';
 export * from './ws';
+export * from './MachineIcon';

@@ -98,8 +98,8 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
       {tab === 'console' && <ConsoleTab id={id} running={v.status === 'running'} />}
       {tab === 'connect' && <ConnectTab vm={v} notify={notify} goConsole={() => setTab('console')} />}
       {tab === 'display' && <DisplayTab vm={v} notify={notify} />}
-      {tab === 'guest' && <GuestTab id={id} running={v.status === 'running'} notify={notify} />}
-      {tab === 'network' && <NetworkTab id={id} notify={notify} />}
+      {tab === 'guest' && <GuestTab id={id} running={v.status === 'running'} qga={v.request?.qga?.enabled === true} notify={notify} />}
+      {tab === 'network' && <NetworkTab id={id} backend={v.backend} notify={notify} />}
       {tab === 'storage' && <StorageTab id={id} notify={notify} />}
       {tab === 'protect' && <ProtectTab id={id} name={v.name} running={v.status === 'running'} notify={notify} />}
       {tab === 'migration' && <MigrationTab id={id} running={v.status === 'running'} notify={notify} />}
@@ -123,7 +123,7 @@ function Overview({ vm }: { vm: Vm }) {
   const running = vm.status === 'running';
   const cpu = useRef<number[]>([]);
   const mem = useRef<number[]>([]);
-  const stats = usePoll(async () => (running ? api.get<Metrics>(`/v1/vms/${vm.id}/stats`).catch(() => null) : null), 3000, [vm.id, running]);
+  const stats = usePoll(async () => (running && vm.backend !== 'vz' ? api.get<Metrics>(`/v1/vms/${vm.id}/stats`).catch(() => null) : null), 3000, [vm.id, running]);
   const m = stats.data;
   useMemo(() => {
     if (m?.cpu_usage_percent != null) cpu.current = pushPoint(cpu.current, m.cpu_usage_percent);

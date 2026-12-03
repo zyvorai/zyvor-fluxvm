@@ -14,6 +14,10 @@ export interface Capabilities {
 const none: Capabilities = { loaded: false, os: 'unknown', raw: {} };
 
 export function detectOs(raw: Record<string, unknown>): Capabilities['os'] {
+  // The daemon lists the same backends on every host. The `host` flags are compiled per OS: topology discovery and
+  // hibernation are Linux-only, and the only other daemon host is macOS.
+  const host = raw.host as { topology?: unknown; hibernate?: unknown } | undefined;
+  if (typeof host?.topology === 'boolean') return host.topology || host.hibernate === true ? 'linux' : 'macos';
   const text = JSON.stringify(raw).toLowerCase();
   if (/(apple|vz|virtualization\.framework|macos)/.test(text) && !/(kvm|qemu)/.test(text)) return 'macos';
   if (/(kvm|qemu|cloud-hypervisor|firecracker)/.test(text)) return 'linux';
