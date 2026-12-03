@@ -343,7 +343,13 @@ mod tests {
 
     #[test]
     fn the_local_probe_sees_a_port_this_test_holds() {
-        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        if crate::testkit::ran_alone(
+            module_path!(),
+            "the_local_probe_sees_a_port_this_test_holds",
+        ) {
+            return;
+        }
+        let l = crate::testkit::listen_below_ephemeral();
         let port = l.local_addr().unwrap().port();
         assert!(probe_local("127.0.0.1", port).is_some());
         drop(l);

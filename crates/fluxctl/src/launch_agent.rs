@@ -296,7 +296,13 @@ mod tests {
 
     #[test]
     fn a_listening_address_is_detected_and_a_free_one_is_not() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        if crate::testkit::ran_alone(
+            module_path!(),
+            "a_listening_address_is_detected_and_a_free_one_is_not",
+        ) {
+            return;
+        }
+        let l = crate::testkit::listen_below_ephemeral();
         let busy = l.local_addr().unwrap().to_string();
         assert!(port_in_use(&busy));
         drop(l);
