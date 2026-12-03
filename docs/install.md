@@ -1,5 +1,10 @@
 # Install FluxVM
 
+> **There is no Linux release to install today.** The [releases page](https://github.com/zyvorai/zyvor-fluxvm/releases)
+> carries only [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a separate app, so the one-liner below,
+> the manual download steps and every `--version` example on this page fail until a `vX.Y.Z` engine release is published.
+> On Linux, [build from source](#alternatives-homebrew-source). The rest of this page describes how the installer behaves once a release exists.
+
 One command, no sudo, no package manager needed:
 
 ```bash
@@ -227,11 +232,11 @@ the agent that (see [session tokens](agent-sessions-guide.md#4-letting-an-agent-
 
 ## Alternatives: Homebrew, source
 
-**Homebrew and macOS tarballs** were withdrawn after 0.4.21. On a Mac, build from source (below) or use
+**Homebrew and macOS tarballs** are not published. On a Mac, build from source (below) or use
 [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0).
 
-**Linux:** releases ship tarballs only (`fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz`, each with a `.sha256`); `.deb` and `.rpm`
-packages are no longer built. Releases up to 0.4.21 attached them; later releases do not.
+**Linux:** a release will ship tarballs only (`fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz`, each with a `.sha256`); `.deb` and `.rpm`
+packages are no longer built. **None is published today**, so the download commands in this block do not work yet.
 
 ```bash
 V=0.4.21; B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
@@ -247,11 +252,11 @@ upgrade rules (including moving a node that was installed from a `.deb` or `.rpm
 
 ```bash
 git clone https://github.com/zyvorai/zyvor-fluxvm
-git clone https://github.com/zyvorai/guestkit        # the directory must be named guestkit (the repo is zyvor-guestkit on GitHub; the old name redirects)
-git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"   # the tag the release is built with (v1.2.9 for 0.4.21)
+git clone https://github.com/zyvorai/zyvor-guestkit guestkit   # the directory must be named guestkit
+git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"   # the pinned tag
 cd zyvor-fluxvm
 # macOS: xcode-select --install && brew install hivex
-# Linux (Debian/Ubuntu): sudo apt-get install -y build-essential pkg-config libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
+# Linux (Debian/Ubuntu): sudo apt-get install -y git curl build-essential pkg-config libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
 cargo build --release -p fluxctl
 target/release/fluxctl --version
 ```
