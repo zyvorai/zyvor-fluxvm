@@ -23,22 +23,22 @@ export function UsagePage({ notify }: { notify: Notify }) {
   return (
     <>
       <Hero eyebrow="Usage" title="What each machine used," accent="and what it cost." lede="CPU, memory, disk and network, counted automatically while machines run (kept 90 days). The same as fluxctl usage." />
-      <p>
+      <div className="fx-toolbar">
         <select className="fx-input" value={by} onChange={(e) => setBy(e.target.value)} aria-label="Group by">
           <option value="vm">By machine</option>
           <option value="day">By day</option>
           <option value="label">By label</option>
-        </select>{' '}
-        {by === 'label' ? <><input className="fx-input" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Label name, e.g. team" aria-label="Label to group by" />{' '}</> : null}
+        </select>
+        {by === 'label' ? <input className="fx-input" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Label name, e.g. team" aria-label="Label to group by" /> : null}
         <select className="fx-input" value={since} onChange={(e) => setSince(e.target.value)} aria-label="Period">
           <option value="24h">Last day</option>
           <option value="7d">Last 7 days</option>
           <option value="30d">Last 30 days</option>
           <option value="">Everything kept</option>
-        </select>{' '}
-        <input className="fx-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Only labels, e.g. env=dev" aria-label="Label filter" />{' '}
+        </select>
+        <input className="fx-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Only labels, e.g. env=dev" aria-label="Label filter" />
         <Button size="sm" variant="ghost" aria-label={`Copy ${cmd}`} title={cmd} onClick={() => void copy()}><Copy size={14} /> Copy as fluxctl</Button>
-      </p>
+      </div>
       {needKey ? <p className="fx-muted">Type the label to group by, for example team. Showing by machine until then.</p> : null}
       {!r ? (
         poll.loading ? <Skeleton /> : <EmptyState title="Could not load usage" body="This daemon may be older than this page, or the filter is not valid. In a terminal: fluxctl usage" />
@@ -48,7 +48,7 @@ export function UsagePage({ notify }: { notify: Notify }) {
         <>
           {!r.priced ? <p className="fx-muted">{NO_RATES_NOTE}</p> : <p className="fx-muted">Total cost {formatCost(r.total_cost, r.currency)} for the period.</p>}
           <Card title="CPU hours per day">
-            <svg viewBox={`0 0 ${Math.max(heights.length, 1) * 20} 60`} width="100%" height="80" role="img" aria-label="CPU hours per day" preserveAspectRatio="none">
+            <svg viewBox={`0 0 ${Math.max(heights.length, 14) * 20} 60`} width="100%" height="80" role="img" aria-label="CPU hours per day" preserveAspectRatio="none">
               {heights.map((h, i) => (
                 <rect key={r.days[i].key} x={i * 20 + 3} y={58 - h * 54} width={14} height={Math.max(h * 54, 1)} fill="currentColor" opacity={0.7}>
                   <title>{`${r.days[i].key}: ${hours(r.days[i].units.cpu_seconds)} CPU hours`}</title>

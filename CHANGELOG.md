@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Studio on phones and small windows.** Card header buttons and the image catalog actions wrap instead of being cut off, the Usage filters sit in one row instead of three full-width boxes, a single day no longer fills the whole Usage chart, and the Network byte counter reads in GiB / MiB.
+
 - **`build-image` runs the guest's programs against a private `/dev`.** `packages`, `commands` and `enable_services` now run with a tmpfs holding `null`, `zero`, `full`, `random` and `urandom` mounted over the image's `/dev`, unmounted afterwards. The stand-in `/dev/null` file of the entry below did not work: on the current Ubuntu 24.04 cloud image `apt-get update` still failed with "cannot create /dev/null: Permission denied", and on Rocky 9 a changed `/dev/null` was left in the output image.
 
 - **`docker ps --filter` and the other list filters on the built-in `docker.sock` are honoured or refused, never ignored** ([docs/docker-engine.md](docs/docker-engine.md#filters)). `docker ps` ignored `filters`, so `docker rm -f $(docker ps -aq --filter name=x)` named every container. `docker ps`, `images`, `network ls`, `volume ls` and `events` now apply the common filters and answer 400 or 501 for the rest. `docker run --label` values are kept (they were dropped). `docker rm -l`, and `docker rmi --platform`, are refused; `docker rmi` without `-f` answers 409 when it would drop other names of the image or one a container uses. Unit and route tests only, no real docker CLI.
