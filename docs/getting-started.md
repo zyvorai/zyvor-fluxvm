@@ -6,23 +6,21 @@ Clone, build, install and run your first VM, plus the day-2 verbs and the networ
 
 ## Quick start
 
-**Prebuilt (Linux):** `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash`
-downloads and verifies a release package into `~/.local` with no sudo ([install.md](install.md)); you still run
-the host preparation in step 1 below. On a Mac there is no prebuilt package, so build from source (as you also can on Linux):
+**Prebuilt (Linux):** not available yet. No Linux release is published, so build from source
+([install.md](install.md) describes the installer for when one is).
 
 ```bash
 git clone https://github.com/zyvorai/zyvor-fluxvm.git
+git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit
 cd zyvor-fluxvm
+git -C ../guestkit checkout "$(cat packaging/guestkit.ref)"
 ```
 
-`fluxvm-image` depends on a sibling [`guestkit`](https://github.com/zyvorai/guestkit) checkout
-(clone it next to this repository into a directory named `guestkit`, i.e. path `../../../guestkit` from `crates/fluxvm-image`, and check out the tag in
-`packaging/guestkit.ref`: `git -C ../guestkit checkout "$(cat packaging/guestkit.ref)"`). `git clone https://github.com/zyvorai/guestkit` creates that
-directory name (the repository is called `zyvor-guestkit` on GitHub now, and the old name redirects); cloning by the new name would create `zyvor-guestkit`, which the
-path does not find.
+`fluxvm-image` depends on that sibling [GuestKit](https://github.com/zyvorai/zyvor-guestkit) checkout: it must be next to this
+repository in a directory named `guestkit` (path `../../../guestkit` from `crates/fluxvm-image`), at the tag in `packaging/guestkit.ref`.
 
 Building on Debian or Ubuntu needs these packages first:
-`sudo apt-get install -y build-essential pkg-config libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev`.
+`sudo apt-get install -y git curl build-essential pkg-config libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev`.
 To run the daemon as a service for other software (Kairon, for example), see [From source](install.md#alternatives-homebrew-source).
 
 ```bash
@@ -38,7 +36,7 @@ sudo install -m 0644 config.example.toml /etc/fluxvm.toml
 sudo mkdir -p /usr/lib/fluxvm/bpf && sudo cp dist/bpf/*.o /usr/lib/fluxvm/bpf/
 ./scripts/preflight.sh                    # now that fluxctl is installed, check the host
 
-# 3. Run a VM — edit examples/qemu.json to point at your base image + SSH pubkey.
+# 3. Run a VM — edit examples/qemu.json to point at your base image + SSH pubkey (worked example: the README quickstart).
 sudo fluxctl --config /etc/fluxvm.toml create --spec examples/qemu.json
 
 # Day-2
