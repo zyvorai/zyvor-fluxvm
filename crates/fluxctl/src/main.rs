@@ -663,7 +663,7 @@ enum KubeCommand {
         #[command(subcommand)]
         command: KubeResolverCommand,
     },
-    /// Kairon (Kubernetes-native VM orchestration) on this cluster: `install`, `status`, `upgrade`, `uninstall`, `selftest`. The pinned
+    /// Kairon (Kubernetes-native VM orchestration) on this cluster: `install`, `auto`, `status`, `upgrade`, `uninstall`, `selftest`. The pinned
     /// chart and kaironctl are verified; the k3s VM is the control plane and FluxVM hosts are the Kairon nodes.
     Kairon(kube_kairon::KaironArgs),
     /// A port-forward that stays: give a Service a port on 127.0.0.1 and a `.localhost` name, kept open by `kube
@@ -12586,5 +12586,26 @@ mod kube_wiring_cli_tests {
         assert!(parse(&["kube", "resolver", "status", "--json"]).is_ok());
         assert!(parse(&["kube", "resolver", "install", "--force"]).is_err());
         assert!(parse(&["kube", "resolver", "remove", "--dry-run", "--yes"]).is_err());
+    }
+
+    #[test]
+    fn kairon_auto_is_opt_in() {
+        assert!(parse(&["kube", "kairon", "auto"]).is_ok());
+        assert!(parse(&["kube", "kairon", "auto", "--name", "dev", "--yes"]).is_ok());
+        assert!(parse(&["kube", "kairon", "auto", "--dry-run", "--yes"]).is_err());
+        // Creating a cluster takes no Kairon flag.
+        assert!(parse(&["kube", "up", "--with-kairon"]).is_err());
+    }
+
+    #[test]
+    fn unwired_pieces_have_no_command() {
+        for args in [
+            &["kube", "provision"][..],
+            &["kube", "route", "--persist"],
+            &["kube", "up", "--distro", "kubeza"],
+            &["kube", "kairon", "mac-node"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
     }
 }
