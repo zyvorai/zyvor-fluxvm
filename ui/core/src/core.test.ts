@@ -1,8 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { describe, expect, it } from 'vitest';
-import { parseSse } from './sse';
+import { describe, expect, it, vi } from 'vitest';
+import { parseSse, streamEvents } from './sse';
 import { parseHash } from './router';
 import { filterCommands } from './palette';
 import { detectOs } from './capabilities';
@@ -83,4 +83,20 @@ describe('format', () => {
     expect(statusTone('paused')).toBe('warn');
     expect(statusTone('whatever')).toBe('idle');
   });
+});
+
+describe('streamEvents state', () => {
+  it('reports open on a quiet stream and closed when it drops', async () => {
+    const ac = new AbortController();
+    const states: boolean[] = [];
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(': fluxvm events\n\n')); c.close(); } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+    vi.stubGlobal('location', { pathname: '/' });
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    const messages: unknown[] = [];
+    await streamEvents('/v1/events/stream', (m) => messages.push(m), ac.signal, (open) => { states.push(open); if (!open) ac.abort(); });
+    expect(states).toEqual([true, false]);
+    expect(messages).toEqual([]);
+    vi.unstubAllGlobals();
+  }, 10000);
 });
