@@ -37,7 +37,7 @@ export const setToken = (t: string): void => {
 };
 
 /** `/console/...` → ''; behind a reverse proxy at `/flux/console/...` → '/flux'. */
-export const apiBase = (): string => location.pathname.replace(/\/console(\/.*)?$/, '');
+export const apiBase = (): string => location.pathname.replace(/\/console(\/.*)?$/, '').replace(/\/+$/, '');
 
 type Listener = () => void;
 const authListeners = new Set<Listener>();

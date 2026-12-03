@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useMemo, useState, type ReactNode } from 'react';
-import { Play, Pause, Plus, RotateCw, Square, Trash2 } from 'lucide-react';
+import { Copy, Play, Pause, Plus, RotateCw, Square, Trash2 } from 'lucide-react';
 import { Button, Card, EmptyState, Hero, Pill, Segmented, Sheet, Skeleton, api, fmtMiB, statusTone, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { CreateMachine } from './CreateMachine';
 import { labelsMatch, parseQuery } from '../lib/labelFilter';
+import { deleteWarnings, filterCounts, inFilter, type Filter } from '../lib/machines';
 
-type Filter = 'all' | 'running' | 'stopped' | 'failed';
 type Op = 'start' | 'stop' | 'restart' | 'pause' | 'resume';
 
 export const actionsFor = (status: string): Op[] => {
@@ -50,7 +50,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
   const shown = useMemo(() => {
     const terms = parseQuery(q);
     return vms
-      .filter((v) => (filter === 'all' ? true : filter === 'stopped' ? v.status === 'stopped' || v.status === 'paused' : v.status === filter))
+      .filter((v) => inFilter(v.status, filter))
       .filter((v) => labelsMatch(v.labels, terms.labels) && terms.words.every((w) => `${v.name} ${v.id} ${v.guest_ip ?? ''} ${v.backend}`.toLowerCase().includes(w)))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [vms, q, filter]);
@@ -80,6 +80,10 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
     await list.refresh();
   };
   const stacks = useMemo(() => stacksOf(vms), [vms]);
+  const counts = useMemo(() => filterCounts(vms), [vms]);
+  const copy = (text: string, what: string) => {
+    navigator.clipboard.writeText(text).then(() => notify(`${what} copied`), () => notify(`Could not copy ${what}`, 'bad'));
+  };
 
   return (
     <>
@@ -88,7 +92,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
       </Hero>
       <div className="fx-toolbar">
         <input className="fx-input" placeholder="Search name, id, IP or team=ios…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search machines" />
-        <Segmented label="Filter by state" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All' }, { value: 'running', label: 'Running' }, { value: 'stopped', label: 'Stopped' }, { value: 'failed', label: 'Failed' }]} />
+        <Segmented label="Filter by state" value={filter} onChange={setFilter} options={[{ value: 'all', label: `All ${counts.all}` }, { value: 'running', label: `Running ${counts.running}` }, { value: 'stopped', label: `Stopped ${counts.stopped}` }, { value: 'failed', label: `Failed ${counts.failed}` }]} />
       </div>
       {stacks.length ? (
         <div className="fx-toolbar" aria-label="Stacks">
@@ -101,9 +105,15 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
           ))}
         </div>
       ) : null}
+      {list.error ? (
+        <p className="fx-error" role="alert">
+          Could not reach the daemon to refresh this list{vms.length ? ' (showing the last list it sent)' : ''}: {list.error.message}{' '}
+          <Button size="sm" onClick={() => void list.refresh()}>Retry</Button>
+        </p>
+      ) : null}
       <Card>
         {list.loading && vms.length === 0 ? <Skeleton h={160} /> : shown.length === 0 ? (
-          <EmptyState title={vms.length ? 'No machines match' : 'No machines yet'} body={vms.length ? 'Try a different search or filter.' : 'Pick an image, a size and a network — your first machine is a minute away.'} action={vms.length ? undefined : <Button variant="primary" onClick={() => setCreating(true)}>Create your first machine</Button>} />
+          <EmptyState title={vms.length ? 'No machines match' : list.error ? 'Machines could not be loaded' : 'No machines yet'} body={vms.length ? 'Try a different search or filter.' : list.error ? 'The daemon did not answer, so this is not the same as having none. Retry above, or run fluxctl doctor.' : 'Pick an image, a size and a network — your first machine is a minute away.'} action={vms.length ? <Button onClick={() => { setQ(''); setFilter('all'); }}>Clear search and filter</Button> : list.error ? undefined : <Button variant="primary" onClick={() => setCreating(true)}>Create your first machine</Button>} />
         ) : (
           <div className="fx-table-wrap">
             <table className="fx-table">
@@ -114,15 +124,15 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
                     <td><a className="vm-name" href={`#/machines/${vm.id}`}>{vm.name}</a>{vm.labels?.['fluxvm.stack'] ? <span className="vm-stack">{vm.labels['fluxvm.stack']}</span> : null}{vm.error ? <div className="vm-err">{vm.error}</div> : null}</td>
                     <td><Pill tone={statusTone(vm.status)}>{vm.status}</Pill></td>
                     <td className="fx-muted">{vm.request?.apple?.init_config ? 'container' : vm.backend}</td>
-                    <td className="fx-mono">{vm.guest_ip || '—'}</td>
+                    <td className="fx-mono">{vm.guest_ip ? <>{vm.guest_ip} <Button size="sm" variant="ghost" onClick={() => copy(vm.guest_ip as string, 'IP address')} aria-label={`Copy IP of ${vm.name}`} title="Copy IP address"><Copy size={12} /></Button></> : '—'}</td>
                     <td className="fx-mono">{portsOf(vm) || '—'}</td>
                     <td className="fx-muted">{vm.request ? `${vm.request.vcpus} vCPU · ${fmtMiB(vm.request.memory_mib)}` : '—'}</td>
                     <td>
                       <span className="fx-row-actions">
                         {actionsFor(vm.status).map((op) => (
-                          <Button key={op} size="sm" variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === vm.id + op} onClick={() => run(vm, op)} aria-label={`${op} ${vm.name}`}>{ICON[op]}{op}</Button>
+                          <Button key={op} size="sm" variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === vm.id + op} onClick={() => run(vm, op)} aria-label={`${op} ${vm.name}`} title={`${op[0].toUpperCase()}${op.slice(1)} ${vm.name}`}>{ICON[op]}{op}</Button>
                         ))}
-                        <Button size="sm" variant="ghost" onClick={() => setConfirm(vm)} aria-label={`Delete ${vm.name}`}><Trash2 size={14} /></Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirm(vm)} aria-label={`Delete ${vm.name}`} title={`Delete ${vm.name}`}><Trash2 size={14} /></Button>
                       </span>
                     </td>
                   </tr>
@@ -135,6 +145,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
       <CreateMachine open={creating} onClose={() => setCreating(false)} notify={notify} onCreated={() => void list.refresh()} />
       <Sheet open={!!confirm} title="Delete machine" onClose={() => setConfirm(null)}>
         <p>Delete <b>{confirm?.name}</b>? Its disk is removed and this cannot be undone.</p>
+        {confirm ? deleteWarnings(confirm).map((w) => <p key={w} className="fx-error">{w}</p>) : null}
         <div className="fx-hero-actions" style={{ justifyContent: 'flex-start' }}>
           <Button variant="danger" busy={!!confirm && busy === confirm.id + 'delete'} onClick={() => confirm && run(confirm, 'delete')}>Delete</Button>
           <Button onClick={() => setConfirm(null)}>Cancel</Button>
