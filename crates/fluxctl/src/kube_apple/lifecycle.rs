@@ -197,11 +197,38 @@ async fn ensure_vm<H: Host>(h: &H, store: &Store, st: &mut State, node: &str) ->
         &h.ssh_pub(),
         &key,
     );
-    let id = h.create_vm(spec).await?;
+    let id = match h.create_vm(spec).await {
+        Ok(id) => id,
+        Err(e) => {
+            if let Err(claim) = claim_failed_vm(h, store, st, &n).await {
+                return Err(e.context(format!(
+                    "the failed VM {} could not be recorded ({claim:#}); run `fluxctl kube cluster recover {} --adopt-unlabelled`",
+                    n.vm_name, st.name
+                )));
+            }
+            return Err(e);
+        }
+    };
     st.node_mut(node).unwrap().id = Some(id.clone());
     store.save(st)?;
     h.label_vm(&id, &st.name, n.role, node, &st.owner).await?;
     Ok(true)
+}
+
+/// The daemon keeps a `failed` record when a VM is provisioned but does not start, and the create call returns only the
+/// error. The caller has just seen that no VM had this name, so that record is its own: it is journaled and labelled, so
+/// that `delete` can remove it and a rerun can try to start it.
+async fn claim_failed_vm<H: Host>(h: &H, store: &Store, st: &mut State, n: &Node) -> Result<()> {
+    let Some(vm) = h.find_vm(&n.vm_name).await? else {
+        return Ok(());
+    };
+    if vm.status != "failed" {
+        return Ok(());
+    }
+    st.node_mut(&n.name).unwrap().id = Some(vm.id.clone());
+    store.save(st)?;
+    h.label_vm(&vm.id, &st.name, n.role, &n.name, &st.owner)
+        .await
 }
 
 fn new_node(name: &str, role: Role) -> Node {
@@ -903,8 +930,9 @@ pub(super) async fn remove_node_vm<H: Host>(h: &H, st: &State, node: &str) -> Re
             .any(|l| l.id == vm.id && l.owner == st.owner);
         if !ours {
             bail!(
-                "{} is not owned by this cluster; leaving it alone",
-                n.vm_name
+                "{} is not owned by this cluster; leaving it alone (if this cluster's create made it, run `fluxctl kube cluster recover {} --adopt-unlabelled`, then delete again)",
+                n.vm_name,
+                st.name
             );
         }
     }

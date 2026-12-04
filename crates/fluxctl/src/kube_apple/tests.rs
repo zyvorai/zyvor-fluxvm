@@ -58,6 +58,8 @@ struct Fake {
     fail: RefCell<Vec<(String, String)>>,
     fail_wait: RefCell<Vec<String>>,
     fail_create_vm: Cell<bool>,
+    /// The daemon provisions the VM, keeps it as `failed` and answers the create with an error.
+    fail_start_vm: Cell<bool>,
     fail_power_delete: RefCell<Vec<String>>,
     version: RefCell<String>,
     new_version: RefCell<String>,
@@ -97,6 +99,7 @@ impl Fake {
             fail: RefCell::default(),
             fail_wait: RefCell::default(),
             fail_create_vm: Cell::new(false),
+            fail_start_vm: Cell::new(false),
             fail_power_delete: RefCell::default(),
             version: RefCell::new("v1.31.4+k3s1".into()),
             new_version: RefCell::new("v1.31.5+k3s1".into()),
@@ -282,6 +285,10 @@ impl Host for Fake {
         ));
         if self.fail_create_vm.get() {
             bail!("daemon refused");
+        }
+        if self.fail_start_vm.get() {
+            self.add_vm(&name, "failed", None);
+            bail!("the VM did not start");
         }
         Ok(self.add_vm(&name, "running", None))
     }
@@ -823,6 +830,29 @@ async fn failed_vm_creation_leaves_a_resumable_journal_and_no_vm() {
     assert!(create(&f, &s, &create_req("dev")).await.is_err());
     assert!(f.vms.borrow().is_empty());
     assert_eq!(s.require("dev").unwrap().phase, Phase::Creating);
+}
+
+#[tokio::test]
+async fn a_cluster_whose_first_vm_did_not_start_can_be_deleted() {
+    let (_d, s, f) = setup();
+    f.fail_start_vm.set(true);
+    let e = create(&f, &s, &create_req("dev")).await.unwrap_err();
+    assert!(format!("{e:#}").contains("the VM did not start"), "{e:#}");
+    assert!(s.require("dev").unwrap().node("dev").unwrap().id.is_some());
+    let r = delete(&f, &s, "dev", true).await.unwrap();
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert!(r.journal_removed);
+    assert!(f.vms.borrow().is_empty());
+}
+
+#[tokio::test]
+async fn a_rerun_starts_the_vm_that_did_not_start_instead_of_making_another() {
+    let (_d, s, f) = setup();
+    f.fail_start_vm.set(true);
+    assert!(create(&f, &s, &create_req("dev")).await.is_err());
+    f.fail_start_vm.set(false);
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    assert_eq!(f.vms.borrow().len(), 1);
 }
 
 #[tokio::test]

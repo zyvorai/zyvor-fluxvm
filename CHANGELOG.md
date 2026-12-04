@@ -6,6 +6,8 @@
 
 - **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).
 
+- **`kube cluster`: a cluster whose first VM did not start can be deleted, and `doctor` no longer panics on it.** The daemon keeps such a VM as `failed`; the cluster now records and labels it, so `delete` removes it and rerunning `create` starts it. `doctor` overflowed when no server had joined.
+
 - **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.
 
 - **Studio on phones and small windows.** Card header buttons and the image catalog actions wrap instead of being cut off, the Usage filters sit in one row instead of three full-width boxes, a single day no longer fills the whole Usage chart, and the Network byte counter reads in GiB / MiB.
