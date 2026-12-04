@@ -19,7 +19,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto;
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use std::convert::Infallible;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,6 +37,39 @@ struct Fixture {
     hits: Arc<AtomicUsize>,
     proxy_ca_pem: String,
     _dir: tempfile::TempDir,
+}
+
+/// The tests name their upstream `localhost`, which the proxy resolves like any
+/// other host. Where that does not give 127.0.0.1 (an empty `/etc/hosts` and no
+/// resolver that answers for it), every forwarded request is a bare 502. Says
+/// so, if this host is like that.
+fn localhost_problem() -> Option<String> {
+    let found = match ("localhost", 0u16).to_socket_addrs() {
+        Ok(addrs) => {
+            let ips: Vec<_> = addrs.map(|a| a.ip()).collect();
+            if ips.contains(&Ipv4Addr::LOCALHOST.into()) {
+                return None;
+            }
+            format!("resolves to {ips:?}")
+        }
+        Err(e) => format!("does not resolve ({e})"),
+    };
+    Some(format!(
+        "https_intercept: CAUSE: `localhost` {found} on this host, and these tests need it to be \
+         127.0.0.1: the proxy resolves it to reach the test upstream and answers 502 otherwise. \
+         Add `127.0.0.1 localhost` to /etc/hosts."
+    ))
+}
+
+/// A failing test says why when the host is the reason.
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            && let Some(why) = localhost_problem()
+        {
+            eprintln!("{why}");
+        }
+    }
 }
 
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
@@ -678,6 +711,10 @@ async fn large_and_chunked_request_bodies_are_streamed_through() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn upstream_certificates_are_still_verified() {
+    // The 502 this expects is also what an unresolvable upstream gives.
+    if let Some(why) = localhost_problem() {
+        panic!("{why}");
+    }
     // The upstream's CA is not in the proxy's roots: the proxy must refuse to
     // talk to it rather than skip verification.
     let f = start_opts(false, |cfg, _| {
