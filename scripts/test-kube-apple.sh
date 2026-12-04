@@ -265,6 +265,9 @@ if [ "$SERVERS" -gt 1 ]; then
     check "the API still answers with one server down" wait_for 60 kc get nodes
     # doctor exits non-zero while a node is stopped, so only its report is checked.
     degraded_report() { KA doctor "$NAME" || true; }
+    # Kubernetes takes about 40 s to mark the stopped server NotReady; until then the quorum line still counts it.
+    quorum_degraded() { degraded_report 2>&1 | grep "one more failure loses quorum"; }
+    wait_for 120 quorum_degraded
     check_out "doctor reports the degraded quorum" "one more failure loses quorum" degraded_report
     "$FLUXCTL" start "k3s-$NAME-s2" >/dev/null 2>&1
     check "the server comes back" wait_for 240 nodes_ready $((SERVERS + 2))
