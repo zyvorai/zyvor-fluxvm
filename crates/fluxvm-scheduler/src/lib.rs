@@ -3415,8 +3415,8 @@ impl VmManager {
             if let Some(lv) = &record.lvm_lv {
                 let _ = fluxvm_image::storage::cleanup_lvm_lv(lv).await;
             }
-            if let Some(pid) = record.nbd_pid {
-                let _ = fluxvm_image::storage::cleanup_nbd(pid).await;
+            if record.nbd_pid.is_some() {
+                let _ = fluxvm_image::storage::cleanup_nbd(&record.workspace).await;
             }
             if req.storage == StorageBackend::Shared {
                 self.release_shared_disk(&req.image, id);
@@ -5811,8 +5811,8 @@ impl VmManager {
                 tracing::warn!(vm = %id, error = %e, "failed to remove LVM thin snapshot");
             }
         }
-        if let Some(pid) = vm.nbd_pid {
-            if let Err(e) = fluxvm_image::storage::cleanup_nbd(pid).await {
+        if vm.nbd_pid.is_some() {
+            if let Err(e) = fluxvm_image::storage::cleanup_nbd(&vm.workspace).await {
                 tracing::warn!(vm = %id, error = %e, "failed to stop qemu-nbd export");
             }
         }

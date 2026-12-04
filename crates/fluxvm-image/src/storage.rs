@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use fluxvm_core::{
     config::Config,
     model::{BackendKind, StorageBackend},
-    process::{run_checked, terminate_pid},
+    process::{process_alive, run_checked, terminate_pid},
 };
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -295,7 +295,7 @@ async fn provision_nbd(
         crate::inject_guest_agent_token(disk_out, token).await?;
     }
 
-    let socket = workspace.join("nbd.sock");
+    let socket = nbd_socket(workspace);
     let pid_file = workspace.join("nbd.pid");
     run_checked(
         "qemu-nbd",
@@ -303,7 +303,7 @@ async fn provision_nbd(
             "--fork".into(),
             "--persistent".into(),
             "--format=qcow2".into(),
-            format!("--socket={}", socket.display()),
+            nbd_socket_arg(workspace),
             format!("--pid-file={}", pid_file.display()),
             disk_out.display().to_string(),
         ],
@@ -349,11 +349,84 @@ async fn read_pid_file_retrying(path: &Path) -> Result<u32> {
     )
 }
 
-/// Torn down only by `VmManager::delete` (see `VmRecord::nbd_pid`) — the
-/// `qemu-nbd` export stays up across stop/start, same reasoning as the LVM
-/// snapshot above.
-pub async fn cleanup_nbd(pid: u32) -> Result<()> {
-    terminate_pid(pid).await
+/// Stops the `qemu-nbd` export of the VM whose workspace this is. Torn down
+/// only by `VmManager::delete` (and the create path when it fails) — the
+/// export stays up across stop/start, same reasoning as the LVM snapshot above.
+///
+/// The process is found by its own command line, not by `VmRecord::nbd_pid`:
+/// once the export has died, or after a reboot, that pid can belong to any
+/// other process.
+pub async fn cleanup_nbd(workspace: &Path) -> Result<()> {
+    for pid in nbd_export_pids(workspace) {
+        if let Err(e) = terminate_pid(pid).await
+            && process_alive(pid).await
+        {
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+fn nbd_socket(workspace: &Path) -> PathBuf {
+    workspace.join("nbd.sock")
+}
+
+/// The `qemu-nbd` argument [`provision_nbd`] names the export's socket with.
+fn nbd_socket_arg(workspace: &Path) -> String {
+    format!("--socket={}", nbd_socket(workspace).display())
+}
+
+/// True when a NUL-separated `/proc/<pid>/cmdline` is the `qemu-nbd` export
+/// serving the socket named by `socket_arg`.
+#[cfg(any(target_os = "linux", test))]
+fn is_nbd_export_cmdline(cmdline: &[u8], socket_arg: &str) -> bool {
+    let mut args = cmdline.split(|&b| b == 0);
+    let program = args.next().unwrap_or_default();
+    program.rsplit(|&b| b == b'/').next() == Some(b"qemu-nbd".as_slice())
+        && args.any(|a| a == socket_arg.as_bytes())
+}
+
+/// The same for a `ps` command line, whose arguments are only space-separated
+/// (and a macOS state directory has spaces in it).
+#[cfg(any(not(target_os = "linux"), test))]
+fn is_nbd_export_command(command: &str, socket_arg: &str) -> bool {
+    let program = command.split(" --").next().unwrap_or_default();
+    (program == "qemu-nbd" || program.ends_with("/qemu-nbd"))
+        && format!("{command} ").contains(&format!(" {socket_arg} "))
+}
+
+#[cfg(target_os = "linux")]
+fn nbd_export_pids(workspace: &Path) -> Vec<u32> {
+    let socket_arg = nbd_socket_arg(workspace);
+    let Ok(rd) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    rd.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            std::fs::read(format!("/proc/{pid}/cmdline"))
+                .is_ok_and(|c| is_nbd_export_cmdline(&c, &socket_arg))
+        })
+        .collect()
+}
+
+/// There is no `/proc` outside Linux; ask `ps`.
+#[cfg(not(target_os = "linux"))]
+fn nbd_export_pids(workspace: &Path) -> Vec<u32> {
+    let socket_arg = nbd_socket_arg(workspace);
+    let Ok(out) = std::process::Command::new("/bin/ps")
+        .args(["-axww", "-o", "pid=,command="])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let (pid, command) = l.trim_start().split_once(char::is_whitespace)?;
+            is_nbd_export_command(command.trim_start(), &socket_arg).then(|| pid.parse().ok())?
+        })
+        .collect()
 }
 
 /// Verified end to end on a real Rook Ceph cluster (lab `rbd-nvme-prod` pool):
@@ -577,5 +650,74 @@ mod tests {
             ceph_rbd_ref(&PathBuf::from("/var/lib/fluxvm/instances/x/root.raw")),
             None
         );
+    }
+
+    #[test]
+    fn only_the_workspaces_own_qemu_nbd_is_recognised() {
+        let arg = nbd_socket_arg(Path::new("/s/instances/a"));
+        let cmdline = |args: &[&str]| args.join("\0").into_bytes();
+        let ours = cmdline(&[
+            "qemu-nbd",
+            "--fork",
+            "--socket=/s/instances/a/nbd.sock",
+            "/d",
+        ]);
+        assert!(is_nbd_export_cmdline(&ours, &arg));
+        let by_path = cmdline(&["/usr/bin/qemu-nbd", "--socket=/s/instances/a/nbd.sock"]);
+        assert!(is_nbd_export_cmdline(&by_path, &arg));
+        for other in [
+            &["qemu-nbd", "--socket=/s/instances/b/nbd.sock"][..],
+            &["qemu-system-x86_64", "--socket=/s/instances/a/nbd.sock"],
+            &["sleep", "60"],
+            &[""],
+        ] {
+            assert!(!is_nbd_export_cmdline(&cmdline(other), &arg), "{other:?}");
+        }
+
+        let arg = nbd_socket_arg(Path::new("/A Support/a"));
+        assert!(is_nbd_export_command(
+            "/opt/bin/qemu-nbd --fork --socket=/A Support/a/nbd.sock /d",
+            &arg
+        ));
+        assert!(!is_nbd_export_command(
+            "vim --socket=/A Support/a/nbd.sock",
+            &arg
+        ));
+        assert!(!is_nbd_export_command(
+            "qemu-nbd --socket=/A Support/a/nbd.sock.old",
+            &arg
+        ));
+    }
+
+    /// Against the real `qemu-nbd`: its `--fork` daemon keeps the command line
+    /// it is recognised by.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "needs qemu-nbd"]
+    async fn a_real_qemu_nbd_export_is_found_and_stopped() {
+        let td = tempfile::tempdir().unwrap();
+        let ws = td.path().join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let disk = ws.join("disk.raw");
+        std::fs::write(&disk, vec![0u8; 1 << 20]).unwrap();
+        run_checked(
+            "qemu-nbd",
+            &[
+                "--fork".into(),
+                "--persistent".into(),
+                "--format=raw".into(),
+                nbd_socket_arg(&ws),
+                format!("--pid-file={}", ws.join("nbd.pid").display()),
+                disk.display().to_string(),
+            ],
+        )
+        .await
+        .unwrap();
+        let pid = read_pid_file_retrying(&ws.join("nbd.pid")).await.unwrap();
+        assert_eq!(nbd_export_pids(&ws), [pid]);
+        assert!(nbd_export_pids(td.path()).is_empty());
+        cleanup_nbd(&ws).await.unwrap();
+        assert!(!process_alive(pid).await);
+        cleanup_nbd(&ws).await.unwrap();
     }
 }
