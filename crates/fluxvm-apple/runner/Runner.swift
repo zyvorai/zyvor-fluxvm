@@ -930,7 +930,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
         DispatchQueue.main.async {
             switch cmd {
             case "ping": response = ["ok": true]; sem.signal()
-            case "status": response = ["ok": true, "state": self.state, "ip": self.ip as Any? ?? NSNull()]; sem.signal()
+            case "status": response = ["ok": true, "state": self.state, "ip": self.ip as Any? ?? NSNull(), "sigpipe_safe": true]; sem.signal()
             case "pause":
                 if let why = self.controlPrecondition("pause") { response = ["ok": false, "error": why]; sem.signal(); break }
                 self.vm?.pause { r in response = self.result(r, "paused", set: { self.state = "paused" }); sem.signal() }
@@ -1567,6 +1567,9 @@ guard args.count == 4, ["run", "install", "check"].contains(args[1]), args[2] ==
     fail("usage: fluxvm-vz-runner host-capabilities | latest-ipsw | install-rosetta | run|install|check --config <json>", code: 2)
 }
 guard let data = FileManager.default.contents(atPath: args[3]), let cfg = try? JSONDecoder().decode(Config.self, from: data) else { fail("cannot read config \(args[3])", code: 2) }
+// A client of one of our unix sockets (vsock proxy, control, forwards) may close before we have finished writing to it.
+// That must be an error from `write`, not SIGPIPE: the default action would end this process, and with it the machine.
+Darwin.signal(SIGPIPE, SIG_IGN)
 let runner = Runner(cfg)
 if args[1] == "check" {
     runner.dryRun = true
