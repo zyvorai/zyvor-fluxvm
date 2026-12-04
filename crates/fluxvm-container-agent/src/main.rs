@@ -1254,7 +1254,7 @@ fn parse_oci_config(
 
 fn apply_oci_mounts(
     config: &Value,
-    rootfs: &PathBuf,
+    rootfs: &Path,
     mount_label: Option<&str>,
 ) -> Result<Vec<PathBuf>> {
     let mut mounted = Vec::new();
@@ -1365,7 +1365,7 @@ fn apply_oci_mounts(
 
 fn apply_oci_path_security(
     config: &Value,
-    rootfs: &PathBuf,
+    rootfs: &Path,
     mounted: &mut Vec<PathBuf>,
 ) -> Result<()> {
     let masked = config
@@ -1437,7 +1437,7 @@ fn apply_oci_path_security(
             libc::MS_BIND | libc::MS_REMOUNT | libc::MS_RDONLY | libc::MS_REC,
             None,
         )?;
-        mounted.push(rootfs.clone());
+        mounted.push(rootfs.to_path_buf());
     }
     Ok(())
 }
@@ -1499,7 +1499,7 @@ fn wait_guest_char_device(path: &str, timeout: Duration) -> Result<PathBuf> {
     }
 }
 
-fn create_oci_devices(config: &Value, rootfs: &PathBuf) -> Result<Vec<PathBuf>> {
+fn create_oci_devices(config: &Value, rootfs: &Path) -> Result<Vec<PathBuf>> {
     let mut mounted = Vec::new();
     let Some(devices) = config.pointer("/linux/devices").and_then(Value::as_array) else {
         return Ok(mounted);
@@ -1773,6 +1773,7 @@ fn seccomp_compare(raw: &str) -> Result<u32> {
     })
 }
 
+#[cfg(test)]
 fn oci_namespace_types(config: &Value) -> Vec<String> {
     config
         .pointer("/linux/namespaces")
@@ -2545,6 +2546,7 @@ fn apply_seccomp_on_handle(
     apply
 }
 
+#[cfg(test)]
 fn apply_seccomp(profile: &SeccompProfile, notify_socket: Option<RawFd>) -> Result<()> {
     let handle = open_libseccomp()?;
     let result = apply_seccomp_on_handle(handle, profile, notify_socket);
@@ -3190,7 +3192,7 @@ fn mount_options(options: &[String], is_bind: bool) -> (libc::c_ulong, Option<St
 
 fn mount_one(
     source: &str,
-    target: &PathBuf,
+    target: &Path,
     fs_type: Option<&str>,
     flags: libc::c_ulong,
     data: Option<&str>,
@@ -3218,7 +3220,7 @@ fn mount_one(
     Ok(())
 }
 
-fn create_minimal_devices(dev: &PathBuf) {
+fn create_minimal_devices(dev: &Path) {
     for (name, major, minor, mode) in [
         ("null", 1, 3, 0o666),
         ("zero", 1, 5, 0o666),
@@ -3740,8 +3742,11 @@ fn forget_container_policy(cgroup_id: u64) {
 
 const FLUXVM_LSM_ENABLED: u32 = 1 << 0;
 const FLUXVM_LSM_AUDIT: u32 = 1 << 1;
+// DENY_EXEC and RESTRICT_DEVICES are not set by the agent yet; kept so the list matches the BPF program's flag bits.
+#[allow(dead_code)]
 const FLUXVM_LSM_DENY_EXEC: u32 = 1 << 2;
 const FLUXVM_LSM_DENY_WX: u32 = 1 << 3;
+#[allow(dead_code)]
 const FLUXVM_LSM_RESTRICT_DEVICES: u32 = 1 << 4;
 const FLUXVM_LSM_RESTRICT_WRITES: u32 = 1 << 5;
 const FLUXVM_LSM_MAX_PREFIXES: u32 = 8;
@@ -5324,7 +5329,7 @@ fn spawn_gated(
                 let msg = format!("apparmor:{e:#}");
                 let _ = std::fs::write(AGENT_DIE_SHARE, &msg);
                 let _ = std::fs::write("/tmp/fluxvm-agent-die.txt", &msg);
-                unsafe { libc::_exit(126) }
+                libc::_exit(126)
             }
             if let Some(label) = spec.selinux_label.as_deref()
                 && apply_selinux_on_exec(label).is_err()
@@ -5350,7 +5355,7 @@ fn spawn_gated(
                         if let Some(pair) = notify_pair {
                             libc::close(pair[1]);
                         }
-                        unsafe { libc::_exit(126) }
+                        libc::_exit(126)
                     }
                 }
             } else {
@@ -5379,7 +5384,7 @@ fn spawn_gated(
                     if let Some(h) = seccomp_handle {
                         libc::dlclose(h);
                     }
-                    unsafe { libc::_exit(126) }
+                    libc::_exit(126)
                 }
             } else if !joined_mount_ns && libc::chroot(rootfs.as_ptr()) != 0 {
                 if let Some(h) = seccomp_handle {
@@ -5409,7 +5414,7 @@ fn spawn_gated(
                     if let Some(fd) = notify_socket {
                         libc::close(fd);
                     }
-                    unsafe { libc::_exit(126) }
+                    libc::_exit(126)
                 }
                 libc::dlclose(handle);
                 if let Some(fd) = notify_socket {
@@ -6387,6 +6392,7 @@ mod tests {
             let denied_path = denied_dir.join("blocked.txt");
             let denied = std::fs::OpenOptions::new()
                 .create(true)
+                .truncate(true)
                 .write(true)
                 .open(&denied_path);
             assert!(
@@ -6397,6 +6403,7 @@ mod tests {
             let allowed_path = allowed_dir.join("ok.txt");
             let allowed = std::fs::OpenOptions::new()
                 .create(true)
+                .truncate(true)
                 .write(true)
                 .open(&allowed_path);
             assert!(
