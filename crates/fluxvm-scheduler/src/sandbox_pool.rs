@@ -115,7 +115,14 @@ impl VmManager {
                 continue;
             }
             if let Err(e) = self.start_from_snapshot(slot.id, WARM_TAG).await {
-                tracing::warn!(slot = %slot.id, error = %format!("{e:#}"), why = ?crate::restore_blocked_hint(), "restoring a warm sandbox failed; cold-booting instead");
+                let why = crate::restore_blocked_hint();
+                tracing::warn!(slot = %slot.id, error = %format!("{e:#}"), ?why, "restoring a warm sandbox failed; cold-booting instead");
+                // A slot that will not restore while the session allows it never will: the refill builds a new one.
+                if why.is_none()
+                    && let Err(e) = self.delete(slot.id).await
+                {
+                    tracing::warn!(slot = %slot.id, error = %format!("{e:#}"), "deleting the unusable warm slot failed");
+                }
                 return Ok(None);
             }
             let name = name
