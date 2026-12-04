@@ -4,9 +4,10 @@
 use crate::boot;
 use crate::bus::Bus;
 use crate::config::VmConfig;
+use crate::console::Console;
 use crate::devices::cmos::CmosRtc;
 use crate::devices::rate_limiter::RateLimiter;
-use crate::devices::serial::Serial16550;
+use crate::devices::serial::{Serial16550, COM1_DATA_PORT};
 use crate::devices::virtio_blk::BlockBackend;
 use crate::devices::virtio_mmio::{VirtioMmio, MMIO_LEN};
 use crate::devices::virtio_net::VirtioNetConfig;
@@ -561,6 +562,8 @@ impl VirtualMachine {
         let ap_acks = ApAcks::new(num_cpus as usize);
         kick.register(0, kvm.vcpus[0].run);
         let _kick_guard = KickGuard(kick.clone());
+        let inject = std::env::var("FLUXVM_SERIAL_INJECT").ok();
+        let console = Arc::new(Mutex::new(Console::new(inject.is_some())));
         for idx in 1..num_cpus as usize {
             let kvm = kvm.clone();
             let bus = self.bus.clone();
@@ -570,6 +573,7 @@ impl VirtualMachine {
                 requested: requested_epoch.clone(),
                 acks: ap_acks.clone(),
                 kick: kick.clone(),
+                console: console.clone(),
             };
             std::thread::spawn(move || run_ap(idx, &kvm, &bus, &ctx));
         }
@@ -619,7 +623,6 @@ impl VirtualMachine {
             gdb_control = Some(control);
         }
 
-        let mut serial_log = String::new();
         let run_secs: u64 = std::env::var("FLUXVM_KVM_RUN_SECS")
             .ok()
             .and_then(|s| s.parse().ok())
@@ -628,7 +631,6 @@ impl VirtualMachine {
         let mut exits = 0u64;
         let mut this = self;
         let mut serial_injected = false;
-        let inject = std::env::var("FLUXVM_SERIAL_INJECT").ok();
         make_stdin_nonblocking();
 
         // A control-plane create is successful only after KVM, IRQs, device
@@ -763,13 +765,34 @@ impl VirtualMachine {
             if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
                 break;
             }
+            // Clear before looking at the console and at `paused`: a marker or
+            // a pause that lands after the look re-arms immediate_exit after
+            // this clear, so the next KVM_RUN returns at once instead of
+            // sleeping in the guest.
+            kvm.request_immediate_exit(0, false);
+            let (booted, userspace) = {
+                let c = console.lock().unwrap();
+                (c.booted(), c.userspace())
+            };
+            // Demo/smoke-test convenience only (CLI `--guest` path via
+            // run()/run_with_gdb()): stop as soon as boot visibly reaches
+            // one of these milestones, so a quick manual test doesn't have
+            // to wait for the full deadline. A real VM launched through the
+            // control-plane API (guest.rs) must NOT stop here -- reaching
+            // "Run /sbin/init" is the *start* of a long-lived sandbox's
+            // life, not a reason to freeze its vCPU forever. Confirmed live:
+            // before this guard existed, every control-plane-launched VM's
+            // execution silently and permanently halted the instant the
+            // guest kernel logged "Run /sbin/init", indistinguishable from
+            // a genuine hang from the caller's perspective.
+            if exit_on_boot_marker && booted {
+                break;
+            }
             // Host → guest console: stdin bytes and optional one-shot inject.
             let mut fed = drain_stdin_to_serial(&this.serial);
             if !serial_injected {
                 if let Some(payload) = inject.as_ref() {
-                    if serial_log.contains("FLUXVM_USERSPACE_OK")
-                        || serial_log.contains("FLUXVM_PROMPT_READY")
-                    {
+                    if userspace {
                         this.serial.push_rx(payload.as_bytes());
                         if !payload.ends_with('\n') {
                             this.serial.push_rx(b"\n");
@@ -785,10 +808,6 @@ impl VirtualMachine {
             }
             let _ = fed;
 
-            // Clear, then re-check `paused`: a pause that lands after the
-            // check re-arms immediate_exit after this clear, so the next
-            // KVM_RUN returns at once instead of sleeping in the guest.
-            kvm.request_immediate_exit(0, false);
             if paused.load(Ordering::SeqCst) {
                 continue;
             }
@@ -808,10 +827,8 @@ impl VirtualMachine {
                             stop.store(true, Ordering::Relaxed);
                             return Ok("ACPI firmware reset (I/O 0xCF9)".into());
                         }
-                        for b in data {
-                            if b.is_ascii() && (b >= 32 || b == b'\n' || b == b'\r') {
-                                serial_log.push(b as char);
-                            }
+                        if port == COM1_DATA_PORT {
+                            console.lock().unwrap().push(&data);
                         }
                     } else {
                         let mut buf = vec![0u8; n];
@@ -907,32 +924,6 @@ impl VirtualMachine {
                     }
                 }
             }
-            // Demo/smoke-test convenience only (CLI `--guest` path via
-            // run()/run_with_gdb()): stop as soon as boot visibly reaches
-            // one of these milestones, so a quick manual test doesn't have
-            // to wait for the full deadline. A real VM launched through the
-            // control-plane API (guest.rs) must NOT stop here -- reaching
-            // "Run /sbin/init" is the *start* of a long-lived sandbox's
-            // life, not a reason to freeze its vCPU forever. Confirmed live:
-            // before this guard existed, every control-plane-launched VM's
-            // execution silently and permanently halted the instant the
-            // guest kernel logged "Run /sbin/init", indistinguishable from
-            // a genuine hang from the caller's perspective.
-            if exit_on_boot_marker
-                && (serial_log.contains("NETWORK IS UP")
-                    || serial_log.contains("NET TIMEOUT")
-                    || serial_log.contains("FLUXVM_STDIN_OK")
-                    || serial_log.contains("login:")
-                    || serial_log.contains("Run /sbin/init")
-                    || serial_log.contains("Kernel panic")
-                    // Fallbacks when no stdin inject is configured.
-                    || (inject.is_none()
-                        && (serial_log.contains("FLUXVM_USERSPACE_OK")
-                            || serial_log.contains("FLUXVM_PROMPT_READY")
-                            || serial_log.contains("can't access tty"))))
-            {
-                break;
-            }
         }
 
         // Make sure any AP threads parked in KVM_RUN notice on their next
@@ -940,6 +931,7 @@ impl VirtualMachine {
         // ended the loop.
         stop.store(true, Ordering::Relaxed);
 
+        let serial_log = console.lock().unwrap().log().to_owned();
         eprintln!("[kvm] serial log:\n{serial_log}");
         Ok(serial_log)
     }
@@ -955,6 +947,7 @@ struct ApCtx {
     requested: Arc<AtomicU64>,
     acks: Arc<ApAcks>,
     kick: Arc<VcpuKick>,
+    console: Arc<Mutex<Console>>,
 }
 
 fn run_ap(idx: usize, kvm: &KvmVm, bus: &Bus, ctx: &ApCtx) {
@@ -994,6 +987,10 @@ fn run_ap(idx: usize, kvm: &KvmVm, bus: &Bus, ctx: &ApCtx) {
                 if dir == ffi::KVM_EXIT_IO_OUT {
                     let data = kvm.io_data(idx, off, n).to_vec();
                     let _ = bus.pio_write(port, &data);
+                    if port == COM1_DATA_PORT && ctx.console.lock().unwrap().push(&data) {
+                        // The boot CPU acts on markers, and may be halted.
+                        ctx.kick.kick(0);
+                    }
                 } else {
                     let mut buf = vec![0u8; n];
                     let _ = bus.pio_read(port, &mut buf);
