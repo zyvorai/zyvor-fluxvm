@@ -1150,15 +1150,29 @@ pub fn with_shared_folder_mounts(mut ci: CloudInitSpec, shares: &[SharedFolder])
     ci
 }
 
+/// Where the setting that only newer sshd knows goes: a file of its own, written only when the guest's sshd accepts it.
+const SSHD_PENALTIES_CONF: &str = "/etc/ssh/sshd_config.d/11-fluxvm-penalties.conf";
+
+/// `PerSourcePenalties` needs OpenSSH 9.8. An older sshd (Ubuntu 24.04, Debian 12) rejects a configuration that has it and does
+/// not start, and where sshd is socket activated every connection then counts towards the socket's start limit until the guest
+/// stops listening for good. So no file ever names the option before this sshd has accepted it on its command line (an unknown
+/// one is refused by name there, even before host keys exist).
+fn sshd_penalties_script() -> String {
+    format!(
+        "[ -x /usr/sbin/sshd ] || exit 0; f={SSHD_PENALTIES_CONF}; if /usr/sbin/sshd -t -o PerSourcePenalties=no 2>&1 | grep -q PerSourcePenalties; then rm -f $f; else mkdir -p ${{f%/*}} && echo 'PerSourcePenalties no' > $f; fi"
+    )
+}
+
 /// Adds what the Apple backend needs from the guest: a service that prints `VELORA-IP <addr>` on the serial
 /// console (the host cannot read DHCP leases or ARP on macOS), and an sshd setting that stops OpenSSH's per-source
 /// penalties from locking out the host that manages these local VMs.
 pub fn with_guest_reporting(mut ci: CloudInitSpec) -> CloudInitSpec {
     ci.write_files.push(CloudInitFile {
         path: "/etc/ssh/sshd_config.d/10-fluxvm.conf".into(),
-        content: "# Local, host-only VMs: do not throttle the host that manages them.\nPerSourcePenalties no\nMaxStartups 100:30:200\n".into(),
+        content: "# Local, host-only VMs: do not throttle the host that manages them.\nMaxStartups 100:30:200\n".into(),
         permissions: Some("0644".into()),
     });
+    ci.bootcmd.push(sshd_penalties_script());
     ci.write_files.push(CloudInitFile {
         path: "/usr/local/sbin/fluxvm-report-ip".into(),
         content: concat!(
@@ -1180,12 +1194,10 @@ pub fn with_guest_reporting(mut ci: CloudInitSpec) -> CloudInitSpec {
         content: "[Unit]\nDescription=Report IP address to the FluxVM host\n[Service]\nExecStart=/usr/local/sbin/fluxvm-report-ip\nRestart=always\n[Install]\nWantedBy=multi-user.target\n".into(),
         permissions: Some("0644".into()),
     });
-    // `PerSourcePenalties` needs OpenSSH 9.8. An older sshd (Ubuntu 24.04, Debian 12) rejects the whole
-    // configuration and does not start, so drop that one line where sshd names it, then restart: a reload
-    // does nothing for a service that failed to start.
+    // An sshd that started before cloud-init wrote these settings picks them up now.
     ci.runcmd.insert(
         0,
-        "if /usr/sbin/sshd -t 2>&1 | grep -q PerSourcePenalties; then sed -i '/^PerSourcePenalties/d' /etc/ssh/sshd_config.d/10-fluxvm.conf; fi; systemctl restart ssh || systemctl restart sshd || true".into(),
+        "systemctl restart ssh || systemctl restart sshd || true".into(),
     );
     ci.runcmd.insert(
         1,
@@ -2120,7 +2132,7 @@ mod tests {
         assert!(
             ci.write_files
                 .iter()
-                .any(|f| f.content.contains("PerSourcePenalties no"))
+                .any(|f| f.content.contains("MaxStartups"))
         );
         assert!(
             ci.runcmd
@@ -2129,18 +2141,50 @@ mod tests {
         );
     }
 
-    /// An sshd older than 9.8 rejects `PerSourcePenalties` and does not start: the first command must
-    /// drop that line and restart, before anything waits for SSH.
+    /// An sshd older than 9.8 rejects `PerSourcePenalties` and does not start, so no file may name it before the guest's
+    /// sshd has accepted it, and that must be settled early in the boot, not at its end.
     #[test]
-    fn guest_reporting_repairs_ssh_on_older_openssh() {
+    fn guest_reporting_never_gives_an_older_sshd_an_option_it_rejects() {
         let ci = with_guest_reporting(CloudInitSpec::default());
-        let first = &ci.runcmd[0];
         assert!(
-            first.contains("sshd -t 2>&1 | grep -q PerSourcePenalties"),
-            "{first}"
+            !ci.write_files
+                .iter()
+                .any(|f| f.content.contains("PerSourcePenalties"))
         );
-        assert!(first.contains("sed -i '/^PerSourcePenalties/d'"), "{first}");
-        assert!(first.contains("systemctl restart ssh"), "{first}");
+        assert_eq!(ci.bootcmd.len(), 1);
+        assert!(ci.runcmd[0].starts_with("systemctl restart ssh"));
+    }
+
+    /// The boot script, run by a real `sh` against a stand-in for each kind of sshd.
+    #[cfg(unix)]
+    #[test]
+    fn the_penalties_file_exists_only_for_an_sshd_that_accepts_the_option() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let conf = d.path().join("sshd_config.d/11-fluxvm-penalties.conf");
+        let sshd = d.path().join("sshd");
+        let run = |says: &str| {
+            std::fs::write(&sshd, format!("#!/bin/sh\necho '{says}' >&2\nexit 1\n")).unwrap();
+            std::fs::set_permissions(&sshd, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let script = sshd_penalties_script()
+                .replace("/usr/sbin/sshd", &sshd.display().to_string())
+                .replace(SSHD_PENALTIES_CONF, &conf.display().to_string());
+            let ok = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+        };
+        // 9.8 and later, before cloud-init has made host keys.
+        run("sshd: no hostkeys available -- exiting.");
+        assert_eq!(
+            std::fs::read_to_string(&conf).unwrap(),
+            "PerSourcePenalties no\n"
+        );
+        // 9.6 (Ubuntu 24.04): also removes a file left by a newer sshd.
+        run("command-line: line 0: Bad configuration option: PerSourcePenalties");
+        assert!(!conf.exists());
     }
 
     #[test]

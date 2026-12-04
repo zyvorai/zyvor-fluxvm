@@ -634,6 +634,10 @@ pub struct CloudInitSpec {
     pub packages: Vec<String>,
     #[serde(default)]
     pub runcmd: Vec<String>,
+    /// Shell scripts FluxVM adds to cloud-init's `bootcmd`: they run early in every boot, long before `runcmd`. Set by the
+    /// backend while building a seed; not part of a request.
+    #[serde(skip)]
+    pub bootcmd: Vec<String>,
     /// Configure the guest's network address statically via cloud-init
     /// (network-config v2) instead of leaving it to the guest's own DHCP
     /// client. Only meaningful for `NetworkSpec::Tap { netns: true, .. }`
