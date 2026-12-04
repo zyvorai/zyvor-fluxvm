@@ -88,12 +88,13 @@ fluxctl --config /etc/fluxvm.toml vm-template create native-agent my-vm
 It installs `/var/lib/fluxvm/images/linux-agent.raw` (read-only base, cloned per
 VM) and the 5.10 kernel, and saves `examples/fluxvm-native-agent.json` as the
 `native-agent` template. The image bakes a systemd-networkd `.network` file
-matching the virtio NIC (`/etc/systemd/network/10-fluxvm.network`, DHCP,
-`RequiredForOnline=no`) and disables Cloud-init's own network rendering. Without
-it, a VM with no network sat 120 s in `systemd-networkd-wait-online` before the
-agent started (the acceptance gate's 90 s budget expired); with it the agent
-answers about 20 s after create. `FLUXVM_AGENT=1 scripts/test-native-kvm-no-qemu.sh`
-defaults to these paths.
+matching the virtio NIC (`/etc/systemd/network/10-fluxvm.network`, DHCP),
+limits `systemd-networkd-wait-online` to 5 s with a drop-in, and disables
+Cloud-init's own network rendering. A VM with no network would otherwise sit
+120 s in `wait-online` before the agent starts on a base that holds Cloud-init
+behind it (Debian 13); with DHCP, `wait-online` finishes when the lease arrives.
+Rebuild images made by an earlier version of the script to get this.
+`FLUXVM_AGENT=1 scripts/test-native-kvm-no-qemu.sh` defaults to these paths.
 
 **Guest networking (verified 2026-09-29).** The in-tree virtio-net device now
 has a full tap<->guest datapath, not just transmit. The queue worker thread
