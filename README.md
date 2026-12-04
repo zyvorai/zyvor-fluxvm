@@ -285,7 +285,8 @@ You supply the base image. This uses an Ubuntu 24.04 cloud image and your SSH pu
 sudo curl -fL -o /var/lib/fluxvm/images/ubuntu.qcow2 https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
 test -f ~/.ssh/id_ed25519 || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
 sed "s|ssh-ed25519 REPLACE_ME|$(cat ~/.ssh/id_ed25519.pub)|" examples/qemu.json > my-vm.json
-sudo fluxctl --config /etc/fluxvm.toml create --spec my-vm.json
+sudo install -m 0644 my-vm.json /var/lib/fluxvm/my-vm.json   # the AppArmor profile does not let root read specs under /home
+sudo fluxctl --config /etc/fluxvm.toml create --spec /var/lib/fluxvm/my-vm.json
 sudo fluxctl --config /etc/fluxvm.toml list
 ssh -p 2222 zyvor@127.0.0.1                # once the guest has booted and cloud-init has run
 sudo fluxctl --config /etc/fluxvm.toml delete <id>
