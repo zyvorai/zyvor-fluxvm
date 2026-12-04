@@ -40,7 +40,8 @@ fi
 if [[ "$PROFILE" == release ]]; then cargo build --release -p fluxctl -p fluxvm-vz-switch -p fluxvm-blockd -p fluxvm-usernet -p fluxvm-agent; else cargo build -p fluxctl -p fluxvm-vz-switch -p fluxvm-blockd -p fluxvm-usernet -p fluxvm-agent; fi
 
 # build.rs of fluxvm-apple compiles and signs the runner into its OUT_DIR; take the newest one.
-RUNNER="$(find "target/$PROFILE/build" -path '*fluxvm-apple-*/out/fluxvm-vz-runner' -type f -print0 | xargs -0 ls -t | head -n1)"
+# Both cargo layouts: build/<crate>-<hash>/out, and since cargo 1.100 build/<crate>/<hash>/out.
+RUNNER="$(find "target/$PROFILE/build" -path '*/build/fluxvm-apple[-/]*out/fluxvm-vz-runner' -type f -print0 | xargs -0 ls -t | head -n1)"
 [[ -n "$RUNNER" ]] || { echo "the Swift runner was not built (install the Xcode command line tools)" >&2; exit 1; }
 codesign -d --entitlements - "$RUNNER" 2>&1 | grep -q com.apple.security.virtualization \
   || { echo "the runner lacks the com.apple.security.virtualization entitlement" >&2; exit 1; }
