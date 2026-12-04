@@ -34,7 +34,8 @@ jget() {
 }
 
 cargo build -p fluxctl -j 4 2>&1 | tail -1
-RUNNER="$(find target/debug/build -path '*fluxvm-apple-*/out/fluxvm-vz-runner' -type f -exec ls -t {} + | head -1)"
+# cargo 1.100 moved build output to build/<crate>/<hash>/out; look in both layouts and take the newest.
+RUNNER="$({ ls -t target/debug/build/fluxvm-apple/*/out/fluxvm-vz-runner target/debug/build/fluxvm-apple-*/out/fluxvm-vz-runner 2>/dev/null || true; } | head -1)"
 [[ -x "$RUNNER" ]] || { echo "vz runner not built" >&2; exit 2; }
 # A template authorizes one daemon's SSH key, so reusing a template needs the same state dir (it holds that key).
 STATE="${FLUXVM_MACOS_STATE_DIR:-$T/state}"; TPL_DIR="${FLUXVM_MACOS_TEMPLATE_DIR:-$STATE/templates}"

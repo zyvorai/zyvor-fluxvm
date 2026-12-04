@@ -33,7 +33,8 @@ jget() {
 }
 
 cargo build -p fluxctl -j 4 2>&1 | tail -1
-RUNNER="$(find target/debug/build -path '*fluxvm-apple-*/out/fluxvm-vz-runner' -type f -exec ls -t {} + | head -1)"
+# cargo 1.100 moved build output to build/<crate>/<hash>/out; look in both layouts and take the newest.
+RUNNER="$({ ls -t target/debug/build/fluxvm-apple/*/out/fluxvm-vz-runner target/debug/build/fluxvm-apple-*/out/fluxvm-vz-runner 2>/dev/null || true; } | head -1)"
 [[ -x "$RUNNER" ]] || { echo "vz runner not built" >&2; exit 2; }
 cat > "$T/fluxvm.toml" <<EOT
 listen = "127.0.0.1:$PORT"
@@ -157,7 +158,7 @@ if [[ "${FLUXVM_LIVE_ASK:-1}" == 1 ]]; then
   AID="$(python3 -c 'import json; print(json.load(open("'"$T/ask.json"'")).get("approval_id",""))')"
   [[ -n "$AID" && "$AID" != null && "$AID" != None ]] || bad "no approval_id: $(cat "$T/ask.json")"
   ok "process.ask returns 428 with approval_id"
-  [[ "$(api -X POST "$U/v1/agents/sessions/$AS/approvals/$AID/approve" -d '{"note":"live"}' | jget 'd.get("status","")')" == approved ]] \
+  [[ "$(api -X POST "$U/v1/agents/sessions/$AS/approvals/$AID/approve" -d '{"note":"live"}' | jget 'd.get("state","")')" == approved ]] \
     || bad "approve failed"
   R="$(api -X POST "$U/v1/agents/sessions/$AS/exec" -d "{\"command\":\"deploy prod\",\"approval_id\":\"$AID\",\"timeout_seconds\":30}")"
   # deploy is not a real binary; after approval the guest may return non-zero — the point is we got past 428.
@@ -178,7 +179,7 @@ fi
 
 # 9. Promote a fork child's workspace file onto the parent (needs sha256sum in the guest).
 if [[ "${FLUXVM_LIVE_PROMOTE:-1}" == 1 ]]; then
-  P="$(api -X POST "$U/v1/agents/sessions" -d '{"agent":"live-promote","policy":{"preset":"offline"}}')"
+  P="$(api -X POST "$U/v1/agents/sessions" -d '{"agent":"live-promote","policy":{"preset":"offline"},"workspace":{}}')"
   PS="$(echo "$P" | jget 'd.get("id","")')"
   [[ -n "$PS" ]] || bad "promote parent: $P"
   api -X POST "$U/v1/agents/sessions/$PS/exec" -d '{"command":"mkdir -p /workspace && echo parent > /workspace/note.txt","timeout_seconds":30}' >/dev/null
