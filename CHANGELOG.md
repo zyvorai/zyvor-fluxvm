@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No more repeating dataplane warning for user-mode VMs.** Reconcile no longer tries to repair an eBPF attachment for a VM with user-mode networking, which has no host interface, and logged `failed to repair FluxVM eBPF dataplane` every pass.
+
 - **Native KVM: guest exec over vsock no longer stalls, times out or resets.** The host end of the in-tree virtio-vsock device was only looked at when vCPU 0 happened to return from `KVM_RUN`, so with an idle guest a connection or a request waited for many seconds (the guest agent then logged `request not received in time`). The queue worker now waits on those sockets. A reply larger than the host socket buffer is also no longer cut off: the device holds back the guest's credit instead of resetting the connection, and one notify now drains the whole transmit ring.
 
 - **A `vz` machine created with `egress_allow` can reach the proxy by itself.** Only sandboxes got the in-guest forwarder and proxy settings; any such machine gets them now.
