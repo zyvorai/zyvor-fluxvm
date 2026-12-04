@@ -6,8 +6,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 python3 scripts/test-microvm-policy.py
 cargo test -p fluxvm-microvm
-bin=target/debug/fluxvm-microvm
-[[ -x $bin ]] || { cargo build -p fluxvm-microvm; }
+bin="${CARGO_TARGET_DIR:-target}/debug/fluxvm-microvm"
+[[ -x "$bin" ]] || { cargo build -p fluxvm-microvm; }
 out="$("$bin" --print-crd)"
 # Match against a here-string, not `echo "$out" | grep -q ...`. grep -q exits at its first match; with
 # `set -o pipefail` the writer then dies on the closed pipe ("echo: write error: Broken pipe", exit 1) whenever the
