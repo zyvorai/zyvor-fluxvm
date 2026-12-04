@@ -75,6 +75,12 @@ const VERBS: Record<string, string> = {
   restart: 'restarted', pull: 'pulled', push: 'pushed', backup: 'backed up', restore: 'restored', kill: 'killed', up: 'brought up', down: 'took down',
 };
 
+/** What was made, for an API create: the record has no target then, because the name is in the body (never logged). */
+const NOUNS: Record<string, string> = {
+  vm: 'a VM', volume: 'a volume', sandbox: 'a sandbox', pool: 'a pool', template: 'a template', 'vm-template': 'a VM template',
+  instancetype: 'an instance type', preference: 'a preference', 'self-test': 'a self-test', 'support-bundle': 'a support bundle',
+};
+
 /** `mac.run` on `web` as a sentence: "started web (Mac)". Falls back to the raw action for names it does not know. */
 export function actionWords(action: string, target: string): string {
   const [group, ...rest] = action.split('.');
@@ -82,7 +88,7 @@ export function actionWords(action: string, target: string): string {
   const word = VERBS[verb] ?? VERBS[verb.split('-')[0]];
   const area = group === 'mac' ? ' (Mac)' : group === 'kube' ? ' (Kubernetes)' : group === 'mac-fleet' ? ' (Mac fleet)' : '';
   if (!word) return target ? `${action} ${target}` : action;
-  return `${word} ${target || 'something'}${area}`;
+  return `${word} ${target || NOUNS[group] || 'something'}${area}`;
 }
 
 /** The command that shows the same list in a terminal. */

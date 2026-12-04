@@ -38,6 +38,13 @@ describe('audit words', () => {
     expect(actionWords('vm.delete', 'abc')).toBe('deleted abc');
     expect(actionWords('k3s.backups-restore', 'default')).toBe('k3s.backups-restore default');
   });
+  it('names what was created when the record has no target', () => {
+    expect(actionWords('volume.create', '')).toBe('created a volume');
+    expect(actionWords('vm.create', '')).toBe('created a VM');
+    expect(actionWords('instancetype.create', '')).toBe('created an instance type');
+    expect(actionWords('volume.delete', 'data')).toBe('deleted data');
+    expect(actionWords('mac.create', '')).toBe('created something (Mac)');
+  });
   it('exports oldest first, one per line', () => {
     const out = toJsonl([rec({ target: 'new' }), rec({ target: 'old' })]);
     const lines = out.trim().split('\n').map((l) => JSON.parse(l) as AuditRecord);
