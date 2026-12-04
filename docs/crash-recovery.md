@@ -40,20 +40,34 @@ Directory: `<state_dir>/journal/`.
 nothing names. So:
 
 - **Delete intent**, `delete-<vm_id>.json`: workspace, optional jail path,
-  optional LVM LV. Written (durably) after the "still alive" check and before
+  optional LVM LV, and from the record the name, tenant, backend, storage kind,
+  disk, image and Pod UID (not the create request, which can carry secrets).
+  Written (durably) after the "still alive" check and before
   the record is removed. `finish_delete` clears it once cleanup is done.
   `reconcile()` rolls any leftover intent forward (`replay_pending_deletes`):
   - record still present (the crash came before it was removed): the whole
     delete runs again. If the VM has been protected since, the intent is
     dropped and the VM kept.
-  - record gone: only what the intent lists is reclaimed.
+  - record gone: the same reclaim `delete()` runs after removing the record:
+    network and egress policies and dataplane state, the Pod identity, the
+    stored `vz` sign-in and MAC, the LVM LV, the `qemu-nbd` export, the Ceph
+    clone, the shared-disk claim, the workspace, the jail tree and an
+    unreferenced clone base. Nothing another VM record names is touched, and a
+    shared-disk claim the same id now holds on another node is left alone. The
+    netns, taps and cgroup are not part of it: `stop` releases them before the
+    intent is written. The intent stays pending only when a directory could not
+    be removed; an LVM or Ceph failure is logged, as in `delete()`.
   - A running `delete()` holds a shared `flock` on its intent, and replay skips
     an intent it cannot lock exclusively.
   - If removing the record fails, the caller gets the error and the new intent
     is cleared. An intent left by an earlier interrupted delete stays.
   - A hibernated VM cannot be imported under an id whose delete is unfinished.
-  The intent lists only workspace, jail path and LVM LV: it does not name a
-  qemu-nbd process or a Ceph clone (see known gaps).
+  - An intent written by an older version lists only workspace, jail path and
+    LVM LV. Replaying it also reclaims what the id or the workspace names
+    (policies, sign-in, the `qemu-nbd` export), but not a Ceph clone, shared-disk
+    claim, Pod identity or clone base.
+- The `qemu-nbd` export is recognised by its command line (it names
+  `<workspace>/nbd.sock`), never by the recorded pid alone.
 - **Operation intents**, `<op>-<op_id>.json` for `create`, `snapshot`, `fork`
   and `restore`. Each is written before the operation allocates anything, lists
   every resource it may have allocated, and is cleared when the operation ends.
@@ -307,8 +321,7 @@ These are real and are not covered by the tests above.
   can leave a partial internal snapshot.
 - **Not journaled:** extra-NIC taps, user-named taps (deliberately left alone as
   "not ours") and jailer trees. The create intent also cannot predict them.
-- **Delete intent omits nbd and Ceph.** A crash after the record is removed but
-  before qemu-nbd is stopped or the Ceph clone deleted leaves them behind; the
-  delete roll-forward only reclaims workspace, jail path and LVM LV.
+- **A failed LVM or Ceph removal is not retried**, whether in `delete()` or in
+  its replay: it is logged and the volume stays.
 - **Idempotency 409 is per process** (above), and 422 needs the same route.
 - **Rollback gives up after 5 attempts** and clears the intent with an error log.

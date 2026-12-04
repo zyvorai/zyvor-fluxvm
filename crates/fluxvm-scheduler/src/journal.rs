@@ -12,8 +12,9 @@
 //! the intent names. A running delete holds a lock on its intent, so
 //! `reconcile()` only touches intents nobody is working on.
 //!
-//! Every step a replay performs is idempotent, so a crash during the replay
-//! is also safe.
+//! The intent therefore carries everything `delete()` needs once the record is
+//! gone ([`DeletedVm`]), and both run the same reclaim. Every step is
+//! idempotent, so a crash during a replay is also safe.
 //!
 //! The same directory also holds *operation intents* for create, snapshot,
 //! fork and restore (`<op>-<op_id>.json`, see [`OpIntent`]). Those are
@@ -24,6 +25,7 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use fluxvm_core::model::{BackendKind, StorageBackend, VmRecord};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
@@ -39,6 +41,48 @@ pub struct DeleteIntent {
     pub jail_path: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lvm_lv: Option<PathBuf>,
+    /// The rest of what the record names. Absent from an intent written by an
+    /// older version: only what is keyed by the id or the workspace can then
+    /// be reclaimed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vm: Option<DeletedVm>,
+}
+
+/// The parts of a [`VmRecord`] that reclaiming it needs. Deliberately not the
+/// whole record, whose create request can carry secrets.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DeletedVm {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
+    pub backend: BackendKind,
+    pub storage: StorageBackend,
+    /// The disk the VM ran from: names a Ceph clone or a claimed shared disk.
+    pub disk: PathBuf,
+    /// The image it was created from: names a clone's base file.
+    pub image: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_uid: Option<String>,
+}
+
+impl DeleteIntent {
+    pub fn of(vm: &VmRecord) -> Self {
+        Self {
+            vm_id: vm.id,
+            workspace: vm.workspace.clone(),
+            jail_path: vm.jail_path.clone(),
+            lvm_lv: vm.lvm_lv.clone(),
+            vm: Some(DeletedVm {
+                name: vm.name.clone(),
+                tenant: vm.request.tenant.clone(),
+                backend: vm.backend,
+                storage: vm.request.storage,
+                disk: vm.disk.clone(),
+                image: vm.request.image.clone(),
+                pod_uid: vm.request.pod_uid.clone(),
+            }),
+        }
+    }
 }
 
 fn dir(state_dir: &Path) -> PathBuf {
@@ -560,7 +604,21 @@ mod tests {
             workspace: ws.to_path_buf(),
             jail_path: None,
             lvm_lv: None,
+            vm: None,
         }
+    }
+
+    #[test]
+    fn an_intent_from_an_older_version_is_still_read() {
+        let td = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir(td.path())).unwrap();
+        let id = Uuid::new_v4();
+        let old = format!(r#"{{"vm_id":"{id}","workspace":"/s/instances/{id}"}}"#);
+        fs::write(intent_path(td.path(), id), old).unwrap();
+        let read = pending_deletes(td.path());
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].vm, None);
+        assert_eq!(read[0].lvm_lv, None);
     }
 
     #[test]
