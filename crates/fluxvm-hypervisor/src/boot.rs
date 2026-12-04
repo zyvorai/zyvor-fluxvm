@@ -596,9 +596,11 @@ mod tests {
         use crate::config::{GuestKind, VmConfig};
         use crate::memory::GuestMemory;
 
-        let mut cfg = VmConfig::default();
-        cfg.guest = GuestKind::Windows;
-        cfg.memory_mib = 32;
+        let cfg = VmConfig {
+            guest: GuestKind::Windows,
+            memory_mib: 32,
+            ..Default::default()
+        };
         let mut mem = GuestMemory::allocate(cfg.memory_bytes()).expect("guest ram");
         let info = super::prepare(&mut mem, &cfg).expect("windows boot");
         assert!(info.firmware_reset);

@@ -75,7 +75,7 @@ impl GuestMemory {
         // Firecracker-style optional hugepage backing.
         #[cfg(target_os = "linux")]
         if std::env::var("FLUXVM_HUGEPAGES").ok().as_deref() == Some("1") {
-            flags |= libc::MAP_HUGETLB as i32;
+            flags |= libc::MAP_HUGETLB;
         }
         let p = unsafe {
             ffi::mmap(
@@ -150,7 +150,7 @@ impl GuestMemory {
                 0,
             )
         };
-        if p == libc::MAP_FAILED || p as usize != self.ptr.as_ptr() as usize {
+        if p == libc::MAP_FAILED || !std::ptr::eq(p.cast::<u8>(), self.ptr.as_ptr()) {
             return Err(FluxError::Memory(format!(
                 "mmap snapshot RAM failed: {}",
                 std::io::Error::last_os_error()
