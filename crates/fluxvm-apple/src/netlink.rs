@@ -105,6 +105,18 @@ async fn call(vm: &VmRecord, request: Value) -> Result<Value> {
     Ok(reply.0)
 }
 
+/// Applies `link` to the machine whose runner listens on `control_socket`, without storing it.
+pub(crate) async fn set(control_socket: &Path, link: &NetworkLink) -> Result<()> {
+    let reply = crate::control_call_with(control_socket, link.request()).await?;
+    if !reply.ok() {
+        bail!(
+            "runner refused the network change: {}",
+            reply.error().unwrap_or("unknown error")
+        );
+    }
+    Ok(())
+}
+
 /// Applies `link` to a running VM.
 pub async fn apply(vm: &VmRecord, link: &NetworkLink) -> Result<Value> {
     call(vm, link.request()).await

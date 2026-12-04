@@ -616,6 +616,12 @@ pub struct QgaSpec {
     pub enabled: bool,
 }
 
+/// The SSH host key the daemon chose for a guest, in the VM's workspace. When present, the cloud-init seed built there gives it
+/// to the guest, and the daemon talks only to a machine that holds it.
+pub const SSH_HOST_KEY_FILE: &str = "ssh_host_ed25519";
+/// The public half of [`SSH_HOST_KEY_FILE`].
+pub const SSH_HOST_PUBLIC_KEY_FILE: &str = "ssh_host_ed25519.pub";
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CloudInitSpec {
     #[serde(default)]

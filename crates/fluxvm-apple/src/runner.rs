@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 use anyhow::{Context, Result, bail};
+use fluxvm_core::model::{SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE};
 use fluxvm_core::{
     backend::LaunchContext,
     model::{AppleGuest, CreateVmRequest, NetworkSpec},
@@ -537,6 +538,15 @@ pub fn snapshot_dir(workspace: &Path, tag: &str) -> PathBuf {
     workspace.join("snapshots").join(tag)
 }
 
+/// The guest's SSH host key and what its seed was built from (see `fluxvm_image::cloudinit`).
+const SEED_IDENTITY_FILES: &[&str] = &[
+    SSH_HOST_KEY_FILE,
+    SSH_HOST_PUBLIC_KEY_FILE,
+    "user-data",
+    "meta-data",
+    "network-config",
+];
+
 /// Copies snapshot `tag` of `parent` out of the VM's workspace into `dest`, laid out as a workspace of its own (the saved
 /// state, disk and firmware files under `snapshots/<dest_tag>`, and the machine identifier, MAC and seed beside them), so
 /// the checkpoint outlives the VM and [`prepare_fork_child`] can restore children from it unchanged. All clones are
@@ -557,7 +567,10 @@ pub fn export_checkpoint(parent: &Path, tag: &str, dest: &Path, dest_tag: &str) 
             clone_file(&from, &dst.join(name))?;
         }
     }
-    for name in ["generic-id.bin", MAC_FILE, "seed.img"] {
+    for name in ["generic-id.bin", MAC_FILE, "seed.img"]
+        .into_iter()
+        .chain(SEED_IDENTITY_FILES.iter().copied())
+    {
         let from = parent.join(name);
         if from.is_file() {
             clone_file(&from, &dest.join(name))?;
@@ -590,7 +603,11 @@ pub fn prepare_fork_child(parent: &Path, tag: &str, child: &Path) -> Result<Path
     let disk = child.join("root.raw");
     clone_file(&src.join("disk.raw"), &disk)?;
     // The network override travels too: a child of a cut-off machine starts cut off.
-    for name in ["generic-id.bin", MAC_FILE, "seed.img", crate::netlink::FILE] {
+    // The child's disk is the parent's, so it answers with the parent's host key until its identity is reset.
+    for name in ["generic-id.bin", MAC_FILE, "seed.img", crate::netlink::FILE]
+        .into_iter()
+        .chain(SEED_IDENTITY_FILES.iter().copied())
+    {
         let from = parent.join(name);
         if from.is_file() {
             clone_file(&from, &child.join(name))?;
@@ -691,9 +708,9 @@ fn short_socket(id8: &str, kind: &str, requested: PathBuf) -> PathBuf {
         .unwrap_or(requested)
 }
 
-const MAC_FILE: &str = "vz-mac";
+pub(crate) const MAC_FILE: &str = "vz-mac";
 /// Present in a fork child's workspace: its `vz-mac` is shared with the parent and is not returned to the pool.
-const MAC_SHARED_MARKER: &str = "vz-mac.shared";
+pub(crate) const MAC_SHARED_MARKER: &str = "vz-mac.shared";
 
 /// MACs of deleted VMs, shared by every daemon of this user. The Mac's DHCP server keeps a lease per MAC for a day, so a
 /// fresh MAC per VM runs its /24 dry after about 250 creates; a recycled MAC gets its old address back.
@@ -723,9 +740,25 @@ fn release_mac_to(workspace: &Path, pool: &Path) {
         return;
     };
     let m = m.trim();
+    // Another machine's workspace may hold the same MAC (a fork child, which can outlive its parent): it stays in use.
+    if used_beside(workspace, m) {
+        let _ = fs::remove_file(workspace.join(MAC_FILE));
+        return;
+    }
     if valid_mac(m) && fs::create_dir_all(pool).is_ok() {
         let _ = fs::rename(workspace.join(MAC_FILE), pool.join(m.replace(':', "-")));
     }
+}
+
+/// Whether a sibling of `workspace` (another VM of the same daemon) has the card address `mac`.
+fn used_beside(workspace: &Path, mac: &str) -> bool {
+    let Some(entries) = workspace.parent().and_then(|p| fs::read_dir(p).ok()) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        e.file_name() != workspace.file_name().unwrap_or_default()
+            && fs::read_to_string(e.path().join(MAC_FILE)).is_ok_and(|m| m.trim() == mac)
+    })
 }
 
 /// Moves a pooled MAC into `f`; the rename is atomic, so two new VMs never get the same one.

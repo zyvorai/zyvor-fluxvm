@@ -206,6 +206,32 @@ fails, the others are deleted.
   runs but its NIC comes up disconnected ("Internal Network Error"). Create the guest with `apple.usernet` to make it forkable.
 - Needs the same unlocked login session as `restore`.
 
+## Which guest the daemon talks to
+
+Guests on the Mac's NAT can end up with one address: a guest that resumes saved memory still uses the address it had, which the NAT
+may have given to another machine meanwhile. The daemon's SSH key opens every sandbox, so it does not trust an address:
+
+- **After every restore of saved memory** (snapshot restore, rewind, warm sandbox, hibernated sandbox, macOS pool) the runner unplugs
+  and replugs the guest's card, and the guest asks for its address again. The same happens on `resume` when the lease ran out during
+  the pause. Between the resume and the new request (well under a second) two guests can still hold one address.
+- **Exec, files and terminals go through the VM's own runner** (the guest's sshd on vsock port 22) when the guest listens there,
+  which systemd 256 and later set up by itself (seen on Debian 13; not on Ubuntu 24.04 or Debian 12). An address plays no part.
+- **Otherwise SSH over the network accepts only that VM's host key.** The daemon chooses an ed25519 host key for each Linux `vz` VM
+  with cloud-init and puts it in the seed. If another machine answers at the address, nothing is run and the request fails.
+  A fork with a unique identity gets a key of its own.
+
+What this does not cover:
+
+- VMs created before the daemon chose host keys, and macOS guests: the first key seen is recorded and enforced afterwards. The first
+  connection is refused only when this daemon or the NAT's lease database knows of another holder of the address.
+- Fork children with `identity: preserve` (or a failed `best-effort` reset) have their parent's key, and on the NAT its card
+  address. The daemon refuses network SSH when both report one address; traffic from other programs can reach either.
+- Anything that connects to the address itself is not checked: `fluxctl ssh` and `fluxctl run`, port forwards, tunnels and your own
+  tools.
+- An image that ignores cloud-init `ssh_keys` never holds the chosen key, so the daemon refuses it over the network.
+- VMs on a `vmnet` network (`apple.vmnet`) are not replugged.
+- A VM started by an older runner keeps the network path until it is restarted.
+
 ## macOS guests
 
 Verified by hand on an Apple M4 running macOS 27.2 with macOS 27.0.1 (26A434) as the guest. What works:

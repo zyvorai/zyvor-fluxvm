@@ -567,13 +567,13 @@ impl VmManager {
         timeout: std::time::Duration,
     ) -> Result<fluxvm_apple::ssh::GuestSsh> {
         let started = std::time::Instant::now();
-        let guest = loop {
+        loop {
             let vm = self.get(id).await?;
             // An offline guest never reports an address; it is reached over vsock as soon as it has booted.
             if vm.guest_ip.is_some()
                 || matches!(vm.request.network, fluxvm_core::model::NetworkSpec::None)
             {
-                break self.vz_guest(&vm)?;
+                break;
             }
             if started.elapsed() > timeout {
                 bail!(
@@ -582,9 +582,31 @@ impl VmManager {
                 );
             }
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        };
-        fluxvm_apple::ssh::wait_ready(&guest, timeout).await?;
-        Ok(guest)
+        }
+        // How to reach it is worked out again on every try: its vsock sshd may come up after the network one.
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let problem = match self.vz_guest(&self.get(id).await?).await {
+                Ok(guest) => {
+                    let probe =
+                        fluxvm_apple::ssh::exec(&guest, "true", std::time::Duration::from_secs(10))
+                            .await;
+                    match probe {
+                        Ok(o) if o.exit_code == 0 => return Ok(guest),
+                        Ok(o) => o.stderr.trim().to_owned(),
+                        Err(e) => format!("{e:#}"),
+                    }
+                }
+                Err(e) => format!("{e:#}"),
+            };
+            if std::time::Instant::now() > deadline {
+                bail!(
+                    "the guest did not accept an SSH login within {}s: {problem}",
+                    timeout.as_secs()
+                );
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
     }
 
     /// Choose `count` free GPUs and add them to `create.vfio_devices`. The caller holds

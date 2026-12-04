@@ -3263,6 +3263,17 @@ impl VmManager {
             record.guest_ip = network.guest_ip.clone();
 
             let effective_cloud_init = Self::effective_cloud_init(&req);
+            // The daemon chooses a Linux vz guest's SSH host key, so that over the shared NAT it can tell that guest apart.
+            if req.backend == BackendKind::Vz
+                && effective_cloud_init.is_some()
+                && !req
+                    .apple
+                    .as_ref()
+                    .is_some_and(|a| a.guest_os == fluxvm_core::model::AppleGuest::Macos)
+            {
+                fluxvm_apple::ssh::ensure_host_key(&workspace)
+                    .context("creating the guest's SSH host key")?;
+            }
             let static_net = network
                 .guest_cidr
                 .as_deref()

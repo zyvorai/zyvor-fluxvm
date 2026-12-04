@@ -2121,8 +2121,8 @@ pub(crate) fn pty_url(base: &str, id: Uuid, cols: u16, rows: u16, command: Optio
     url
 }
 
-/// An OpenSSH `Host` block from `GET .../ssh`. The guest is new every session, so host keys are
-/// not recorded; a vsock guest goes through this binary's `vsock-proxy`. Pure, so it is unit-tested.
+/// An OpenSSH `Host` block from `GET .../ssh`. A vsock guest goes through this binary's `vsock-proxy`; over the network the
+/// daemon says how to check that the machine answering is the guest (`ssh_options`). Pure, so it is unit-tested.
 pub(crate) fn ssh_config_block(alias: &str, v: &Value) -> Result<String> {
     if alias.is_empty()
         || !alias
@@ -2149,8 +2149,21 @@ pub(crate) fn ssh_config_block(alias: &str, v: &Value) -> Result<String> {
         (None, None) => anyhow::bail!("the daemon returned neither an address nor a vsock socket"),
     }
     out.push_str(&format!(
-        "  User {user}\n  IdentityFile {key}\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n"
+        "  User {user}\n  IdentityFile {key}\n  IdentitiesOnly yes\n  LogLevel ERROR\n"
     ));
+    let options: Vec<&str> = v["ssh_options"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if options.is_empty() {
+        out.push_str("  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n");
+    }
+    for o in options {
+        if o.contains('\n') {
+            anyhow::bail!("the daemon returned an ssh option with a line break");
+        }
+        out.push_str(&format!("  {o}\n"));
+    }
     Ok(out)
 }
 

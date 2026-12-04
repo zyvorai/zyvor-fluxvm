@@ -17,6 +17,7 @@ pub mod host_health;
 pub mod host_infer;
 pub mod ipsw;
 pub mod keepawake;
+pub mod lease;
 pub mod macos_install;
 pub mod netlink;
 mod runner;
@@ -412,6 +413,17 @@ impl VmBackend for AppleBackend {
             let _ = child.wait().await;
             drop(gateway_stop);
         });
+        // A resumed guest still uses the address it was saved with, which the NAT may since have given to another machine.
+        if req
+            .loadvm_tag
+            .as_deref()
+            .is_some_and(|tag| snapshot_has_state(&ctx.workspace, tag))
+            && lease::uses_dhcp(req, &ctx.workspace)
+            && let Err(e) = lease::renew(&ctx.workspace, &conf.control_socket).await
+        {
+            // The guest runs; without this its address is only unconfirmed, and SSH still checks who answers.
+            tracing::warn!(vm = %ctx.id, error = %format!("{e:#}"), "could not renew the resumed guest's address");
+        }
         if let Some(before) = before {
             before.discard();
         }
@@ -430,7 +442,15 @@ impl VmBackend for AppleBackend {
     }
 
     async fn resume(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
-        send(vm, "resume").await
+        send(vm, "resume").await?;
+        if lease::uses_dhcp(&vm.request, &vm.workspace)
+            && lease::lease_lapsed(&vm.workspace)
+            && let Some(socket) = vm.control_socket.as_deref()
+            && let Err(e) = lease::renew(&vm.workspace, socket).await
+        {
+            tracing::warn!(vm = %vm.id, error = %format!("{e:#}"), "could not renew the resumed guest's address");
+        }
+        Ok(())
     }
 
     async fn graceful_shutdown(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
