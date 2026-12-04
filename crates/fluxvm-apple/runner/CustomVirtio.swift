@@ -18,6 +18,10 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
     static let controlQueue: UInt16 = 0
     static let bulkQueue: UInt16 = 1
     static let maximumBulkBytes = 64 * 1024 * 1024
+    /// Optional feature bit 0: the device has the shared memory region `sharedRegionID`.
+    static let featureSharedMemory: UInt32 = 1 << 0
+    static let sharedRegionID: UInt8 = 1
+    static let sharedBytes = 4 * 1024 * 1024
 
     private let vmID: String
     private let deviceQueue: DispatchQueue
@@ -28,6 +32,8 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
     private var errorCount: UInt64 = 0
     private var resetCount: UInt64 = 0
     private var driverReady = false
+    private var shared: UnsafeMutableRawPointer?
+    private var sharedMapped = false
 
     private struct SavedState: Codable {
         static let currentVersion = 1
@@ -43,6 +49,33 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
         self.vmID = vmID
         self.deviceQueue = DispatchQueue(label: "dev.zyvor.fluxvm.virtio.\(vmID)")
         super.init()
+        // Host pages the guest sees at the same time as we do; anonymous, so page aligned and zeroed.
+        let p = mmap(nil, Self.sharedBytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0)
+        if p != MAP_FAILED { shared = p }
+    }
+
+    /// Device-specific configuration the guest driver reads: protocol version, queue count and shared memory size,
+    /// little endian.
+    static func deviceConfiguration(sharedBytes: Int) -> Data {
+        var data = Data()
+        for v in [UInt32(FluxVirtioProtocol.version), 2] { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        withUnsafeBytes(of: UInt64(sharedBytes).littleEndian) { data.append(contentsOf: $0) }
+        return data
+    }
+
+    /// Runs on `deviceQueue`.
+    private func mapShared(_ device: VZCustomVirtioDevice) {
+        guard !sharedMapped, let shared,
+              let region = device.sharedMemoryRegions.first(where: { $0.regionID == Self.sharedRegionID }) else { return }
+        sharedMapped = true
+        region.mapMemory(shared, atOffset: 0, size: UInt64(Self.sharedBytes)) { [weak self] error in
+            if let error {
+                self?.sharedMapped = false
+                emit(["event": "virtio-shm-error", "error": error.localizedDescription])
+            } else {
+                emit(["event": "virtio-shm-mapped", "bytes": Self.sharedBytes])
+            }
+        }
     }
 
     func configuration() -> VZCustomVirtioDeviceConfiguration {
@@ -52,6 +85,12 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
         configuration.pciSubclassID = 0x00
         configuration.virtioQueueCount = 2
         configuration.supportsSaveRestore = true
+        if shared != nil {
+            configuration.optionalFeatures.subset0 = Self.featureSharedMemory
+            configuration.sharedMemoryRegions = [VZVirtioSharedMemoryRegionConfiguration(regionID: Self.sharedRegionID, size: UInt64(Self.sharedBytes))]
+        }
+        configuration.deviceSpecificConfiguration = VZVirtioDeviceSpecificConfiguration(
+            configurationData: Self.deviceConfiguration(sharedBytes: shared == nil ? 0 : Self.sharedBytes))
         configuration.provider = VZCustomVirtioDeviceDelegateProvider(
             deviceQueue: deviceQueue,
             delegate: self
@@ -71,6 +110,7 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
 
     func customVirtioDeviceDidAcceptDriverOk(_ device: VZCustomVirtioDevice) {
         driverReady = true
+        mapShared(device)
         emit(["event": "virtio-driver-ok", "vm_id": vmID])
     }
 
@@ -84,6 +124,9 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
     }
 
     func customVirtioDeviceWillResume(_ device: VZCustomVirtioDevice) {
+        // A restored machine runs in a new process with the driver already up, so DRIVER_OK does not come again. The
+        // region's contents are not part of the saved state.
+        if driverReady { mapShared(device) }
         emit(["event": "virtio-resume", "vm_id": vmID])
     }
 
@@ -123,6 +166,7 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
     func status() -> [String: Any] {
         deviceQueue.sync {
             ["ok": true, "device": device != nil, "driver_ok": driverReady,
+             "shared_memory_bytes": sharedMapped ? Self.sharedBytes : 0,
              "requests": requestCount, "bulk_requests": bulkRequestCount,
              "errors": errorCount, "resets": resetCount]
         }
@@ -194,7 +238,27 @@ final class FluxVirtioBus: NSObject, VZCustomVirtioDeviceConfigurationDelegate, 
                 "bulk_copy": "true",
                 "bulk_crc32": "true",
                 "telemetry": "true",
+                "shared_memory_bytes": String(sharedMapped ? Self.sharedBytes : 0),
             ])
+        case "shm-fill", "shm-crc32":
+            guard sharedMapped, let shared else {
+                return FluxVirtioProtocol.failure(requestID: request.requestID, "no shared memory is mapped")
+            }
+            guard let payload = request.payload, let offset = payload["offset"].flatMap({ Int($0) }),
+                  let length = payload["length"].flatMap({ Int($0) }),
+                  offset >= 0, length > 0, length <= Self.sharedBytes, offset <= Self.sharedBytes - length else {
+                return FluxVirtioProtocol.failure(requestID: request.requestID,
+                                                   "\(request.operation) needs offset and length inside the shared region")
+            }
+            if request.operation == "shm-fill" {
+                guard let value = payload["value"].flatMap({ UInt8($0) }) else {
+                    return FluxVirtioProtocol.failure(requestID: request.requestID, "shm-fill needs value=0..255")
+                }
+                memset(shared + offset, Int32(value), length)
+                return FluxVirtioProtocol.success(request, payload: ["bytes": String(length)])
+            }
+            let crc = crc32(UnsafeRawBufferPointer(start: shared + offset, count: length))
+            return FluxVirtioProtocol.success(request, payload: ["bytes": String(length), "crc32": String(format: "%08x", crc)])
         case "stats":
             return FluxVirtioProtocol.success(request, payload: [
                 "requests": String(requestCount),

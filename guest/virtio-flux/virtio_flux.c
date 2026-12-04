@@ -6,6 +6,7 @@
 #include <linux/fs.h>
 #include <linux/kernel.h>
 #include <linux/miscdevice.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/scatterlist.h>
@@ -18,6 +19,9 @@
 #include <linux/delay.h>
 
 #define VIRTIO_ID_FLUXVM 0x3f
+/* Feature bit 0: shared memory region FLUXVM_SHM_ID. */
+#define FLUXVM_F_SHM 0
+#define FLUXVM_SHM_ID 1
 #define FLUXVM_MAX_FRAME (1U << 20)
 #define FLUXVM_BULK_TEST_MAX (1U << 20)
 #define FLUXVM_IOC_MAGIC 0xF5
@@ -57,7 +61,37 @@ struct fluxvm_dev {
     /* Set while the device is reset; written under both vqlocks. */
     bool resetting;
     struct work_struct reset_work;
+    struct miscdevice shm_misc;
+    struct virtio_shm_region shm;
+    bool has_shm;
 };
+
+/* /dev/fluxvm-shm: the host's shared region, mapped straight into the process. */
+static int fluxvm_shm_mmap(struct file *file, struct vm_area_struct *vma)
+{
+    struct miscdevice *misc = file->private_data;
+    struct fluxvm_dev *d = container_of(misc, struct fluxvm_dev, shm_misc);
+
+    return vm_iomap_memory(vma, d->shm.addr, d->shm.len);
+}
+
+static const struct file_operations fluxvm_shm_fops = {
+    .owner = THIS_MODULE,
+    .mmap = fluxvm_shm_mmap,
+};
+
+static void fluxvm_add_shm(struct fluxvm_dev *d)
+{
+    if (!virtio_has_feature(d->vdev, FLUXVM_F_SHM) ||
+        !virtio_get_shm_region(d->vdev, &d->shm, FLUXVM_SHM_ID) || !d->shm.len)
+        return;
+    d->shm_misc = (struct miscdevice){ .minor = MISC_DYNAMIC_MINOR, .name = "fluxvm-shm",
+        .fops = &fluxvm_shm_fops, .mode = 0600 };
+    if (misc_register(&d->shm_misc))
+        return;
+    d->has_shm = true;
+    dev_info(&d->vdev->dev, "shared memory: %llu bytes\n", (unsigned long long)d->shm.len);
+}
 
 struct fluxvm_file {
     struct fluxvm_channel *channel;
@@ -440,6 +474,7 @@ static int fluxvm_probe(struct virtio_device *vdev)
     ret = misc_register(&d->bulk.misc);
     if (ret) goto fail_ctrl;
     virtio_device_ready(vdev);
+    fluxvm_add_shm(d);
     dev_info(&vdev->dev, "FluxVM custom Virtio device ready\n");
     return 0;
 fail_ctrl:
@@ -455,6 +490,8 @@ static void fluxvm_remove(struct virtio_device *vdev)
 {
     struct fluxvm_dev *d = vdev->priv;
     cancel_work_sync(&d->reset_work);
+    if (d->has_shm)
+        misc_deregister(&d->shm_misc);
     virtio_reset_device(vdev);
     misc_deregister(&d->bulk.misc);
     misc_deregister(&d->ctrl.misc);
@@ -467,10 +504,14 @@ static const struct virtio_device_id fluxvm_id_table[] = {
 };
 MODULE_DEVICE_TABLE(virtio, fluxvm_id_table);
 
+static unsigned int fluxvm_features[] = { FLUXVM_F_SHM };
+
 static struct virtio_driver fluxvm_driver = {
     .driver.name = "virtio_fluxvm",
     .driver.owner = THIS_MODULE,
     .id_table = fluxvm_id_table,
+    .feature_table = fluxvm_features,
+    .feature_table_size = ARRAY_SIZE(fluxvm_features),
     .probe = fluxvm_probe,
     .remove = fluxvm_remove,
     .config_changed = fluxvm_config_changed,

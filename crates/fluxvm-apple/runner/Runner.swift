@@ -70,6 +70,8 @@ struct Config: Decodable {
     let shares: [Share]?
     let forwards: [Forward]?
     let network_none: Bool?         // attach no network device at all
+    let network_mode: String?       // "off" | "nat" | "bridge": runtime link override kept across restarts
+    let network_interface: String?  // host interface for network_mode "bridge"
     let vsock_services: [VsockService]?   // extra guest -> host vsock services (host unix socket relay, or a built-in)
     let vsock_metadata: String?     // JSON served by the "metadata" built-in
     let telemetry_log: String?      // file the "telemetry" built-in appends to
@@ -767,6 +769,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
         do {
             let machine = VZVirtualMachine(configuration: try configuration())
             machine.delegate = self
+            prepareNetworkMode(machine)
             vm = machine
             observeUSBControllers(machine)
             state = "starting"
@@ -776,6 +779,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
                 guard #available(macOS 14.0, *) else { fail("restoring a saved state needs macOS 14 or later") }
                 machine.restoreMachineStateFrom(url: URL(fileURLWithPath: state)) { error in
                     if let error { fail("restore failed: \(error.localizedDescription)") }
+                    self.applyNetworkMode(machine)
                     machine.resume { result in
                         switch result {
                         case .success: self.state = "running"; emit(["event": "running", "restored": true])
@@ -1025,6 +1029,9 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
                     response = ["ok": false, "error": "usb-physical-attach needs registry_id"]; sem.signal(); break
                 }
                 self.attachPhysicalUSB(registryID: id) { response = $0; sem.signal() }
+            case "network-set", "network-status":
+                response = self.networkControl(o, set: cmd == "network-set")
+                sem.signal()
             case "share-set":
                 // Points a running virtiofs share at another directory (warm-pool slots boot on placeholders).
                 guard let tag = o["tag"] as? String, let path = o["path"] as? String, let vm = self.vm else { response = ["ok": false, "error": "share-set needs tag, path and a running guest"]; sem.signal(); break }
@@ -1177,6 +1184,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
     // resolve to must be a public one, so an allowed name cannot be pointed at the Mac or at the local network.
     var egressListener: VZVirtioSocketListener?
     var egressDelegate: EgressDelegate?
+    let link = NetworkLinkState()
 
     func startEgressProxy(_ allow: [String]) {
         DispatchQueue.main.async {
@@ -1185,7 +1193,10 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
             let delegate = EgressDelegate { conn in
                 self.vsockConnections.append(conn)
                 let fd = conn.fileDescriptor
-                DispatchQueue.global().async { self.serveEgress(fd, rules) { DispatchQueue.main.async { self.release(conn) } } }
+                guard self.link.trackEgress(fd) else { self.release(conn); return }
+                DispatchQueue.global().async {
+                    self.serveEgress(fd, rules) { DispatchQueue.main.async { self.link.untrackEgress(fd); self.release(conn) } }
+                }
             }
             let listener = VZVirtioSocketListener()
             listener.delegate = delegate

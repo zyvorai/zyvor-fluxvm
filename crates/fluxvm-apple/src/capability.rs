@@ -1194,6 +1194,44 @@ pub fn with_guest_reporting(mut ci: CloudInitSpec) -> CloudInitSpec {
     ci
 }
 
+/// For `apple.rosetta`: mounts the Mac's Rosetta share, registers it for x86-64 binaries at every boot, and runs
+/// `rosettad` (translation caching, `apple.rosetta_cache: "default"`) where the share provides it. A guest whose
+/// cloud-init already carries the script (`fluxctl kube up --rosetta`) is left alone.
+pub fn with_rosetta_setup(mut ci: CloudInitSpec) -> CloudInitSpec {
+    const SCRIPT: &str = "/usr/local/sbin/fluxvm-rosetta";
+    if ci.write_files.iter().any(|f| f.path == SCRIPT) {
+        return ci;
+    }
+    let binfmt = r":rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/mnt/rosetta/rosetta:CF";
+    ci.write_files.push(CloudInitFile {
+        path: SCRIPT.into(),
+        content: format!(
+            "#!/bin/sh\n# Mounts the Mac's Rosetta share and registers it for x86-64 binaries.\nset -e\n\
+             mkdir -p /mnt/rosetta\n\
+             mountpoint -q /mnt/rosetta || mount -t virtiofs rosetta /mnt/rosetta\n\
+             [ -e /proc/sys/fs/binfmt_misc/register ] || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc\n\
+             [ -e /proc/sys/fs/binfmt_misc/rosetta ] || printf '%s' '{binfmt}' > /proc/sys/fs/binfmt_misc/register\n"
+        ),
+        permissions: Some("0755".into()),
+    });
+    ci.write_files.push(CloudInitFile {
+        path: "/etc/systemd/system/fluxvm-rosetta.service".into(),
+        content: format!(
+            "[Unit]\nDescription=Rosetta for x86-64 Linux binaries\nAfter=local-fs.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={SCRIPT}\n[Install]\nWantedBy=multi-user.target\n"
+        ),
+        permissions: Some("0644".into()),
+    });
+    ci.write_files.push(CloudInitFile {
+        path: "/etc/systemd/system/fluxvm-rosettad.service".into(),
+        content: "[Unit]\nDescription=Rosetta translation cache\nRequires=fluxvm-rosetta.service\nAfter=fluxvm-rosetta.service\nConditionPathExists=/mnt/rosetta/rosettad\n[Service]\nExecStart=/mnt/rosetta/rosettad daemon /var/cache/rosettad\nRestart=on-failure\nRestartSec=5\n[Install]\nWantedBy=multi-user.target\n".into(),
+        permissions: Some("0644".into()),
+    });
+    ci.runcmd.push(
+        "systemctl daemon-reload && systemctl enable --now fluxvm-rosetta.service && systemctl enable --now fluxvm-rosettad.service || true".into(),
+    );
+    ci
+}
+
 /// A forwarder from guest `127.0.0.1:<port>` to the same vsock port on the host (CID 2), as a systemd service named `name`.
 /// Python, because cloud-init itself needs python3, so every guest that runs these files has it.
 fn push_vsock_forwarder(ci: &mut CloudInitSpec, name: &str, description: &str, port: u32) {
@@ -1307,6 +1345,21 @@ pub fn with_host_gpu_forwarder(mut ci: CloudInitSpec) -> CloudInitSpec {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rosetta_setup_is_added_once() {
+        let ci = super::with_rosetta_setup(Default::default());
+        let script = &ci.write_files[0].content;
+        assert!(script.contains("mount -t virtiofs rosetta") && script.contains(r"\x7fELF"));
+        assert!(
+            ci.write_files
+                .iter()
+                .any(|f| f.content.contains("rosettad daemon"))
+        );
+        let again = super::with_rosetta_setup(ci.clone());
+        assert_eq!(again.write_files.len(), ci.write_files.len());
+        assert_eq!(again.runcmd, ci.runcmd);
+    }
+
     use super::*;
 
     fn host(os: &str, nested: bool) -> crate::host_caps::AppleHostCapabilities {

@@ -517,6 +517,23 @@ Verified on macOS 27.2 with a Debian 13 guest: a file changed after `self_snapsh
   and every jumbo frame was dropped. Private networks (`apple.networks[].mtu`, 1280 to 9000) carry jumbo frames too: see
   "Private networks between guests".
 
+### Network link: unplug, reconnect or move without a reboot
+
+`fluxctl vz network <vm> off|on|nat|bridge [--interface en0]`, `GET|POST /v1/vms/{id}/vz/network` with
+`{"mode": "off"}` (admin to change), and the machine's **Network** tab in Studio. With no mode, the CLI shows the link.
+
+- `off` unplugs every network card and cuts the vsock egress proxy. The guest agent (vsock) keeps working, so commands
+  and files still reach a machine that has no network.
+- `on` goes back to the configured network. `nat` and `bridge` move the primary card; they are refused for machines
+  whose configuration has no network, `usernet` or an egress allowlist, because moving would escape that restriction.
+  Bridging needs the `com.apple.vm.networking` entitlement, as at create time, and is refused without it.
+- The choice is kept in the VM's workspace (`vz-network.json`) and applies at every later start, restore and fork until
+  `on`. It can be set on a stopped machine. A damaged file is an error, so a machine never reconnects by accident.
+- A stored mode is applied the moment the machine has started, before its OS has loaded a network driver (a restored
+  machine gets it while still paused). It cannot be put into the machine's configuration instead: on macOS 27.3 a card
+  that starts without its attachment can never get its network back. If the stored mode cannot be applied (a missing
+  bridge interface), the machine stays unplugged.
+
 ### Host-side accounting and memory pressure
 
 - Virtualization.framework reports nothing per VM, and the runner process is not the guest: on macOS the guest's vCPUs and
@@ -761,7 +778,10 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
   `{"cmd":"virtio-status"}` (driver state and counters) and `{"cmd":"virtio-reset"}` (host-initiated reset: the device sets DEVICE_NEEDS_RESET, which Linux ignores unless the
   driver handles it; `virtio_flux` resets the device, aborts requests still queued with `EIO`, and sets the queues up again. Needs
   `CONFIG_PM_SLEEP`. **Verified** on the M4: after two resets in a row, `ping` and `bulk-test` worked);
-  `fluxvm_apple::vz27` wraps both.
+  `fluxvm_apple::vz27` wraps both. The device also has a configuration space (protocol version, queue count, shared
+  memory size; little-endian `u32`, `u32`, `u64`) and, behind optional feature bit 0, a 4 MiB shared memory region (id 1)
+  that the guest maps from `/dev/fluxvm-shm`; `shm-fill` and `shm-crc32` on the control queue work on it, and
+  `fluxvm-virtioctl shm-test` checks both directions. The region's contents are not part of a snapshot. Turn the device on with `fluxctl create --custom-virtio`.
 - **EFI Secure Boot (macOS 27+, Linux EFI guests):** top-level `secure_boot: true` enrolls Microsoft's KEK, UEFI CA and revocation list
   and enables Secure Boot with Apple's platform key, so Microsoft-signed shims boot. `apple.efi_secure_boot` customises it:
   `platform_key` (X.509, DER or PEM), `kek`/`db`/`dbx` (certificates, SHA-256 hashes or EFI signature lists),
@@ -771,8 +791,11 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
   module such as `virtio_flux.ko` must be signed with an enrolled key (for example a MOK) to load under Secure Boot. While the VM runs,
   Virtualization keeps `efi.bin` locked, so `secure-boot-status` returns the state read just before start, marked `"as_of": "boot"`;
   with the VM stopped it reads the store.
-- **Recovery (macOS guests):** `recovery: true` starts the guest in macOS Recovery.
-- **Rosetta cache (Linux guests):** with `rosetta: true`, `rosetta_cache` is `"default"`, a guest socket path or an abstract socket name for
+- **Recovery (macOS guests):** `recovery: true` starts the guest in macOS Recovery. For an existing, stopped machine:
+  `fluxctl vz recovery <vm> on|off`, `POST /v1/vms/{id}/vz/recovery {"enabled": true}`, or Studio's machine page.
+- **Rosetta (Linux guests):** `rosetta: true` (`fluxctl create --rosetta`, or the checkbox in Studio) is set up for
+  you unless the guest uses `init_config`: cloud-init mounts the share, registers Rosetta with `binfmt_misc` and starts
+  `rosettad`, so x86-64 programs just run. `rosetta_cache` then defaults to `"default"`; it also takes a guest socket path or an abstract socket name for
   `rosettad`'s AOT cache. A Mac without Rosetta fails at boot with a pointer to `fluxvm-vz-runner install-rosetta`.
 - **Disk serials:** an `extra_disks` entry on the virtio controller can set `block_device_id` (1-20 ASCII), shown in the guest as
   `/dev/disk/by-id/virtio-<id>`.
@@ -799,7 +822,9 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
 - **Share swap:** `{"cmd":"share-set","tag":"fluxvm-vol0","path":"/dir","read_only":false}` points a running guest's virtiofs share at
   another directory. The container sandbox warm pool ([oci-sandboxes.md](oci-sandboxes.md#warm-pool)) uses it with USB hot-attach
   to hand a pre-booted VM its rootfs and volumes.
-- **ASIF overlay (macOS 27+):** `asif_overlay: true` keeps the base disk read-only and writes to a sparse `disk-overlay.asif`, which
+- **ASIF overlay (macOS 27+):** the root disk of a stopped machine can be grown (`fluxctl disk resize <vm> root --size-gib N`);
+  the overlay is grown to match at the next start.
+  `asif_overlay: true` keeps the base disk read-only and writes to a sparse `disk-overlay.asif`, which
   snapshots include. Verified on a Linux guest by `scripts/vz-asif-overlay-live-test.sh` (guest writes grow the overlay, the base is
   byte-identical afterwards); not run with a macOS guest. A plain APFS clone (`cp -c`) is already instant and copy-on-write, so
   layering several overlays over a shared base is not built: it would save little over what `clone` does today.
@@ -818,6 +843,7 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
 
 | Supported | Not supported |
 | --- | --- |
+| network link changed while running (`vz network`: off, on, nat, bridge) | |
 | vCPUs, memory, raw disk, cloud-init, direct kernel boot (Linux guests) | tap / macvtap / netns / eBPF networking, UDP port forwards |
 | NAT networking, TCP port forwards, no-network mode, serial console | NUMA, hugepages, cpuset, VFIO / GPU passthrough |
 | shared folders (virtiofs), VM snapshots (memory + disk, Linux and macOS guests), pause / resume, graceful shutdown, force stop, EFI Secure Boot (macOS 27+, Linux) | TPM, confidential profiles; virtio-input devices, a GDB debug stub, a guest battery and macOS guest clipboard (no public API in the macOS 27 SDK) |
@@ -842,6 +868,8 @@ What has actually been run, and what has not. One Apple M4, macOS 27.2, 16 GiB, 
 
 | Item | Result |
 | --- | --- |
+| Runtime network link (`scripts/vz-network-link-live-test.sh`) | **Verified (2026-12-04, M4, macOS 27.3).** Linux guests on NAT, `usernet` and `egress_allow`: `off` cuts the card and the egress proxy while the agent answers, holds across stop/start, `on` and `nat` reconnect without a reboot; a snapshot taken connected and restored while off came back unplugged. `bridge` is refused without the entitlement (a bridged link was **not** run). Found and fixed: a card configured without an attachment at launch could never be reconnected, and a bridge request without the entitlement ended the runner. |
+| Rosetta set up by itself, virtio-flux shared memory, growth under `asif_overlay`, `--secure-boot` (`scripts/vz-mac-features-live-test.sh`) | **Verified (2026-12-04, M4, macOS 27.3, Debian 13, kernel 6.12.118).** With `--rosetta` and no manual step an x86-64 busybox ran and `rosettad` was active. `shm-test` passed both ways up to 4 MiB - 8 KiB, also after a device reset, and a memory snapshot of the guest succeeded. A root disk under `asif_overlay` grown from 8 to 10 GiB was seen by the guest. `create --secure-boot` booted with `SecureBoot=1`. **Not run:** restoring a snapshot of a guest with the shared region (the Mac's session was locked). |
 | Offline token injection (`fluxvm-diskinject`) | **Verified.** The seed ISO carried no token, `/etc/fluxvm-guest-agent.token` was on the disk (0600, root), the guest booted in about 25 s with a clean `tune2fs` state and no ext4 errors across two boots, and with the agent installed it answered `ping`/`exec` over vsock with that token and refused a wrong one. The image had no SELinux; AppArmor was enabled and did not interfere. The SSH key stayed in cloud-init because `cloud_init.user` was not `root`, as designed. |
 | `overlay` extra disk against VZ's NBD client | **Verified.** The runner logged `nbd-connected`; the guest saw a 256 MiB `virtio_blk` disk; a 32 MiB random write read back with the same sha256 (also after `drop_caches`); the disk's sha256 was identical across stop and start; the base file stayed byte-identical; `fluxvm-blockd branch` worked. |
 | Frozen overlay as an attached disk | Found: served as writable, so guest writes got EIO. Fixed and **re-verified on hardware**: the guest sees `/sys/block/vdX/ro` = 1, mounts it read-only, reads the parent's data (hash matches), gets `Read-only file system` on writes and `EPERM` on raw writes, with no I/O error or journal abort; an overlay branched from it is writable and reads the parent's data. |

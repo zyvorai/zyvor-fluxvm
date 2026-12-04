@@ -60,6 +60,11 @@ pub struct RunnerConfig {
     pub forwards: Vec<ForwardConfig>,
     /// Attach no network device (`network.mode = "none"`).
     pub network_none: bool,
+    /// Link override set at runtime (`fluxctl vz network`): `off`, `nat` or `bridge`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_interface: Option<String>,
     /// Hosts the guest may reach through the vsock proxy on `EGRESS_PORT` (empty: no proxy).
     pub egress_allow: Vec<String>,
     /// `127.0.0.1:port` of the daemon's egress proxy: allowed requests are relayed there so the session's
@@ -314,8 +319,13 @@ impl RunnerConfig {
             secure_boot_db: sb.map(|s| s.db.clone()).unwrap_or_default(),
             secure_boot_dbx: sb.map(|s| s.dbx.clone()).unwrap_or_default(),
             recovery: apple.recovery,
-            rosetta_cache: apple.rosetta_cache.clone(),
+            // Caching is on by default where the daemon also installs the guest side (`with_rosetta_setup`).
+            rosetta_cache: apple.rosetta_cache.clone().or_else(|| {
+                (apple.rosetta && apple.init_config.is_none()).then(|| "default".to_string())
+            }),
             network_none: matches!(req.network, NetworkSpec::None),
+            network_mode: crate::netlink::stored(&ctx.workspace)?.map(|l| l.mode),
+            network_interface: crate::netlink::stored(&ctx.workspace)?.and_then(|l| l.interface),
             egress_allow: apple.egress_allow.clone(),
             egress_via: None,
             egress_token: None,
@@ -579,7 +589,8 @@ pub fn prepare_fork_child(parent: &Path, tag: &str, child: &Path) -> Result<Path
     }
     let disk = child.join("root.raw");
     clone_file(&src.join("disk.raw"), &disk)?;
-    for name in ["generic-id.bin", MAC_FILE, "seed.img"] {
+    // The network override travels too: a child of a cut-off machine starts cut off.
+    for name in ["generic-id.bin", MAC_FILE, "seed.img", crate::netlink::FILE] {
         let from = parent.join(name);
         if from.is_file() {
             clone_file(&from, &child.join(name))?;
@@ -869,6 +880,8 @@ impl OneShotVm {
             display_ppi: 220,
             shares: self.shares.clone(),
             network_none: true,
+            network_mode: None,
+            network_interface: None,
             kernel: Some(self.kernel.clone()),
             initrd: Some(self.initrd.clone()),
             cmdline: Some(self.cmdline.clone()),

@@ -39,9 +39,41 @@ export interface Draft {
   hostname: string;
   user: string;
   ssh: string;
+  mac: MacOptions;
 }
 
-export const emptyDraft = (): Draft => ({ name: '', image: '', size: 'medium', vcpus: 2, memory_mib: 4096, disk: 20, net: 'user', forwards: [], bridge: '', hostname: '', user: '', ssh: '' });
+export interface MacOptions {
+  secureBoot: boolean;
+  rosetta: boolean;
+  nested: boolean;
+  microphone: boolean;
+  customVirtio: boolean;
+  asifOverlay: boolean;
+}
+
+export const noMacOptions = (): MacOptions => ({ secureBoot: false, rosetta: false, nested: false, microphone: false, customVirtio: false, asifOverlay: false });
+
+/** What `GET /v1/host/apple` says about this Mac; the route fails on other hosts. */
+export interface MacHost {
+  efiSecureBoot?: boolean;
+  customVirtio?: boolean;
+  nestedVirtualization?: boolean;
+  rosetta?: string;
+}
+
+const MAC_CHOICES: { key: keyof MacOptions; label: string; hint: string; offered: (h: MacHost) => boolean }[] = [
+  { key: 'rosetta', label: 'Run x86-64 Linux programs (Rosetta)', hint: 'Set up inside the guest at first boot, with translation caching.', offered: (h) => h.rosetta === 'installed' },
+  { key: 'secureBoot', label: 'EFI Secure Boot', hint: 'Default keys; the image must be signed (stock Debian is).', offered: (h) => h.efiSecureBoot === true },
+  { key: 'nested', label: 'Nested virtualization', hint: 'Lets the guest run its own VMs.', offered: (h) => h.nestedVirtualization === true },
+  { key: 'asifOverlay', label: 'Sparse write overlay', hint: 'Guest writes go to a separate ASIF file.', offered: (h) => h.efiSecureBoot === true },
+  { key: 'customVirtio', label: 'virtio-flux device', hint: 'Needs the guest driver from guest/virtio-flux.', offered: (h) => h.customVirtio === true },
+  { key: 'microphone', label: 'Share the microphone', hint: 'macOS asks for permission.', offered: () => true },
+];
+
+/** The choices this Mac can actually honour. */
+export const macChoices = (host: MacHost) => MAC_CHOICES.filter((c) => c.offered(host));
+
+export const emptyDraft = (): Draft => ({ name: '', image: '', size: 'medium', vcpus: 2, memory_mib: 4096, disk: 20, net: 'user', forwards: [], bridge: '', hostname: '', user: '', ssh: '', mac: noMacOptions() });
 
 /** Maps the wizard state to the `POST /v1/vms` body. Pure so it can be unit-tested. */
 export function buildRequest(d: Draft): Record<string, unknown> {
@@ -56,6 +88,19 @@ export function buildRequest(d: Draft): Record<string, unknown> {
   const keys = d.ssh.split('\n').map((k) => k.trim()).filter(Boolean);
   if (d.hostname.trim() || d.user.trim() || keys.length) {
     req.cloud_init = { ...(d.hostname.trim() ? { hostname: d.hostname.trim() } : {}), ...(d.user.trim() ? { user: d.user.trim() } : {}), ssh_authorized_keys: keys };
+  }
+  const m = d.mac;
+  if (Object.values(m).some(Boolean)) {
+    req.backend = 'vz';
+    if (m.secureBoot) req.secure_boot = true;
+    const apple = {
+      ...(m.rosetta ? { rosetta: true } : {}),
+      ...(m.nested ? { nested_virtualization: true } : {}),
+      ...(m.microphone ? { microphone: true } : {}),
+      ...(m.customVirtio ? { custom_virtio: true } : {}),
+      ...(m.asifOverlay ? { asif_overlay: true } : {}),
+    };
+    if (Object.keys(apple).length) req.apple = apple;
   }
   return req;
 }
@@ -84,11 +129,13 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [host, setHost] = useState<MacHost | null>(null);
   useEffect(() => {
     if (!open) return;
     setD(emptyDraft());
     setStep(0);
     setErr('');
+    api.get<MacHost>('/v1/host/apple').then(setHost).catch(() => setHost(null));
     api.get<{ items: CatalogEntry[] }>('/v1/images/catalog').then((r) => setCatalog(r.items ?? [])).catch(() => setCatalog([]));
   }, [open]);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -147,6 +194,17 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
           <Field label="vCPUs">{(id) => <input id={id} className="fx-input" type="number" min={1} max={255} value={d.vcpus} onChange={(e) => setD((x) => ({ ...x, size: 'custom', vcpus: Number(e.target.value) }))} />}</Field>
           <Field label="Memory (MiB)">{(id) => <input id={id} className="fx-input" type="number" min={256} step={256} value={d.memory_mib} onChange={(e) => setD((x) => ({ ...x, size: 'custom', memory_mib: Number(e.target.value) }))} />}</Field>
           <Field label="Disk (GiB)">{(id) => <input id={id} className="fx-input" type="number" min={1} value={d.disk} onChange={(e) => setD((x) => ({ ...x, size: 'custom', disk: Number(e.target.value) }))} />}</Field>
+          {host && (
+            <fieldset style={{ border: 0, padding: 0, margin: '14px 0 0', display: 'grid', gap: 8 }}>
+              <legend><b>Mac features</b> <span className="fx-muted">(Linux guest; optional)</span></legend>
+              {macChoices(host).map((c) => (
+                <label key={c.key} style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                  <input type="checkbox" checked={d.mac[c.key]} onChange={(e) => set('mac', { ...d.mac, [c.key]: e.target.checked })} />
+                  <span>{c.label}<br /><small className="fx-muted">{c.hint}</small></span>
+                </label>
+              ))}
+            </fieldset>
+          )}
         </>
       )}
       {step === 2 && (
