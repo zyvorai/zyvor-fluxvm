@@ -10,6 +10,8 @@
 
 - **Native KVM: guest exec over vsock no longer stalls, times out or resets.** The host end of the in-tree virtio-vsock device was only looked at when vCPU 0 happened to return from `KVM_RUN`, so with an idle guest a connection or a request waited for many seconds (the guest agent then logged `request not received in time`). The queue worker now waits on those sockets. A reply larger than the host socket buffer is also no longer cut off: the device holds back the guest's credit instead of resetting the connection, and one notify now drains the whole transmit ring.
 
+- **Native KVM vsock: a host client that shuts down its write side gets the reply, and data sent with the `CONNECT` line arrives.** A half-close on the host socket closed the whole connection, so whatever the guest answered was lost; the guest is now told only that no more data is coming. Bytes written together with `CONNECT <port>` were discarded; they are now delivered first.
+
 - **A `vz` machine created with `egress_allow` can reach the proxy by itself.** Only sandboxes got the in-guest forwarder and proxy settings; any such machine gets them now.
 
 - **A delete interrupted after the VM record was removed now reclaims everything.** The next start only removed the workspace, jail tree and LVM snapshot; the `qemu-nbd` export, Ceph clone, shared-disk claim, Pod identity, network and egress policies, `vz` sign-in and MAC and a clone's base stayed behind. The delete intent now records what is needed and the replay runs the same cleanup as `delete`.
