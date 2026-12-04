@@ -34,6 +34,8 @@
 
 - **Linux release: runs on GitHub-hosted runners and has a dry run.** The `v0.4.26-rc.1` run failed when a self-hosted runner lost communication during the workspace build. A pull request that touches the release path now builds, tests, packages and smoke-tests it, builds the image without pushing and signs a manifest with a throwaway key ([docs/linux-package.md](docs/linux-package.md#dry-run-nothing-is-published)).
 
+- **Native KVM golden images no longer wait two minutes at boot.** An image built by `scripts/build-native-guest-image.sh` from Debian 13 ran `systemd-networkd-wait-online` into its 120 s timeout, holding up cloud-init and the guest agent: marking the only network card `RequiredForOnline=no` left wait-online nothing to wait for. The card is required again, so a DHCP lease ends the wait, and without DHCP it stops after 5 seconds. Rebuild existing images to get this.
+
 - **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).
 
 - **`kube cluster`: a cluster whose first VM did not start can be deleted, and `doctor` no longer panics on it.** The daemon keeps such a VM as `failed`; the cluster now records and labels it, so `delete` removes it and rerunning `create` starts it. `doctor` overflowed when no server had joined.
