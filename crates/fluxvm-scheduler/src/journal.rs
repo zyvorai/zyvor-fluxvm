@@ -7,7 +7,10 @@
 //! record points at (workspace, jail tree, LVM snapshot). A crash in between
 //! leaves those resources with nothing that names them. Before the record is
 //! removed, `delete()` writes an intent here; it clears the intent once the
-//! cleanup finished. `reconcile()` rolls any leftover intent forward.
+//! cleanup finished. `reconcile()` rolls any leftover intent forward: if the
+//! record is still there it runs the delete again, otherwise it reclaims what
+//! the intent names. A running delete holds a lock on its intent, so
+//! `reconcile()` only touches intents nobody is working on.
 //!
 //! Every step a replay performs is idempotent, so a crash during the replay
 //! is also safe.
@@ -24,6 +27,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -46,19 +50,45 @@ fn intent_path(state_dir: &Path, vm_id: Uuid) -> PathBuf {
 }
 
 /// Durably records `intent`. Returns only after the file and its directory
-/// entry are on disk.
-pub fn begin_delete(state_dir: &Path, intent: &DeleteIntent) -> Result<()> {
+/// entry are on disk. The returned file holds a shared lock on the intent:
+/// keep it while the delete runs. Dropping it (or dying) releases the lock.
+pub fn begin_delete(state_dir: &Path, intent: &DeleteIntent) -> Result<fs::File> {
     let d = dir(state_dir);
     fs::create_dir_all(&d).with_context(|| format!("creating {}", d.display()))?;
     let path = intent_path(state_dir, intent.vm_id);
     let tmp = path.with_extension("json.tmp");
     let mut f = fs::File::create(&tmp)?;
+    flock(&f, libc::LOCK_SH).context("locking delete intent")?;
     f.write_all(&serde_json::to_vec(intent)?)?;
     f.sync_all()?;
-    drop(f);
     fs::rename(&tmp, &path)?;
-    fs::File::open(&d)?.sync_all()?;
-    Ok(())
+    if let Err(e) = fs::File::open(&d).and_then(|d| d.sync_all()) {
+        // The delete is reported as failed, so it must not be replayed.
+        let _ = fs::remove_file(&path);
+        return Err(e.into());
+    }
+    Ok(f)
+}
+
+fn flock(f: &fs::File, op: libc::c_int) -> std::io::Result<()> {
+    // SAFETY: `f` owns an open descriptor for the duration of the call.
+    if unsafe { libc::flock(f.as_raw_fd(), op) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// True when an intent for `vm_id` is on disk.
+pub fn delete_pending(state_dir: &Path, vm_id: Uuid) -> bool {
+    intent_path(state_dir, vm_id).exists()
+}
+
+/// True when the intent for `vm_id` is on disk and no `delete()`, in this or
+/// another process, is still working on it.
+pub fn delete_abandoned(state_dir: &Path, vm_id: Uuid) -> bool {
+    fs::File::open(intent_path(state_dir, vm_id))
+        .is_ok_and(|f| flock(&f, libc::LOCK_EX | libc::LOCK_NB).is_ok())
 }
 
 /// Clears the intent once the cleanup is complete. Missing is fine.
@@ -525,6 +555,21 @@ mod tests {
         assert!(pending_deletes(td.path()).is_empty());
         // Clearing twice is fine.
         finish_delete(td.path(), i.vm_id).unwrap();
+    }
+
+    #[test]
+    fn intent_is_abandoned_only_once_its_lock_is_dropped() {
+        let td = tempfile::tempdir().unwrap();
+        let i = intent(&td.path().join("ws"));
+        assert!(!delete_abandoned(td.path(), i.vm_id));
+        let first = begin_delete(td.path(), &i).unwrap();
+        assert!(!delete_abandoned(td.path(), i.vm_id));
+        // A second delete of the same VM does not block, and keeps it claimed.
+        let second = begin_delete(td.path(), &i).unwrap();
+        drop(first);
+        assert!(!delete_abandoned(td.path(), i.vm_id));
+        drop(second);
+        assert!(delete_abandoned(td.path(), i.vm_id));
     }
 
     #[test]

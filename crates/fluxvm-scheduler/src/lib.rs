@@ -5750,7 +5750,9 @@ impl VmManager {
         diagnostics::remove_vm_dir(&self.cfg, id);
         // Record what must be reclaimed *before* the record that names it is
         // removed; `reconcile()` rolls a leftover intent forward after a crash.
-        journal::begin_delete(
+        // The lock held in `_in_flight` keeps it away while this call runs.
+        let resuming = journal::delete_pending(&self.cfg.state_dir, id);
+        let _in_flight = journal::begin_delete(
             &self.cfg.state_dir,
             &journal::DeleteIntent {
                 vm_id: id,
@@ -5760,7 +5762,18 @@ impl VmManager {
             },
         )
         .context("journaling delete intent")?;
-        let vm = self.store.remove(id).await?.context("VM vanished")?;
+        let vm = match self.store.remove(id).await {
+            Ok(vm) => vm.context("VM vanished")?,
+            Err(e) => {
+                // The caller is told the delete failed and the VM is still
+                // listed: do not remove it later. An earlier interrupted
+                // delete (`resuming`) stays pending.
+                if !resuming && self.store.get(id).await.is_some() {
+                    let _ = journal::finish_delete(&self.cfg.state_dir, id);
+                }
+                return Err(e);
+            }
+        };
         let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
         let _ = fluxvm_network::dataplane::delete_policy(&self.cfg, id);
         let _ = fluxvm_network::qemu_egress::delete_vm_policy(&self.cfg.state_dir, id);
@@ -6187,13 +6200,24 @@ impl VmManager {
         Ok(vm)
     }
 
-    /// Rolls forward deletes that crashed after the record was removed.
+    /// Rolls forward deletes that were interrupted by a crash.
     async fn replay_pending_deletes(&self) {
         for intent in journal::pending_deletes(&self.cfg.state_dir) {
-            // A record that is back in the store means the delete never got
-            // past the journal write; the intent is stale, not pending.
-            if self.store.get(intent.vm_id).await.is_some() {
-                let _ = journal::finish_delete(&self.cfg.state_dir, intent.vm_id);
+            if !journal::delete_abandoned(&self.cfg.state_dir, intent.vm_id) {
+                continue;
+            }
+            // The record is still there: the crash came before it was removed.
+            // The delete was asked for, so run all of it again.
+            if let Some(vm) = self.store.get(intent.vm_id).await {
+                if fluxvm_core::protect::is_protected(&vm.labels) {
+                    tracing::warn!(vm = %vm.id, "dropping an interrupted delete: the VM has since been protected");
+                    let _ = journal::finish_delete(&self.cfg.state_dir, vm.id);
+                    continue;
+                }
+                tracing::warn!(vm = %vm.id, "completing a delete interrupted by a crash");
+                if let Err(e) = Box::pin(self.delete(vm.id)).await {
+                    tracing::warn!(vm = %vm.id, error = %e, "completing an interrupted delete failed");
+                }
                 continue;
             }
             tracing::warn!(vm = %intent.vm_id, "completing a delete interrupted by a crash");

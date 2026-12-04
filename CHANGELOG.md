@@ -22,6 +22,8 @@
 
 - **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.
 
+- **A delete interrupted by a daemon crash is now finished after restart.** A crash between recording the delete and removing the VM record left a stopped VM behind, because the pending delete was discarded as stale. It now runs again, unless the VM has since been protected. A hibernated VM cannot be imported under an id whose delete is unfinished.
+
 - **Studio on phones and small windows.** Card header buttons and the image catalog actions wrap instead of being cut off, the Usage filters sit in one row instead of three full-width boxes, a single day no longer fills the whole Usage chart, and the Network byte counter reads in GiB / MiB.
 
 - **`build-image` runs the guest's programs against a private `/dev`.** `packages`, `commands` and `enable_services` now run with a tmpfs holding `null`, `zero`, `full`, `random` and `urandom` mounted over the image's `/dev`, unmounted afterwards. The stand-in `/dev/null` file of the entry below did not work: on the current Ubuntu 24.04 cloud image `apt-get update` still failed with "cannot create /dev/null: Permission denied", and on Rocky 9 a changed `/dev/null` was left in the output image.
