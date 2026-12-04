@@ -25,6 +25,11 @@
 # Needs bash, curl, openssl >= 3.0, jq, sha256sum, flock and tar.
 set -uo pipefail
 
+# Help comes first: it needs no root, configuration or state directory.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  case "${1:-}" in -h|--help|help) sed -n '5,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+fi
+
 ROOT="${FLUXVM_ROOT:-}"
 CONF="${BOOTSTRAP_CONF:-$ROOT/etc/fluxvm/bootstrap.conf}"
 # shellcheck disable=SC1090

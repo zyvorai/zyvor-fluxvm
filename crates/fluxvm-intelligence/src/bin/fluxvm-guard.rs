@@ -80,6 +80,10 @@ fn main() -> Result<()> {
             let limit = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(128);
             guard::stream_events(id, &pin_root, seconds, limit)
         }
+        Some("-h" | "--help" | "help") => {
+            println!("{}", usage());
+            Ok(())
+        }
         _ => bail!(usage()),
     }
 }

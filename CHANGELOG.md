@@ -43,6 +43,8 @@
 
 - **`kube cluster`: a cluster whose first VM did not start can be deleted, and `doctor` no longer panics on it.** The daemon keeps such a VM as `failed`; the cluster now records and labels it, so `delete` removes it and rerunning `create` starts it. `doctor` overflowed when no server had joined.
 
+- **`--help` works on `kubectl fluxvm`, `fluxvm-guard` and `fluxvm-bootstrap`** (they failed with `kind is required` or exited non-zero). `scripts/test-crash-recovery.sh --fork-spec` now configures the KVM engine its fork parent needs.
+
 - **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.
 
 - **A delete interrupted by a daemon crash is now finished after restart.** A crash between recording the delete and removing the VM record left a stopped VM behind, because the pending delete was discarded as stale. It now runs again, unless the VM has since been protected. A hibernated VM cannot be imported under an id whose delete is unfinished.
