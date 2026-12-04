@@ -33,6 +33,8 @@ runs these jobs. First, `test` (`cargo build`, `cargo test --workspace` and the 
 must match the `fluxctl` crate version, apart from a pre-release suffix) and `script-tests` (installer, package manifest,
 vendor lock and pull installer tests). Nothing is packaged if either fails. Then:
 
+All jobs run on GitHub-hosted runners.
+
 1. **plan**: the architecture matrix. x86_64 is built natively; aarch64 is cross-built on x86_64 and marked experimental, so a failed
    aarch64 build does not stop the x86_64 tarball or the release, and a green run is not proof the aarch64 tarball exists.
 2. **package** (in `ubuntu:22.04`): reads the guestkit tag from `packaging/guestkit.ref`, checks guestkit out at it and runs
@@ -53,6 +55,15 @@ Then publish the draft release by hand. A tag with a hyphen (`v0.5.0-rc.1`) is c
 does not pick it up as "latest". Leave "Set as the latest release" on for an engine release, and turn it off for any
 `mac-v*` release (`gh release create ... --latest=false`): `releases/latest` is what `install.sh` and `fluxctl upgrade`
 follow. A "current release" docs PR follows.
+
+### Dry run (nothing is published)
+
+A pull request that touches the release path (the `pull_request.paths` list in `release-linux.yml`: the workflow, the packaging
+scripts and files, `Dockerfile`, `deploy/k8s/`, the Cargo manifests) runs `test`, `script-tests`, `package`, `verify` and `dry-run`.
+So does a manual run without a tag: `gh workflow run release-linux.yml --ref <branch>`. `dry-run` (x86_64) builds the container
+image from the packaged tarball without pushing it, renders the Kubernetes manifest with a placeholder digest, and writes and
+verifies the SBOM and the signed pull-installer manifest with a throwaway key. It does **not** cover the release upload, build
+provenance, the real signing key, the mirror sync, or the image push, signature and attestation in `publish-image.yml`.
 
 If the Linux run cannot start, the same tarball can be built by hand from the tag in the same `ubuntu:22.04` container:
 `scripts/package-linux.sh`, then `scripts/check-glibc-floor.sh <dir> 2.35`, then attach `target/package/*.tar.gz` and `*.sha256` with
@@ -167,8 +178,9 @@ The firmware release publishes no digest on GitHub, so its hash is trust-on-firs
 
 What runs where, after the change to tarball-only releases:
 
-- `release-linux.yml` (release jobs): the glibc floor gate, the glibc 2.34 probe, and a smoke test that unpacks the tarball in a clean
-  ubuntu:22.04 container (no missing libraries, `fluxctl --version`). It no longer installs a `.deb` or `.rpm`.
+- `release-linux.yml` (release jobs, and pull requests that touch the release path): the workspace tests, the glibc floor gate, the
+  glibc 2.34 probe, and a smoke test that unpacks the tarball in a clean ubuntu:22.04 container (no missing libraries,
+  `fluxctl --version`). It no longer installs a `.deb` or `.rpm`.
 - `packaging-checks.yml` (CI on changes to `packaging/`, `scripts/`): `scripts/package-linux.sh --check-manifest` and the manifest tests,
   the pull-installer tests (`scripts/test-bootstrap.sh`, tarball mode only), shellcheck, and `scripts/test-vendor-lock.sh`.
 - Not covered by any job: installing the tarball on a fresh host and starting the service, and the package-to-tarball migration above.

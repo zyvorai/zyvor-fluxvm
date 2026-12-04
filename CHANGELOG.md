@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Linux release: runs on GitHub-hosted runners and has a dry run.** The `v0.4.26-rc.1` run failed when a self-hosted runner lost communication during the workspace build. A pull request that touches the release path now builds, tests, packages and smoke-tests it, builds the image without pushing and signs a manifest with a throwaway key ([docs/linux-package.md](docs/linux-package.md#dry-run-nothing-is-published)).
+
 - **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).
 
 - **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.

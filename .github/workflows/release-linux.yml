@@ -7,12 +7,39 @@ name: Release (Linux package)
 # verified tarball is then turned into the container image (publish-image.yml, called from here). No macOS package is
 # released (release-macos.yml is a manual build only).
 #
-# The build runs in an ubuntu:22.04 container: the self-hosted runners differ in OS release, and a binary linked on a newer
-# glibc (2.38/2.39) does not start on 22.04. The container also needs no sudo on the runner host. Smoke test and attach run
-# on the host afterwards (they need docker and the release token), from the uploaded artifact.
+# The build runs in an ubuntu:22.04 container: a binary linked on a newer glibc (2.38/2.39) does not start on 22.04. Smoke
+# test and attach run on the host afterwards (they need docker and the release token), from the uploaded artifact.
+#
+# Every job runs on a GitHub-hosted runner (free for this public repository). On the self-hosted pool the release failed in
+# `test` when the runner lost communication during the workspace build (v0.4.26-rc.1), and in `verify` when the runner's
+# Docker daemon did not see the downloaded tarball (v0.4.23 to v0.4.25).
+#
+# Dry run: a pull request that touches the release path (the `paths` below), or a manual run without a tag, goes through
+# test, script-tests, package, verify and dry-run. It creates no release, uploads no release asset, pushes no image, and
+# signs only with a key made and thrown away inside the job.
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release-linux.yml"
+      - ".github/workflows/publish-image.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
+      - "packaging/**"
+      - "Dockerfile"
+      - "deploy/k8s/**"
+      - "scripts/package-linux.sh"
+      - "scripts/build-ebpf.sh"
+      - "scripts/build-guest-agent-static.sh"
+      - "scripts/check-glibc-floor.sh"
+      - "scripts/check-guestkit-pin.sh"
+      - "scripts/ci-install-apt-deps.sh"
+      - "scripts/make-release-manifest.sh"
+      - "scripts/make-sbom.py"
+      - "scripts/render-k8s.sh"
+      - "scripts/test-microvm.sh"
   workflow_dispatch:
     inputs:
       tag:
@@ -28,21 +55,31 @@ on:
         description: "Rollout wave for that channel, 0-100 (default 100 on canary, 5 elsewhere)"
         required: false
 
+# Jobs that write ask for it themselves.
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
-# The package and verify jobs run Docker (a build container, then the smoke-test containers). zyvor-kernel-a also carries
-# zyvor-build but has no Docker daemon, so without the `docker` label they landed there and failed in "Set up job".
+# A newer push to a pull request replaces its dry run; tag and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # The workspace tests of ci.yml, run on the tagged tree: a tag does not require its commit to have passed CI.
   test:
-    runs-on: [self-hosted, Linux, X64, zyvor-build, docker]
-    timeout-minutes: 90
-    permissions:
-      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      # A hosted runner has limited disk: the debug info and incremental data of a whole-workspace test build are the bulk
+      # of target/, and neither changes what the tests check.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: actions/checkout@v7
         with:
           path: fluxvm
@@ -66,19 +103,6 @@ jobs:
           want="${TAG#v}"
           [ "$have" = "$want" ] || [ "$have" = "${want%%-*}" ] || {
             echo "tag $TAG does not match crates/fluxctl version $have" >&2; exit 1; }
-      # The zyvor-build runners run as one user on one machine, so they share $HOME/.cargo. rust-cache cleans
-      # $CARGO_HOME/bin and the registry when it saves, which deleted rustup under a job on a neighbouring runner
-      # (`cargo: command not found` between its build and test steps). Each runner gets its own Cargo home.
-      - name: Give this runner its own Cargo home
-        run: |
-          home="$HOME/.cargo-runners/$RUNNER_NAME"
-          home="${home// /-}"
-          if [[ ! -x "$home/bin/rustup" ]]; then
-            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs \
-              | CARGO_HOME="$home" sh -s -- -y --default-toolchain none --no-modify-path
-          fi
-          echo "CARGO_HOME=$home" >> "$GITHUB_ENV"
-          echo "$home/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@stable
       - name: Install system dependencies
         run: fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
@@ -95,10 +119,13 @@ jobs:
       - name: MicroVM gates (policy + unit + print-crd)
         working-directory: fluxvm
         run: ./scripts/test-microvm.sh
+      - name: Disk left after the tests
+        if: always()
+        run: df -h /
 
   # The installer, packaging manifest and pull-installer tests (no KVM, no root).
   script-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -117,7 +144,7 @@ jobs:
           scripts/test-bootstrap.sh
 
   plan:
-    runs-on: [self-hosted, Linux, X64, zyvor-build]
+    runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
@@ -129,10 +156,9 @@ jobs:
           import json, os
           arch = os.environ.get("ARCH", "")
           rows = [
-              {"arch": "x86_64", "runner": ["self-hosted", "Linux", "X64", "zyvor-build", "docker"], "experimental": False, "cross": False},
-              # Cross-compiled on x86_64: this organization has no hosted arm64 Linux runners (the `ubuntu-22.04-arm`
-              # job queued forever). A failure must not block the x86_64 package or the release.
-              {"arch": "aarch64", "runner": ["self-hosted", "Linux", "X64", "zyvor-build", "docker"], "experimental": True, "cross": True},
+              {"arch": "x86_64", "runner": "ubuntu-24.04", "experimental": False, "cross": False},
+              # Cross-compiled on x86_64. A failure must not block the x86_64 package or the release.
+              {"arch": "aarch64", "runner": "ubuntu-24.04", "experimental": True, "cross": True},
           ]
           rows = [r for r in rows if not arch or r["arch"] == arch]
           print("matrix=" + json.dumps({"include": rows}))
@@ -146,6 +172,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.experimental }}
     container: ubuntu:22.04
+    timeout-minutes: 120
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
@@ -217,9 +244,8 @@ jobs:
       - name: Package
         working-directory: fluxvm
         run: |
-          # The workspace persists between runs on a self-hosted runner. A stage directory or tarball of an earlier tag
-          # in target/package made `ls -d target/package/fluxvm-*-linux-*/ | head -n1` pick the old stage (v0.4.14 built
-          # nfpm packages from fluxvm-0.4.13-linux-x86_64) and the *.tar.gz glob match more than one version.
+          # rust-cache can restore target/. A stage directory or tarball of an earlier tag in target/package would make the
+          # *.tar.gz globs below match more than one version.
           rm -rf target/package
           # A dispatch without a tag from a branch is a build-only check: the branch name is not a version.
           TAG="${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v0.0.0-dev' }}"
@@ -247,12 +273,6 @@ jobs:
           path: |
             fluxvm/target/package/*.tar.gz
             fluxvm/target/package/*.sha256
-      # The container runs as root, and its workspace is the runner's own _work directory on the host. Without this, the
-      # root-owned fluxvm/target and fluxvm/.git left behind make the next host-side checkout on this runner (CI, site-check)
-      # fail with EACCES while it deletes them.
-      - name: Give the workspace back to the runner user
-        if: always()
-        run: chown -R "$(stat -c '%u:%g' "$GITHUB_WORKSPACE")" "$GITHUB_WORKSPACE"
 
   verify:
     needs: [plan, package]
@@ -264,6 +284,9 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 60
+    permissions:
+      contents: write   # the attach step creates the draft release
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -285,7 +308,7 @@ jobs:
             /p/fluxvm-*/bin/fluxctl --version
           '
       - name: Attach to the release (draft if new)
-        if: github.event_name == 'push' || github.event.inputs.tag != ''
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -299,13 +322,68 @@ jobs:
             || gh release view "$TAG" >/dev/null
           gh release upload "$TAG" pkg/*.tar.gz pkg/*.sha256 --clobber
 
+  # The stages after `verify` that only a real release reaches, minus everything that leaves the job: the image is built
+  # from the packaged tarball and not pushed, the Kubernetes manifest is rendered with a placeholder digest, and the SBOM
+  # and pull-installer manifest are signed with a key that is deleted with the runner. x86_64 only.
+  dry-run:
+    needs: [verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag == '')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: fluxvm-linux-x86_64
+          path: pkg
+      - name: Unpack the tarball and check its checksum
+        run: |
+          set -euo pipefail
+          (cd pkg && sha256sum -c ./*.sha256)
+          mkdir "$RUNNER_TEMP/stage"
+          tar -xzf pkg/*.tar.gz -C "$RUNNER_TEMP/stage"
+          name="$(basename pkg/*.tar.gz .tar.gz)"
+          version="${name#fluxvm-}"
+          echo "STAGE=$RUNNER_TEMP/stage/$name" >> "$GITHUB_ENV"
+          echo "VERSION=${version%-linux-x86_64}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the container image (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-contexts: stage=${{ env.STAGE }}
+          build-args: VERSION=${{ env.VERSION }}
+          load: true
+          push: false
+          tags: fluxvm:dry-run
+      - name: The image runs the packaged fluxctl
+        run: docker run --rm fluxvm:dry-run fluxctl --version
+      - name: Render the Kubernetes manifest
+        run: |
+          scripts/render-k8s.sh --version "$VERSION" --digest "sha256:$(printf '0%.0s' {1..64})" \
+            --out "$RUNNER_TEMP/fluxvm-k8s.yaml"
+      - name: SBOM and signed release manifest, with a throwaway key
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/dry-run.key"
+          openssl pkey -in "$RUNNER_TEMP/dry-run.key" -pubout -out "$RUNNER_TEMP/dry-run.pub"
+          python3 scripts/make-sbom.py --version "$VERSION" > "$RUNNER_TEMP/sbom.cdx.json"
+          scripts/make-release-manifest.sh --version "$VERSION" --artifacts pkg --key "$RUNNER_TEMP/dry-run.key" \
+            --out "$RUNNER_TEMP/mirror" --channel canary --percent 100 --sbom "$RUNNER_TEMP/sbom.cdx.json"
+          scripts/make-release-manifest.sh --verify "$RUNNER_TEMP/mirror/channels/canary.json" --pubkey "$RUNNER_TEMP/dry-run.pub"
+
   # Signs the release and publishes it for the pull installer (scripts/fluxvm-bootstrap.sh) only after the packages
   # installed cleanly in the verify job. Runs when FLUXVM_RELEASE_KEY (an Ed25519 private key, PEM) is configured;
   # the mirror sync additionally needs the MIRROR_S3_URI variable. Artifacts go up first and the channel file last.
   publish:
     needs: [plan, package, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event.inputs.tag != '') }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       RELEASE_KEY: ${{ secrets.FLUXVM_RELEASE_KEY }}
       MIRROR_S3_URI: ${{ vars.MIRROR_S3_URI }}
