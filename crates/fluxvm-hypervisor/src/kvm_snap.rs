@@ -809,6 +809,7 @@ pub fn restore_virtio(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use crate::devices::virtio_mmio::{VIRTIO_ID_BLOCK, VIRTIO_ID_NET};
 
     fn snapshot_header(version: u32, ncpus: u32) -> Vec<u8> {
@@ -899,12 +900,14 @@ mod tests {
         assert!(load_cpu(&path).is_err());
     }
 
+    #[cfg(target_os = "linux")]
     fn page_pattern(pages: usize, seed: u8) -> Vec<u8> {
         (0..pages * 4096)
             .map(|i| ((i / 4096) as u8).wrapping_mul(17) ^ seed ^ (i as u8))
             .collect()
     }
 
+    #[cfg(target_os = "linux")]
     fn write_delta_over(
         dir: &Path,
         name: &str,
@@ -931,6 +934,8 @@ mod tests {
 
     /// base.mem <- d1 (relative parent) <- d2: restore of d2 is the base
     /// with d1's pages and then d2's pages on top.
+    // GuestMemory maps guest RAM with the Linux mmap flag values, so this only runs where the hypervisor does.
+    #[cfg(target_os = "linux")]
     #[test]
     fn restores_a_delta_chain() {
         let dir = tempfile::tempdir().unwrap();
