@@ -168,15 +168,33 @@ pub fn check_url(url: &str, allow: &[String]) -> Result<reqwest::Url, String> {
 /// link-local space is DNS rebinding against the metadata service). Returns the vetted addresses so the request
 /// connects to exactly those, not to a second lookup.
 async fn resolve_checked(url: &reqwest::Url, allow: &[String]) -> Result<Vec<SocketAddr>, String> {
+    resolve_checked_with(url, allow, system_lookup).await
+}
+
+async fn system_lookup(host: String, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    Ok(tokio::net::lookup_host((host.as_str(), port))
+        .await?
+        .collect())
+}
+
+/// [`resolve_checked`] with the DNS lookup passed in, so tests can give their own answers.
+async fn resolve_checked_with<F, Fut>(
+    url: &reqwest::Url,
+    allow: &[String],
+    lookup: F,
+) -> Result<Vec<SocketAddr>, String>
+where
+    F: FnOnce(String, u16) -> Fut,
+    Fut: std::future::Future<Output = std::io::Result<Vec<SocketAddr>>>,
+{
     let host = url.host_str().ok_or("url has no host")?;
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     let port = url.port_or_known_default().ok_or("url has no port")?;
     let addrs: Vec<SocketAddr> = match bare.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
-        Err(_) => tokio::net::lookup_host((bare, port))
+        Err(_) => lookup(bare.to_string(), port)
             .await
-            .map_err(|e| format!("dns lookup failed: {e}"))?
-            .collect(),
+            .map_err(|e| format!("dns lookup failed: {e}"))?,
     };
     if addrs.is_empty() {
         return Err("host resolved to no addresses".into());
@@ -648,9 +666,33 @@ mod tests {
 
     #[tokio::test]
     async fn dns_answers_in_blocked_space_are_refused() {
-        // "localhost" is loopback (allowed); an allow-list must not be needed for it.
-        let u = reqwest::Url::parse("http://localhost:1/").unwrap();
-        assert!(resolve_checked(&u, &[]).await.is_ok());
+        let u = reqwest::Url::parse("http://hook.example:1/").unwrap();
+        let answers = |ips: &'static [&'static str]| {
+            move |_: String, port: u16| async move {
+                Ok(ips
+                    .iter()
+                    .map(|ip| SocketAddr::new(ip.parse().unwrap(), port))
+                    .collect())
+            }
+        };
+        // Loopback is allowed; an allow-list must not be needed for it.
+        assert!(
+            resolve_checked_with(&u, &[], answers(&["127.0.0.1", "::1"]))
+                .await
+                .is_ok()
+        );
+        // One blocked answer refuses the whole name.
+        let err = resolve_checked_with(&u, &[], answers(&["127.0.0.1", "169.254.169.254"]))
+            .await
+            .unwrap_err();
+        assert!(err.contains("169.254.169.254"), "{err}");
+        assert!(resolve_checked_with(&u, &[], answers(&[])).await.is_err());
+        // The real resolver, where this machine can resolve localhost (a bare network namespace with an
+        // empty /etc/hosts cannot).
+        if system_lookup("localhost".into(), 1).await.is_ok() {
+            let u = reqwest::Url::parse("http://localhost:1/").unwrap();
+            assert!(resolve_checked(&u, &[]).await.is_ok());
+        }
     }
 
     #[test]
