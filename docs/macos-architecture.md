@@ -341,9 +341,9 @@ So each **slot** is an ordinary stopped VM with its own MAC and its own `warm` s
  build slot (background, one at a time)           claim (a default-shaped create)
  +-------------------------------------+          +-------------------------------------------+
  | cold-boot default sandbox           |          | skip stale slots (old base image)         |
- | label fluxvm.pool=sandbox           |          | skip a slot whose fluxvm.slot-ip a        |
- | label fluxvm.image-id=<build>       |          |   running VM already holds                |
- | wait for guest, label slot-ip       |          | restore the `warm` snapshot  (~2 s)       |
+ | label fluxvm.pool=sandbox           |          | restore the `warm` snapshot  (~2 s)       |
+ | label fluxvm.image-id=<build>       |          | replug the card: the guest asks the NAT   |
+ | wait for guest                      |          |   for its address again                   |
  | cloud-init status --wait            |          | relabel as a sandbox, set name and TTL    |
  | snapshot "warm", stop               |          | start a refill                            |
  +-------------------------------------+          +-------------------------------------------+
@@ -355,10 +355,9 @@ So each **slot** is an ordinary stopped VM with its own MAC and its own `warm` s
 - **Size:** `sandbox.warm_slots`, default 2 on a Mac and 0 elsewhere. `POST /v1/sandboxes/warm {"count": N}` (1 to 64, never below
   `warm_slots`) fills it further before a burst; surplus slots stay until claimed or deleted. A slot costs an APFS clone plus a few
   hundred MB of saved memory, and no RAM while stopped.
-- **The slot-ip address-skip rule.** Slots are built one after another, and the NAT frees a stopped guest's address, so two slots can end
-  up with the same one. A restored guest cannot change its address. Each slot records its address in the `fluxvm.slot-ip` label when
-  it is built, and a claim skips any slot whose address a running VM already holds; that create cold-boots instead of sharing the
-  address. (This is the fix from #184.)
+- **Addresses after a restore.** A resumed guest still uses the address it was saved with, and the NAT may have given it away since. The
+  card is unplugged and plugged back right after every restore of saved memory, so the guest asks again. See
+  [macos.md](macos.md#which-guest-the-daemon-talks-to).
 - **The pool follows the base image.** Slots are labelled with the build of `debian-13` they came from (`fluxvm.image-id`). When a
   newer build is downloaded (the vendor's list is checked at most once a day), old slots are never restored, are deleted, and the pool
   is rebuilt.

@@ -4,7 +4,7 @@
 //! A small pool of warm `vz` sandbox VMs.
 //!
 //! A saved VM state is tied to the MAC address and machine identifier it was saved with (restoring with others fails), and two
-//! VMs restored from one snapshot would share an address on the Mac's NAT. So each warm VM ("slot") is an ordinary stopped VM with
+//! VMs restored from one snapshot would share a card address on the Mac's NAT. So each warm VM ("slot") is an ordinary stopped VM with
 //! its own MAC and its own `warm` snapshot. A default-shaped sandbox claims a free slot by restoring it (about 1.5 s) instead of
 //! cold-booting (about 8 s); the slot is then simply the sandbox, and deleting the sandbox deletes it. A background task rebuilds
 //! slots up to `sandbox.warm_slots`. If no slot is free, or a restore fails (for example on a locked screen), creation cold-boots.
@@ -27,8 +27,6 @@ pub const POOL_VALUE: &str = "sandbox";
 const WARM_TAG: &str = "warm";
 /// Which build of the base image a slot was made from (see `fluxvm_image::builtin::current_id`).
 pub const IMAGE_LABEL: &str = "fluxvm.image-id";
-/// The address a slot's guest had when its snapshot was taken. A restored guest keeps it, whatever the NAT has handed out since.
-pub const SLOT_IP_LABEL: &str = "fluxvm.slot-ip";
 const POOL_IMAGE: &str = "debian-13";
 
 /// A slot is stale when the base image has been updated since it was built. Slots made before this label existed count as stale
@@ -60,13 +58,16 @@ impl VmManager {
     }
 
     fn slot_is_stale(&self, slot: &VmRecord) -> bool {
-        is_stale(
-            slot.labels.get(IMAGE_LABEL).map(String::as_str),
-            self.pool_image_id().as_deref(),
-        )
+        // A slot from before the daemon chose host keys could only be recognised by its address.
+        fluxvm_apple::ssh::host_public_key(&slot.workspace).is_none()
+            || is_stale(
+                slot.labels.get(IMAGE_LABEL).map(String::as_str),
+                self.pool_image_id().as_deref(),
+            )
     }
 
-    /// Deletes stopped slots built from an older base image; they would restore a guest with outdated packages.
+    /// Deletes stopped slots that are out of date: built from an older base image (a guest with outdated packages), or without
+    /// a host key of their own.
     async fn remove_stale_slots(self: &Arc<Self>) {
         for slot in self
             .list()
@@ -74,7 +75,7 @@ impl VmManager {
             .into_iter()
             .filter(|v| is_slot(v) && v.status == VmStatus::Stopped && self.slot_is_stale(v))
         {
-            tracing::info!(slot = %slot.id, "removing a warm sandbox built from an older image");
+            tracing::info!(slot = %slot.id, "removing an outdated warm sandbox");
             if let Err(e) = self.delete(slot.id).await {
                 tracing::warn!(slot = %slot.id, error = %format!("{e:#}"), "removing a stale warm sandbox failed");
             }
@@ -90,22 +91,10 @@ impl VmManager {
     ) -> Result<Option<VmRecord>> {
         let _guard = CLAIM_LOCK.lock().await;
         let all = self.list().await;
-        // Slots are built one after another, and the NAT frees a stopped guest's address, so two slots can hold the same one.
-        // A restored guest cannot change it, so skip a slot whose address a running VM already uses (the caller cold-boots).
-        let in_use: std::collections::HashSet<String> = all
-            .iter()
-            .filter(|v| v.status != VmStatus::Stopped)
-            .filter_map(|v| v.guest_ip.clone())
-            .collect();
-        for slot in all.into_iter().filter(|v| {
-            is_slot(v)
-                && v.status == VmStatus::Stopped
-                && !self.slot_is_stale(v)
-                && !v
-                    .labels
-                    .get(SLOT_IP_LABEL)
-                    .is_some_and(|ip| in_use.contains(ip))
-        }) {
+        for slot in all
+            .into_iter()
+            .filter(|v| is_slot(v) && v.status == VmStatus::Stopped && !self.slot_is_stale(v))
+        {
             if !self
                 .list_vm_snapshots(slot.id)
                 .await?
@@ -196,10 +185,6 @@ impl VmManager {
             labels.insert(IMAGE_LABEL.to_owned(), self.pool_image_id());
             self.patch(vm.id, VmPatch { name: None, labels }).await?;
             let guest = self.wait_vz_guest(vm.id, Duration::from_secs(120)).await?;
-            if let Some(ip) = self.get(vm.id).await?.guest_ip {
-                let labels = BTreeMap::from([(SLOT_IP_LABEL.to_owned(), Some(ip))]);
-                self.patch(vm.id, VmPatch { name: None, labels }).await?;
-            }
             // sshd answers before cloud-init is done; snapshot only once first-boot setup has finished.
             let _ = fluxvm_apple::ssh::exec(
                 &guest,

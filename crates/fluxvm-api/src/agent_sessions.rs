@@ -5735,7 +5735,7 @@ async fn ssh_target(
     running(&s)?;
     check_pty_allowed(&s)?;
     let vm = m.ensure_running_for_request(s.sandbox_id).await?;
-    let g = m.ssh_target(&vm).map_err(|e| ApiError {
+    let g = m.ssh_target(&vm).await.map_err(|e| ApiError {
         status: StatusCode::CONFLICT,
         message: format!("{e:#}"),
     })?;
@@ -5744,6 +5744,8 @@ async fn ssh_target(
         "host": if g.vsock.is_some() { Value::Null } else { json!(g.ip) },
         "identity_file": g.key,
         "vsock_socket": g.vsock,
+        // Over the network, what makes ssh talk only to this guest.
+        "ssh_options": fluxvm_apple::ssh::host_check_options(&g.host),
         "note": "valid on the machine running the daemon; the vsock proxy is `fluxctl vsock-proxy <socket> 22`",
     })))
 }
@@ -5983,7 +5985,7 @@ async fn open_pty(
     );
     // Spawn before upgrading so a missing ssh or an unreachable guest is an HTTP error.
     let vm = m.ensure_running_for_request(s.sandbox_id).await?;
-    let child = m.pty_spawn(&vm, &script).map_err(|e| ApiError {
+    let child = m.pty_spawn(&vm, &script).await.map_err(|e| ApiError {
         status: StatusCode::CONFLICT,
         message: format!("{e:#}"),
     })?;

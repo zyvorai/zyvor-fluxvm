@@ -3,7 +3,11 @@
 
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
-use fluxvm_core::{config::Config, model::CloudInitSpec, process::run_checked};
+use fluxvm_core::{
+    config::Config,
+    model::{CloudInitSpec, SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE},
+    process::run_checked,
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,6 +15,103 @@ use std::{
 
 fn yaml_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
+}
+
+/// The marker the host key section starts with; it is always the last section of the user-data.
+const HOST_KEY_SECTION: &str = "ssh_keys:\n";
+
+/// The SSH host key kept in a workspace ([`SSH_HOST_KEY_FILE`]), as cloud-init takes it.
+struct HostKey {
+    private: String,
+    public: String,
+}
+
+impl HostKey {
+    fn read(dir: &Path) -> Result<Option<Self>> {
+        let private = dir.join(SSH_HOST_KEY_FILE);
+        if !private.is_file() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            private: fs::read_to_string(&private).context("reading the guest's host key")?,
+            public: fs::read_to_string(dir.join(SSH_HOST_PUBLIC_KEY_FILE))
+                .context("reading the guest's public host key")?
+                .trim()
+                .to_owned(),
+        }))
+    }
+
+    fn user_data(&self) -> String {
+        let mut out = format!("{HOST_KEY_SECTION}  ed25519_private: |\n");
+        for line in self.private.lines() {
+            out.push_str(&format!("    {line}\n"));
+        }
+        out.push_str(&format!("  ed25519_public: {}\n", yaml_quote(&self.public)));
+        out
+    }
+
+    /// A short name for this key, safe in an instance id.
+    fn tag(&self) -> String {
+        let b64 = self.public.split_whitespace().nth(1).unwrap_or_default();
+        let mut tail: Vec<char> = b64
+            .chars()
+            .rev()
+            .filter(char::is_ascii_alphanumeric)
+            .take(12)
+            .collect();
+        tail.reverse();
+        tail.into_iter().collect()
+    }
+}
+
+/// user-data that holds a private key is readable by its owner only.
+fn write_private(path: &Path, body: &str) -> Result<()> {
+    let _ = fs::remove_file(path);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    std::io::Write::write_all(&mut options.open(path)?, body.as_bytes())
+        .context("writing cloud-init user-data")
+}
+
+/// Rebuilds the seed of the VM in `dir` around the host key now in `dir`, leaving the rest of what it was built from as it was. The
+/// new image replaces the old file by rename, so a running guest keeps reading the one it has until its next start.
+#[cfg(target_os = "macos")]
+pub async fn rekey_seed(dir: &Path) -> Result<()> {
+    let key = HostKey::read(dir)?.context("no host key to put in the seed")?;
+    let old = fs::read_to_string(dir.join("user-data")).context("reading cloud-init user-data")?;
+    let body = with_host_key(&old, &key);
+    let staging = dir.join("reseed");
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging)?;
+    write_private(&staging.join("user-data"), &body)?;
+    fs::copy(dir.join("meta-data"), staging.join("meta-data"))?;
+    let network = dir.join("network-config");
+    let network = network.is_file().then_some(network);
+    let seed = build_seed_hdiutil(
+        &staging,
+        &staging.join("user-data"),
+        &staging.join("meta-data"),
+        network.as_deref(),
+    )
+    .await?;
+    fs::rename(seed, dir.join("seed.img"))?;
+    fs::rename(staging.join("user-data"), dir.join("user-data"))?;
+    let _ = fs::remove_dir_all(&staging);
+    Ok(())
+}
+
+/// `user_data` with its host key section replaced by `key`'s (or added).
+#[cfg(any(target_os = "macos", test))]
+fn with_host_key(user_data: &str, key: &HostKey) -> String {
+    let end = user_data
+        .find(&format!("\n{HOST_KEY_SECTION}"))
+        .map_or(user_data.len(), |at| at + 1);
+    format!("{}{}", &user_data[..end], key.user_data())
 }
 
 /// `static_net`, when `ci.static_network` is set, is `(guest_cidr, gateway)`
@@ -71,10 +172,19 @@ fn write_seed_files(
         }
     }
 
-    fs::write(&user_data, body).context("writing cloud-init user-data")?;
+    let mut instance = hostname.clone();
+    if let Some(key) = HostKey::read(dir)? {
+        body.push_str(&key.user_data());
+        // An image that already ran cloud-init under this name (a clone) must take it for a new instance, or it keeps the
+        // host key of the machine it was copied from.
+        instance = format!("{hostname}-{}", key.tag());
+        write_private(&user_data, &body)?;
+    } else {
+        fs::write(&user_data, body).context("writing cloud-init user-data")?;
+    }
     fs::write(
         &meta_data,
-        format!("instance-id: {}\nlocal-hostname: {}\n", hostname, hostname),
+        format!("instance-id: {}\nlocal-hostname: {}\n", instance, hostname),
     )?;
 
     let network_config = dir.join("network-config");
@@ -288,6 +398,56 @@ mod tests {
             static_nics: nics,
             ..Default::default()
         }
+    }
+
+    fn put_key(dir: &Path, name: &str) {
+        fs::write(
+            dir.join(SSH_HOST_KEY_FILE),
+            format!(
+                "-----BEGIN OPENSSH PRIVATE KEY-----\n{name}\n-----END OPENSSH PRIVATE KEY-----\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(SSH_HOST_PUBLIC_KEY_FILE),
+            format!("ssh-ed25519 AAAAC3Nza/{name} fluxvm\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_workspace_host_key_goes_into_the_seed_and_names_a_new_instance() {
+        let d = tempfile::tempdir().unwrap();
+        let ci = CloudInitSpec {
+            runcmd: vec!["true".into()],
+            ..Default::default()
+        };
+        let (user, meta, _) = write_seed_files(d.path(), &ci, None).unwrap();
+        assert!(!fs::read_to_string(&user).unwrap().contains("ssh_keys"));
+        assert!(
+            fs::read_to_string(&meta)
+                .unwrap()
+                .starts_with("instance-id: fluxvm-vm\n")
+        );
+
+        put_key(d.path(), "first");
+        write_seed_files(d.path(), &ci, None).unwrap();
+        let body = fs::read_to_string(&user).unwrap();
+        assert!(body.contains(
+            "\nssh_keys:\n  ed25519_private: |\n    -----BEGIN OPENSSH PRIVATE KEY-----\n    first\n"
+        ));
+        assert!(body.contains("ed25519_public: 'ssh-ed25519 AAAAC3Nza/first fluxvm'"));
+        let meta = fs::read_to_string(&meta).unwrap();
+        assert!(
+            meta.contains("instance-id: fluxvm-vm-")
+                && meta.contains("local-hostname: fluxvm-vm\n")
+        );
+
+        put_key(d.path(), "second");
+        let swapped = with_host_key(&body, &HostKey::read(d.path()).unwrap().unwrap());
+        assert!(swapped.contains("second") && !swapped.contains("first"));
+        assert_eq!(swapped.matches("ssh_keys:").count(), 1);
+        assert!(swapped.contains("runcmd:"));
     }
 
     #[test]

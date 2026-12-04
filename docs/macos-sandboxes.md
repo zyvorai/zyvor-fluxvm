@@ -30,9 +30,8 @@ a pool that never hits can be told apart from one that is blocked by a locked sc
 Why a pool and not one snapshot restored many times: a saved VM state is tied to the MAC address and machine identifier it was saved
 with (restoring with another MAC or identifier fails with "invalid argument"), and two VMs restored from one snapshot share a MAC and
 so an address on the Mac's NAT; the Mac then reaches one or the other at random. Each slot therefore has its own MAC and snapshot, so
-the number of sandboxes that can start fast at once is `warm_slots`. Slots are built one after another and the NAT frees a stopped
-guest's address, so two slots can end up with the same one. Each slot records its address in the `fluxvm.slot-ip` label, and a slot
-whose address a running VM already holds is skipped: that create cold-boots instead of sharing the address.
+the number of sandboxes that can start fast at once is `warm_slots`. A restored slot asks the NAT for its address again (see
+[macos.md](macos.md#which-guest-the-daemon-talks-to)).
 
 ```toml
 [sandbox]

@@ -6,6 +6,10 @@
 //! other guests, over SSH (see `fluxvm_apple::ssh`). Container (OCI) sandboxes run no sshd: they are reached only through
 //! the agent.
 //!
+//! The daemon's SSH key opens every guest, and the Mac's NAT can give two guests one address. SSH therefore goes through the
+//! VM's own runner (vsock port 22, systemd 256 and later) whenever the guest answers there; over the network it accepts only
+//! the host key the daemon chose for that VM.
+//!
 //! macOS guests have no FluxVM agent by default and no vsock device. With `apple.macos_vsock` (EXPERIMENTAL, unverified on
 //! hardware) the runner adds a virtio-socket device and a LaunchDaemon agent (`crates/fluxvm-guest-agent/macos`) may
 //! answer on it; such a guest is probed with a short ping before each agent call, and SSH stays the fallback.
@@ -13,9 +17,11 @@
 use crate::VmManager;
 use anyhow::{Context, Result, bail};
 use base64::Engine;
-use fluxvm_apple::ssh::{self, GuestSsh};
-use fluxvm_core::model::{AgentSpec, CreateVmRequest, VmRecord};
+use fluxvm_apple::ssh::{self, GuestSsh, HostCheck};
+use fluxvm_core::model::{AgentSpec, CreateVmRequest, VmRecord, VmStatus};
 use fluxvm_guest_protocol::{AgentRequest, AgentResponse, ExecPolicy, ExecProcess};
+use std::collections::HashSet;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -31,6 +37,9 @@ const MACOS_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// How long a request waits on the agent beyond its own timeout before falling back.
 const AGENT_GRACE: Duration = Duration::from_secs(5);
+
+/// Running guests (VM id and runner pid) whose sshd has answered on vsock, so it is not asked again for every command.
+static VSOCK_SSH: Mutex<Option<HashSet<(uuid::Uuid, u32)>>> = Mutex::new(None);
 
 static AGENT_CALLS: AtomicU64 = AtomicU64::new(0);
 static SSH_FALLBACKS: AtomicU64 = AtomicU64::new(0);
@@ -112,7 +121,77 @@ impl VmManager {
         ssh::ensure_key(&self.cfg.state_dir)
     }
 
-    pub(crate) fn vz_guest(&self, vm: &VmRecord) -> Result<GuestSsh> {
+    /// Whether `vm`'s sshd can be reached through its runner. Only runners that survive a client hanging up are used.
+    async fn vz_vsock_ssh(&self, vm: &VmRecord) -> bool {
+        let (Some(pid), Some(sock), Some(control)) =
+            (vm.pid, vm.vsock_socket.clone(), vm.control_socket.as_ref())
+        else {
+            return false;
+        };
+        if VSOCK_SSH
+            .lock()
+            .ok()
+            .is_some_and(|s| s.as_ref().is_some_and(|s| s.contains(&(vm.id, pid))))
+        {
+            return true;
+        }
+        let safe = fluxvm_apple::control_call(control, "status")
+            .await
+            .is_ok_and(|r| r.0["sigpipe_safe"] == true);
+        let answers = safe
+            && tokio::task::spawn_blocking(move || ssh::vsock_ssh_answers(&sock))
+                .await
+                .unwrap_or(false);
+        if answers && let Ok(mut seen) = VSOCK_SSH.lock() {
+            seen.get_or_insert_default().insert((vm.id, pid));
+        }
+        answers
+    }
+
+    /// Refuses a network connection that the guest's host key (or the lack of one) cannot make safe.
+    async fn check_vz_address(&self, vm: &VmRecord, ip: &str, host: &HostCheck) -> Result<()> {
+        let others: Vec<VmRecord> = self
+            .list()
+            .await
+            .into_iter()
+            .filter(|o| {
+                o.id != vm.id
+                    && o.backend == fluxvm_core::model::BackendKind::Vz
+                    && matches!(o.status, VmStatus::Running | VmStatus::Paused)
+                    && !uses_usernet(o)
+                    && o.guest_ip.as_deref() == Some(ip)
+            })
+            .collect();
+        let shared_with = match host {
+            HostCheck::Channel => None,
+            // Only a machine with the same key could pass for this one: a fork that kept its parent's identity.
+            HostCheck::Pinned(_) => {
+                let mine = ssh::host_public_key(&vm.workspace);
+                others
+                    .iter()
+                    .find(|o| ssh::host_public_key(&o.workspace) == mine)
+            }
+            HostCheck::FirstUse(_) => others.first(),
+        };
+        if let Some(other) = shared_with {
+            bail!(
+                "nothing was run: VM {} also reports the address {ip} and cannot be told apart from this one over the \
+                 network. Stop one of them and start it again",
+                other.id
+            );
+        }
+        if matches!(host, HostCheck::FirstUse(_))
+            && fluxvm_apple::lease::leased_to_another(&vm.workspace, ip)
+        {
+            bail!(
+                "nothing was run: the Mac's DHCP server has since given {ip} to another machine, and this VM has no host \
+                 key to identify it by. Stop it and start it again"
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn vz_guest(&self, vm: &VmRecord) -> Result<GuestSsh> {
         // A macOS guest has no cloud-init; the account it was provisioned with (`apple.provision_username`) is the
         // one to reach. The default `sandbox` is a system account there and refuses logins.
         let user = vm
@@ -131,6 +210,10 @@ impl VmManager {
                     .flatten()
             })
             .unwrap_or_else(|| DEFAULT_SANDBOX_USER.into());
+        // The address a stopped guest last reported may be another machine's by now.
+        if matches!(vm.status, VmStatus::Stopped | VmStatus::Failed) {
+            bail!("VM {} is not running", vm.id);
+        }
         let (_, key) = self.sandbox_ssh_key()?;
         // A guest with no network card is reached through the runner's vsock proxy; the others by address.
         if matches!(vm.request.network, fluxvm_core::model::NetworkSpec::None) {
@@ -138,22 +221,31 @@ impl VmManager {
                 .vsock_socket
                 .clone()
                 .context("the VM has no vsock socket recorded")?;
-            return Ok(GuestSsh {
-                ip: "vsock".into(),
-                user,
-                key,
-                vsock: Some(sock),
-            });
+            return Ok(over_vsock(user, key, sock));
+        }
+        if !is_macos_guest(&vm.request) && self.vz_vsock_ssh(vm).await {
+            let sock = vm.vsock_socket.clone().context("no vsock socket")?;
+            return Ok(over_vsock(user, key, sock));
+        }
+        if uses_usernet(vm) {
+            bail!(
+                "this VM uses user-mode networking (apple.usernet), so the Mac cannot reach its address, and its sshd does \
+                 not answer on vsock (yet, or its systemd is older than 256). Enable the guest agent, or publish port 22 with \
+                 apple.usernet.port_forwards and use ssh"
+            );
         }
         let ip = vm
             .guest_ip
             .clone()
             .context("the VM has not reported an address yet")?;
+        let host = ssh::network_host_check(&vm.workspace)?;
+        self.check_vz_address(vm, &ip, &host).await?;
         Ok(GuestSsh {
             ip,
             user,
             key,
             vsock: None,
+            host,
         })
     }
 
@@ -231,7 +323,12 @@ impl VmManager {
                 "a per-exec policy or argv exec needs the vsock guest agent, which this guest does not run"
             );
         }
-        let out = ssh::exec(&self.vz_guest(vm)?, &command, Duration::from_secs(secs)).await?;
+        let out = ssh::exec(
+            &self.vz_guest(vm).await?,
+            &command,
+            Duration::from_secs(secs),
+        )
+        .await?;
         Ok(AgentResponse::Exec {
             exit_code: out.exit_code,
             stdout: out.stdout,
@@ -240,22 +337,22 @@ impl VmManager {
         })
     }
 
-    /// How to reach a vz Linux guest with plain `ssh`: the user, the address (or `vsock` with the runner's proxy
-    /// socket for a guest with no network card) and the shared sandbox key on this host.
-    pub fn ssh_target(&self, vm: &VmRecord) -> Result<GuestSsh> {
+    /// How to reach a vz Linux guest with plain `ssh`: the user, `vsock` with the runner's proxy socket (or the address and
+    /// how to check who answers there) and the shared sandbox key on this host.
+    pub async fn ssh_target(&self, vm: &VmRecord) -> Result<GuestSsh> {
         if vm.backend != fluxvm_core::model::BackendKind::Vz || crate::oci_sandbox::is_oci(vm) {
             bail!("only a vz Linux sandbox is reached over SSH");
         }
-        self.vz_guest(vm)
+        self.vz_guest(vm).await
     }
 
     /// Starts an interactive shell (or `script`) in a vz Linux guest on a pseudo-terminal over SSH. The child's stdin
     /// and stdout are the terminal. Container (OCI) sandboxes run no sshd and cannot.
-    pub fn pty_spawn(&self, vm: &VmRecord, script: &str) -> Result<tokio::process::Child> {
+    pub async fn pty_spawn(&self, vm: &VmRecord, script: &str) -> Result<tokio::process::Child> {
         if vm.backend != fluxvm_core::model::BackendKind::Vz || crate::oci_sandbox::is_oci(vm) {
             bail!("an interactive terminal needs a vz Linux sandbox reached over SSH");
         }
-        let g = self.vz_guest(vm)?;
+        let g = self.vz_guest(vm).await?;
         ssh::pty_spawn(&g, script)
     }
 
@@ -272,7 +369,7 @@ impl VmManager {
         {
             return Ok(r);
         }
-        let (data, mode) = ssh::read_file(&self.vz_guest(vm)?, &path).await?;
+        let (data, mode) = ssh::read_file(&self.vz_guest(vm).await?, &path).await?;
         Ok(AgentResponse::FileContent {
             content_base64: base64::engine::general_purpose::STANDARD.encode(data),
             mode,
@@ -305,9 +402,33 @@ impl VmManager {
         {
             return Ok(r);
         }
-        ssh::write_file(&self.vz_guest(vm)?, &path, &data, mode.unwrap_or(0o644)).await?;
+        ssh::write_file(
+            &self.vz_guest(vm).await?,
+            &path,
+            &data,
+            mode.unwrap_or(0o644),
+        )
+        .await?;
         Ok(AgentResponse::FileWritten)
     }
+}
+
+fn over_vsock(user: String, key: std::path::PathBuf, sock: std::path::PathBuf) -> GuestSsh {
+    GuestSsh {
+        ip: "vsock".into(),
+        user,
+        key,
+        vsock: Some(sock),
+        host: HostCheck::Channel,
+    }
+}
+
+/// A guest behind its own userspace NAT: its address exists only inside that NAT, and every such guest has the same one.
+fn uses_usernet(vm: &VmRecord) -> bool {
+    vm.request
+        .apple
+        .as_ref()
+        .is_some_and(|a| a.usernet.is_some())
 }
 
 /// When `apple.host_gpu` is set, ensure guest execs see the host inference URL without requiring a login shell.
@@ -404,6 +525,100 @@ mod tests {
             ..AgentSpec::default()
         };
         assert_eq!(agent_path(&macos(true, Some(off))), AgentPath::Skip);
+    }
+
+    fn manager() -> (std::sync::Arc<VmManager>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("fluxvm-vz-guest-{}", uuid::Uuid::new_v4()));
+        let cfg = fluxvm_core::config::Config {
+            state_dir: dir.join("state"),
+            run_dir: dir.join("run"),
+            ..Default::default()
+        };
+        (VmManager::new(cfg).unwrap(), dir)
+    }
+
+    /// A running vz VM that reports `ip`, with the host public key `key` when given.
+    async fn guest(
+        m: &VmManager,
+        dir: &std::path::Path,
+        ip: &str,
+        key: Option<&str>,
+        apple: serde_json::Value,
+    ) -> VmRecord {
+        let id = uuid::Uuid::new_v4();
+        let workspace = dir.join(id.to_string());
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(fluxvm_apple::ip_file(&workspace), ip).unwrap();
+        if let Some(k) = key {
+            std::fs::write(
+                workspace.join(fluxvm_core::model::SSH_HOST_PUBLIC_KEY_FILE),
+                format!("ssh-ed25519 {k}\n"),
+            )
+            .unwrap();
+        }
+        let record: VmRecord = serde_json::from_value(serde_json::json!({
+            "id": id, "name": "g", "backend": "vz", "status": "running", "pid": null,
+            "created_at": "2026-01-01T00:00:00Z", "expires_at": null,
+            "workspace": workspace, "disk": workspace.join("root.raw"), "seed_disk": null,
+            "tap_name": null, "control_socket": null, "log_path": workspace.join("console.log"),
+            "error": null,
+            "request": {"name": "g", "image": "/i", "vcpus": 1, "memory_mib": 512, "backend": "vz",
+                        "network": {"mode": "user"}, "apple": apple},
+        }))
+        .unwrap();
+        m.store
+            .insert_with_cid(record, false, crate::FIRST_GUEST_CID)
+            .await
+            .unwrap();
+        m.get(id).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn two_guests_on_one_address_are_reached_only_if_their_host_keys_differ() {
+        let (m, dir) = manager();
+        let plain = serde_json::json!({});
+        let ip = "198.51.100.7";
+        let first = guest(&m, &dir, ip, Some("AAAAone"), plain.clone()).await;
+        assert!(matches!(
+            m.vz_guest(&first).await.unwrap().host,
+            HostCheck::Pinned(_)
+        ));
+        guest(&m, &dir, ip, Some("AAAAtwo"), plain.clone()).await;
+        assert!(m.vz_guest(&first).await.is_ok(), "ssh tells them apart");
+        // A fork that kept its parent's identity answers with the same key.
+        guest(&m, &dir, ip, Some("AAAAone"), plain.clone()).await;
+        let e = m.vz_guest(&first).await.unwrap_err();
+        assert!(format!("{e:#}").contains("cannot be told apart"), "{e:#}");
+        // A guest from before host keys were chosen has nothing to tell it apart by.
+        let old = guest(&m, &dir, ip, None, plain).await;
+        assert!(m.vz_guest(&old).await.is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_or_usernet_guest_is_not_dialled_by_address() {
+        let (m, dir) = manager();
+        let mut vm = guest(
+            &m,
+            &dir,
+            "198.51.100.8",
+            Some("AAAA"),
+            serde_json::json!({}),
+        )
+        .await;
+        vm.status = VmStatus::Stopped;
+        assert!(format!("{:#}", m.vz_guest(&vm).await.unwrap_err()).contains("not running"));
+        let usernet = guest(
+            &m,
+            &dir,
+            "10.0.2.15",
+            Some("AAAAu"),
+            serde_json::json!({"usernet": {}}),
+        )
+        .await;
+        let e = format!("{:#}", m.vz_guest(&usernet).await.unwrap_err());
+        assert!(e.contains("user-mode networking"), "{e}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

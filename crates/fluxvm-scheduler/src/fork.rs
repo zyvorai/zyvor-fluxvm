@@ -26,7 +26,10 @@ use crate::journal::{ForkPhase, OpGuard, OpKind, Resource};
 use crate::{FIRST_GUEST_CID, VmManager, audit_event, validate_vm_name};
 use anyhow::{Context, Result, bail};
 use chrono::{Duration, Utc};
-use fluxvm_core::model::{BackendKind, NetworkSpec, StorageBackend, VmRecord, VmStatus};
+use fluxvm_core::model::{
+    BackendKind, NetworkSpec, SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE, StorageBackend,
+    VmRecord, VmStatus,
+};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
@@ -1031,6 +1034,11 @@ impl VmManager {
             });
         }
         let strict = mode == ForkIdentityMode::Unique;
+        let host_key = if vm.backend == BackendKind::Vz {
+            Some(PendingHostKey::new(&vm.workspace)?)
+        } else {
+            None
+        };
         // 32 bytes of host entropy and a fresh token; UUIDs avoid a direct rand dependency.
         let mut entropy = Vec::with_capacity(32);
         entropy.extend_from_slice(Uuid::new_v4().as_bytes());
@@ -1101,6 +1109,16 @@ impl VmManager {
                         .copied()
                         .filter(|r| !applied.iter().any(|a| a == r))
                         .collect();
+                    if let Some(key) = &host_key
+                        && applied.iter().any(|s| s == "ssh-host-keys")
+                    {
+                        let installed = self.install_host_key_over_agent(vm, key).await;
+                        // The guest's old key is gone either way: from here on only the new one may pass for this child.
+                        key.adopt(&vm.workspace).await?;
+                        if let Err(e) = installed {
+                            tracing::warn!(vm = %vm.id, error = %format!("{e:#}"), "the fork child did not take its new SSH host key; it is reached over vsock only");
+                        }
+                    }
                     if failures.is_empty() && missing.is_empty() {
                         let o = IdentityOutcome {
                             via: "agent".into(),
@@ -1151,7 +1169,7 @@ impl VmManager {
         if strict
             && vm.backend == BackendKind::Vz
             && let Some(o) = self
-                .reset_identity_over_ssh(vm, hostname, &entropy_b64, t0)
+                .reset_identity_over_ssh(vm, hostname, &entropy_b64, host_key.as_ref(), t0)
                 .await
         {
             return Ok(o);
@@ -1183,6 +1201,36 @@ impl VmManager {
         })
     }
 
+    /// Writes the child's new host key through its agent and makes sshd use it.
+    async fn install_host_key_over_agent(&self, vm: &VmRecord, key: &PendingHostKey) -> Result<()> {
+        use base64::Engine;
+        use fluxvm_guest_protocol::{AgentRequest, AgentResponse};
+        let wait = std::time::Duration::from_secs(10);
+        for (path, body, mode) in [
+            ("/etc/ssh/ssh_host_ed25519_key", &key.private, 0o600),
+            ("/etc/ssh/ssh_host_ed25519_key.pub", &key.public, 0o644),
+        ] {
+            let request = AgentRequest::PutFile {
+                path: path.into(),
+                content_base64: base64::engine::general_purpose::STANDARD.encode(body.as_bytes()),
+                mode: Some(mode),
+            };
+            match fluxvm_vsock_client::call(vm, request, wait).await? {
+                AgentResponse::FileWritten => {}
+                other => bail!("writing {path}: {other:?}"),
+            }
+        }
+        let reload = AgentRequest::Exec {
+            command: "systemctl try-reload-or-restart ssh.service sshd.service 2>/dev/null; true"
+                .into(),
+            timeout_seconds: Some(10),
+            policy: None,
+            process: None,
+        };
+        fluxvm_vsock_client::call(vm, reload, wait).await?;
+        Ok(())
+    }
+
     /// The SSH fallback of a strict reset: the same steps as a shell script run as root (or through `sudo -n`).
     /// `None` when sshd cannot be reached or a step is not confirmed. The agent's token is not rotated this way (an
     /// absent or old agent is exactly why we are here), which is reported through `token_rotated: false`.
@@ -1191,12 +1239,22 @@ impl VmManager {
         vm: &VmRecord,
         hostname: &str,
         entropy_b64: &str,
+        host_key: Option<&PendingHostKey>,
         t0: Instant,
     ) -> Option<IdentityOutcome> {
         use fluxvm_apple::ssh;
-        let guest = self.vz_guest(vm).ok()?;
+        let deadline = tokio::time::Instant::now() + SSH_FALLBACK_WAIT;
+        // Only through the child's own runner: until it is reset a child cannot be told from its parent over the network,
+        // and this script must never reach the parent.
+        let guest = loop {
+            match self.vz_guest(vm).await {
+                Ok(g) if g.host == ssh::HostCheck::Channel => break g,
+                _ if tokio::time::Instant::now() > deadline => return None,
+                _ => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+            }
+        };
         ssh::wait_ready(&guest, SSH_FALLBACK_WAIT).await.ok()?;
-        let script = ssh_reset_script(hostname, entropy_b64);
+        let script = ssh_reset_script(hostname, entropy_b64, host_key.map(PendingHostKey::base64));
         let out = ssh::exec(&guest, &script, IDENTITY_RESET_TIMEOUT)
             .await
             .ok()?;
@@ -1206,6 +1264,11 @@ impl VmManager {
             .filter_map(|l| l.strip_prefix("STEP:"))
             .map(str::to_owned)
             .collect();
+        if let Some(key) = host_key
+            && applied.iter().any(|s| s == "ssh-host-keys")
+        {
+            key.adopt(&vm.workspace).await.ok()?;
+        }
         let missing = REQUIRED_STEPS
             .iter()
             .any(|r| !applied.iter().any(|a| a == r));
@@ -1293,9 +1356,68 @@ impl VmManager {
     }
 }
 
+/// A host key chosen for a fork child, kept aside in `<workspace>/rekey` until the child has dropped its parent's.
+struct PendingHostKey {
+    dir: std::path::PathBuf,
+    private: String,
+    public: String,
+}
+
+impl PendingHostKey {
+    fn new(workspace: &std::path::Path) -> Result<Self> {
+        let dir = workspace.join("rekey");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        fluxvm_apple::ssh::ensure_host_key(&dir).context("creating the child's SSH host key")?;
+        Ok(Self {
+            private: std::fs::read_to_string(dir.join(SSH_HOST_KEY_FILE))?,
+            public: std::fs::read_to_string(dir.join(SSH_HOST_PUBLIC_KEY_FILE))?,
+            dir,
+        })
+    }
+
+    /// `(private, public)`, base64, for a shell script.
+    fn base64(&self) -> (String, String) {
+        use base64::Engine;
+        let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s.as_bytes());
+        (b64(&self.private), b64(&self.public))
+    }
+
+    /// Makes this the child's key: what the daemon accepts over the network, and what the seed gives it on a later boot.
+    async fn adopt(&self, workspace: &std::path::Path) -> Result<()> {
+        if !self.dir.is_dir() {
+            return Ok(());
+        }
+        for name in [SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE] {
+            std::fs::rename(self.dir.join(name), workspace.join(name))
+                .with_context(|| format!("installing the child's {name}"))?;
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+        let _ = std::fs::remove_file(workspace.join("ssh_known_hosts.first"));
+        #[cfg(target_os = "macos")]
+        if workspace.join("user-data").is_file() {
+            fluxvm_image::cloudinit::rekey_seed(workspace)
+                .await
+                .context("putting the child's SSH host key in its seed")?;
+        }
+        Ok(())
+    }
+}
+
 /// The reset script for the SSH fallback. `hostname` is a validated VM name (`[a-z0-9-]`) and `entropy_b64` is base64,
 /// so neither needs quoting. Each confirmed step prints `STEP:<name>`; a step that cannot be confirmed prints nothing.
-fn ssh_reset_script(hostname: &str, entropy_b64: &str) -> String {
+fn ssh_reset_script(
+    hostname: &str,
+    entropy_b64: &str,
+    host_key_b64: Option<(String, String)>,
+) -> String {
+    let install = host_key_b64.map_or_else(String::new, |(private, public)| {
+        format!(
+            "printf %s {private} | base64 -d > /etc/ssh/ssh_host_ed25519_key; printf %s {public} | base64 -d > \
+             /etc/ssh/ssh_host_ed25519_key.pub; chmod 600 /etc/ssh/ssh_host_ed25519_key; chmod 644 \
+             /etc/ssh/ssh_host_ed25519_key.pub; "
+        )
+    });
     format!(
         r#"set -u
 S=""
@@ -1306,7 +1428,7 @@ printf %s '{entropy_b64}' | base64 -d | $S tee /dev/urandom >/dev/null 2>&1 && s
 $S rm -f /etc/machine-id
 {{ $S systemd-machine-id-setup >/dev/null 2>&1 || {{ tr -d - </proc/sys/kernel/random/uuid | $S tee /etc/machine-id >/dev/null; }}; }} && step machine-id
 if [ -d /etc/ssh ]; then
-  $S sh -c 'rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; ssh-keygen -A >/dev/null 2>&1; systemctl try-reload-or-restart ssh.service sshd.service >/dev/null 2>&1; true' && step ssh-host-keys
+  $S sh -c 'rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; {install}ssh-keygen -A >/dev/null 2>&1; systemctl try-reload-or-restart ssh.service sshd.service >/dev/null 2>&1; true' && step ssh-host-keys
 else step ssh-host-keys; fi
 if command -v cloud-init >/dev/null 2>&1; then $S cloud-init clean --logs >/dev/null 2>&1 && step cloud-init; else step cloud-init; fi
 if systemctl is-active --quiet systemd-networkd 2>/dev/null; then
@@ -1641,8 +1763,17 @@ mod tests {
     }
 
     #[test]
+    fn the_ssh_reset_script_installs_the_key_the_daemon_chose() {
+        let script = ssh_reset_script("a", "QUJD", Some(("UFJJVg==".into(), "UFVC".into())));
+        let removed = script.find("rm -f /etc/ssh/ssh_host_*_key").unwrap();
+        let written = script.find("printf %s UFJJVg== | base64 -d").unwrap();
+        assert!(removed < written && written < script.find("ssh-keygen -A").unwrap());
+        assert!(!ssh_reset_script("a", "QUJD", None).contains("base64 -d > /etc/ssh"));
+    }
+
+    #[test]
     fn the_ssh_reset_script_confirms_every_required_step() {
-        let script = ssh_reset_script("app-fork-1", "QUJD");
+        let script = ssh_reset_script("app-fork-1", "QUJD", None);
         for step in REQUIRED_STEPS {
             assert!(
                 script.contains(&format!("step {step}")),
