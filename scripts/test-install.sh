@@ -197,10 +197,21 @@ printf '%s  fluxvm-6.6.6-%s.tar.gz\n' "$(SUM "$REL/download/v6.6.6/fluxvm-6.6.6-
 linst() { PATH="$LSHIM:$PATH" FLUXVM_RELEASE_BASE="file://$REL" HOME="$ROOT/home" "$@"; }
 TOK="$ROOT/agent.token"; echo fvjt_secret > "$TOK"
 
+# The host running this test may have FluxVM installed already, so compare its system files with how they were before the
+# run instead of expecting none: path, inode, size, mtime, ctime, mode and owner of everything --service could write.
+etc_state() { # [root of the filesystem to look at]
+  local f
+  for f in "${1:-}"/etc/systemd/system/fluxvm* "${1:-}"/etc/systemd/system/*.wants/fluxvm* "${1:-}"/etc/init.d/fluxvm* \
+           "${1:-}"/etc/runlevels/*/fluxvm* "${1:-}"/etc/fluxvm.toml "${1:-}"/etc/fluxvm "${1:-}"/etc/fluxvm/*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    stat -c '%n %i %s %Y %Z %a %u:%g' "$f" 2>/dev/null || stat -f '%N %i %z %m %c %Lp %u:%g' "$f"
+  done
+}
+ETC_BEFORE="$(etc_state)"
 out="$(linst env FLUXVM_INIT=systemd bash "$INSTALL" --version 6.6.6 --prefix "$ROOT/l1" --service 2>&1)"
 check "systemd: the steps are printed with sudo, not run" grep -q "sudo systemctl enable --now fluxvm" <<<"$out"
 check "systemd: the unit is installed" grep -q "sudo install -m 0644 .*share/systemd/fluxvm.service /etc/systemd/system/fluxvm.service" <<<"$out"
-check "systemd: nothing was written to /etc" test ! -e /etc/systemd/system/fluxvm.service
+check "systemd: nothing was written to /etc" test "$(etc_state)" = "$ETC_BEFORE"
 check "systemd: no agent unless asked" bash -c '! grep -q fluxvm-agent <<<"$0"' "$out"
 out="$(linst env FLUXVM_INIT=openrc bash "$INSTALL" --version 6.6.6 --prefix "$ROOT/l2" --service 2>&1)"
 check "openrc: the init script is installed and enabled" grep -q "sudo rc-update add fluxvm default" <<<"$out"
