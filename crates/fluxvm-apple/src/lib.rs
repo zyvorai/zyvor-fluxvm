@@ -242,7 +242,11 @@ impl VmBackend for AppleBackend {
             loadvm_tag: None,
             ..req.clone()
         })?;
+        // A restore replaces the disk before the runner can say whether it will load the saved memory: every failure
+        // below puts the previous files back (see `FilesBeforeRestore`).
+        let mut before = None;
         if let Some(tag) = &req.loadvm_tag {
+            before = Some(FilesBeforeRestore::keep(&ctx.workspace, &ctx.disk)?);
             restore_files(&ctx.workspace, &ctx.disk, tag)?;
         }
         let guest = req.apple.as_ref().map(|a| a.guest_os).unwrap_or_default();
@@ -408,6 +412,9 @@ impl VmBackend for AppleBackend {
             let _ = child.wait().await;
             drop(gateway_stop);
         });
+        if let Some(before) = before {
+            before.discard();
+        }
         Ok(LaunchResult {
             pid,
             control_socket: Some(conf.control_socket.clone()),
@@ -446,6 +453,65 @@ async fn send(vm: &VmRecord, cmd: &str) -> Result<()> {
             "runner refused `{cmd}`: {}",
             reply.error().unwrap_or("unknown error")
         )
+    }
+}
+
+const BEFORE_RESTORE_DIR: &str = "before-restore";
+
+/// Copy-on-write clones of the files a restore overwrites, put back when dropped unless [`FilesBeforeRestore::discard`]ed.
+struct FilesBeforeRestore {
+    dir: std::path::PathBuf,
+    files: Vec<(std::path::PathBuf, std::path::PathBuf)>,
+    armed: bool,
+}
+
+impl FilesBeforeRestore {
+    fn keep(workspace: &std::path::Path, disk: &std::path::Path) -> Result<Self> {
+        let dir = workspace.join(BEFORE_RESTORE_DIR);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        let mut kept = Self {
+            dir,
+            files: Vec::new(),
+            armed: false,
+        };
+        for name in SNAPSHOT_FILES {
+            let live = if *name == "disk.raw" {
+                disk.to_path_buf()
+            } else {
+                workspace.join(name)
+            };
+            if live.is_file() {
+                let copy = kept.dir.join(name);
+                clone_file(&live, &copy).context("keeping the disk as it is before the restore")?;
+                kept.files.push((copy, live));
+            }
+        }
+        kept.armed = true;
+        Ok(kept)
+    }
+
+    fn discard(mut self) {
+        self.armed = false;
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Drop for FilesBeforeRestore {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut all = true;
+        for (copy, live) in &self.files {
+            if let Err(e) = std::fs::rename(copy, live) {
+                all = false;
+                tracing::error!(file = %live.display(), kept = %copy.display(), error = %e, "could not put a file back after a failed restore");
+            }
+        }
+        if all {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 }
 
@@ -660,6 +726,34 @@ pub async fn snapshot_save_disk(vm: &VmRecord, tag: &str, running: bool) -> Resu
 #[cfg(test)]
 mod snapshot_tests {
     use super::*;
+
+    #[test]
+    fn a_failed_restore_puts_the_disk_back() {
+        let ws = tempfile::tempdir().unwrap();
+        let disk = ws.path().join("root.raw");
+        std::fs::write(&disk, "now").unwrap();
+        std::fs::write(ws.path().join("efi.bin"), "vars").unwrap();
+        let snap = snapshot_dir(ws.path(), "s1");
+        std::fs::create_dir_all(&snap).unwrap();
+        std::fs::write(snap.join("disk.raw"), "then").unwrap();
+
+        let before = FilesBeforeRestore::keep(ws.path(), &disk).unwrap();
+        restore_files(ws.path(), &disk, "s1").unwrap();
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), "then");
+        drop(before);
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), "now");
+        assert_eq!(
+            std::fs::read_to_string(ws.path().join("efi.bin")).unwrap(),
+            "vars"
+        );
+        assert!(!ws.path().join(BEFORE_RESTORE_DIR).exists());
+
+        // A restore that worked keeps the snapshot's disk.
+        let before = FilesBeforeRestore::keep(ws.path(), &disk).unwrap();
+        restore_files(ws.path(), &disk, "s1").unwrap();
+        before.discard();
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), "then");
+    }
 
     #[test]
     fn save_support_replies_decode() {

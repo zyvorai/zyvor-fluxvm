@@ -4549,15 +4549,23 @@ impl VmManager {
             if vm.request.storage == StorageBackend::Shared {
                 self.release_shared_disk(&vm.disk, id);
             }
-            // A failed resume keeps the saved state so it can be retried.
-            vm.status = if resume_state.is_some() {
+            // A failed resume keeps the saved state so it can be retried. A failed vz snapshot restore leaves the disk
+            // as it was, so the VM is merely still stopped.
+            vm.status = if resume_state.is_some()
+                || (loadvm_tag.is_some() && vm.backend == BackendKind::Vz)
+            {
                 VmStatus::Stopped
             } else {
                 VmStatus::Failed
             };
             vm.error = Some(format!("{e:#}"));
             self.store.update(vm.clone()).await?;
-            return Err(e);
+            return Err(match loadvm_tag {
+                Some(tag) if vm.backend == BackendKind::Vz => e.context(format!(
+                    "restoring snapshot {tag:?} failed; the VM's disk is as it was before and the snapshot is kept, so the VM can be started normally"
+                )),
+                _ => e,
+            });
         }
         if let Some(h) = vm.hibernation.take() {
             hibernate::remove_state_dir(&h.dir);
