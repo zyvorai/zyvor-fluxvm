@@ -8,6 +8,7 @@
 //! way Firecracker and Cloud Hypervisor do it. A guest notify from *any*
 //! vCPU is then completed inside the kernel and wakes this worker thread;
 //! no vCPU exits to userspace and no vCPU has to own the device backends.
+//! The same thread waits on the host side of the TAP and vsock backends.
 
 use crate::devices::eventfd::{close_eventfd, create_eventfd};
 use crate::devices::rate_limiter::RateLimiter;
@@ -504,9 +505,19 @@ impl QueueService {
         }
     }
 
-    /// Host-initiated vsock work (accept CONNECT / shuttle RW) when the
-    /// guest is not notifying.
-    pub fn vsock_poll(&mut self) {
+    /// Host vsock descriptors the worker waits on.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn vsock_poll_fds(&self) -> Vec<(i32, i16)> {
+        self.vsock_backend
+            .as_ref()
+            .map(|be| be.host_poll_fds())
+            .unwrap_or_default()
+    }
+
+    /// Host-initiated vsock work (accept CONNECT / shuttle RW), run when one
+    /// of [`Self::vsock_poll_fds`] is ready.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn vsock_poll(&mut self) {
         let (Some(vsock), Some(be)) = (self.vsock.clone(), self.vsock_backend.clone()) else {
             return;
         };
@@ -604,6 +615,9 @@ fn worker(
             revents: 0,
         });
     }
+    // Everything past this index is a host vsock socket, rebuilt on each pass
+    // as connections come and go.
+    let vsock_idx = pfds.len();
     // Level-triggered tap polling stays off while the guest has no RX buffer
     // (or the VM is paused) so a backlog cannot spin this thread; a queue 0
     // kick or the 100 ms tick turns it back on.
@@ -631,6 +645,17 @@ fn worker(
                 }
                 last_stats = line;
             }
+        }
+        // Left out while paused: guest RAM must not change, and level-triggered
+        // sockets that are not drained would spin this thread.
+        pfds.truncate(vsock_idx);
+        if !is_paused {
+            let fds = svc.lock().unwrap().vsock_poll_fds();
+            pfds.extend(fds.into_iter().map(|(fd, events)| libc::pollfd {
+                fd,
+                events,
+                revents: 0,
+            }));
         }
         let rc = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, 100) };
         if rc == 0 {
@@ -664,6 +689,13 @@ fn worker(
                 } else {
                     svc.lock().unwrap().notify(b.dev, b.queue);
                 }
+            }
+        }
+        if pfds[vsock_idx..].iter().any(|p| p.revents != 0) {
+            let mut svc = svc.lock().unwrap();
+            // Re-checked under the lock a snapshot dump holds.
+            if !paused.load(Ordering::SeqCst) {
+                svc.vsock_poll();
             }
         }
         if tap_fd.is_some() && !kernel_rx {
@@ -709,5 +741,109 @@ fn worker(
 ) {
     for b in &bindings {
         close_eventfd(b.fd);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::devices::eventfd::trigger_eventfd;
+    use crate::devices::virtio_vsock::testing::GuestRings;
+    use crate::devices::virtio_vsock::{
+        VsockHeader, VSOCK_HOST_CID, VSOCK_OP_REQUEST, VSOCK_OP_RESPONSE, VSOCK_OP_RW,
+        VSOCK_TYPE_STREAM,
+    };
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::time::{Duration, Instant};
+
+    const GUEST_CID: u32 = 5;
+
+    fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(v) = f() {
+                return v;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// An idle guest halts inside the kernel, so no vCPU thread ever returns to
+    /// userspace. A host client must be served all the same: only the queue
+    /// worker runs here.
+    #[test]
+    fn host_vsock_traffic_is_served_while_every_vcpu_is_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let uds = dir.path().join("vsock.sock");
+        let mut mem = GuestMemory::allocate(1 << 20).unwrap();
+        let vsock = Arc::new(VirtioMmio::vsock(0xfeb0_0400, GUEST_CID, 7));
+        let mut guest = GuestRings::new(&mut mem, &mut vsock.state.lock().unwrap(), 16);
+        let backend = Arc::new(VsockBackend::new(&uds, GUEST_CID).unwrap());
+        let svc = Arc::new(Mutex::new(QueueService::new(
+            &mem,
+            None,
+            None,
+            None,
+            Some(vsock),
+            Some(backend),
+            None,
+            None,
+            Arc::new(RateLimiter::unlimited()),
+            Arc::new(RateLimiter::unlimited()),
+            None,
+            None,
+            Vec::new(),
+            Arc::new(NetDatapath::default()),
+        )));
+        let tx_kick = create_eventfd();
+        let bindings = vec![Binding {
+            fd: tx_kick,
+            dev: Dev::Vsock,
+            queue: 1,
+        }];
+        let stop = Arc::new(AtomicBool::new(false));
+        let paused = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let (stop, paused) = (stop.clone(), paused.clone());
+            std::thread::spawn(move || worker(svc, bindings, stop, paused))
+        };
+
+        let mut client = UnixStream::connect(&uds).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        client.write_all(b"CONNECT 17777\n").unwrap();
+        let (request, _) = wait_for("REQUEST in the guest RX ring", || guest.recv(&mut mem));
+        assert_eq!(request.op, VSOCK_OP_REQUEST);
+
+        let response = VsockHeader {
+            src_cid: GUEST_CID as u64,
+            dst_cid: VSOCK_HOST_CID as u64,
+            src_port: 17777,
+            dst_port: request.src_port,
+            len: 0,
+            type_: VSOCK_TYPE_STREAM,
+            op: VSOCK_OP_RESPONSE,
+            flags: 0,
+            buf_alloc: 64 * 1024,
+            fwd_cnt: 0,
+        };
+        guest.send(&mut mem, response, &[]);
+        trigger_eventfd(tx_kick);
+        let mut ack = [0u8; 64];
+        let k = client.read(&mut ack).unwrap();
+        assert!(ack[..k].starts_with(b"OK "));
+
+        // The request line arrives later, again with nothing kicking.
+        std::thread::sleep(Duration::from_millis(50));
+        client.write_all(b"ping\n").unwrap();
+        let (rw, payload) = wait_for("RW in the guest RX ring", || guest.recv(&mut mem));
+        assert_eq!(rw.op, VSOCK_OP_RW);
+        assert_eq!(payload, b"ping\n");
+
+        stop.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
     }
 }

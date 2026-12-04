@@ -785,13 +785,6 @@ impl VirtualMachine {
             }
             let _ = fed;
 
-            // Host↔guest vsock: accept CONNECT / shuttle RW even when the
-            // guest is not notifying (Firecracker-style unix backend).
-            // try_lock: never stall the BSP behind in-flight disk I/O.
-            if let Ok(mut svc) = queue_svc.try_lock() {
-                svc.vsock_poll();
-            }
-
             // Clear, then re-check `paused`: a pause that lands after the
             // check re-arms immediate_exit after this clear, so the next
             // KVM_RUN returns at once instead of sleeping in the guest.
