@@ -4,7 +4,9 @@
 //! Apple's current macOS restore image (IPSW) for this Mac, looked up through the signed runner
 //! (`VZMacOSRestoreImage.fetchLatestSupported`). Downloading it is `fluxvm_image::ipsw`.
 
-use anyhow::{Context, Result, bail};
+#[cfg(any(target_os = "macos", test))]
+use anyhow::Context;
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -19,6 +21,8 @@ pub struct IpswInfo {
     pub min_memory_bytes: Option<u64>,
 }
 
+// Only a Mac has a runner to answer; elsewhere just the tests read replies.
+#[cfg(any(target_os = "macos", test))]
 fn parse(stdout: &[u8]) -> Result<IpswInfo> {
     let info: IpswInfo =
         serde_json::from_slice(stdout).context("decoding the latest-ipsw reply")?;
