@@ -11,6 +11,7 @@ export interface FleetVm {
   status?: unknown;
   state?: string;
   created_at?: string;
+  backend?: string;
   request?: { vcpus?: number; memory_mib?: number; tenant?: string; image?: string; apple?: { guest_os?: string } };
 }
 
