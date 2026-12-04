@@ -573,6 +573,8 @@ secrets_dir() { # makes SECRETS, a private (0700) directory for token files; rem
   if [ -z "$SECRETS" ]; then SECRETS="$(umask 077; mktemp -d "${TMPDIR:-/tmp}/fluxvm-secrets.XXXXXX")"; fi
 }
 
+# `exit` is reached only when this is run rather than sourced.
+# shellcheck disable=SC2317
 if [ "${FLUXVM_INSTALL_SOURCE_ONLY:-}" = 1 ]; then return 0 2>/dev/null || exit 0; fi
 trap cleanup EXIT
 
