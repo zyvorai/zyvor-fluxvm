@@ -19,6 +19,13 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a single write to a native vsock socket may make no progress. Requests are read as soon as they arrive, so
+/// this does not grow with the request's deadline.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const SEND_STALL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest deadline applied to a blocking socket. It only keeps `Instant + Duration` and `timeval` in range.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const MAX_SOCKET_DEADLINE: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
 
 /// Dials `vm`'s guest agent and returns its response to `request`, bounded
 /// by `timeout` (the whole round trip: connect + handshake + exchange).
@@ -58,7 +65,7 @@ pub async fn call(
 
     tokio::time::timeout(timeout, async {
         match vm.backend {
-            BackendKind::Qemu => native_vsock_call(cid, port, &envelope).await,
+            BackendKind::Qemu => native_vsock_call(cid, port, &envelope, timeout).await,
             BackendKind::CloudHypervisor | BackendKind::Firecracker | BackendKind::FluxVm | BackendKind::Vz => {
                 let socket = vm.vsock_socket.as_deref().context("VM has no vsock proxy socket recorded")?;
                 uds_proxy_call(socket, port, &envelope).await
@@ -113,16 +120,27 @@ async fn uds_proxy_call(
 }
 
 #[cfg(target_os = "linux")]
-async fn native_vsock_call(cid: u32, port: u32, envelope: &Envelope) -> Result<AgentResponse> {
+async fn native_vsock_call(
+    cid: u32,
+    port: u32,
+    envelope: &Envelope,
+    timeout: Duration,
+) -> Result<AgentResponse> {
     let envelope = envelope.clone();
-    tokio::task::spawn_blocking(move || native_vsock_call_blocking(cid, port, &envelope))
+    // The worker thread cannot be cancelled when `call` gives up, so it carries the same deadline itself.
+    let deadline = socket_deadline(timeout);
+    tokio::task::spawn_blocking(move || native_vsock_call_blocking(cid, port, &envelope, deadline))
         .await
         .context("vsock worker thread panicked")?
 }
 
 #[cfg(target_os = "linux")]
-fn native_vsock_call_blocking(cid: u32, port: u32, envelope: &Envelope) -> Result<AgentResponse> {
-    use std::io::{Read, Write};
+fn native_vsock_call_blocking(
+    cid: u32,
+    port: u32,
+    envelope: &Envelope,
+    deadline: std::time::Instant,
+) -> Result<AgentResponse> {
     use std::os::fd::FromRawFd;
 
     unsafe {
@@ -130,7 +148,7 @@ fn native_vsock_call_blocking(cid: u32, port: u32, envelope: &Envelope) -> Resul
         if fd < 0 {
             bail!("socket(AF_VSOCK): {}", std::io::Error::last_os_error());
         }
-        let mut file = std::fs::File::from_raw_fd(fd);
+        let file = std::fs::File::from_raw_fd(fd);
 
         let mut addr: libc::sockaddr_vm = std::mem::zeroed();
         addr.svm_family = libc::AF_VSOCK as libc::sa_family_t;
@@ -149,50 +167,112 @@ fn native_vsock_call_blocking(cid: u32, port: u32, envelope: &Envelope) -> Resul
             );
         }
 
-        // Bound the blocking read/write calls below at the socket level,
-        // since this runs off the async runtime with no other cancellation.
-        let tv = libc::timeval {
-            tv_sec: 10,
-            tv_usec: 0,
-        };
-        libc::setsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_RCVTIMEO,
-            &tv as *const _ as *const libc::c_void,
-            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
-        );
-        libc::setsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_SNDTIMEO,
-            &tv as *const _ as *const libc::c_void,
-            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
-        );
-
-        file.write_all(encode_line(envelope)?.as_bytes())
-            .context("writing agent request over vsock")?;
-
-        let mut buf = Vec::new();
-        let mut byte = [0u8; 1];
-        loop {
-            let n = file
-                .read(&mut byte)
-                .context("reading agent response over vsock")?;
-            if n == 0 || byte[0] == b'\n' {
-                break;
-            }
-            buf.push(byte[0]);
-        }
-        if buf.is_empty() {
-            bail!("guest agent closed the vsock connection without responding");
-        }
-        decode_line(&String::from_utf8_lossy(&buf)).context("parsing agent response")
+        exchange_blocking(file, envelope, deadline)
     }
 }
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn socket_deadline(timeout: Duration) -> std::time::Instant {
+    std::time::Instant::now() + timeout.min(MAX_SOCKET_DEADLINE)
+}
+
+/// Sets `SO_RCVTIMEO` or `SO_SNDTIMEO`. Zero would mean "wait for ever", so the shortest value set is 1 ms.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn set_socket_timeout(
+    fd: std::os::fd::RawFd,
+    option: libc::c_int,
+    timeout: Duration,
+) -> std::io::Result<()> {
+    let timeout = timeout.max(Duration::from_millis(1));
+    let tv = libc::timeval {
+        tv_sec: timeout.as_secs() as libc::time_t,
+        tv_usec: timeout.subsec_micros() as libc::suseconds_t,
+    };
+    // SAFETY: `tv` is a valid `timeval` that outlives the call, and its size is passed with it.
+    let rc = unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            option,
+            &tv as *const _ as *const libc::c_void,
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Sends one request over a connected blocking socket and reads the one response line, giving up at `deadline`.
+/// The guest answers only when the work is done, so silence until then is normal: an `exec` may print nothing for the
+/// whole of its own timeout. The socket is consumed, because it carries exactly one exchange.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn exchange_blocking<S>(
+    mut stream: S,
+    envelope: &Envelope,
+    deadline: std::time::Instant,
+) -> Result<AgentResponse>
+where
+    S: std::io::Read + std::io::Write + std::os::fd::AsRawFd,
+{
+    let fd = stream.as_raw_fd();
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    set_socket_timeout(fd, libc::SO_SNDTIMEO, left.min(SEND_STALL_TIMEOUT))
+        .context("setting the vsock send timeout")?;
+    stream
+        .write_all(encode_line(envelope)?.as_bytes())
+        .context("writing agent request over vsock")?;
+
+    let mut response = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            bail!(
+                "reading agent response over vsock: the deadline passed (the command may still be running in the guest)"
+            );
+        }
+        set_socket_timeout(fd, libc::SO_RCVTIMEO, left)
+            .context("setting the vsock receive timeout")?;
+        let n = match stream.read(&mut chunk) {
+            Ok(n) => n,
+            // The receive timeout expired: the check above reports it.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::Interrupted
+                        | std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => return Err(e).context("reading agent response over vsock"),
+        };
+        if n == 0 {
+            break;
+        }
+        // Nothing follows the response's newline on this connection; whatever does is not part of the message.
+        if let Some(end) = chunk[..n].iter().position(|&b| b == b'\n') {
+            response.extend_from_slice(&chunk[..end]);
+            break;
+        }
+        response.extend_from_slice(&chunk[..n]);
+    }
+    if response.is_empty() {
+        return Err(AgentClosedConnection.into());
+    }
+    decode_line(&String::from_utf8_lossy(&response)).context("parsing agent response")
+}
+
 #[cfg(not(target_os = "linux"))]
-async fn native_vsock_call(_cid: u32, _port: u32, _envelope: &Envelope) -> Result<AgentResponse> {
+async fn native_vsock_call(
+    _cid: u32,
+    _port: u32,
+    _envelope: &Envelope,
+    _timeout: Duration,
+) -> Result<AgentResponse> {
     bail!("native AF_VSOCK is only supported on Linux")
 }
 
@@ -296,7 +376,7 @@ pub async fn open_shell(
         match vm.backend {
             BackendKind::Qemu => {
                 let cid = vm.guest_cid.context("VM has no vsock CID assigned")?;
-                open_shell_native(cid, port, &envelope).await
+                open_shell_native(cid, port, &envelope, timeout).await
             }
             BackendKind::CloudHypervisor | BackendKind::Firecracker | BackendKind::FluxVm | BackendKind::Vz => {
                 let socket = vm.vsock_socket.as_deref().context("VM has no vsock proxy socket recorded")?;
@@ -441,7 +521,12 @@ impl tokio::io::AsyncWrite for NativeVsockStream {
 }
 
 #[cfg(target_os = "linux")]
-async fn open_shell_native(cid: u32, port: u32, envelope: &Envelope) -> Result<ConsoleStream> {
+async fn open_shell_native(
+    cid: u32,
+    port: u32,
+    envelope: &Envelope,
+    timeout: Duration,
+) -> Result<ConsoleStream> {
     use std::io::{Read, Write};
     use std::os::fd::FromRawFd;
 
@@ -470,24 +555,12 @@ async fn open_shell_native(cid: u32, port: u32, envelope: &Envelope) -> Result<C
                 );
             }
 
-            let tv = libc::timeval {
-                tv_sec: 15,
-                tv_usec: 0,
-            };
-            libc::setsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_RCVTIMEO,
-                &tv as *const _ as *const libc::c_void,
-                std::mem::size_of::<libc::timeval>() as libc::socklen_t,
-            );
-            libc::setsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_SNDTIMEO,
-                &tv as *const _ as *const libc::c_void,
-                std::mem::size_of::<libc::timeval>() as libc::socklen_t,
-            );
+            // `open_shell` stops waiting after `timeout`, but cannot cancel this thread.
+            let handshake = timeout.min(MAX_SOCKET_DEADLINE);
+            set_socket_timeout(fd, libc::SO_RCVTIMEO, handshake)
+                .context("setting the vsock receive timeout")?;
+            set_socket_timeout(fd, libc::SO_SNDTIMEO, handshake)
+                .context("setting the vsock send timeout")?;
 
             file.write_all(encode_line(&envelope)?.as_bytes())
                 .context("writing OpenShell request")?;
@@ -513,6 +586,8 @@ async fn open_shell_native(cid: u32, port: u32, envelope: &Envelope) -> Result<C
                 AgentResponse::Error { message } => bail!("guest agent error: {message}"),
                 other => bail!("unexpected response to OpenShell: {other:?}"),
             }
+
+            // Read a byte at a time above: PTY output may follow the newline, and must stay in the socket.
 
             // Handshake is done blocking (simplest for the line-at-a-time
             // read above); the interactive session itself needs to be
@@ -547,7 +622,12 @@ async fn open_shell_native(cid: u32, port: u32, envelope: &Envelope) -> Result<C
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn open_shell_native(_cid: u32, _port: u32, _envelope: &Envelope) -> Result<ConsoleStream> {
+async fn open_shell_native(
+    _cid: u32,
+    _port: u32,
+    _envelope: &Envelope,
+    _timeout: Duration,
+) -> Result<ConsoleStream> {
     bail!("native AF_VSOCK is only supported on Linux")
 }
 
@@ -669,5 +749,153 @@ mod tests {
         drop(stream);
         let _ = tokio::time::timeout(Duration::from_secs(2), server).await;
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// Plays the guest on the far end of a socket pair: reads the request, then runs `answer`.
+    #[cfg(unix)]
+    fn fake_guest(
+        answer: impl FnOnce(std::os::unix::net::UnixStream) + Send + 'static,
+    ) -> (std::os::unix::net::UnixStream, std::thread::JoinHandle<()>) {
+        let (host, guest) = std::os::unix::net::UnixStream::pair().unwrap();
+        let thread = std::thread::spawn(move || {
+            use std::io::BufRead;
+            let mut line = String::new();
+            std::io::BufReader::new(guest.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            decode_line::<Envelope>(&line).unwrap();
+            answer(guest);
+        });
+        (host, thread)
+    }
+
+    #[cfg(unix)]
+    fn exec_envelope() -> Envelope {
+        Envelope::new(
+            None,
+            AgentRequest::Exec {
+                command: "true".into(),
+                timeout_seconds: Some(60),
+                policy: None,
+                process: None,
+            },
+        )
+    }
+
+    /// A command that prints nothing for longer than the old fixed 10 s receive timeout.
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_command_is_waited_for_until_the_callers_deadline() {
+        let (host, guest) = fake_guest(|mut s| {
+            use std::io::Write;
+            std::thread::sleep(Duration::from_secs(11));
+            s.write_all(encode_line(&AgentResponse::Pong).unwrap().as_bytes())
+                .unwrap();
+        });
+        let r = exchange_blocking(
+            host,
+            &exec_envelope(),
+            socket_deadline(Duration::from_secs(30)),
+        );
+        assert!(matches!(r.unwrap(), AgentResponse::Pong));
+        guest.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_guest_is_given_up_on_at_the_deadline() {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let (host, guest) = fake_guest(move |_s| {
+            let _ = wait.recv_timeout(Duration::from_secs(30));
+        });
+        let started = std::time::Instant::now();
+        let e = exchange_blocking(
+            host,
+            &exec_envelope(),
+            socket_deadline(Duration::from_millis(500)),
+        )
+        .unwrap_err();
+        assert!(started.elapsed() >= Duration::from_millis(500));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(e.to_string().contains("deadline passed"), "{e:#}");
+        drop(release);
+        guest.join().unwrap();
+    }
+
+    /// A response that dribbles in must not restart the clock with every piece.
+    #[cfg(unix)]
+    #[test]
+    fn a_trickling_response_does_not_outlive_the_deadline() {
+        let (host, guest) = fake_guest(|mut s| {
+            use std::io::Write;
+            while s.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = std::time::Instant::now();
+        let r = exchange_blocking(
+            host,
+            &exec_envelope(),
+            socket_deadline(Duration::from_millis(500)),
+        );
+        assert!(r.is_err());
+        assert!(started.elapsed() < Duration::from_secs(5));
+        guest.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_large_response_in_pieces_is_returned_up_to_its_newline() {
+        let (host, guest) = fake_guest(|mut s| {
+            use std::io::Write;
+            let line = encode_line(&AgentResponse::Exec {
+                exit_code: 0,
+                stdout: "a".repeat(3_000_000),
+                stderr: String::new(),
+                enforcement: None,
+            })
+            .unwrap();
+            let (head, tail) = line.as_bytes().split_at(line.len() / 2);
+            s.write_all(head).unwrap();
+            s.write_all(&[tail, b"not part of the message".as_slice()].concat())
+                .ok();
+        });
+        let r = exchange_blocking(
+            host,
+            &exec_envelope(),
+            socket_deadline(Duration::from_secs(30)),
+        );
+        match r.unwrap() {
+            AgentResponse::Exec { stdout, .. } => assert_eq!(stdout.len(), 3_000_000),
+            other => panic!("unexpected response: {other:?}"),
+        }
+        guest.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_guest_that_closes_without_answering_is_told_apart() {
+        let (host, guest) = fake_guest(drop);
+        let e = exchange_blocking(
+            host,
+            &exec_envelope(),
+            socket_deadline(Duration::from_secs(5)),
+        )
+        .unwrap_err();
+        assert!(e.downcast_ref::<AgentClosedConnection>().is_some(), "{e:#}");
+        guest.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unbounded_timeout_does_not_overflow() {
+        let (host, guest) = fake_guest(|mut s| {
+            use std::io::Write;
+            s.write_all(encode_line(&AgentResponse::Pong).unwrap().as_bytes())
+                .unwrap();
+        });
+        let r = exchange_blocking(host, &exec_envelope(), socket_deadline(Duration::MAX));
+        assert!(matches!(r.unwrap(), AgentResponse::Pong));
+        guest.join().unwrap();
     }
 }

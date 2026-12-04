@@ -15,6 +15,7 @@
 - **A `vz` machine created with `egress_allow` can reach the proxy by itself.** Only sandboxes got the in-guest forwarder and proxy settings; any such machine gets them now.
 
 - **A delete interrupted after the VM record was removed now reclaims everything.** The next start only removed the workspace, jail tree and LVM snapshot; the `qemu-nbd` export, Ceph clone, shared-disk claim, Pod identity, network and egress policies, `vz` sign-in and MAC and a clone's base stayed behind. The delete intent now records what is needed and the replay runs the same cleanup as `delete`.
+- **QEMU: a guest command may stay silent for longer than 10 seconds.** Any `exec` on the QEMU backend that printed its result more than 10 seconds after it started failed with `Resource temporarily unavailable (os error 11)` whatever `--timeout-seconds` said, while the command went on running in the guest. The host now waits as long as the request allows (the command's timeout plus a margin), and still gives up on a guest that never answers. Large replies are also read in blocks instead of one byte per system call.
 
 - **Studio: search no longer blanks the page, and a Linux guest on a Mac has a Screen in fleet Studio.** In browsers where `scrollIntoView` returns a Promise (Chrome 159), opening the ⌘K search crashed Studio. Fleet Studio asked a `vz` Linux guest for a VNC console, which its node refuses; it now shows the guest's screenshots.
 

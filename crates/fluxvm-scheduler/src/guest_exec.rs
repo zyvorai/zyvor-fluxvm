@@ -132,8 +132,11 @@ impl VmManager {
                 .vz_exec(&vm, command, timeout_seconds, policy, process)
                 .await;
         }
+        // The command's own timeout, plus the margin the agent needs to kill it, drain its output and answer.
         let wait = std::time::Duration::from_secs(
-            timeout_seconds.unwrap_or(fluxvm_guest_protocol::DEFAULT_EXEC_TIMEOUT_SECS) + 5,
+            timeout_seconds
+                .unwrap_or(fluxvm_guest_protocol::DEFAULT_EXEC_TIMEOUT_SECS)
+                .saturating_add(5),
         );
         fluxvm_vsock_client::call(
             &vm,
