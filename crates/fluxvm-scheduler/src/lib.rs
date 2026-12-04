@@ -1421,9 +1421,14 @@ impl VmManager {
             // cloud-init even when the caller gave none.
             let self_control = req.apple.as_ref().is_some_and(|a| a.self_control);
             let host_gpu = req.apple.as_ref().is_some_and(|a| a.host_gpu);
+            // Rosetta sets itself up in a Linux guest that boots its own distribution.
+            let rosetta = req
+                .apple
+                .as_ref()
+                .is_some_and(|a| a.rosetta && a.init_config.is_none());
             let ci = match (
                 &req.cloud_init,
-                req.shared_folders.is_empty() && !self_control && !host_gpu,
+                req.shared_folders.is_empty() && !self_control && !host_gpu && !rosetta,
             ) {
                 (None, true) => return None,
                 (ci, _) => ci.clone().unwrap_or_default(),
@@ -1437,6 +1442,9 @@ impl VmManager {
             }
             if host_gpu {
                 ci = fluxvm_apple::with_host_gpu_forwarder(ci);
+            }
+            if rosetta {
+                ci = fluxvm_apple::with_rosetta_setup(ci);
             }
             return Some(ci);
         }

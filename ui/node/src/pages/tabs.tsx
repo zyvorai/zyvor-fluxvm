@@ -3,9 +3,10 @@
 
 import { useState } from 'react';
 import { Camera, HardDrive, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
-import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMiB, usePoll } from '@fluxvm/ui-core';
+import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMiB, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { EgressEditor } from './EgressEditor';
+import { MacNetworkCard } from './MacCards';
 import { GenericTable, rowsOf } from '../lib/generic';
 import { cliRestore, cliSave, defaultTag, isAuto, kindLabel, restoreText, restoredMessage, saveBody, tagProblem, type Snap } from '../lib/checkpoints';
 
@@ -33,16 +34,19 @@ function useAction(notify: Notify, refresh: () => Promise<unknown> | void) {
 }
 
 /* ------------------------------------------------------------------ Network */
-export function NetworkTab({ id, backend, notify }: { id: string; backend: string; notify: Notify }) {
+export function NetworkTab({ vm, notify }: { vm: Vm; notify: Notify }) {
   // Split so that a vz machine never polls the Linux-only routes.
-  if (backend === 'vz') {
+  if (vm.backend === 'vz') {
     return (
-      <Card title="Network">
-        <p className="fx-muted">Per-machine outbound rules and traffic counters need the Linux datapath, so they are not available for a machine on a Mac. A machine created with the userspace gateway (<code>apple.usernet</code>) takes its outbound policy from <code>PUT /v1/vms/{id}/usernet/policy</code>.</p>
-      </Card>
+      <div className="fx-grid">
+        <MacNetworkCard vm={vm} notify={notify} />
+        <Card title="Rules and counters">
+          <p className="fx-muted">Per-machine outbound rules and traffic counters need the Linux datapath, so they are not available for a machine on a Mac. A machine created with the userspace gateway (<code>apple.usernet</code>) takes its outbound policy from <code>PUT /v1/vms/{vm.id}/usernet/policy</code>.</p>
+        </Card>
+      </div>
     );
   }
-  return <LinuxNetworkTab id={id} notify={notify} />;
+  return <LinuxNetworkTab id={vm.id} notify={notify} />;
 }
 
 function LinuxNetworkTab({ id, notify }: { id: string; notify: Notify }) {

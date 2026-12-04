@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`vz` machines: unplug, reconnect or move the network without a reboot** (`fluxctl vz network`, `/v1/vms/{id}/vz/network`, Studio's Network tab). `off` also cuts the egress proxy, keeps the guest agent, and holds across restarts, restores and forks.
+
+- **Mac features are reachable and work without setup.** `fluxctl create --secure-boot` and `--custom-virtio`; a "Mac features" group when creating a machine in Studio; cards for screen size, Secure Boot state, the virtio-flux device and macOS Recovery (`fluxctl vz recovery`). `rosetta: true` now sets up Rosetta and its cache inside a Linux guest by itself.
+
+- **virtio-flux: shared memory.** The custom Virtio device has a configuration space and a 4 MiB shared memory region (optional feature bit 0), mapped in the guest from `/dev/fluxvm-shm`.
+
+- **The root disk of a stopped machine with `asif_overlay` can be grown** (it was refused). The overlay is grown to the base's size when it is reopened.
+
 - **Linux release: runs on GitHub-hosted runners and has a dry run.** The `v0.4.26-rc.1` run failed when a self-hosted runner lost communication during the workspace build. A pull request that touches the release path now builds, tests, packages and smoke-tests it, builds the image without pushing and signs a manifest with a throwaway key ([docs/linux-package.md](docs/linux-package.md#dry-run-nothing-is-published)).
 
 - **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).

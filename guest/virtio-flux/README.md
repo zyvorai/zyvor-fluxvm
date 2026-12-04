@@ -9,11 +9,16 @@ cc -O2 -Wall -Wextra fluxvm_virtioctl.c -o fluxvm-virtioctl
 sudo ./fluxvm-virtioctl ping
 sudo ./fluxvm-virtioctl capabilities
 sudo ./fluxvm-virtioctl bulk-test 65536 90
+sudo ./fluxvm-virtioctl shm-test
 ```
 
 Built and tested on Debian 13 (kernel 6.12.111): `ping`, `echo`, `stats` and `capabilities` work. The driver needs the 6.12 API (`struct virtqueue_info` for `virtio_find_vqs`, no `no_llseek`, no `virtio_set_drvdata`).
 
 `bulk-test` allocates guest memory in the kernel, passes its guest physical address to the host through queue 1, asks the VZ host backend to fill it through `VZGuestMemoryMapping`, verifies every byte in the guest and reports CRC32.
+
+**Shared memory:** the device offers feature bit 0 and a 4 MiB shared memory region (id 1). The driver exposes it as
+`/dev/fluxvm-shm` (`mmap`); `shm-test` writes from the guest and has the host checksum it, then has the host fill it and
+checks the bytes in the guest. The device configuration space holds the protocol version, queue count and shared size.
 
 **Verified on hardware:** on a Debian 13 guest (kernel 6.12.111, Apple M4, macOS 27.2), `bulk-test` with 1 B, 4 KiB, 64 KiB and 1 MiB passes and the CRC32 matches an independent computation. The other operations pass too: `bulk-zero-test`, `bulk-copy-test` and `bulk-crc-test` (the ioctl takes an `op` field) are checked in the guest, and the host's CRC32 must equal the guest's own. The 64 MiB host cap was not tried. Earlier it hung because the request was built in a kernel-stack buffer, which is not valid virtqueue memory (virtqueue buffers must be linearly mapped).
 

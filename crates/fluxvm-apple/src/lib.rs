@@ -18,6 +18,7 @@ pub mod host_infer;
 pub mod ipsw;
 pub mod keepawake;
 pub mod macos_install;
+pub mod netlink;
 mod runner;
 pub mod screen;
 pub mod ssh;
@@ -34,7 +35,8 @@ pub use capability::{
     CAPABILITIES, Capability, CapabilityStatus, RUNNER_MIN_MACOS, capability_report,
     current_host_capabilities, macos_major, set_host_capabilities, validate_disk, validate_request,
     validate_request_with_host, wire_host_gpu, with_egress_forwarder, with_guest_reporting,
-    with_host_gpu_forwarder, with_self_control_forwarder, with_shared_folder_mounts,
+    with_host_gpu_forwarder, with_rosetta_setup, with_self_control_forwarder,
+    with_shared_folder_mounts,
 };
 pub use control::{ControlReply, call as control_call, call_with as control_call_with};
 pub use display::{

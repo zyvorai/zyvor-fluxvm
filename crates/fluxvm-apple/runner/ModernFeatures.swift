@@ -135,6 +135,8 @@ extension Runner {
             let ov = file("disk-overlay.asif")
             if FileManager.default.fileExists(atPath: ov.path) {
                 let overlay = try DiskImage(opening: .open(url: ov))
+                // A root disk grown since the overlay was made: the stack keeps the overlay's size, so grow that too.
+                if overlay.blockCount < base.blockCount { try overlay.truncate(blockCount: base.blockCount) }
                 return try VZDiskImageStorageDeviceAttachment(diskImage: try base.appending(overlay))
             }
             return try VZDiskImageStorageDeviceAttachment(diskImage: try base.appending(.asifLayer(url: ov, type: .overlay)))
@@ -151,7 +153,7 @@ extension Runner {
             && (cfg.provision_password_file.map { FileManager.default.fileExists(atPath: $0) } ?? false)
         guard cfg.guest_os == "macos", provision || cfg.recovery == true else {
             machine.start { r in
-                switch r { case .success: self.state = "running"; emit(["event":"running"])
+                switch r { case .success: self.applyNetworkMode(machine); self.state = "running"; emit(["event":"running"])
                 case .failure(let e): fail("start failed: \(fluxVZErrorDescription(e))") }
             }
             return
@@ -161,6 +163,7 @@ extension Runner {
         if provision { applyProvisioning(o) }
         machine.start(options: o) { e in
             if let e { fail("macOS start failed: \(fluxVZErrorDescription(e))") }
+            self.applyNetworkMode(machine)
             self.state = "running"
             emit(["event":"running","provisioned":provision,"recovery":o.startUpFromMacOSRecovery])
         }

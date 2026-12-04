@@ -14,7 +14,7 @@ describe('actionsFor', () => {
   });
 });
 
-import { buildRequest, emptyDraft, validate } from './CreateMachine';
+import { buildRequest, emptyDraft, macChoices, noMacOptions, validate } from './CreateMachine';
 import { pushPoint } from './MachineDetail';
 
 describe('create wizard', () => {
@@ -81,5 +81,21 @@ describe('stacksOf', () => {
       ['kube old', ['old']],
       ['s1', ['a', 'b']],
     ]);
+  });
+});
+
+describe('Mac options', () => {
+  const base = { ...emptyDraft(), name: 'web-01', image: 'debian-13' };
+  it('leaves the request alone when none is chosen', () => {
+    expect(buildRequest(base).backend).toBe('auto');
+    expect(buildRequest(base).apple).toBeUndefined();
+  });
+  it('asks for the vz backend with what was ticked', () => {
+    const r = buildRequest({ ...base, mac: { ...noMacOptions(), secureBoot: true, rosetta: true } });
+    expect(r).toMatchObject({ backend: 'vz', secure_boot: true, apple: { rosetta: true } });
+  });
+  it('offers only what the host reports', () => {
+    expect(macChoices({}).map((c) => c.key)).toEqual(['microphone']);
+    expect(macChoices({ rosetta: 'installed', efiSecureBoot: true }).map((c) => c.key)).toContain('secureBoot');
   });
 });

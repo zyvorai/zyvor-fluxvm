@@ -70,6 +70,12 @@ pub struct CreateArgs {
     /// Nested virtualization for a Linux guest (macOS 15+ host).
     #[arg(long)]
     pub nested_virtualization: bool,
+    /// EFI Secure Boot with the default keys for a Linux guest (macOS 27+).
+    #[arg(long)]
+    pub secure_boot: bool,
+    /// The `virtio-flux` custom Virtio device for a Linux guest (macOS 27+; see guest/virtio-flux).
+    #[arg(long)]
+    pub custom_virtio: bool,
     /// Add an XHCI controller so USB devices can be hot-attached.
     #[arg(long)]
     pub usb_controller: bool,
@@ -153,6 +159,10 @@ pub fn create_body(a: &CreateArgs) -> Result<Value> {
         obj.insert("disk_size_gib".into(), json!(v));
     }
 
+    if a.secure_boot {
+        obj.insert("secure_boot".into(), json!(true));
+    }
+
     let mut apple = serde_json::Map::new();
     if let Some(g) = a.guest {
         apple.insert(
@@ -185,6 +195,7 @@ pub fn create_body(a: &CreateArgs) -> Result<Value> {
         (a.nested_virtualization, "nested_virtualization"),
         (a.usb_controller, "usb_controller"),
         (a.asif_overlay, "asif_overlay"),
+        (a.custom_virtio, "custom_virtio"),
         (a.install, "install"),
         (a.recovery, "recovery"),
         (a.provision_auto_login, "provision_auto_login"),
@@ -272,6 +283,17 @@ mod tests {
         assert_eq!(b["apple"]["install"], true);
         assert_eq!(b["apple"]["audio_output"], false);
         assert!(b["apple"].get("rosetta").is_none());
+    }
+
+    #[test]
+    fn secure_boot_and_custom_virtio_flags() {
+        let mut a = args();
+        a.secure_boot = true;
+        a.custom_virtio = true;
+        let b = create_body(&a).unwrap();
+        assert_eq!(b["secure_boot"], true);
+        assert_eq!(b["apple"]["custom_virtio"], true);
+        assert!(create_body(&args()).unwrap().get("secure_boot").is_none());
     }
 
     #[test]

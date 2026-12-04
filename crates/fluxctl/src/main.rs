@@ -4355,6 +4355,26 @@ enum VzCommand {
         #[command(subcommand)]
         command: VzAttestationCommand,
     },
+    /// Unplug, reconnect or move a machine's network without a reboot. With no mode, shows the current link. The choice
+    /// is kept across restarts until `on`. The guest agent keeps working while the network is off.
+    Network {
+        #[arg(value_parser = output::parse_vm_ref)]
+        id: Uuid,
+        /// `off` unplugs every card (and the egress proxy), `on` restores the configured network, `nat` and `bridge`
+        /// move the primary card.
+        #[arg(value_parser = ["on", "off", "nat", "bridge"])]
+        mode: Option<String>,
+        /// Host interface for `bridge`, for example en0.
+        #[arg(long, requires = "mode")]
+        interface: Option<String>,
+    },
+    /// Start a stopped macOS guest into macOS Recovery from now on (`on`), or normally again (`off`).
+    Recovery {
+        #[arg(value_parser = output::parse_vm_ref)]
+        id: Uuid,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
     /// Display controls of a running guest.
     Display {
         #[command(subcommand)]
@@ -5959,6 +5979,34 @@ async fn run_remote(
                     .await?;
                 pretty(&vz_attestation_verify(&doc, trusted_key.as_deref())?)?
             }
+            VzCommand::Network {
+                id,
+                mode: None,
+                interface: _,
+            } => pretty(
+                &r.call(Method::GET, &format!("/v1/vms/{id}/vz/network"), None)
+                    .await?,
+            )?,
+            VzCommand::Network {
+                id,
+                mode: Some(mode),
+                interface,
+            } => pretty(
+                &r.call(
+                    Method::POST,
+                    &format!("/v1/vms/{id}/vz/network"),
+                    Some(json!({"mode": mode, "interface": interface})),
+                )
+                .await?,
+            )?,
+            VzCommand::Recovery { id, state } => pretty(
+                &r.call(
+                    Method::POST,
+                    &format!("/v1/vms/{id}/vz/recovery"),
+                    Some(json!({"enabled": state == "on"})),
+                )
+                .await?,
+            )?,
             VzCommand::Display {
                 command:
                     VzDisplayCommand::Resize {
@@ -8029,6 +8077,17 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 VzCommand::Attestation {
                     command: VzAttestationCommand::Verify { id, trusted_key },
                 } => vz_attestation_verify(&m.vz_attestation(id).await?, trusted_key.as_deref())?,
+                VzCommand::Network {
+                    id,
+                    mode: None,
+                    interface: _,
+                } => m.vz_network_status(id).await?,
+                VzCommand::Network {
+                    id,
+                    mode: Some(mode),
+                    interface,
+                } => m.vz_network_set(id, &mode, interface.as_deref()).await?,
+                VzCommand::Recovery { id, state } => m.vz_recovery_set(id, state == "on").await?,
                 VzCommand::Display {
                     command:
                         VzDisplayCommand::Resize {
