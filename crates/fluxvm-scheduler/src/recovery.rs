@@ -1445,4 +1445,34 @@ mod tests {
         let err = m.import_hibernated(id).await.unwrap_err();
         assert!(err.to_string().contains("has not finished"), "{err:#}");
     }
+
+    /// After a reboot, or once the export has died, `nbd_pid` is free for any
+    /// other process.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_does_not_signal_a_reused_nbd_pid() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let mut stranger = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        let mut rec = creating_record(id, &ws, 1);
+        rec.status = VmStatus::Stopped;
+        rec.request.storage = StorageBackend::Nbd;
+        rec.nbd_pid = Some(stranger.id());
+        m.store.insert_with_cid(rec, false, 3).await.unwrap();
+        m.delete(id).await.unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let exited = stranger.try_wait().unwrap();
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        assert!(
+            exited.is_none(),
+            "delete signalled a process that is not this VM's qemu-nbd: {exited:?}"
+        );
+    }
 }
