@@ -24,6 +24,7 @@
 - **`vz` machines: unplug, reconnect or move the network without a reboot** (`fluxctl vz network`, `/v1/vms/{id}/vz/network`, Studio's Network tab). `off` also cuts the egress proxy, keeps the guest agent, and holds across restarts, restores and forks.
 
 - **Native KVM: a `--guest linux` run with several vCPUs ends at its boot marker.** Only the boot CPU's console writes were looked at, so a marker printed by a guest program running on another vCPU was missed (and left out of the returned serial log), and the 2-vCPU smoke scripts ran until their time limit. Every vCPU now records the console and wakes the boot CPU.
+- **`build-image`: an agent added to a Rocky, RHEL or Fedora image now starts.** Files written into an image offline had no SELinux label, so an enforcing guest refused to execute them (`status=203/EXEC`), and the `restorecon` in the agent-token injector did nothing without saying so. The files are now labelled with the guest's own `setfiles`; the build fails if an enforcing guest cannot be labelled, and warns for a permissive one.
 
 - **Mac features are reachable and work without setup.** `fluxctl create --secure-boot` and `--custom-virtio`; a "Mac features" group when creating a machine in Studio; cards for screen size, Secure Boot state, the virtio-flux device and macOS Recovery (`fluxctl vz recovery`). `rosetta: true` now sets up Rosetta and its cache inside a Linux guest by itself.
 
