@@ -16,8 +16,16 @@ class FourTracks(unittest.TestCase):
 
     def test_mtls_headers(self):
         api = (ROOT / "crates/fluxvm-api/src/lib.rs").read_text()
+        # A verified peer certificate is the identity; the headers are read only when the operator opted in.
+        self.assertIn("mtls::PeerCert", api)
         self.assertIn("x-client-cert-cn", api)
-        self.assertIn("mtls_enabled", api)
+        self.assertIn("tls.trust_proxy_headers", api)
+        self.assertLess(api.index("get::<mtls::PeerCert>()"), api.index("tls.trust_proxy_headers"))
+        config = (ROOT / "crates/fluxvm-core/src/config.rs").read_text()
+        self.assertIn("pub fn mtls_enabled", config)
+        serve = (ROOT / "crates/fluxctl/src/main.rs").read_text()
+        self.assertIn("tls.mtls_enabled()", serve)
+        self.assertIn("mtls::IdentityAcceptor", serve)
 
     def test_hubble_routes(self):
         api = (ROOT / "crates/fluxvm-api/src/lib.rs").read_text()
