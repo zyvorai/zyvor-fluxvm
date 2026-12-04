@@ -31,6 +31,8 @@
 
 - **virtio-flux: shared memory.** The custom Virtio device has a configuration space and a 4 MiB shared memory region (optional feature bit 0), mapped in the guest from `/dev/fluxvm-shm`.
 
+- **Container image: `kmod` is included.** Creating an agent-enabled QEMU VM in the image failed with `Failed to execute modprobe`. The Kubernetes DaemonSet still gives its `fluxctl` container no `/dev/nbd*`, which that create also needs ([docs/container-image.md](docs/container-image.md#what-a-daemonset-still-cannot-do)).
+
 - **The root disk of a stopped machine with `asif_overlay` can be grown** (it was refused). The overlay is grown to the base's size when it is reopened.
 
 - **Linux release: runs on GitHub-hosted runners and has a dry run.** The `v0.4.26-rc.1` run failed when a self-hosted runner lost communication during the workspace build. A pull request that touches the release path now builds, tests, packages and smoke-tests it, builds the image without pushing and signs a manifest with a throwaway key ([docs/linux-package.md](docs/linux-package.md#dry-run-nothing-is-published)).
