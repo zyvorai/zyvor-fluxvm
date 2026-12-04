@@ -33,6 +33,8 @@ if [ "${FLUXVM_EGRESS_GUEST:-0}" != "1" ]; then
 fi
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib/guest-agent-token.sh
+. "${PROJECT_DIR}/scripts/lib/guest-agent-token.sh"
 NS="${NS:-fvegress}"
 TAP=fvtap0
 HOST_IP=192.168.100.1   # the hypervisor addresses its tap 192.168.100.1/24
@@ -198,7 +200,7 @@ threading.Thread(target=plain.serve_forever, daemon=True).start()
 tls.serve_forever()
 PY
 
-# The disk is a private copy: NoCloud seed + the proxy CA go in via cloud-init.
+# The disk is a private copy: NoCloud seed + the proxy CA go in via cloud-init, and the guest agent gets its token.
 cp --sparse=always "$GOLDEN" "$TMP/root.raw"
 chmod 0600 "$TMP/root.raw"   # the golden image is read-only (0444)
 {
@@ -225,6 +227,9 @@ debugfs -w -f "$TMP/debugfs.cmds" "$TMP/root.raw" >/dev/null 2>&1
 debugfs -R "cat /var/lib/cloud/seed/nocloud/user-data" "$TMP/root.raw" 2>/dev/null | grep -q "BEGIN CERTIFICATE" \
   && pass "NoCloud seed with the proxy CA written into the private disk copy" \
   || { fail "could not seed the private disk copy"; exit 1; }
+provision_agent_token "$TMP/root.raw" "$TMP/agent.token" \
+  && pass "guest agent token provisioned in the private disk copy" \
+  || { fail "could not provision the guest agent token"; exit 1; }
 
 # ---------------------------------------------------------------------------
 section "namespace ${NS}: dnsmasq, proxy, upstream, redirect"
@@ -346,16 +351,18 @@ nsx ip -4 -o addr show dev "$TAP" | grep -q "inet ${HOST_IP}/24 " \
   || fail "tap address is not ${HOST_IP}/24: $(nsx ip -4 -o addr show dev "$TAP" | tr '\n' ' ')"
 
 agent() {   # agent "<shell command>" [timeout] -> prints stdout+stderr
-  python3 - "$TMP/vsock.sock" "$1" "${2:-40}" <<'PY'
+  python3 - "$TMP/vsock.sock" "$1" "${2:-40}" "$TMP/agent.token" <<'PY'
 import json, socket, sys
 sock, cmd, t = sys.argv[1], sys.argv[2], int(sys.argv[3])
+token = open(sys.argv[4]).read()
 s = socket.socket(socket.AF_UNIX); s.settimeout(t + 10); s.connect(sock)
 f = s.makefile("rwb")
 f.write(b"CONNECT 17777\n"); f.flush()
 ack = f.readline()
 if not ack.upper().startswith(b"OK"): print("AGENT-ERR " + ack.decode()); sys.exit(97)
-f.write((json.dumps({"op": "exec", "command": cmd, "timeout_seconds": t}) + "\n").encode()); f.flush()
+f.write((json.dumps({"token": token, "op": "exec", "command": cmd, "timeout_seconds": t}) + "\n").encode()); f.flush()
 r = json.loads(f.readline())
+if "exit_code" not in r: print("AGENT-ERR " + json.dumps(r)); sys.exit(97)   # a refusal, e.g. a bad token
 sys.stdout.write(r.get("stdout", "") + r.get("stderr", ""))
 sys.exit(0 if r.get("exit_code", 1) == 0 else 96)
 PY
@@ -363,12 +370,12 @@ PY
 
 ready=0
 for _ in $(seq 1 120); do
-  if [ -S "$TMP/vsock.sock" ] && python3 - "$TMP/vsock.sock" <<'PY' >/dev/null 2>&1
-import socket, sys
+  if [ -S "$TMP/vsock.sock" ] && python3 - "$TMP/vsock.sock" "$TMP/agent.token" <<'PY' >/dev/null 2>&1
+import json, socket, sys
 s = socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(sys.argv[1])
 f = s.makefile("rwb"); f.write(b"CONNECT 17777\n"); f.flush()
 assert f.readline().upper().startswith(b"OK")
-f.write(b'{"op":"ping"}\n'); f.flush()
+f.write((json.dumps({"token": open(sys.argv[2]).read(), "op": "ping"}) + "\n").encode()); f.flush()
 assert b"pong" in f.readline()
 PY
   then ready=1; break; fi
