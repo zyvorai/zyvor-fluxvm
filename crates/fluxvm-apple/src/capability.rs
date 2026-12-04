@@ -1288,12 +1288,24 @@ fn push_vsock_forwarder(ci: &mut CloudInitSpec, name: &str, description: &str, p
 /// host (vsock CID 2), and the proxy settings that make shells, apt and curl use it. The host decides what gets through.
 pub fn with_egress_forwarder(mut ci: CloudInitSpec) -> CloudInitSpec {
     let port = crate::runner::EGRESS_PORT;
+    // Applied by the sandbox and again for any machine with `egress_allow`: once is enough.
+    if ci
+        .write_files
+        .iter()
+        .any(|f| f.path == "/usr/local/sbin/fluxvm-egress")
+    {
+        return ci;
+    }
     push_vsock_forwarder(
         &mut ci,
         "fluxvm-egress",
         "Forward to the FluxVM host's egress proxy",
         port,
     );
+    // It is the only way out, so it starts before the caller's own first-boot commands.
+    if let Some(start) = ci.runcmd.pop() {
+        ci.runcmd.insert(0, start);
+    }
     let url = format!("http://127.0.0.1:{port}");
     ci.write_files.push(CloudInitFile {
         path: "/etc/environment".into(),
