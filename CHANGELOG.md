@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Scheduled k3s backups run again.** The daemon's hourly check called `fluxctl kube backup run-due --json`, which `fluxctl` refused, so no scheduled backup was ever taken that way. `run-due` now takes `--json`, and the daemon logs a warning when a scheduled backup fails.
+
 - **`vz` machines: unplug, reconnect or move the network without a reboot** (`fluxctl vz network`, `/v1/vms/{id}/vz/network`, Studio's Network tab). `off` also cuts the egress proxy, keeps the guest agent, and holds across restarts, restores and forks.
 
 - **Mac features are reachable and work without setup.** `fluxctl create --secure-boot` and `--custom-virtio`; a "Mac features" group when creating a machine in Studio; cards for screen size, Secure Boot state, the virtio-flux device and macOS Recovery (`fluxctl vz recovery`). `rosetta: true` now sets up Rosetta and its cache inside a Linux guest by itself.

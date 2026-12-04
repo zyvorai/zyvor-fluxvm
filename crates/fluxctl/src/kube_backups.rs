@@ -91,6 +91,9 @@ pub enum BackupSub {
     RunDue {
         #[arg(long)]
         cluster: Option<String>,
+        /// Print what was done as JSON (what the daemon's hourly check reads).
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -719,9 +722,13 @@ pub fn cmd_offline(sub: &BackupSub) -> Result<()> {
 pub async fn cmd_backup<A: crate::run::VmApi>(api: &A, a: BackupArgs, json: bool) -> Result<()> {
     let store = open_store()?;
     let h = crate::kube_apple::host::RealHost::new(api, &store, None)?;
-    if let Some(BackupSub::RunDue { cluster }) = &a.sub {
+    if let Some(BackupSub::RunDue {
+        cluster,
+        json: as_json,
+    }) = &a.sub
+    {
         let r = run_due(&h, &store, cluster.as_deref()).await?;
-        if json {
+        if json || *as_json {
             return print_json(&r);
         }
         for d in &r {
@@ -803,6 +810,22 @@ pub async fn cmd_restore<A: crate::run::VmApi>(
 mod tests {
     use super::*;
     use crate::kube_apple::model::Store;
+
+    /// The daemon's hourly check runs exactly this (fluxvm-api, `k3s_backups::start_scheduler`).
+    #[test]
+    fn the_daemons_hourly_command_parses() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Cli {
+            #[command(flatten)]
+            backup: BackupArgs,
+        }
+        let c = Cli::try_parse_from(["backup", "run-due", "--json"]).unwrap();
+        assert!(matches!(
+            c.backup.sub,
+            Some(BackupSub::RunDue { json: true, .. })
+        ));
+    }
 
     #[test]
     fn destinations_parse() {
