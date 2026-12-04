@@ -32,7 +32,9 @@
 #                                         [--port N] [--keep]
 #
 # Env:
-#   FLUXVM_BIN   path to the fluxctl binary (default: PATH or target/release)
+#   FLUXVM_BIN          path to the fluxctl binary (default: PATH or target/release)
+#   FLUXVM_HYPERVISOR   with --fork-spec: path to fluxvm-hypervisor (default:
+#                       next to the fluxctl binary, else PATH)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,7 +52,7 @@ while [ $# -gt 0 ]; do
         --port)      PORT="$2"; shift 2 ;;
         --keep)      KEEP=1; shift ;;
         -h|--help)
-            sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *) echo "unknown argument: $1" >&2; exit 1 ;;
@@ -103,6 +105,13 @@ state_dir = "${STATE}"
 run_dir = "${RUN}"
 reaper_interval_secs = 2
 TOML
+# A fork parent is a flux-vm VM on the in-tree KVM engine; the default engine (Firecracker) cannot serve its spec.
+if [ -n "$FORK_SPEC" ]; then
+    echo 'fluxvm_engine = "kvm"' >> "$CFG"
+    HYPERVISOR="${FLUXVM_HYPERVISOR:-}"
+    [ -n "$HYPERVISOR" ] || { [ -x "$(dirname "$EPH")/fluxvm-hypervisor" ] && HYPERVISOR="$(dirname "$EPH")/fluxvm-hypervisor"; } || true
+    [ -z "$HYPERVISOR" ] || echo "fluxvm_hypervisor_binary = \"${HYPERVISOR}\"" >> "$CFG"
+fi
 
 cleanup() {
     [ -n "$DAEMON_PID" ] && kill -9 "$DAEMON_PID" 2>/dev/null || true

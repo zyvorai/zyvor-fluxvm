@@ -10,7 +10,7 @@ how the next start cleans up. Everything here was written against the code in
 | Piece | State |
 |---|---|
 | Durable writes, journal, `OpGuard`, rollback, orphan sweep, idempotency store and middleware | Implemented and type-checked. Unit tests pass (journal, name-ownership checks, start-time parsing, key hashing). |
-| End to end behaviour with a real daemon SIGKILLed mid-operation | `scripts/test-crash-recovery.sh` on a Linux KVM host (kernel 7.0, 2026-12-04): 22 passed, 0 failed, 1 skipped. **Fork is not verified** (it needs `--fork-spec`). |
+| End to end behaviour with a real daemon SIGKILLed mid-operation | `scripts/test-crash-recovery.sh --fork-spec` on a Linux KVM host (kernel 7.0, 2026-12-04): 26 passed, 0 failed, 0 skipped. Fork is covered by one run with one kill point (right after the intent), with a `flux-vm` parent on the in-tree KVM engine. |
 
 For what the script does not cover, treat the guarantees below as the design
 and the code's intent, not as measured behaviour.
@@ -267,6 +267,7 @@ It also checks the idempotency behaviour above.
 ```sh
 sudo ./scripts/test-crash-recovery.sh [--image PATH] [--fork-spec FILE] [--port N] [--keep]
 # FLUXVM_BIN=/path/to/fluxctl overrides the binary lookup
+# FLUXVM_HYPERVISOR=/path/to/fluxvm-hypervisor overrides it for --fork-spec
 ```
 
 - Needs Linux with `/dev/kvm`, root, curl and python3, and exits otherwise.
@@ -274,7 +275,9 @@ sudo ./scripts/test-crash-recovery.sh [--image PATH] [--fork-spec FILE] [--port 
   it. The default is `/var/lib/fluxvm/images/fluxvm-lifecycle-test.qcow2`
   (`scripts/test-lifecycle.sh` creates it).
 - `--fork-spec FILE` is a create spec for a KVM-engine VM with
-  `network.netns = true`; without it the fork case is skipped.
+  `network.netns = true`; without it the fork case is skipped. The spec must
+  name its `kernel`. With this option the script sets `fluxvm_engine = "kvm"`
+  and uses the `fluxvm-hypervisor` next to `fluxctl` (else the one on `PATH`).
 - Kill points: create at four stages (intent written, workspace exists, root
   disk exists, VMM running), delete right after its intent, snapshot right after
   its intent, fork right after its intent. A kill that lands after the operation
