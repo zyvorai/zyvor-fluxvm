@@ -151,6 +151,12 @@ fn write_seed_files(
             body.push_str(&format!("  - {}\n", yaml_quote(p)));
         }
     }
+    if !ci.bootcmd.is_empty() {
+        body.push_str("bootcmd:\n");
+        for cmd in &ci.bootcmd {
+            body.push_str(&format!("  - [ sh, -c, {} ]\n", yaml_quote(cmd)));
+        }
+    }
     if !ci.runcmd.is_empty() {
         body.push_str("runcmd:\n");
         for cmd in &ci.runcmd {
@@ -448,6 +454,21 @@ mod tests {
         assert!(swapped.contains("second") && !swapped.contains("first"));
         assert_eq!(swapped.matches("ssh_keys:").count(), 1);
         assert!(swapped.contains("runcmd:"));
+    }
+
+    #[test]
+    fn boot_commands_are_written_as_shell_scripts() {
+        let d = tempfile::tempdir().unwrap();
+        let ci = CloudInitSpec {
+            bootcmd: vec!["printf 'x\\n' > /f".into()],
+            ..Default::default()
+        };
+        let (user, _, _) = write_seed_files(d.path(), &ci, None).unwrap();
+        let body = fs::read_to_string(user).unwrap();
+        assert!(
+            body.contains("bootcmd:\n  - [ sh, -c, 'printf ''x\\n'' > /f' ]\n"),
+            "{body}"
+        );
     }
 
     #[test]
