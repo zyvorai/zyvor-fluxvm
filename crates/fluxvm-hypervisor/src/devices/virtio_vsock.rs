@@ -48,6 +48,10 @@ pub const DEFAULT_BUF_ALLOC: u32 = 128 * 1024;
 
 const HDR_LEN: usize = 44;
 const MAX_RW_CHUNK: usize = 4096;
+/// `VIRTIO_VSOCK_SHUTDOWN_F_SEND`: no more data from us.
+const SHUTDOWN_SEND: u32 = 2;
+/// Receive and send: the connection is over.
+const SHUTDOWN_BOTH: u32 = 3;
 /// How long the listener is left out of the poll set after `accept` failed
 /// (fd exhaustion, say), so a level-triggered wait cannot spin on it.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
@@ -146,6 +150,13 @@ struct Established {
     to_host: VecDeque<u8>,
     /// The guest is done with the connection; drop it once `to_host` is empty.
     guest_closed: bool,
+    /// Host bytes already read (they came behind the `CONNECT` line) that the
+    /// guest has not been sent yet. They go ahead of anything still in the
+    /// socket.
+    from_host: VecDeque<u8>,
+    /// The host client shut down its write side. The guest may still reply;
+    /// the connection ends when the client closes the socket or the guest does.
+    host_eof: bool,
 }
 
 impl Established {
@@ -178,7 +189,7 @@ impl Established {
     /// Readiness this connection is waiting for on the host side.
     fn poll_events(&self) -> i16 {
         let mut events = 0;
-        if !self.guest_closed && self.credit() > 0 {
+        if !self.guest_closed && !self.host_eof && self.from_host.is_empty() && self.credit() > 0 {
             events |= libc::POLLIN;
         }
         if !self.to_host.is_empty() {
@@ -188,6 +199,19 @@ impl Established {
     }
 }
 
+/// True once the host client has closed its socket, as opposed to only
+/// shutting down its write side. `poll(2)` reports this unasked.
+fn hung_up(stream: &UnixStream) -> bool {
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: 0,
+        revents: 0,
+    };
+    // SAFETY: one valid `pollfd`, no wait.
+    let rc = unsafe { libc::poll(&mut fd, 1, 0) };
+    rc > 0 && fd.revents & (libc::POLLHUP | libc::POLLERR) != 0
+}
+
 #[derive(Debug)]
 enum ConnState {
     /// Sent REQUEST to guest; waiting for RESPONSE before OK to host.
@@ -195,6 +219,8 @@ enum ConnState {
         stream: UnixStream,
         guest_port: u32,
         host_port: u32,
+        /// Bytes that followed the `CONNECT` line.
+        early: Vec<u8>,
     },
     Established(Established),
 }
@@ -289,11 +315,14 @@ impl VsockBackend {
                 .iter()
                 .map(|p| (p.stream.as_raw_fd(), libc::POLLIN)),
         );
-        fds.extend(inner.conns.values().filter_map(|c| match c {
-            ConnState::Established(est) => {
-                Some((est.stream.as_raw_fd(), est.poll_events())).filter(|&(_, e)| e != 0)
+        fds.extend(inner.conns.values().filter_map(|c| {
+            match c {
+                // A half-closed stream is listed even with nothing to ask for:
+                // that is how its close is noticed.
+                ConnState::Established(est) => Some((est.stream.as_raw_fd(), est.poll_events()))
+                    .filter(|&(_, e)| e != 0 || est.host_eof),
+                ConnState::WaitResponse { .. } => None,
             }
-            ConnState::WaitResponse { .. } => None,
         }));
         fds
     }
@@ -349,7 +378,8 @@ impl VsockInner {
             }
             if let Some(nl) = self.pending_hosts[i].buf.iter().position(|&b| b == b'\n') {
                 let line = String::from_utf8_lossy(&self.pending_hosts[i].buf[..=nl]).to_string();
-                let PendingHost { stream, .. } = self.pending_hosts.remove(i);
+                let PendingHost { stream, mut buf } = self.pending_hosts.remove(i);
+                let early = buf.split_off(nl + 1);
                 if let Some(port) = parse_connect(&line) {
                     let host_port = self.alloc_host_port();
                     let hdr = VsockHeader::ctrl(
@@ -368,6 +398,7 @@ impl VsockInner {
                             stream,
                             guest_port: port,
                             host_port,
+                            early,
                         },
                     );
                     n += 1;
@@ -401,131 +432,139 @@ impl VsockInner {
 
         for host_port in keys {
             n += self.flush_conn(guest_cid, host_port);
+            n += self.send_buffered(guest_cid, host_port);
             enum Action {
-                Shutdown {
-                    hp: u32,
-                    gp: u32,
-                    rx: u32,
-                },
-                Rst {
-                    hp: u32,
-                    gp: u32,
-                    rx: u32,
-                },
-                Rw {
-                    hp: u32,
-                    gp: u32,
-                    rx: u32,
-                    data: Vec<u8>,
-                },
+                Shutdown { flags: u32 },
+                Rst,
+                Rw(Vec<u8>),
                 None,
             }
 
-            let action = {
+            let (action, gp, rx) = {
                 let Some(ConnState::Established(est)) = self.conns.get_mut(&host_port) else {
                     continue;
                 };
-                if est.guest_closed {
+                if est.guest_closed || !est.from_host.is_empty() {
                     continue;
                 }
                 let credit = est.credit();
-                if credit == 0 {
+                let action = if est.host_eof {
+                    if hung_up(&est.stream) {
+                        Action::Shutdown {
+                            flags: SHUTDOWN_BOTH,
+                        }
+                    } else {
+                        Action::None
+                    }
+                } else if credit == 0 {
                     Action::None
                 } else {
                     let mut buf = vec![0u8; MAX_RW_CHUNK.min(credit as usize).max(1)];
                     match est.stream.read(&mut buf) {
-                        Ok(0) => Action::Shutdown {
-                            hp: est.host_port,
-                            gp: est.guest_port,
-                            rx: est.rx_cnt,
+                        Ok(0) if hung_up(&est.stream) => Action::Shutdown {
+                            flags: SHUTDOWN_BOTH,
                         },
-                        Ok(k) => {
-                            buf.truncate(k);
-                            Action::Rw {
-                                hp: est.host_port,
-                                gp: est.guest_port,
-                                rx: est.rx_cnt,
-                                data: buf,
+                        Ok(0) => {
+                            est.host_eof = true;
+                            Action::Shutdown {
+                                flags: SHUTDOWN_SEND,
                             }
                         }
+                        Ok(k) => {
+                            buf.truncate(k);
+                            Action::Rw(buf)
+                        }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Action::None,
-                        Err(_) => Action::Rst {
-                            hp: est.host_port,
-                            gp: est.guest_port,
-                            rx: est.rx_cnt,
-                        },
+                        Err(_) => Action::Rst,
                     }
-                }
+                };
+                (action, est.guest_port, est.rx_cnt)
             };
 
+            let ctrl = |op| {
+                VsockHeader::ctrl(
+                    VSOCK_HOST_CID as u64,
+                    guest_cid as u64,
+                    host_port,
+                    gp,
+                    op,
+                    host_buf_alloc,
+                    rx,
+                )
+            };
             match action {
                 Action::None => {}
-                Action::Shutdown { hp, gp, rx } => {
-                    let mut hdr = VsockHeader::ctrl(
-                        VSOCK_HOST_CID as u64,
-                        guest_cid as u64,
-                        hp,
-                        gp,
-                        VSOCK_OP_SHUTDOWN,
-                        host_buf_alloc,
-                        rx,
-                    );
-                    hdr.flags = 3;
+                Action::Shutdown { flags } => {
+                    let mut hdr = ctrl(VSOCK_OP_SHUTDOWN);
+                    hdr.flags = flags;
                     push_pkt(&mut self.rx_q, hdr, &[]);
-                    self.conns.remove(&host_port);
-                    n += 1;
-                }
-                Action::Rst { hp, gp, rx } => {
-                    let hdr = VsockHeader::ctrl(
-                        VSOCK_HOST_CID as u64,
-                        guest_cid as u64,
-                        hp,
-                        gp,
-                        VSOCK_OP_RST,
-                        host_buf_alloc,
-                        rx,
-                    );
-                    push_pkt(&mut self.rx_q, hdr, &[]);
-                    self.conns.remove(&host_port);
-                    n += 1;
-                }
-                Action::Rw { hp, gp, rx, data } => {
-                    let k = data.len() as u32;
-                    let hdr = VsockHeader {
-                        src_cid: VSOCK_HOST_CID as u64,
-                        dst_cid: guest_cid as u64,
-                        src_port: hp,
-                        dst_port: gp,
-                        len: k,
-                        type_: VSOCK_TYPE_STREAM,
-                        op: VSOCK_OP_RW,
-                        flags: 0,
-                        buf_alloc: host_buf_alloc,
-                        fwd_cnt: rx,
-                    };
-                    push_pkt(&mut self.rx_q, hdr, &data);
-                    if let Some(ConnState::Established(est)) = self.conns.get_mut(&host_port) {
-                        est.tx_cnt = est.tx_cnt.wrapping_add(k);
-                        // Ask once, as the stall begins: the stream now leaves
-                        // the poll set until the guest reports new credit.
-                        if est.credit() == 0 {
-                            let hdr = VsockHeader::ctrl(
-                                VSOCK_HOST_CID as u64,
-                                guest_cid as u64,
-                                hp,
-                                gp,
-                                VSOCK_OP_CREDIT_REQUEST,
-                                host_buf_alloc,
-                                rx,
-                            );
-                            push_pkt(&mut self.rx_q, hdr, &[]);
-                        }
+                    if flags == SHUTDOWN_BOTH {
+                        self.conns.remove(&host_port);
                     }
+                    n += 1;
+                }
+                Action::Rst => {
+                    push_pkt(&mut self.rx_q, ctrl(VSOCK_OP_RST), &[]);
+                    self.conns.remove(&host_port);
+                    n += 1;
+                }
+                Action::Rw(data) => {
+                    self.send_to_guest(guest_cid, host_port, &data);
                     n += 1;
                 }
             }
         }
         n
+    }
+
+    /// Queues one RW packet; `data` is within the guest's credit.
+    fn send_to_guest(&mut self, guest_cid: u32, host_port: u32, data: &[u8]) {
+        let host_buf_alloc = self.host_buf_alloc;
+        let Some(ConnState::Established(est)) = self.conns.get_mut(&host_port) else {
+            return;
+        };
+        let k = data.len() as u32;
+        let mut hdr = VsockHeader::ctrl(
+            VSOCK_HOST_CID as u64,
+            guest_cid as u64,
+            host_port,
+            est.guest_port,
+            VSOCK_OP_RW,
+            host_buf_alloc,
+            est.rx_cnt,
+        );
+        hdr.len = k;
+        push_pkt(&mut self.rx_q, hdr, data);
+        est.tx_cnt = est.tx_cnt.wrapping_add(k);
+        // Ask once, as the stall begins: the stream now leaves the poll set
+        // until the guest reports new credit.
+        if est.credit() == 0 {
+            hdr.op = VSOCK_OP_CREDIT_REQUEST;
+            hdr.len = 0;
+            push_pkt(&mut self.rx_q, hdr, &[]);
+        }
+    }
+
+    /// Sends as much of `from_host` as the guest has room for. Nothing on the
+    /// host side signals these bytes, so this also runs on new guest credit.
+    fn send_buffered(&mut self, guest_cid: u32, host_port: u32) -> u32 {
+        let mut n = 0u32;
+        loop {
+            let Some(ConnState::Established(est)) = self.conns.get_mut(&host_port) else {
+                return n;
+            };
+            let k = est
+                .from_host
+                .len()
+                .min(est.credit() as usize)
+                .min(MAX_RW_CHUNK);
+            if k == 0 || est.guest_closed {
+                return n;
+            }
+            let data: Vec<u8> = est.from_host.drain(..k).collect();
+            self.send_to_guest(guest_cid, host_port, &data);
+            n += 1;
+        }
     }
 
     /// Moves buffered guest data into the host socket, returns the credit to
@@ -572,6 +611,7 @@ impl VsockInner {
                     stream,
                     guest_port,
                     host_port,
+                    early,
                 }) = self.conns.remove(&hdr.dst_port)
                 {
                     let gport = if hdr.src_port != 0 {
@@ -593,9 +633,11 @@ impl VsockInner {
                             rx_cnt: 0,
                             to_host: VecDeque::new(),
                             guest_closed: false,
+                            from_host: early.into(),
+                            host_eof: false,
                         }),
                     );
-                    n += 1;
+                    n += 1 + self.send_buffered(guest_cid, host_port);
                 }
             }
             VSOCK_OP_RW => {
@@ -627,6 +669,7 @@ impl VsockInner {
                     n += 1;
                 } else {
                     n += self.flush_conn(guest_cid, hdr.dst_port);
+                    n += self.send_buffered(guest_cid, hdr.dst_port);
                 }
             }
             VSOCK_OP_CREDIT_UPDATE | VSOCK_OP_CREDIT_REQUEST => {
@@ -653,6 +696,7 @@ impl VsockInner {
                     push_pkt(&mut self.rx_q, upd, &[]);
                     n += 1;
                 }
+                n += self.send_buffered(guest_cid, hdr.dst_port);
             }
             VSOCK_OP_SHUTDOWN | VSOCK_OP_RST => {
                 match self.conns.get_mut(&hdr.dst_port) {
@@ -1189,5 +1233,133 @@ mod tests {
         }
         handle_notify(&mut mem, &mut st, 1, Some(&be)).unwrap();
         assert_eq!(st.queues[1].last_avail, 16);
+    }
+
+    /// Guest packets queued for RX, with their flags and payload.
+    fn queued(be: &VsockBackend) -> Vec<(u16, u32, Vec<u8>)> {
+        let mut inner = be.inner.lock().unwrap();
+        inner
+            .rx_q
+            .drain(..)
+            .map(|p| {
+                let h = VsockHeader::decode(&p).unwrap();
+                (h.op, h.flags, p[HDR_LEN..].to_vec())
+            })
+            .collect()
+    }
+
+    fn poll_ready(be: &VsockBackend) -> usize {
+        let mut fds: Vec<libc::pollfd> = be
+            .host_poll_fds()
+            .into_iter()
+            .map(|(fd, events)| libc::pollfd {
+                fd,
+                events,
+                revents: 0,
+            })
+            .collect();
+        let rc = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 0) };
+        usize::try_from(rc).unwrap()
+    }
+
+    /// A client that sends its request and shuts down its write side is still
+    /// owed the reply.
+    #[test]
+    fn a_half_closed_host_client_still_gets_the_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let uds = dir.path().join("vsock.sock");
+        let be = VsockBackend::new(&uds, 5).unwrap();
+        let (mut client, port) = establish(&be, &uds, DEFAULT_BUF_ALLOC);
+        client.write_all(b"request").unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        for _ in 0..4 {
+            be.poll_host();
+        }
+        // The guest is told only that no more data is coming (SEND, 2).
+        assert_eq!(
+            queued(&be),
+            [
+                (VSOCK_OP_RW, 0, b"request".to_vec()),
+                (VSOCK_OP_SHUTDOWN, 2, vec![]),
+            ]
+        );
+        // Nothing left to do: the worker must not spin on the half-closed socket.
+        assert_eq!(poll_ready(&be), 0);
+
+        let hdr = guest_hdr(port, VSOCK_OP_RW, DEFAULT_BUF_ALLOC, 5);
+        be.inner
+            .lock()
+            .unwrap()
+            .handle_guest_packet(5, hdr, b"reply");
+        let bye = guest_hdr(port, VSOCK_OP_SHUTDOWN, DEFAULT_BUF_ALLOC, 0);
+        be.inner.lock().unwrap().handle_guest_packet(5, bye, &[]);
+        let mut got = Vec::new();
+        client.read_to_end(&mut got).unwrap();
+        assert_eq!(got, b"reply");
+        assert!(be.inner.lock().unwrap().conns.is_empty());
+    }
+
+    /// Closing the whole socket still ends the connection, at once or after a
+    /// half-close.
+    #[test]
+    fn a_closed_host_client_ends_the_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let uds = dir.path().join("vsock.sock");
+        let be = VsockBackend::new(&uds, 5).unwrap();
+
+        let (client, _) = establish(&be, &uds, DEFAULT_BUF_ALLOC);
+        drop(client);
+        be.poll_host();
+        assert_eq!(queued(&be), [(VSOCK_OP_SHUTDOWN, 3, vec![])]);
+        assert!(be.inner.lock().unwrap().conns.is_empty());
+
+        let (client, _) = establish(&be, &uds, DEFAULT_BUF_ALLOC);
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        be.poll_host();
+        assert_eq!(queued(&be), [(VSOCK_OP_SHUTDOWN, 2, vec![])]);
+        drop(client);
+        assert_eq!(poll_ready(&be), 1, "the close must wake the worker");
+        be.poll_host();
+        assert_eq!(queued(&be), [(VSOCK_OP_SHUTDOWN, 3, vec![])]);
+        assert!(be.inner.lock().unwrap().conns.is_empty());
+    }
+
+    /// Bytes the client sends in the same write as the CONNECT line belong to
+    /// the stream, and reach the guest first and within its credit.
+    #[test]
+    fn bytes_following_the_connect_line_reach_the_guest() {
+        let dir = tempfile::tempdir().unwrap();
+        let uds = dir.path().join("vsock.sock");
+        let be = VsockBackend::new(&uds, 5).unwrap();
+        let mut client = UnixStream::connect(&uds).unwrap();
+        client.write_all(b"CONNECT 17777\n0123456789").unwrap();
+        while be.poll_host() == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let pkt = be.inner.lock().unwrap().rx_q.pop_front().unwrap();
+        let port = VsockHeader::decode(&pkt).unwrap().src_port;
+        client.write_all(b"later").unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+
+        // A guest with room for 4 bytes at a time.
+        let resp = guest_hdr(port, VSOCK_OP_RESPONSE, 4, 0);
+        be.inner.lock().unwrap().handle_guest_packet(5, resp, &[]);
+        let (mut got, mut shut) = (Vec::new(), false);
+        for _ in 0..32 {
+            be.poll_host();
+            for (op, _, data) in queued(&be) {
+                assert!(data.len() <= 4, "sent past the guest's credit");
+                if op == VSOCK_OP_RW {
+                    assert!(!shut, "data after the shutdown");
+                    got.extend(data);
+                }
+                shut |= op == VSOCK_OP_SHUTDOWN;
+            }
+            let mut update = guest_hdr(port, VSOCK_OP_CREDIT_UPDATE, 4, 0);
+            update.fwd_cnt = got.len() as u32;
+            be.inner.lock().unwrap().handle_guest_packet(5, update, &[]);
+        }
+        assert_eq!(String::from_utf8_lossy(&got), "0123456789later");
+        assert!(shut);
     }
 }
