@@ -6,12 +6,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-mapfile -t pkgs < <(
-  cargo metadata --no-deps --format-version 1 \
-    | python3 -c 'import json,sys; [print(p["name"]) for p in json.load(sys.stdin)["packages"]]'
-)
+# No `mapfile`: macOS ships bash 3.2. Command substitutions (not a process substitution) so a failing
+# `cargo metadata` stops the script.
+metadata="$(cargo metadata --no-deps --format-version 1)"
+names="$(printf '%s' "$metadata" \
+  | python3 -c 'import json,sys; [print(p["name"]) for p in json.load(sys.stdin)["packages"]]')"
 args=()
-for p in "${pkgs[@]}"; do
+while IFS= read -r p; do
   args+=(-p "$p")
-done
+done <<<"$names"
 cargo fmt "${args[@]}" -- --check
