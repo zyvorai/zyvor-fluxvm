@@ -65,7 +65,10 @@ export function GlobalSearch({ open, onClose, vms, groups, onTheme, onSignOut }:
     }
   }, [open]);
   useEffect(() => setSel(0), [q]);
-  useEffect(() => document.getElementById('fx-search-sel')?.scrollIntoView?.({ block: 'nearest' }), [sel, list]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, which React would call as the effect's cleanup.
+  useEffect(() => {
+    document.getElementById('fx-search-sel')?.scrollIntoView?.({ block: 'nearest' });
+  }, [sel, list]);
   if (!open) return null;
 
   const pick = (r?: { item: Item }) => {
