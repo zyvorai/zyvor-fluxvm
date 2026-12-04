@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A `vz` machine created with `egress_allow` can reach the proxy by itself.** Only sandboxes got the in-guest forwarder and proxy settings; any such machine gets them now.
+
 - **Studio: search no longer blanks the page, and a Linux guest on a Mac has a Screen in fleet Studio.** In browsers where `scrollIntoView` returns a Promise (Chrome 159), opening the ⌘K search crashed Studio. Fleet Studio asked a `vz` Linux guest for a VNC console, which its node refuses; it now shows the guest's screenshots.
 
 - **Scheduled k3s backups run again.** The daemon's hourly check called `fluxctl kube backup run-due --json`, which `fluxctl` refused, so no scheduled backup was ever taken that way. `run-due` now takes `--json`, and the daemon logs a warning when a scheduled backup fails.

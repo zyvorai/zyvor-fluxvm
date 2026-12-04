@@ -1426,9 +1426,14 @@ impl VmManager {
                 .apple
                 .as_ref()
                 .is_some_and(|a| a.rosetta && a.init_config.is_none());
+            // So does the in-guest side of the egress proxy: a guest with no card has no other way out.
+            let egress = req
+                .apple
+                .as_ref()
+                .is_some_and(|a| !a.egress_allow.is_empty() && a.init_config.is_none());
             let ci = match (
                 &req.cloud_init,
-                req.shared_folders.is_empty() && !self_control && !host_gpu && !rosetta,
+                req.shared_folders.is_empty() && !self_control && !host_gpu && !rosetta && !egress,
             ) {
                 (None, true) => return None,
                 (ci, _) => ci.clone().unwrap_or_default(),
@@ -1445,6 +1450,9 @@ impl VmManager {
             }
             if rosetta {
                 ci = fluxvm_apple::with_rosetta_setup(ci);
+            }
+            if egress {
+                ci = fluxvm_apple::with_egress_forwarder(ci);
             }
             return Some(ci);
         }
@@ -6986,6 +6994,30 @@ mod tests {
     fn effective_cloud_init_returns_none_without_seed_or_shares() {
         let r = req(BackendKind::Qemu, None, None);
         assert!(VmManager::effective_cloud_init(&r).is_none());
+    }
+
+    #[test]
+    fn a_vz_machine_with_egress_allow_gets_the_proxy_forwarder_once() {
+        let mut r: CreateVmRequest = serde_json::from_str(
+            r#"{"name":"e","backend":"vz","image":"x","network":{"mode":"none"},"apple":{"egress_allow":["example.com"]}}"#,
+        )
+        .unwrap();
+        let count = |ci: &CloudInitSpec| {
+            ci.write_files
+                .iter()
+                .filter(|f| f.path == "/usr/local/sbin/fluxvm-egress")
+                .count()
+        };
+        r.cloud_init = Some(CloudInitSpec {
+            runcmd: vec!["curl https://example.com".into()],
+            ..CloudInitSpec::default()
+        });
+        let ci = VmManager::effective_cloud_init(&r).unwrap();
+        assert_eq!(count(&ci), 1);
+        assert!(ci.runcmd[0].contains("fluxvm-egress.service"));
+        // A sandbox has already added it.
+        r.cloud_init = Some(ci);
+        assert_eq!(count(&VmManager::effective_cloud_init(&r).unwrap()), 1);
     }
 
     #[test]
