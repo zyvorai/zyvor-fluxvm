@@ -16,7 +16,8 @@ cargo clippy -p fluxvm-apple -- -D warnings
 bash -n "$ROOT/crates/fluxvm-apple/macos/vmnetd/build-install.sh"
 bash -n "$ROOT/crates/fluxvm-apple/macos/usbd/build-install.sh"
 
-RUNNER="${FLUXVM_VZ_RUNNER:-$(find target -name fluxvm-vz-runner -type f | head -1)}"
+. "$ROOT/scripts/lib/vz-runner.sh"
+RUNNER="$(vz_runner "${CARGO_TARGET_DIR:-$ROOT/target}")" || exit 2
 "$RUNNER" host-capabilities | python3 -m json.tool
 
 # EFI Secure Boot: an EFI guest with an empty disk stays in firmware long enough to read the variable store.
