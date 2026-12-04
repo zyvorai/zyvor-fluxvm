@@ -124,6 +124,18 @@ pub(crate) fn verify_sha256(path: &Path, wanted: &str) -> Result<()> {
     Ok(())
 }
 
+/// A raw disk can only grow; say how large it has to be.
+fn check_not_shrinking(size_gib: u64, source_bytes: u64) -> Result<()> {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    if size_gib.saturating_mul(GIB) < source_bytes {
+        bail!(
+            "requested disk size of {size_gib} GiB is smaller than the source image ({source_bytes} bytes): ask for at least {} GiB",
+            source_bytes.div_ceil(GIB)
+        );
+    }
+    Ok(())
+}
+
 pub async fn build_image(cfg: &Config, req: &BuildImageRequest) -> Result<BuildImageResult> {
     let src = fetch_if_needed(cfg, &req.source).await?;
     if let Some(hash) = &req.sha256 {
@@ -140,9 +152,7 @@ pub async fn build_image(cfg: &Config, req: &BuildImageRequest) -> Result<BuildI
                 .checked_mul(1024 * 1024 * 1024)
                 .context("disk size overflow")?;
             let output = fs::OpenOptions::new().write(true).open(&req.output)?;
-            if new_len < output.metadata()?.len() {
-                bail!("requested disk size is smaller than the source image");
-            }
+            check_not_shrinking(size, output.metadata()?.len())?;
             output.set_len(new_len)?;
         } else {
             run_checked(
@@ -915,9 +925,7 @@ pub async fn clone_for_vm(
             .context("disk size overflow")?;
         if backend != BackendKind::Qemu {
             let file = fs::OpenOptions::new().write(true).open(out)?;
-            if new_len < file.metadata()?.len() {
-                bail!("requested disk size is smaller than the source image");
-            }
+            check_not_shrinking(size, file.metadata()?.len())?;
             file.set_len(new_len)?;
         } else {
             run_checked(
@@ -989,6 +997,14 @@ async fn clone_raw_for_apple(base: &Path, out: &Path) -> Result<()> {
 #[cfg(test)]
 mod qemu_free_raw_tests {
     use super::*;
+
+    #[test]
+    fn a_shrinking_disk_size_says_what_to_ask_for() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert!(check_not_shrinking(3, 3 * GIB).is_ok());
+        let e = check_not_shrinking(2, 3 * GIB + 1).unwrap_err().to_string();
+        assert!(e.contains("2 GiB") && e.contains("at least 4 GiB"), "{e}");
+    }
 
     #[tokio::test]
     async fn clones_named_raw_image_without_qemu_img() {
