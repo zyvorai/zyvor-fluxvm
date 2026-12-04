@@ -809,8 +809,6 @@ pub fn restore_virtio(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(target_os = "linux")]
-    use crate::devices::virtio_mmio::{VIRTIO_ID_BLOCK, VIRTIO_ID_NET};
 
     fn snapshot_header(version: u32, ncpus: u32) -> Vec<u8> {
         let mut bytes = MAGIC.to_vec();
