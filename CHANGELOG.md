@@ -6,6 +6,7 @@
 
 - **A failed snapshot restore on a Mac leaves the VM as it was.** The snapshot's disk used to replace the VM's disk before the saved memory was loaded, and a failure (seen: Kali, "invalid argument"; also a locked screen) left the VM `failed` with that disk. Now the previous disk is put back, the VM stays `stopped` and startable, the snapshot is kept, and the error says so. A warm sandbox slot that will not restore is deleted and rebuilt. Why Kali's saved memory does not load is not yet known.
 - The "requested disk size is smaller than the source image" error now gives the image's size and the smallest size to ask for.
+- **A `vz` machine no longer dies when a client of its vsock proxy hangs up early.** Connecting to the proxy and closing before the guest had finished sending raised SIGPIPE in the runner and ended the process, and the machine with it. The runner now ignores SIGPIPE.
 
 - **No more repeating dataplane warning for user-mode VMs.** Reconcile no longer tries to repair an eBPF attachment for a VM with user-mode networking, which has no host interface, and logged `failed to repair FluxVM eBPF dataplane` every pass.
 
