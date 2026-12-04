@@ -199,7 +199,13 @@ fn set_socket_timeout(
         )
     };
     if rc != 0 {
-        return Err(std::io::Error::last_os_error());
+        let e = std::io::Error::last_os_error();
+        // Outside Linux (only the tests, here) BSD sockets answer `EINVAL` once the peer has closed. Reads and writes
+        // on such a socket return at once, so there is nothing left for a timeout to bound.
+        if cfg!(not(target_os = "linux")) && e.raw_os_error() == Some(libc::EINVAL) {
+            return Ok(());
+        }
+        return Err(e);
     }
     Ok(())
 }
