@@ -49,10 +49,22 @@ fn intent_path(state_dir: &Path, vm_id: Uuid) -> PathBuf {
     dir(state_dir).join(format!("delete-{vm_id}.json"))
 }
 
+/// A running delete's shared lock on its intent. Dropping it releases the lock
+/// explicitly: closing alone is not enough while a child forked by another
+/// thread still holds a copy of the descriptor, before its `exec`.
+#[derive(Debug)]
+pub struct DeleteGuard(fs::File);
+
+impl Drop for DeleteGuard {
+    fn drop(&mut self) {
+        let _ = flock(&self.0, libc::LOCK_UN);
+    }
+}
+
 /// Durably records `intent`. Returns only after the file and its directory
-/// entry are on disk. The returned file holds a shared lock on the intent:
+/// entry are on disk. The returned guard holds a shared lock on the intent:
 /// keep it while the delete runs. Dropping it (or dying) releases the lock.
-pub fn begin_delete(state_dir: &Path, intent: &DeleteIntent) -> Result<fs::File> {
+pub fn begin_delete(state_dir: &Path, intent: &DeleteIntent) -> Result<DeleteGuard> {
     let d = dir(state_dir);
     fs::create_dir_all(&d).with_context(|| format!("creating {}", d.display()))?;
     let path = intent_path(state_dir, intent.vm_id);
@@ -67,7 +79,7 @@ pub fn begin_delete(state_dir: &Path, intent: &DeleteIntent) -> Result<fs::File>
         let _ = fs::remove_file(&path);
         return Err(e.into());
     }
-    Ok(f)
+    Ok(DeleteGuard(f))
 }
 
 fn flock(f: &fs::File, op: libc::c_int) -> std::io::Result<()> {
@@ -87,8 +99,14 @@ pub fn delete_pending(state_dir: &Path, vm_id: Uuid) -> bool {
 /// True when the intent for `vm_id` is on disk and no `delete()`, in this or
 /// another process, is still working on it.
 pub fn delete_abandoned(state_dir: &Path, vm_id: Uuid) -> bool {
-    fs::File::open(intent_path(state_dir, vm_id))
-        .is_ok_and(|f| flock(&f, libc::LOCK_EX | libc::LOCK_NB).is_ok())
+    fs::File::open(intent_path(state_dir, vm_id)).is_ok_and(|f| {
+        let free = flock(&f, libc::LOCK_EX | libc::LOCK_NB).is_ok();
+        if free {
+            // This was only a question; see `DeleteGuard` on why not just close.
+            let _ = flock(&f, libc::LOCK_UN);
+        }
+        free
+    })
 }
 
 /// Clears the intent once the cleanup is complete. Missing is fine.
@@ -570,6 +588,18 @@ mod tests {
         assert!(!delete_abandoned(td.path(), i.vm_id));
         drop(second);
         assert!(delete_abandoned(td.path(), i.vm_id));
+    }
+
+    #[test]
+    fn dropping_the_guard_unlocks_even_with_a_copy_of_its_descriptor_open() {
+        let td = tempfile::tempdir().unwrap();
+        let i = intent(&td.path().join("ws"));
+        let guard = begin_delete(td.path(), &i).unwrap();
+        // What a forked child holds until it execs.
+        let copy = guard.0.try_clone().unwrap();
+        drop(guard);
+        assert!(delete_abandoned(td.path(), i.vm_id));
+        drop(copy);
     }
 
     #[test]
