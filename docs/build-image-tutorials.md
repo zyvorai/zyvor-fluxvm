@@ -32,6 +32,13 @@ For each field in the request:
 | `copy_in` | Copies a host file into the image at the given path | No |
 | `enable_services` | Runs `systemctl enable <name>` for each unit | No |
 
+On a guest that uses SELinux (Fedora, RHEL, Rocky and others), the files
+`build-image` writes are labelled before the image is closed, with the
+guest's own `setfiles` and policy: the `copy_in` files and everything the
+build created. If that fails on a guest that enforces SELinux, the build
+fails rather than producing an image that would refuse to run those files
+(`status=203/EXEC`); on a permissive guest it logs a warning.
+
 `packages` is the one field that needs real outbound networking from
 whatever host you run `build-image` on — the guest's package manager has to
 actually reach its package repositories. `fluxctl build-image` handles this

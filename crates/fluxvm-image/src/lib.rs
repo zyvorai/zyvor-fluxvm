@@ -17,6 +17,7 @@ mod qcow2;
 pub mod qga;
 pub mod raw_ext4;
 pub mod sbom;
+mod selinux;
 pub mod storage;
 pub mod supply;
 pub mod tart;
@@ -379,6 +380,10 @@ fn customize_image_blocking(image: &Path, req: &BuildImageRequest) -> Result<()>
         inject_ssh_key(&mut g, key)?;
     }
 
+    // Last, so it covers everything written above. The host does not run the guest's SELinux policy.
+    let written: Vec<&str> = req.copy_in.iter().map(|f| f.dest.as_str()).collect();
+    selinux::label(&mut g, &written, selinux::Scope::NamedAndUnlabeled)?;
+
     let _ = g.umount_all();
     g.shutdown().context("shutting down guestfs")?;
     Ok(())
@@ -714,15 +719,10 @@ fn inject_guest_agent_token_blocking(disk: &Path, token: &str) -> Result<()> {
         .with_context(|| format!("writing {TOKEN_FILE_PATH}"))?;
     g.chmod(0o600, TOKEN_FILE_PATH)
         .context("chmod guest-agent token file")?;
-    // Fedora/RHEL enforcing guests reject unlabeled files; restorecon so the
-    // guest-agent can read the token and bind AF_VSOCK under SELinux.
-    let _ = g.command(&[
-        "bash",
-        "-c",
-        &format!(
-            "restorecon -F {TOKEN_FILE_PATH} 2>/dev/null || chcon -t etc_t {TOKEN_FILE_PATH} 2>/dev/null || true"
-        ),
-    ]);
+    // Fedora/RHEL enforcing guests reject unlabeled files. Not fatal here: the image may relabel at boot.
+    if let Err(e) = selinux::label(&mut g, &[TOKEN_FILE_PATH], selinux::Scope::Named) {
+        tracing::warn!("the guest agent may be unable to read its token: {e:#}");
+    }
 
     let _ = g.umount_all();
     g.shutdown().context("shutting down guestfs")?;
