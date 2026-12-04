@@ -6309,6 +6309,10 @@ impl VmManager {
                     // while TC pins/filters are missing or on an older schema.
                     if self.cfg.sandbox.dataplane.mode != fluxvm_core::config::DataplaneMode::Legacy
                         && vm.backend != BackendKind::Vz
+                        && has_dataplane_edge(
+                            &vm.request.network,
+                            vm.netns.is_some() || vm.tap_name.is_some(),
+                        )
                     {
                         let needs_repair = fluxvm_network::dataplane::status(&self.cfg, vm.id)
                             .map(|s| !s.attached || !s.schema_compatible || !s.policy_synced)
@@ -8353,6 +8357,13 @@ mod migration_tls_validation_tests {
     }
 }
 
+/// User-mode networking is emulated inside the VMM: without a namespace veth or
+/// tap there is nothing for TC to attach to or for reconcile to repair. Other
+/// VMs missing an interface are still reported.
+fn has_dataplane_edge(network: &fluxvm_core::model::NetworkSpec, has_host_iface: bool) -> bool {
+    has_host_iface || !matches!(network, fluxvm_core::model::NetworkSpec::User { .. })
+}
+
 #[cfg(test)]
 mod scheduled_snapshot_tests {
     use super::*;
@@ -8417,4 +8428,17 @@ fn qemu_disk_paths(vm: &VmRecord) -> Vec<std::path::PathBuf> {
                 .map(|(_, p)| p),
         )
         .collect()
+}
+
+#[cfg(test)]
+mod dataplane_edge_tests {
+    use super::has_dataplane_edge;
+    use fluxvm_core::model::NetworkSpec;
+
+    #[test]
+    fn user_mode_networking_has_nothing_to_repair() {
+        let user = NetworkSpec::User { forwards: vec![] };
+        assert!(!has_dataplane_edge(&user, false));
+        assert!(has_dataplane_edge(&user, true));
+    }
 }
