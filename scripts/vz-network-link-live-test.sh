@@ -14,7 +14,8 @@ if [[ -z "${FLUXCTL:-}" ]]; then
   cargo build -p fluxctl -j 4 2>&1 | tail -1
   TD="${CARGO_TARGET_DIR:-$PWD/target}"
   FLUXCTL="$TD/debug/fluxctl"
-  FLUXVM_VZ_RUNNER="$(find "$TD/debug/build" -path '*fluxvm-apple*/out/fluxvm-vz-runner' -type f -exec ls -t {} + | head -1)"
+  . scripts/lib/vz-runner.sh
+  FLUXVM_VZ_RUNNER="$(vz_runner "$TD")" || exit 2
 fi
 [[ -x "$FLUXCTL" && -x "${FLUXVM_VZ_RUNNER:-}" ]] || { echo "fluxctl or the vz runner is missing" >&2; exit 2; }
 export FLUXVM_VZ_RUNNER

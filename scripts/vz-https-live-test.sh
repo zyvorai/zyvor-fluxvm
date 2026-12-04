@@ -31,9 +31,8 @@ jget() {
 }
 
 cargo build -p fluxctl -j 4 2>&1 | tail -1
-# cargo 1.100 moved build output to build/<crate>/<hash>/out; look in both layouts and take the newest.
-RUNNER="$({ ls -t target/debug/build/fluxvm-apple/*/out/fluxvm-vz-runner target/debug/build/fluxvm-apple-*/out/fluxvm-vz-runner 2>/dev/null || true; } | head -1)"
-[[ -x "$RUNNER" ]] || { echo "vz runner not built" >&2; exit 2; }
+. scripts/lib/vz-runner.sh
+RUNNER="$(vz_runner target)" || exit 2
 cat > "$T/fluxvm.toml" <<EOT
 listen = "127.0.0.1:$PORT"
 state_dir = "$T/state"
@@ -54,7 +53,7 @@ egress_ca_key = "$T/ca.key"
 EOT
 env -u FLUXVM_URL -u FLUXVM_TOKEN ./target/debug/fluxctl --config "$T/fluxvm.toml" \
   catalog add agent-micro --source "$IMAGE" --format raw >/dev/null 2>&1 || bad "could not register the image"
-FLUXVM_VZ_RUNNER="$PWD/$RUNNER" ./target/debug/fluxctl --config "$T/fluxvm.toml" serve > "$T/daemon.log" 2>&1 & DPID=$!
+FLUXVM_VZ_RUNNER="$RUNNER" ./target/debug/fluxctl --config "$T/fluxvm.toml" serve > "$T/daemon.log" 2>&1 & DPID=$!
 for _ in $(seq 1 40); do curl -fs "$U/healthz" >/dev/null 2>&1 && break; sleep 1; done
 curl -fs "$U/healthz" >/dev/null && ok "daemon is up" || bad "daemon did not start"
 
