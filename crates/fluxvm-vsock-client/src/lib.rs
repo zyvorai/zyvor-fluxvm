@@ -538,9 +538,12 @@ async fn open_shell_native(cid: u32, port: u32, envelope: &Envelope) -> Result<C
     .await
     .context("vsock worker thread panicked")??;
 
-    Ok(ConsoleStream::Native(NativeVsockStream(
-        tokio::io::unix::AsyncFd::new(file)?,
-    )))
+    // SAFETY: `file` owns the descriptor, and moves into the `AsyncFd`, which never hands it out or replaces it, so the
+    // same open descriptor backs it until both are dropped together.
+    let fd = unsafe { tokio::io::unix::AsyncFd::register(file) }
+        .map_err(std::io::Error::from)
+        .context("registering the vsock stream with tokio")?;
+    Ok(ConsoleStream::Native(NativeVsockStream(fd)))
 }
 
 #[cfg(not(target_os = "linux"))]
