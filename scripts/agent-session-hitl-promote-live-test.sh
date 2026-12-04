@@ -47,7 +47,7 @@ if [[ "${FLUXVM_LIVE_ASK:-1}" == 1 ]]; then
 fi
 
 if [[ "${FLUXVM_LIVE_PROMOTE:-1}" == 1 ]]; then
-  P="$(api -X POST "$U/v1/agents/sessions" -d "{\"agent\":\"hitl-promote\",\"runtime\":{\"image\":\"$IMAGE\"},\"policy\":{\"preset\":\"offline\"}}")"
+  P="$(api -X POST "$U/v1/agents/sessions" -d "{\"agent\":\"hitl-promote\",\"runtime\":{\"image\":\"$IMAGE\"},\"policy\":{\"preset\":\"offline\"},\"workspace\":{}}")"
   PS="$(echo "$P" | jget 'd.get("id","")')"
   [[ -n "$PS" && "$PS" != null ]] || bad "promote parent: $P"
   api -X POST "$U/v1/agents/sessions/$PS/exec" -d '{"command":"mkdir -p /workspace && echo parent > /workspace/note.txt","timeout_seconds":60}' >/dev/null

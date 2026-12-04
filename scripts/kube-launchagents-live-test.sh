@@ -6,7 +6,7 @@
 #
 #   ./scripts/kube-launchagents-live-test.sh [--name dev] [--fluxctl path/to/fluxctl]
 #
-# Needs an unlocked login session. The `list`/`stop` output format is assumed (first column is the VM id): check the first run by eye. Changes: installs and removes the kube agent and the worker-1 agent for NAME, and
+# Needs an unlocked login session. Changes: installs and removes the kube agent and the worker-1 agent for NAME, and
 # stops worker 1 once to see it come back. It does not touch other clusters.
 set -uo pipefail
 NAME=dev
@@ -27,7 +27,9 @@ jq_() { python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get(sys.arg
 wait_for() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
 
 W="${NAME}-w1"
-running() { "$FLUXCTL" list --all 2>/dev/null | grep -E "(^|[[:space:]])$W([[:space:]]|$)" | grep -qi running; }
+# `list` prints JSON: one field of the VM called exactly $W.
+vm_field() { "$FLUXCTL" list -o json 2>/dev/null | python3 -c 'import sys,json; print(next((v[sys.argv[2]] for v in json.load(sys.stdin) if v["name"]==sys.argv[1]), ""))' "$W" "$1"; }
+running() { [ "$(vm_field status)" = running ]; }
 
 check "cluster API answers"                    "$FLUXCTL" kube status --name "$NAME"
 check "worker $W is running"                   running
@@ -47,13 +49,13 @@ done
 
 echo "-- per-node agent (Phase 3): stopping $W must bring it back, with no cluster supervisor"
 check "node agent install"                     "$FLUXCTL" kube agent node install --name "$NAME" --worker 1
-id=$("$FLUXCTL" list --all 2>/dev/null | awk -v w="$W" '$0 ~ w {print $1; exit}')
+id=$(vm_field id)
 [ -n "$id" ] && "$FLUXCTL" stop "$id" >/dev/null 2>&1
 if wait_for 30 running; then ok "$W restarted by its own agent"; else bad "$W did not restart within 60 s"; fi
 echo "-- stands down beside the supervisor"
 "$FLUXCTL" kube supervise --name "$NAME" >/dev/null 2>&1 & sup=$!
 sleep 5
-id=$("$FLUXCTL" list --all 2>/dev/null | awk -v w="$W" '$0 ~ w {print $1; exit}')
+id=$(vm_field id)
 [ -n "$id" ] && "$FLUXCTL" stop "$id" >/dev/null 2>&1
 sleep 20
 grep -q "supervisor is running" "$HOME/Library/Logs/fluxvm-kube-$NAME-w1.log" && ok "node agent logged that it stood down" || bad "node agent did not log standing down"
