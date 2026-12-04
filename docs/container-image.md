@@ -16,7 +16,7 @@ installs the runtime packages on top. Two consequences:
 - **The image runs the released bytes.** What was tested and signed in the tarball is what is in the image.
 
 Runtime packages: `libhivex0`, `libsystemd0`, `qemu-system-x86` (amd64) or `qemu-system-arm`
-(arm64), `qemu-utils`, `cloud-image-utils`, `iproute2`, `dnsmasq-base`, `nftables`, `bpftool` (linked from `linux-tools-generic`; Ubuntu 24.04 has no `bpftool` package), `util-linux`. There is no
+(arm64), `qemu-utils`, `cloud-image-utils`, `iproute2`, `dnsmasq-base`, `nftables`, `bpftool` (linked from `linux-tools-generic`; Ubuntu 24.04 has no `bpftool` package), `util-linux`, `kmod`. There is no
 `python3`, `curl`, or build toolchain, and nothing is downloaded at build time except Ubuntu packages.
 
 The base image is pinned by index digest (`ubuntu:24.04@sha256:68ee2200...`; both amd64 and arm64 are in that index). To
@@ -113,6 +113,11 @@ If the init container fails the pod stays in `Init:Error`, with the reason in it
 - **Change an already loaded `nbd`.** `max_part` is only read at load time. Fixing it needs `rmmod` while idle, or a reboot.
 - **Persist across reboot.** The module load and `bridge.conf` are redone when the pod starts again, but anything that
   needs them before the kubelet starts a pod (host services, other DaemonSets) cannot rely on them.
+- **Give the `fluxctl` container the NBD devices.** Writing into a guest disk (an agent-enabled QEMU VM, `build-image`)
+  goes through `/dev/nbd*` and its partition nodes. `host-prep` loads the module on the node, but the `fluxctl` container
+  is not privileged and the manifest gives it no `/dev/nbd*`, so those operations fail there (`No /dev/nbd* devices
+  found`). VMs with `agent.enabled: false` are not affected. Letting the container open the devices means running it
+  privileged or adding a device plugin; the manifest does neither.
 - **Make the host bridge.** Bridges and macvtap parents for `network_mode: tap|macvtap` are host network configuration.
 - **Stage VM images.** There is still no Kubernetes-native image pull; images live under `/var/lib/fluxvm/images`.
 - **Replace a hardened host.** The pod is `hostNetwork` and holds `NET_ADMIN`, `SYS_ADMIN` and more; the init container is
