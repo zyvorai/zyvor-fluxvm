@@ -13,6 +13,7 @@ pub mod balloon_ctl;
 pub mod boot;
 pub mod bus;
 pub mod config;
+pub mod console;
 pub mod control;
 pub mod cpuid_topology;
 pub mod devices;

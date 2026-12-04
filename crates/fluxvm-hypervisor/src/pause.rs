@@ -51,15 +51,26 @@ impl VcpuKick {
     /// Make every registered vCPU's current or next `KVM_RUN` return.
     pub fn kick_all(&self) {
         for slot in self.slots.lock().unwrap().iter().flatten() {
-            let (tid, run) = *slot;
-            // SAFETY: registered pages stay mapped until `clear`, which
-            // takes this same lock.
-            unsafe {
-                std::ptr::write_volatile((run as *mut u8).add(IMMEDIATE_EXIT_OFFSET), 1);
-            }
-            signal_thread(tid);
+            kick_slot(*slot);
         }
     }
+
+    /// Make vCPU `idx`'s current or next `KVM_RUN` return.
+    pub fn kick(&self, idx: usize) {
+        if let Some(slot) = self.slots.lock().unwrap().get(idx).copied().flatten() {
+            kick_slot(slot);
+        }
+    }
+}
+
+/// The caller holds the registry lock.
+fn kick_slot((tid, run): (i32, usize)) {
+    // SAFETY: registered pages stay mapped until `VcpuKick::clear`, which
+    // takes the lock the caller holds.
+    unsafe {
+        std::ptr::write_volatile((run as *mut u8).add(IMMEDIATE_EXIT_OFFSET), 1);
+    }
+    signal_thread(tid);
 }
 
 /// Clears the registry on drop so no kick can touch an unmapped `kvm_run`
@@ -171,8 +182,14 @@ mod tests {
         kick.register(1, page.as_mut_ptr());
         kick.kick_all();
         assert_eq!(page[IMMEDIATE_EXIT_OFFSET], 1);
+        page[IMMEDIATE_EXIT_OFFSET] = 0;
+        kick.kick(0);
+        assert_eq!(page[IMMEDIATE_EXIT_OFFSET], 0, "vcpu 0 is not registered");
+        kick.kick(1);
+        assert_eq!(page[IMMEDIATE_EXIT_OFFSET], 1);
         kick.clear();
         page[IMMEDIATE_EXIT_OFFSET] = 0;
+        kick.kick(1);
         kick.kick_all();
         assert_eq!(
             page[IMMEDIATE_EXIT_OFFSET], 0,

@@ -22,6 +22,8 @@
 
 - **`vz` machines: unplug, reconnect or move the network without a reboot** (`fluxctl vz network`, `/v1/vms/{id}/vz/network`, Studio's Network tab). `off` also cuts the egress proxy, keeps the guest agent, and holds across restarts, restores and forks.
 
+- **Native KVM: a `--guest linux` run with several vCPUs ends at its boot marker.** Only the boot CPU's console writes were looked at, so a marker printed by a guest program running on another vCPU was missed (and left out of the returned serial log), and the 2-vCPU smoke scripts ran until their time limit. Every vCPU now records the console and wakes the boot CPU.
+
 - **Mac features are reachable and work without setup.** `fluxctl create --secure-boot` and `--custom-virtio`; a "Mac features" group when creating a machine in Studio; cards for screen size, Secure Boot state, the virtio-flux device and macOS Recovery (`fluxctl vz recovery`). `rosetta: true` now sets up Rosetta and its cache inside a Linux guest by itself.
 
 - **virtio-flux: shared memory.** The custom Virtio device has a configuration space and a 4 MiB shared memory region (optional feature bit 0), mapped in the guest from `/dev/fluxvm-shm`.
