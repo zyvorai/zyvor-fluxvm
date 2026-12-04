@@ -314,6 +314,10 @@ impl VmManager {
         if self.get(id).await.is_ok() {
             bail!("VM {id} already exists on this host");
         }
+        // This id comes back: replaying the old delete would remove the import.
+        if crate::journal::delete_pending(&self.cfg.state_dir, id) {
+            bail!("a delete of VM {id} on this host has not finished yet; retry shortly");
+        }
         let dir = self.hibernation_path(id);
         let source: VmRecord = read_json(&dir.join(RECORD_FILE))?;
         let manifest: HibernationManifest = read_json(&dir.join(MANIFEST_FILE))?;

@@ -1348,4 +1348,101 @@ mod tests {
         assert!(m.store.get(id).await.is_some());
         assert!(ws.exists());
     }
+
+    /// A stopped VM whose `delete()` journaled its intent and went no further.
+    async fn interrupted_delete(m: &VmManager, labels: &[(&str, &str)]) -> (Uuid, PathBuf) {
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        let mut rec = creating_record(id, &ws, 1);
+        rec.status = VmStatus::Stopped;
+        for (k, v) in labels {
+            rec.labels.insert(k.to_string(), v.to_string());
+        }
+        m.store.insert_with_cid(rec, false, 3).await.unwrap();
+        drop(journal::begin_delete(&m.cfg.state_dir, &delete_intent(id, &ws)).unwrap());
+        (id, ws)
+    }
+
+    fn delete_intent(id: Uuid, ws: &Path) -> journal::DeleteIntent {
+        journal::DeleteIntent {
+            vm_id: id,
+            workspace: ws.to_path_buf(),
+            jail_path: None,
+            lvm_lv: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delete_interrupted_before_the_record_was_removed_is_finished() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (id, ws) = interrupted_delete(&m, &[]).await;
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_none());
+        assert!(!ws.exists());
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_running_delete_is_left_to_finish() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (id, ws) = interrupted_delete(&m, &[]).await;
+        let running = journal::begin_delete(&m.cfg.state_dir, &delete_intent(id, &ws)).unwrap();
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(ws.exists());
+        assert!(journal::delete_pending(&m.cfg.state_dir, id));
+        drop(running);
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_delete_of_a_since_protected_vm_is_dropped() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (id, ws) = interrupted_delete(&m, &[(fluxvm_core::protect::LABEL, "true")]).await;
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(ws.exists());
+        assert!(!journal::delete_pending(&m.cfg.state_dir, id));
+    }
+
+    #[tokio::test]
+    async fn a_delete_that_reported_failure_is_not_replayed_but_an_interrupted_one_stays() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        let (id, ws) = interrupted_delete(&m, &[]).await;
+        // A directory where the store writes its temp file makes `remove` fail.
+        let block = sd.join("vms.json.tmp");
+        fs::create_dir(&block).unwrap();
+
+        // Replaying the interrupted delete fails: it is still owed.
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(journal::delete_pending(&sd, id));
+
+        // A first-time delete that fails leaves nothing to replay.
+        journal::finish_delete(&sd, id).unwrap();
+        assert!(m.delete(id).await.is_err());
+        assert!(!journal::delete_pending(&sd, id));
+        fs::remove_dir(&block).unwrap();
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(ws.exists());
+    }
+
+    #[tokio::test]
+    async fn a_vm_is_not_imported_while_its_delete_is_unfinished() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        drop(journal::begin_delete(&m.cfg.state_dir, &delete_intent(id, &ws)).unwrap());
+        let err = m.import_hibernated(id).await.unwrap_err();
+        assert!(err.to_string().contains("has not finished"), "{err:#}");
+    }
 }

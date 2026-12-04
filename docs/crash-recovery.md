@@ -10,10 +10,10 @@ how the next start cleans up. Everything here was written against the code in
 | Piece | State |
 |---|---|
 | Durable writes, journal, `OpGuard`, rollback, orphan sweep, idempotency store and middleware | Implemented and type-checked. Unit tests pass (journal, name-ownership checks, start-time parsing, key hashing). |
-| End to end behaviour with a real daemon SIGKILLed mid-operation | **Not verified on hardware.** `scripts/test-crash-recovery.sh` exists to do it; it has not been run to completion against real VMs yet. |
+| End to end behaviour with a real daemon SIGKILLed mid-operation | `scripts/test-crash-recovery.sh` on a Linux KVM host (kernel 7.0, 2026-12-04): 22 passed, 0 failed, 1 skipped. **Fork is not verified** (it needs `--fork-spec`). |
 
-Treat the guarantees below as the design and the code's intent, not as
-measured behaviour.
+For what the script does not cover, treat the guarantees below as the design
+and the code's intent, not as measured behaviour.
 
 ## Durable writes
 
@@ -42,7 +42,16 @@ nothing names. So:
 - **Delete intent**, `delete-<vm_id>.json`: workspace, optional jail path,
   optional LVM LV. Written (durably) after the "still alive" check and before
   the record is removed. `finish_delete` clears it once cleanup is done.
-  `reconcile()` rolls any leftover intent forward (`replay_pending_deletes`).
+  `reconcile()` rolls any leftover intent forward (`replay_pending_deletes`):
+  - record still present (the crash came before it was removed): the whole
+    delete runs again. If the VM has been protected since, the intent is
+    dropped and the VM kept.
+  - record gone: only what the intent lists is reclaimed.
+  - A running `delete()` holds a shared `flock` on its intent, and replay skips
+    an intent it cannot lock exclusively.
+  - If removing the record fails, the caller gets the error and the new intent
+    is cleared. An intent left by an earlier interrupted delete stays.
+  - A hibernated VM cannot be imported under an id whose delete is unfinished.
   The intent lists only workspace, jail path and LVM LV: it does not name a
   qemu-nbd process or a Ceph clone (see known gaps).
 - **Operation intents**, `<op>-<op_id>.json` for `create`, `snapshot`, `fork`
