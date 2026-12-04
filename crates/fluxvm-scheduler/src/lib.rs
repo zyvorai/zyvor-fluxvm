@@ -643,6 +643,19 @@ pub(crate) fn restore_blocked_hint() -> Option<String> {
     fluxvm_core::login_session::LoginSession::current().restore_hint()
 }
 
+/// The last steps of a delete, once everything it reclaims is gone.
+fn delete_finished(intent: &journal::DeleteIntent) {
+    let vm_id = intent.vm_id.to_string();
+    fluxvm_core::grants::global().remove_sandbox(&vm_id);
+    let (name, tenant) = intent.vm.as_ref().map_or(("", ""), |v| {
+        (v.name.as_str(), v.tenant.as_deref().unwrap_or_default())
+    });
+    audit_event(
+        "vm.delete",
+        &[("vm_id", &vm_id), ("name", name), ("tenant", tenant)],
+    );
+}
+
 pub fn audit_event(event: &str, pairs: &[(&str, &str)]) {
     let record = fluxvm_core::policy::format_audit_record(event, pairs);
     tracing::info!(target: "fluxvm_audit", record = %record, "audit");
@@ -1772,15 +1785,12 @@ impl VmManager {
     /// while another VM still carries the same Pod UID -- a Pod's failed sandbox create is retried on a new
     /// VM, which may already be running when the old one's delete finishes -- because releasing the id would
     /// let a different Pod be minted the same one.
-    async fn release_pod_identity(&self, deleted: &VmRecord) {
-        let Some(uid) = deleted.request.pod_uid.as_deref() else {
-            return;
-        };
+    async fn release_pod_identity(&self, deleted: Uuid, uid: &str) {
         if self
             .list()
             .await
             .iter()
-            .any(|v| v.id != deleted.id && v.request.pod_uid.as_deref() == Some(uid))
+            .any(|v| v.id != deleted && v.request.pod_uid.as_deref() == Some(uid))
         {
             return;
         }
@@ -1789,7 +1799,7 @@ impl VmManager {
             tokio::task::spawn_blocking(move || fluxvm_network::pod_identity::forget(&cfg, &uid))
                 .await;
         if !matches!(released, Ok(Ok(()))) {
-            tracing::warn!(vm = %deleted.id, "releasing the Pod identity failed: {released:?}");
+            tracing::warn!(vm = %deleted, "releasing the Pod identity failed: {released:?}");
         }
     }
 
@@ -5768,16 +5778,9 @@ impl VmManager {
         // removed; `reconcile()` rolls a leftover intent forward after a crash.
         // The lock held in `_in_flight` keeps it away while this call runs.
         let resuming = journal::delete_pending(&self.cfg.state_dir, id);
-        let _in_flight = journal::begin_delete(
-            &self.cfg.state_dir,
-            &journal::DeleteIntent {
-                vm_id: id,
-                workspace: vm.workspace.clone(),
-                jail_path: vm.jail_path.clone(),
-                lvm_lv: vm.lvm_lv.clone(),
-            },
-        )
-        .context("journaling delete intent")?;
+        let _in_flight =
+            journal::begin_delete(&self.cfg.state_dir, &journal::DeleteIntent::of(&vm))
+                .context("journaling delete intent")?;
         let vm = match self.store.remove(id).await {
             Ok(vm) => vm.context("VM vanished")?,
             Err(e) => {
@@ -5790,13 +5793,38 @@ impl VmManager {
                 return Err(e);
             }
         };
+        let intent = journal::DeleteIntent::of(&vm);
+        self.reclaim_deleted(&intent, false).await?;
+        journal::finish_delete(&self.cfg.state_dir, id)?;
+        delete_finished(&intent);
+        Ok(())
+    }
+
+    /// Everything a delete reclaims once the VM record is gone, from `delete()`
+    /// itself or (`replay`) from the intent a crashed one left. Every step is
+    /// idempotent, and nothing another VM record names is touched. A failure to
+    /// remove a directory is returned, which keeps the intent pending.
+    async fn reclaim_deleted(&self, intent: &journal::DeleteIntent, replay: bool) -> Result<()> {
+        let id = intent.vm_id;
+        // `None`: an intent from an older version, which did not say.
+        let known = intent.vm.as_ref();
+        let others: Vec<VmRecord> = self
+            .store
+            .list()
+            .await
+            .into_iter()
+            .filter(|v| v.id != id)
+            .collect();
         let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
         let _ = fluxvm_network::dataplane::delete_policy(&self.cfg, id);
         let _ = fluxvm_network::qemu_egress::delete_vm_policy(&self.cfg.state_dir, id);
         let _ = fluxvm_network::edge_contract::delete(&self.cfg, id);
-        self.release_pod_identity(&vm).await;
+        if let Some(uid) = known.and_then(|v| v.pod_uid.as_deref()) {
+            self.release_pod_identity(id, uid).await;
+        }
         self.activity.lock().await.remove(&id);
-        if vm.backend == BackendKind::Vz && cfg!(target_os = "macos") {
+        let may_be_vz = known.is_none_or(|v| v.backend == BackendKind::Vz);
+        if may_be_vz && cfg!(target_os = "macos") {
             if let Err(e) = self.delete_vm_signin(id).await {
                 tracing::warn!(vm = %id, error = %e, "failed to remove the stored sign-in");
             }
@@ -5806,53 +5834,57 @@ impl VmManager {
         // that only `delete` ever reclaims — `stop` deliberately leaves them
         // alone, same as it leaves the disk file itself alone, so a stopped
         // VM can be `start`ed again without reprovisioning storage.
-        if let Some(lv) = &vm.lvm_lv {
-            if let Err(e) = fluxvm_image::storage::cleanup_lvm_lv(lv).await {
-                tracing::warn!(vm = %id, error = %e, "failed to remove LVM thin snapshot");
-            }
-        }
-        if vm.nbd_pid.is_some() {
-            if let Err(e) = fluxvm_image::storage::cleanup_nbd(&vm.workspace).await {
-                tracing::warn!(vm = %id, error = %e, "failed to stop qemu-nbd export");
-            }
-        }
-        // CephRbdInPlace and Shared disks belong to whoever created them;
-        // never removed here (a Shared disk is outside `workspace`).
-        if vm.request.storage == StorageBackend::Shared {
-            self.release_shared_disk(&vm.disk, id);
-        }
-        if vm.request.storage == StorageBackend::CephRbd {
-            if let Some(pool_image) = fluxvm_image::storage::ceph_rbd_ref(&vm.disk) {
-                if let Err(e) =
-                    fluxvm_image::storage::cleanup_ceph_rbd(&self.cfg, &pool_image).await
-                {
-                    tracing::warn!(vm = %id, error = %e, "failed to remove Ceph RBD clone (unverified backend)");
+        if let Some(lv) = &intent.lvm_lv {
+            if !others.iter().any(|v| v.lvm_lv.as_ref() == Some(lv)) {
+                if let Err(e) = fluxvm_image::storage::cleanup_lvm_lv(lv).await {
+                    tracing::warn!(vm = %id, error = %e, "failed to remove LVM thin snapshot");
                 }
             }
         }
-        if vm.workspace.exists() {
-            if vm.backend == BackendKind::Vz {
-                fluxvm_apple::release_mac(&vm.workspace);
+        let workspace_shared = others.iter().any(|v| v.workspace == intent.workspace);
+        if !workspace_shared && known.is_none_or(|v| v.storage == StorageBackend::Nbd) {
+            if let Err(e) = fluxvm_image::storage::cleanup_nbd(&intent.workspace).await {
+                tracing::warn!(vm = %id, error = %e, "failed to stop qemu-nbd export");
             }
-            fs::remove_dir_all(vm.workspace)?;
+        }
+        if let Some(v) = known {
+            // CephRbdInPlace and Shared disks belong to whoever created them;
+            // never removed here (a Shared disk is outside `workspace`).
+            if v.storage == StorageBackend::Shared {
+                // By the time of a replay the same VM id may have resumed from
+                // hibernation on another node and claimed the disk there.
+                let elsewhere = replay
+                    && shared_disk::read_lock(&v.disk)
+                        .is_some_and(|l| l.host != shared_disk::local_host());
+                if !elsewhere {
+                    self.release_shared_disk(&v.disk, id);
+                }
+            }
+            if v.storage == StorageBackend::CephRbd && !others.iter().any(|o| o.disk == v.disk) {
+                if let Some(pool_image) = fluxvm_image::storage::ceph_rbd_ref(&v.disk) {
+                    if let Err(e) =
+                        fluxvm_image::storage::cleanup_ceph_rbd(&self.cfg, &pool_image).await
+                    {
+                        tracing::warn!(vm = %id, error = %e, "failed to remove Ceph RBD clone (unverified backend)");
+                    }
+                }
+            }
+        }
+        if !workspace_shared && intent.workspace.exists() {
+            if may_be_vz && (known.is_some() || cfg!(target_os = "macos")) {
+                fluxvm_apple::release_mac(&intent.workspace);
+            }
+            journal::remove_tree(&intent.workspace)?;
         }
         // Firecracker-jailer VMs place resources under a separate chroot
         // tree (`cfg.jailer.chroot_base_dir`, not `state_dir`) that
         // `workspace` above never covers.
-        if let Some(jail_path) = &vm.jail_path {
-            if jail_path.exists() {
-                fs::remove_dir_all(jail_path)?;
-            }
+        if let Some(jail_path) = &intent.jail_path {
+            journal::remove_tree(jail_path)?;
         }
-        self.remove_unreferenced_clone_base(&vm.request.image).await;
-        journal::finish_delete(&self.cfg.state_dir, id)?;
-        let vm_id = id.to_string();
-        fluxvm_core::grants::global().remove_sandbox(&vm_id);
-        let tenant = vm.request.tenant.clone().unwrap_or_default();
-        audit_event(
-            "vm.delete",
-            &[("vm_id", &vm_id), ("name", &vm.name), ("tenant", &tenant)],
-        );
+        if let Some(v) = known {
+            self.remove_unreferenced_clone_base(&v.image).await;
+        }
         Ok(())
     }
 
@@ -6237,17 +6269,14 @@ impl VmManager {
                 continue;
             }
             tracing::warn!(vm = %intent.vm_id, "completing a delete interrupted by a crash");
-            if let Some(lv) = &intent.lvm_lv {
-                if let Err(e) = fluxvm_image::storage::cleanup_lvm_lv(lv).await {
-                    tracing::warn!(vm = %intent.vm_id, error = %e, "failed to remove LVM thin snapshot");
+            match self.reclaim_deleted(&intent, true).await {
+                Ok(()) => {
+                    let _ = journal::finish_delete(&self.cfg.state_dir, intent.vm_id);
+                    delete_finished(&intent);
                 }
-            }
-            let mut ok = journal::remove_tree(&intent.workspace).is_ok();
-            if let Some(jail) = &intent.jail_path {
-                ok &= journal::remove_tree(jail).is_ok();
-            }
-            if ok {
-                let _ = journal::finish_delete(&self.cfg.state_dir, intent.vm_id);
+                Err(e) => {
+                    tracing::warn!(vm = %intent.vm_id, error = %e, "completing an interrupted delete failed");
+                }
             }
         }
     }

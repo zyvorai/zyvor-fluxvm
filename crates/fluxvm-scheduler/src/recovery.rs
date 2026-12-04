@@ -1370,6 +1370,7 @@ mod tests {
             workspace: ws.to_path_buf(),
             jail_path: None,
             lvm_lv: None,
+            vm: None,
         }
     }
 
@@ -1474,5 +1475,187 @@ mod tests {
             exited.is_none(),
             "delete signalled a process that is not this VM's qemu-nbd: {exited:?}"
         );
+    }
+
+    /// A `delete()` of a stopped VM that died right after removing the record.
+    async fn crash_after_record_removed(m: &VmManager, rec: fluxvm_core::model::VmRecord) {
+        let intent = journal::DeleteIntent::of(&rec);
+        m.store
+            .insert_with_cid(rec.clone(), false, 3)
+            .await
+            .unwrap();
+        drop(journal::begin_delete(&m.cfg.state_dir, &intent).unwrap());
+        m.store.remove(rec.id).await.unwrap();
+    }
+
+    fn stopped_record(m: &VmManager) -> fluxvm_core::model::VmRecord {
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        let mut rec = creating_record(id, &ws, 1);
+        rec.status = VmStatus::Stopped;
+        rec
+    }
+
+    /// A VM on a shared disk, with a Pod identity, policies and a clone base.
+    async fn deletable_with_everything(
+        m: &VmManager,
+        dir: &Path,
+        pod: &str,
+    ) -> (fluxvm_core::model::VmRecord, PathBuf, PathBuf) {
+        let mut rec = stopped_record(m);
+        let disk = dir.join(format!("{}.raw", rec.id));
+        fs::write(&disk, [0u8; 512]).unwrap();
+        let base = m
+            .cfg
+            .state_dir
+            .join("images/clones")
+            .join(format!("{}.qcow2", rec.id));
+        fs::create_dir_all(base.parent().unwrap()).unwrap();
+        fs::write(&base, b"base").unwrap();
+        let jail = dir.join(format!("jail-{}", rec.id));
+        fs::create_dir_all(&jail).unwrap();
+        rec.disk = disk.clone();
+        rec.jail_path = Some(jail);
+        rec.request.storage = StorageBackend::Shared;
+        rec.request.image = base.clone();
+        rec.request.pod_uid = Some(pod.to_string());
+        m.claim_shared_disk(&disk, rec.id, &[]).await.unwrap();
+        fluxvm_network::pod_identity::pod_id_for(&m.cfg, pod).unwrap();
+        fluxvm_network::qemu_egress::save_vm_policy(&m.cfg.state_dir, rec.id, &Default::default())
+            .unwrap();
+        (rec, disk, base)
+    }
+
+    fn pod_ids(m: &VmManager) -> String {
+        fs::read_to_string(m.cfg.state_dir.join("network-groups/pod-ids.json")).unwrap()
+    }
+
+    fn egress_policy(m: &VmManager, id: Uuid) -> bool {
+        fluxvm_network::qemu_egress::load_vm_policy(&m.cfg.state_dir, id)
+            .unwrap()
+            .is_some()
+    }
+
+    #[tokio::test]
+    async fn replay_reclaims_what_delete_would_after_the_record_is_gone() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (rec, disk, base) = deletable_with_everything(&m, td.path(), "pod-gone").await;
+        let (id, ws, jail) = (
+            rec.id,
+            rec.workspace.clone(),
+            rec.jail_path.clone().unwrap(),
+        );
+        crash_after_record_removed(&m, rec).await;
+
+        m.replay_pending_deletes().await;
+
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
+        assert!(!ws.exists() && !jail.exists());
+        assert_eq!(crate::shared_disk::read_lock(&disk), None);
+        assert!(!pod_ids(&m).contains("pod-gone"));
+        assert!(!egress_policy(&m, id));
+        assert!(!base.exists());
+        assert!(disk.exists(), "a shared disk is never removed");
+        // Replaying nothing, or the same delete again, is harmless.
+        m.replay_pending_deletes().await;
+    }
+
+    #[tokio::test]
+    async fn replay_leaves_what_now_belongs_to_another_vm() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (rec, disk, base) = deletable_with_everything(&m, td.path(), "pod-retried").await;
+        let (id, ws) = (rec.id, rec.workspace.clone());
+        crash_after_record_removed(&m, rec).await;
+        // Before the replay another VM was created for the same Pod, from the
+        // same base, and took the disk.
+        let mut next = stopped_record(&m);
+        next.request.pod_uid = Some("pod-retried".into());
+        next.request.image = base.clone();
+        let next_id = next.id;
+        m.store.insert_with_cid(next, false, 3).await.unwrap();
+        m.claim_shared_disk(&disk, next_id, &[]).await.unwrap();
+
+        m.replay_pending_deletes().await;
+
+        assert!(!ws.exists() && !egress_policy(&m, id));
+        assert_eq!(crate::shared_disk::read_lock(&disk).unwrap().vm_id, next_id);
+        assert!(pod_ids(&m).contains("pod-retried"));
+        assert!(base.exists());
+    }
+
+    #[tokio::test]
+    async fn replay_leaves_a_claim_the_same_vm_holds_on_another_node() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (rec, disk, _) = deletable_with_everything(&m, td.path(), "pod-moved").await;
+        let id = rec.id;
+        crash_after_record_removed(&m, rec).await;
+        let lock =
+            serde_json::json!({"vm_id": id, "host": "another-node", "acquired_at": Utc::now()});
+        fs::write(crate::shared_disk::lock_path(&disk), lock.to_string()).unwrap();
+
+        m.replay_pending_deletes().await;
+
+        assert_eq!(
+            crate::shared_disk::read_lock(&disk).unwrap().host,
+            "another-node"
+        );
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
+    }
+
+    /// A process that looks like the `qemu-nbd` export of `ws`, reaped when it
+    /// exits. It lives until the returned stdin is dropped.
+    #[cfg(target_os = "linux")]
+    fn fake_qemu_nbd(
+        ws: &Path,
+    ) -> (
+        std::process::ChildStdin,
+        std::sync::mpsc::Receiver<std::process::ExitStatus>,
+        u32,
+    ) {
+        use std::os::unix::process::CommandExt;
+        let mut child = std::process::Command::new("/bin/sh")
+            .arg0("qemu-nbd")
+            .args(["-c", "read x"])
+            .arg(format!("--socket={}", ws.join("nbd.sock").display()))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (stdin, pid) = (child.stdin.take().unwrap(), child.id());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(child.wait().unwrap()));
+        (stdin, rx, pid)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn replay_stops_the_qemu_nbd_export_even_for_an_older_intent() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+
+        let mut rec = stopped_record(&m);
+        rec.request.storage = StorageBackend::Nbd;
+        let (_stdin, exited, pid) = fake_qemu_nbd(&rec.workspace);
+        rec.nbd_pid = Some(pid);
+        crash_after_record_removed(&m, rec).await;
+        m.replay_pending_deletes().await;
+        exited.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // An intent as the previous version wrote it: workspace only.
+        let old = stopped_record(&m);
+        let (_stdin, exited, _) = fake_qemu_nbd(&old.workspace);
+        fluxvm_network::qemu_egress::save_vm_policy(&m.cfg.state_dir, old.id, &Default::default())
+            .unwrap();
+        drop(
+            journal::begin_delete(&m.cfg.state_dir, &delete_intent(old.id, &old.workspace))
+                .unwrap(),
+        );
+        m.replay_pending_deletes().await;
+        exited.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!old.workspace.exists() && !egress_policy(&m, old.id));
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
     }
 }
