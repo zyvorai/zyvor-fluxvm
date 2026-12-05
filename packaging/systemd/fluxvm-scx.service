@@ -16,6 +16,7 @@ ProtectHome=true
 ProtectSystem=strict
 ProtectKernelTunables=true
 ProtectControlGroups=true
+StateDirectory=fluxvm/scx
 ReadWritePaths=/var/lib/fluxvm/scx
 
 [Install]

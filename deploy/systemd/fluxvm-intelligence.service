@@ -9,6 +9,9 @@ Environment=FLUXVM_API_URL=http://127.0.0.1:7788
 Environment=FLUXVM_INTEL_LISTEN=127.0.0.1:7790
 Environment=FLUXVM_INTEL_PIN_ROOT=/sys/fs/bpf/fluxvm/intelligence
 Environment=RUST_LOG=fluxvm_intelligence=info
+# bpffs is empty after a boot. The mount namespace is built before any command runs,
+# so the directory is optional ("-") in ReadWritePaths and created outside the sandbox ("+").
+ExecStartPre=+/usr/bin/mkdir -p /sys/fs/bpf/fluxvm
 ExecStartPre=/usr/libexec/fluxvm/fluxvm-intelligence-loader --load /usr/lib/fluxvm/bpf/fluxvm_intelligence.bpf.o /sys/fs/bpf/fluxvm/intelligence
 ExecStart=/usr/bin/fluxvm-intelligence daemon
 ExecStopPost=/usr/libexec/fluxvm/fluxvm-intelligence-loader --unload /sys/fs/bpf/fluxvm/intelligence
@@ -21,7 +24,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/sys/fs/bpf/fluxvm
+ReadWritePaths=-/sys/fs/bpf/fluxvm
 
 [Install]
 WantedBy=multi-user.target

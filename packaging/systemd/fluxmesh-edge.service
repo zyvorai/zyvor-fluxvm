@@ -15,6 +15,7 @@ CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+StateDirectory=fluxvm/mesh
 ReadWritePaths=/var/lib/fluxvm/mesh
 PrivateTmp=true
 
