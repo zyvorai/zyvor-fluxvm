@@ -7,7 +7,7 @@
 #   scripts/test-release-e2e.sh --host sus@212.8.248.187 [--suite NAME ...] [--keep]
 # Suites: static bootstrap-tarball image-k8s ha enroll-invariants enroll-security
 #         central-node agent-central-api agent-central-ha agent-tunnel agents scale   (default: all of these; the two agent-central ones also run on macOS)
-#         console-ui  (opt-in: headless Chrome via puppeteer)
+#         console-ui  (opt-in: the fleet Studio in headless Chrome via playwright-core)
 #         mutation  (opt-in, slow: breaks each enrollment guard, expects a failure)
 #         guest-exec-policy agent-central-vms  (opt-in: root + KVM, builds a guest-agent image; the host's fluxctl and a base image)
 # scripts/e2e/deploy-remote.sh and scripts/e2e/fleet-two-host.sh run from the control machine, not through this runner.
