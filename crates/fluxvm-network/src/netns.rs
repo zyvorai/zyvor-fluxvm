@@ -515,6 +515,8 @@ pub async fn cleanup(state_dir: &Path, id: Uuid, netns: &str) -> Result<()> {
     let dir = dhcp_dir(netns);
     if let Ok(pid_str) = std::fs::read_to_string(dir.join("dnsmasq.pid"))
         && let Ok(pid) = pid_str.trim().parse::<u32>()
+        // Its lease file is on its command line; a reused pid does not have it.
+        && fluxvm_core::process::process_alive_matching(pid, &[format!("{}/", dir.display())]).await
     {
         let _ = fluxvm_core::process::terminate_pid(pid).await;
     }

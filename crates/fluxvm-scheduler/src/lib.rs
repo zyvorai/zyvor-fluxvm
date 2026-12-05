@@ -1056,6 +1056,23 @@ fn validate_tenant_policy(
     Ok(())
 }
 
+/// True while `vm`'s VMM is still the process recorded as `pid`. Every backend
+/// names the VM's id, workspace or control socket on its command line.
+pub(crate) async fn vmm_alive(vm: &VmRecord, pid: u32) -> bool {
+    let mut needles = vec![vm.id.to_string(), vm.workspace.display().to_string()];
+    needles.extend(vm.control_socket.iter().map(|s| s.display().to_string()));
+    process::process_alive_matching(pid, &needles).await
+}
+
+/// Stops a `virtiofsd`, `swtpm` or `qemu-storage-daemon` recorded for the VM in
+/// `workspace`, unless its pid now belongs to a process that does not use it.
+async fn terminate_sidecar(workspace: &std::path::Path, pid: u32) {
+    let needle = format!("{}/", workspace.display());
+    if process::process_alive_matching(pid, &[needle]).await {
+        let _ = process::terminate_pid(pid).await;
+    }
+}
+
 pub struct VmManager {
     pub cfg: Config,
     pub store: Arc<Store>,
@@ -4217,7 +4234,13 @@ impl VmManager {
         let mut workspace = self.cfg.run_dir.join("mr").join(id.to_string());
         if let Ok(rec) = self.read_receiver(id) {
             workspace = rec.workspace.clone();
-            if let Err(e) = process::terminate_pid(rec.pid).await {
+            let needles = [
+                rec.workspace.display().to_string(),
+                rec.qmp_socket.display().to_string(),
+            ];
+            if process::process_alive_matching(rec.pid, &needles).await
+                && let Err(e) = process::terminate_pid(rec.pid).await
+            {
                 tracing::warn!(receiver = %id, error = %e, "stopping migration receiver");
             }
             if rec.source_id.is_some()
@@ -4698,7 +4721,7 @@ impl VmManager {
             return self.container_stop(vm, &m, !graceful).await;
         }
         if let Some(pid) = vm.pid {
-            if process::process_alive(pid).await {
+            if vmm_alive(&vm, pid).await {
                 // Ask the VMM to shut the guest down cleanly first; only
                 // force-kill if it doesn't exit within the grace period (or
                 // the VMM's control channel didn't respond at all).
@@ -4713,7 +4736,7 @@ impl VmManager {
                         (GRACEFUL_SHUTDOWN_WAIT.as_millis() / 100) as u32,
                     )
                     .await;
-                if !exited && process::process_alive(pid).await {
+                if !exited && vmm_alive(&vm, pid).await {
                     process::terminate_pid(pid).await?;
                 }
             }
@@ -4733,18 +4756,14 @@ impl VmManager {
         // virtiofsd instances aren't reattachable the way qemu-nbd's export
         // is (see the Nbd comment in `start`) — a fresh set gets spawned on
         // the next `start`, so tear these down unconditionally here.
-        for pid in vm.virtiofsd_pids.drain(..) {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+        for pid in std::mem::take(&mut vm.virtiofsd_pids) {
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         // swtpm isn't reattachable either, same reasoning as virtiofsd
         // above -- a fresh instance gets spawned on the next `start`. Its
         // *state* (workspace/tpm/) is untouched here, only the process.
         if let Some(pid) = vm.swtpm_pid.take() {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         // cgroup v2 requires a cgroup to be empty (no PIDs left in
         // cgroup.procs) before rmdir succeeds — safe here since the process
@@ -5604,7 +5623,7 @@ impl VmManager {
             return self.container_stop(vm, &m, true).await;
         }
         if let Some(pid) = vm.pid {
-            if process::process_alive(pid).await {
+            if vmm_alive(&vm, pid).await {
                 process::terminate_pid(pid).await?;
             }
         }
@@ -5620,15 +5639,11 @@ impl VmManager {
             .await;
         }
         vm.netns = None;
-        for pid in vm.virtiofsd_pids.drain(..) {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+        for pid in std::mem::take(&mut vm.virtiofsd_pids) {
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         if let Some(pid) = vm.swtpm_pid.take() {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         if let Some(cgroup_path) = vm.cgroup_path.take() {
             let _ =
