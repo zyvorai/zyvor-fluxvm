@@ -9,7 +9,7 @@
     "bpf": true,
     "bpftool": true,
     "fluxvm_upgrade": true,
-    "host": "175.110.122.71",
+    "host": "192.0.2.30",
     "kernel": "6.8.0-139-generic",
     "labels": {
       "role": "compute",
@@ -23,7 +23,7 @@
     "bpf": true,
     "bpftool": true,
     "fluxvm_upgrade": true,
-    "host": "80.79.5.173",
+    "host": "192.0.2.10",
     "kernel": "7.0.0-34-generic",
     "labels": {
       "role": "compute",
@@ -40,7 +40,7 @@
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "175.110.122.71",
+      "host": "192.0.2.30",
       "kernel": "6.8.0-139-generic",
       "labels": {
         "role": "compute",
@@ -54,7 +54,7 @@
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "80.79.5.173",
+      "host": "192.0.2.10",
       "kernel": "7.0.0-34-generic",
       "labels": {
         "role": "compute",
@@ -92,7 +92,7 @@
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "175.110.122.71",
+      "host": "192.0.2.30",
       "kernel": "6.8.0-139-generic",
       "labels": {
         "role": "compute",
@@ -106,7 +106,7 @@
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "80.79.5.173",
+      "host": "192.0.2.10",
       "kernel": "7.0.0-34-generic",
       "labels": {
         "role": "compute",
@@ -165,7 +165,7 @@ S10 canary log:
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "175.110.122.71",
+      "host": "192.0.2.30",
       "kernel": "6.8.0-139-generic",
       "labels": {
         "role": "compute",
@@ -179,7 +179,7 @@ S10 canary log:
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "80.79.5.173",
+      "host": "192.0.2.10",
       "kernel": "7.0.0-34-generic",
       "labels": {
         "role": "compute",
@@ -235,7 +235,7 @@ S10 canary log:
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "175.110.122.71",
+      "host": "192.0.2.30",
       "kernel": "6.8.0-139-generic",
       "labels": {
         "role": "compute",
@@ -249,7 +249,7 @@ S10 canary log:
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "80.79.5.173",
+      "host": "192.0.2.10",
       "kernel": "7.0.0-34-generic",
       "labels": {
         "role": "compute",
@@ -307,7 +307,7 @@ S10 REAL MULTI-HOST FLEET: PASS
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "175.110.122.71",
+      "host": "192.0.2.30",
       "kernel": "6.8.0-139-generic",
       "labels": {
         "role": "compute",
@@ -321,7 +321,7 @@ S10 REAL MULTI-HOST FLEET: PASS
       "bpf": true,
       "bpftool": true,
       "fluxvm_upgrade": true,
-      "host": "80.79.5.173",
+      "host": "192.0.2.10",
       "kernel": "7.0.0-34-generic",
       "labels": {
         "role": "compute",

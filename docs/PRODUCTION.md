@@ -38,7 +38,7 @@ images — not only the dataplane.
 - [ ] Optional `FLUXVM_VMM_SECCOMP=1` for QEMU/Cloud Hypervisor children (log mode by default; set kill mode only after validating the allowlist) — Firecracker/jailer is not covered yet
 - [ ] AppArmor (`deploy/apparmor`) or SELinux reference module (`deploy/selinux`) loaded for the `fluxvm` unit when you want MAC confinement
 - [ ] Windows + QGA on QEMU or Cloud Hypervisor (CH QGA over `--serial socket=qga.sock`; named virtio-serial stays QEMU-only — [ch-windows-qga.md](ch-windows-qga.md)); `fluxvm_engine=kvm` lab-only (H2 virtio-win boot unproven)
-- [x] Capability figures: Track A isolation checklist done; Track B density archive productized next to SC sizing — [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) capacity table + [benchmarks/evidence/density-20260918-80.79.5.173.txt](benchmarks/evidence/density-20260918-80.79.5.173.txt) (not an FC Track B SLA)
+- [x] Capability figures: Track A isolation checklist done; Track B density archive productized next to SC sizing — [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) capacity table + [benchmarks/evidence/density-20260918-192.0.2.10.txt](benchmarks/evidence/density-20260918-192.0.2.10.txt) (not an FC Track B SLA)
 
 ## 3. Images & storage
 

@@ -185,7 +185,7 @@ latency or throughput number has been measured, and none is claimed.
   what happens to a child's open connections (they are not reset).
 - The idle balloon's effect on host memory and on guest latency after deflate.
 - Any fork-time or first-command figure. The previous density archive
-  ([benchmarks/evidence/density-20260918-80.79.5.173.txt](benchmarks/evidence/density-20260918-80.79.5.173.txt))
+  ([benchmarks/evidence/density-20260918-192.0.2.10.txt](benchmarks/evidence/density-20260918-192.0.2.10.txt))
   predates all of this and must not be quoted for it.
 
 ### Still to do

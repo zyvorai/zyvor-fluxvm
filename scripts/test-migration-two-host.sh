@@ -25,7 +25,7 @@
 #              be the same size as DST's (virtio-net-pci.rom 0x40000 != 0x80000
 #              fails the load); AppArmor needs an exec rule for the binary.
 #
-#   SRC=sus@175.110.122.71 DST=sus@80.79.5.173 DST_ADDR=80.79.5.173 \
+#   SRC=user@host DST=user@host DST_ADDR=192.0.2.10 \
 #   [SCENARIOS="baseline multifd postcopy compression autoconverge tls cancel machine"] \
 #   [SRC_OLD_QEMU=/usr/bin/qemu-system-x86_64] \
 #   ./scripts/test-migration-two-host.sh

@@ -249,6 +249,15 @@ On Linux you build FluxVM from source today; there is no published Linux package
 
 ### Prerequisites
 
+**Install the dependencies in one step** (Debian or Ubuntu; uses `sudo`):
+
+```bash
+git clone https://github.com/zyvorai/zyvor-fluxvm.git && cd zyvor-fluxvm
+./scripts/install-deps.sh
+```
+
+It installs the build packages listed below and Rust; GuestKit is still cloned as shown in the next section, and `scripts/bootstrap-host.sh` installs the hypervisors. Installing more than one Zyvor product? See [Install the whole stack](https://github.com/zyvorai/zyvor-kairon/blob/main/docs/guides/install-the-stack.md).
+
 - A Linux x86_64 host with KVM (`/dev/kvm`) and `sudo`. The commands below are for Debian or Ubuntu.
 - Current stable Rust from [rustup](https://rustup.rs) (the workspace uses edition 2024), and `git`.
 - Network access to GitHub, crates.io and your distribution's mirrors.
@@ -276,6 +285,14 @@ sudo install -m 0755 target/release/fluxctl target/release/fluxvm-hypervisor /us
 sudo mkdir -p /usr/lib/fluxvm/bpf && sudo cp dist/bpf/*.o /usr/lib/fluxvm/bpf/
 sudo install -m 0644 config.example.toml /etc/fluxvm.toml     # only if you have none
 sudo ./scripts/preflight.sh                # run after fluxctl is installed
+```
+
+To run the daemon as a service (Kairon needs it), from the same directory:
+
+```bash
+sudo install -m 0644 packaging/systemd/fluxvm.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm
+curl -i http://127.0.0.1:7788/readyz                          # 200 when ready
 ```
 
 ### First VM

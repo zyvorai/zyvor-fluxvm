@@ -82,7 +82,7 @@ The repo is very large and documentation-heavy. Much of the newer work (Sets 5â€
 
 **Unauthenticated model relay.** The local-model relay in `examples/agent-sandbox-demo` has no auth (the docs say so).
 
-**Lab infrastructure exposed in docs.** Public IPs of lab hosts appear in `docs/benchmarks/README.md` (`80.79.5.173`) and `docs/secure-containers-15min-lab.md` (`175.110.122.71`).
+**Lab infrastructure exposed in docs.** Public IPs of lab hosts appear in `docs/benchmarks/README.md` (`192.0.2.10`) and `docs/secure-containers-15min-lab.md` (`192.0.2.30`).
 
 **`curl | bash` installer.** It is promoted in the READMEs. The SHA check verifies the package, not the script itself.
 

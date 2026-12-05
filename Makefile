@@ -1,7 +1,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-# Remote deploy: make deploy HOST=80.79.5.173 USER=sus
+# Remote deploy: make deploy HOST=host USER=user
 HOST ?=
 USER ?= sus
 DEPLOY_FLAGS ?= --key
@@ -100,7 +100,7 @@ check: fmt-check clippy test-policy preflight test-devops test-packetflow
 # --- remote deploy (scripts/deploy-remote.sh) ---------------------------------
 
 define require-host
-	@test -n "$(HOST)" || (echo "HOST required, e.g. make $@ HOST=80.79.5.173 USER=sus"; exit 1)
+	@test -n "$(HOST)" || (echo "HOST required, e.g. make $@ HOST=host USER=user"; exit 1)
 endef
 
 deploy:

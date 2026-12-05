@@ -58,7 +58,7 @@ recorded, not gated.
 
 ## Agents, on Linux and on the Mac
 
-Run 2026-10-18 on Ubuntu 26.04 (212.8.248.187; 80.79.5.173 for the two-host run) and on an Apple-silicon Mac mini (macOS 27.2,
+Run 2026-10-18 on Ubuntu 26.04 (192.0.2.20; 192.0.2.10 for the two-host run) and on an Apple-silicon Mac mini (macOS 27.2,
 16 GiB). Every run used its own ports and state directory; nothing of the hosts' own services was stopped or reconfigured.
 
 | Suite | Linux | Mac |
