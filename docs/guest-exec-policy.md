@@ -139,7 +139,8 @@ fluxctl exec $VM --policy build-policy.json --timeout-seconds 60 -- 'cd /tmp/wor
 ```
 
 `fluxctl exec --policy FILE` parses the JSON locally (unknown fields ignored, missing ones defaulted)
-and prints the response including `enforcement`. It runs through the local manager; `fluxctl exec` is
+and prints the response including `enforcement`. It exits with the command's status (124 if it timed out, 255 if a signal
+killed it, 1 if the command was not run, for example because the policy could not be enforced). It runs through the local manager; `fluxctl exec` is
 not available with `--server`, so use REST there:
 
 ```bash

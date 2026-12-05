@@ -189,7 +189,8 @@ Options:
 
 ### `fluxctl fleet exec`
 
-Run a command in a VM through its node's guest agent. REST: `POST /fleet/vms/{node}/{id}/exec`
+Run a command in a VM through its node's guest agent, and exit with its status. REST:
+`POST /fleet/vms/{node}/{id}/exec`
 
 ```text
 Usage: fluxctl fleet exec [OPTIONS] <NODE> <ID> <COMMAND>...

@@ -1265,6 +1265,11 @@ pub async fn run(r: &Remote, cmd: AgentCommand) -> Result<()> {
                 )
                 .await?;
             // Mirror the guest command: relay its output and exit with its code.
+            if v["result"] == "error" {
+                let message = v["message"].as_str().unwrap_or_default();
+                eprintln!("error: {message}");
+                std::process::exit(crate::guest_exit::of_error(message));
+            }
             if let Some(s) = v["stdout"].as_str() {
                 print!("{s}");
             }

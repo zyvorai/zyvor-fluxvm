@@ -32,7 +32,7 @@ cat > ci-job.json <<'JSON'
 JSON
 
 id=$(fluxctl create --spec ci-job.json | jq -r .id)
-fluxctl exec "$id" -- ./run-tests.sh
+fluxctl exec "$id" -- ./run-tests.sh   # the job fails when the tests do
 ```
 
 Firecracker's jailer (chroot + uid/gid drop, see "Firecracker jailer" in the

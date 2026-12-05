@@ -44,7 +44,7 @@ sudo fluxctl --config /etc/fluxvm.toml create --spec /var/lib/fluxvm/qemu.json
 # Day-2
 fluxctl list
 fluxctl get <id>                 # includes guest_ip for netns mode
-fluxctl exec <id> -- hostname
+fluxctl exec <id> -- hostname    # prints JSON, exits with the command's status (124 timed out, 255 signal)
 fluxctl ping <id>                            # health-check the vsock guest agent
 fluxctl copy-to <id> ./local.txt /etc/app.cfg
 fluxctl copy-from <id> /etc/app.cfg ./local.txt

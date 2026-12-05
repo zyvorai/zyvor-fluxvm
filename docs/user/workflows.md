@@ -12,8 +12,8 @@ Kubernetes — as short copy-paste tutorials.
 # examples/qemu.json plus ttl_seconds in the JSON, or:
 fluxctl create --spec examples/qemu.json
 ID=…   # from response
-fluxctl exec "$ID" -- ./run-tests.sh
-fluxctl delete "$ID"
+trap 'fluxctl delete "$ID"' EXIT       # also when the tests fail
+fluxctl exec "$ID" -- ./run-tests.sh   # exits with the tests' status
 # Or set "ttl_seconds": 900 on create and let the reaper delete it
 ```
 

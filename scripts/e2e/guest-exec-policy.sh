@@ -55,6 +55,10 @@ code() { jq -r '.exit_code // .status // empty'; }
 R="$(X -- sh -c 'echo plain; id -u')"
 echo "     | unconfined response keys: $(jq -c 'keys' <<<"$R" 2>/dev/null)"
 check "unconfined exec returns stdout" test "$(out <<<"$R" | head -1)" = plain
+X -- 'exit 7' >/dev/null; rc=$?
+check "fluxctl exits with the guest command's status" test "$rc" = 7
+eph exec "$ID" --timeout-seconds 2 -- sleep 30 >/dev/null 2>&1; rc=$?
+check "fluxctl exits 124 when the command times out" test "$rc" = 124
 
 BASEPOL='"read":["/bin","/usr","/lib","/lib64","/etc","/proc","/dev"],"scope_ipc":false,"clean_env":true,"timeout_secs":20'
 # Fail closed: the default policy scopes IPC, which needs Landlock ABI >= 6. A guest kernel that cannot do it must refuse to run
