@@ -378,6 +378,7 @@ impl<A: VmApi> Host for RealHost<'_, A> {
             let child =
                 std::process::Command::new(std::env::current_exe().context("locating fluxctl")?)
                     .args(["kube", "apple", "tunnel", &st.name, "--foreground"])
+                    .envs(super::vm_source())
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
