@@ -72,7 +72,8 @@ in use by another run, or the restore fails (for example on a locked screen, see
 instead. Remove a template with `fluxctl delete warm-<hash>`, for example after a new image version.
 
 Measured on an Apple M4: cold boot about 10 s, warm run 2 to 3 s, snapshot 0.7 s, restore to SSH 1.4 s, sandbox create 8 s cold and
-about 2 s from the warm pool.
+about 2 s from the warm pool. The restore times were measured before a restore on the Mac's NAT also replugged the guest's
+card ([Which guest the daemon talks to](#which-guest-the-daemon-talks-to)), which can add several seconds.
 
 A project that needs several VMs can describe them in a `fluxvm.toml` and use `fluxctl up` / `down`; see [stacks](macos-stacks.md).
 
@@ -118,8 +119,9 @@ to the VM log, and records the guest's NAT address.
   ext4 round trip in `fluxvm-diskinject`; booted once on Debian 13 with a clean ext4 (see the hardware log).
 - **Guest address:** macOS offers no usable DHCP-lease or ARP view to a spawned process, so FluxVM adds a small systemd
   service to the cloud-init (when a `cloud_init` is given) that prints `VELORA-IP <addr>` on the serial console; the runner
-  parses it and `GET /v1/vms/{id}` reports it as `guest_ip`. It also turns off OpenSSH's per-source penalties inside the
-  guest so the managing host is never throttled.
+  parses it and `GET /v1/vms/{id}` reports it as `guest_ip`. So that the managing host is not throttled, it also turns off
+  OpenSSH's per-source penalties where the guest's sshd knows that option (OpenSSH 9.8 and later), and lifts the connection
+  rate limit of systemd's vsock sshd socket.
 - **Networking:** Virtualization.framework NAT only (`network.mode = "user"`), or `"none"`, which attaches no network card at all (see [sandboxes](macos-sandboxes.md)). The guest is reachable at its address
   from the Mac. TCP `forwards` listen on `127.0.0.1:<host_port>` (ports 1024 and up) and relay to the guest's address. Guests on this NAT cannot reach
   each other; a forward with `"guests": true` also listens on the NAT gateway address (the Mac, as guests see it) so other guests can use it
@@ -146,6 +148,10 @@ state with Virtualization.framework (`saveMachineStateTo`), FluxVM clones the di
 
 `POST /v1/vms/{id}/restore {"tag": "s1"}` on a **stopped** VM puts the cloned disk back and resumes the saved state: processes that
 were running keep running, nothing reboots, and the guest address is reported again. A running VM must be stopped first.
+
+If a restore fails, the files it was about to overwrite are put back: the VM stays `stopped` with the disk it had, can be
+started normally, the snapshot is kept, and the error says so. This has unit tests only; it has not been tried on a VM. One
+Kali guest's saved memory did not load ("invalid argument"), and why is not known.
 
 - Needs macOS 14 or later, Apple silicon, and Linux guests.
 - **Restoring needs an unlocked login session.** Virtualization.framework encrypts the saved state with a Secure Enclave key that is
@@ -219,9 +225,25 @@ may have given to another machine meanwhile. The daemon's SSH key opens every sa
   still hold one address.
 - **Exec, files and terminals go through the VM's own runner** (the guest's sshd on vsock port 22) when the guest listens there,
   which systemd 256 and later set up by itself (seen on Debian 13; not on Ubuntu 24.04 or Debian 12). An address plays no part.
+  systemd's socket there accepts 50 connections per 30 s; FluxVM lifts that limit early in the guest's boot.
 - **Otherwise SSH over the network accepts only that VM's host key.** The daemon chooses an ed25519 host key for each Linux `vz` VM
   with cloud-init and puts it in the seed. If another machine answers at the address, nothing is run and the request fails.
   A fork with a unique identity gets a key of its own.
+- **A stopped VM is not dialled**, and neither is a usernet VM's private `10.0.2.15`: the request fails and says what to do.
+
+What changes with this:
+
+- A clone counts as a new cloud-init instance, so its first boot configuration (`packages`, `runcmd`) runs again.
+- Existing warm sandboxes are rebuilt.
+- **Recreate VMs made by an earlier version.** They keep their old cloud-init seed, so the vsock socket keeps its limit
+  (the 51st command within 30 s fails with `Connection timed out during banner exchange`), and an Ubuntu 24.04 guest can
+  keep an sshd setting it rejects (`PerSourcePenalties`), which can leave SSH unavailable for good.
+
+What has been run on real VMs: a stopped VM's address taken by a new VM was refused for the stopped one; after the repeated
+replug, restored guests had distinct addresses in every reproduction run; 150 of 150 sequential commands succeeded. Not
+recorded as run: the host key check between two running guests, `resume`, fork, clone, rewind, the warm pool and hibernation
+with these changes, the `vz` live scripts and `scripts/macos-live-test.sh`. The sshd setting for older guests has unit tests
+with a stand-in sshd only, not a live Ubuntu 24.04 boot.
 
 What this does not cover:
 
@@ -229,8 +251,8 @@ What this does not cover:
   connection is refused only when this daemon or the NAT's lease database knows of another holder of the address.
 - Fork children with `identity: preserve` (or a failed `best-effort` reset) have their parent's key, and on the NAT its card
   address. The daemon refuses network SSH when both report one address; traffic from other programs can reach either.
-- Anything that connects to the address itself is not checked: `fluxctl ssh` and `fluxctl run`, port forwards, tunnels and your own
-  tools.
+- Anything that connects to the address itself is not checked: `fluxctl ssh` and `fluxctl run`, `fluxctl mac exec` and
+  `fluxctl mac cp`, [stacks](macos-stacks.md) (`fluxctl up`), port forwards, proxies, tunnels and your own tools.
 - An image that ignores cloud-init `ssh_keys` never holds the chosen key, so the daemon refuses it over the network.
 - VMs on a `vmnet` network (`apple.vmnet`) are not replugged.
 - A VM started by an older runner keeps the network path until it is restarted.
@@ -958,7 +980,7 @@ Two things seen in the same runs that matter when you write guest-side tooling o
   `fluxvm.oci-warm`. A sandbox claimed from a warm slot is not hibernated until it restarts, because its root disk is a hot-attached
   USB disk.
 - The Mac's DHCP server keeps one lease per MAC for a day, so a deleted VM's MAC is handed to the next new VM (and with it the old
-  address), rather than filling the lease file.
+  address), rather than filling the lease file. A MAC that a fork child still uses is not reused when its parent is deleted.
 - A sandbox that has a network card is on an unfiltered NAT; only offline and allow-listed sandboxes are isolated.
 - Private networks (`apple.networks`) are IPv4 /24s with static addresses and an optional per-network MTU up to 9000: no DHCP, DNS or routing between networks. The switch runs
   in user space, so it is slower than the NAT card.

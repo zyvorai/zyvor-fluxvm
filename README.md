@@ -23,7 +23,7 @@
 default; nftables is an explicit compatibility mode. Before upgrading configs
 that omit the dataplane mode, follow the [eBPF upgrade guide](docs/primary-ebpf.md).
 
-**One Rust control plane for Firecracker, Cloud Hypervisor, QEMU/KVM and the in-tree FluxVM hypervisor, plus Apple's Virtualization.framework (`vz`) on a Mac.** A REST API and a CLI that do the same thing on every backend, with a vsock guest agent instead of SSH.
+**One Rust control plane for Firecracker, Cloud Hypervisor, QEMU/KVM and the in-tree FluxVM hypervisor, plus Apple's Virtualization.framework (`vz`) on a Mac.** A REST API and a CLI that do the same thing on every backend, with a vsock guest agent instead of SSH (on a Mac, a guest without the agent, such as a stock cloud image, is reached over SSH).
 
 **4 Linux backends + `vz` on Mac, one API** · **Native KVM, no QEMU** · **SDKs: Python, Go, TypeScript** · **Operator verified on real k3s**
 
@@ -73,7 +73,7 @@ FluxVM runs natively on Apple silicon. Its `vz` backend drives Apple's **Virtual
 | **Apple silicon native** | Daemon, API and a signed Swift runner per VM (`fluxvm-vz-runner`); no QEMU, no emulation |
 | **macOS guests** | Install from an IPSW, prepare a template once, clone it with APFS in an instant for Xcode CI (two at a time per Mac, Apple's limit) |
 | **Rosetta** | x86_64 Linux binaries and `linux/amd64` container images run in arm64 guests |
-| **APFS clones and warm starts** | Copy-on-write disks and snapshots; a saved VM restores in about 2 s instead of a 10 s boot |
+| **APFS clones and warm starts** | Copy-on-write disks and snapshots; a saved VM restores in about 2 s instead of a 10 s boot (measured before a restore on the Mac's NAT also waited for the guest to [ask for its address again](docs/macos.md#which-guest-the-daemon-talks-to), which can add several seconds) |
 | **Shared folders** | `fluxctl run -v ~/src:/mnt/src`: edit on macOS, build in Linux (virtiofs) |
 | **Keychain sign-in** | `fluxctl signin` keeps a guest password in your login Keychain and types it; the API never returns it |
 | **launchd** | `fluxctl service install` writes a LaunchAgent, so a headless Mac mini serves VMs after every reboot |
@@ -119,6 +119,7 @@ From the [CHANGELOG](CHANGELOG.md) and recent commits. Version numbers in this t
 
 | Feature | What it does |
 |---|---|
+| **Mac sandboxes stay in their own guest** (after 0.4.21, security) | Guests on the Mac's NAT can end up with one address. A restored guest now asks for its address again, the daemon's SSH uses the VM's own vsock where the guest listens there, and over the network accepts only that VM's host key. Clones are new cloud-init instances; recreate older VMs. `fluxctl ssh`, port forwards and other direct connections are not checked; only part of this has been run on hardware ([what is covered](docs/macos.md#which-guest-the-daemon-talks-to)) |
 | **mTLS identity from the client certificate** (0.4.21, security) | With `tls.client_ca`, the actor, role and tenant come from the verified certificate (`CN`, `OU=fluxvm-role=admin`, `OU=fluxvm-tenant=<name>`); the client-supplied `X-Client-Cert-*` headers are ignored unless `tls.trust_proxy_headers = true` for a proxy that strips them. Direct-mTLS admins need a certificate with the admin `OU`. [Upgrade notes](docs/auth-oidc-mtls.md#upgrading-to-0421) |
 | **Guest agent request limits** (0.4.21, security) | The vsock agent reads at most 64 KiB, with idle and total timeouts, before it has checked the token; uploads up to 64 MiB are read only after their leading token authenticates; `get-file` refuses non-regular files; huge timeouts are clamped. [Limits](docs/vsock-agent.md#request-limits) |
 | **Linux packaging is tarball-only** (after 0.4.21) | The release workflow builds a `.tar.gz` and no longer builds `.deb` or `.rpm`. `fluxvm-bootstrap` defaults to tarball mode. No tarball is published yet. [The Linux package](docs/linux-package.md) |
@@ -413,7 +414,7 @@ FluxVM is **source-available** under the [Zyvor Production Licence v2.0](LICENSE
 
 ### FluxVM for Mac
 
-[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.0`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), `FluxVM-Mac-0.1.0.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine (0.4.21). **The app is proprietary; its source is not public; its source is private.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
+[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.0`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), `FluxVM-Mac-0.1.0.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine (0.4.21). **The app is proprietary; its source is not public.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
 
 Report vulnerabilities per [SECURITY.md](SECURITY.md).
 

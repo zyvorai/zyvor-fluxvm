@@ -39,7 +39,8 @@ Other hosts (ARM64 Linux, Intel Macs, other systems) are refused with the reason
 machine, and `vz` needs Apple silicon.
 
 FluxVM 0.4.x on a Mac could leave sshd on Ubuntu 24.04 unable to start (the setting `PerSourcePenalties`, which its OpenSSH does
-not know). A VM created by such a version keeps the problem: delete it and create it again.
+not know). A VM created by such a version keeps the problem: delete it and create it again. The fix has unit tests with a
+stand-in sshd; a live Ubuntu 24.04 boot with it has not been recorded.
 
 macOS guests are not an environment (they need an installed image of your own): use `fluxctl mac run`
 ([macos-containers.md](macos-containers.md)). A Docker engine is `fluxctl docker up` and Kubernetes is
