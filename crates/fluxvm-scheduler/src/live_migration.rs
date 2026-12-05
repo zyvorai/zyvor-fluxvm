@@ -455,7 +455,8 @@ impl VmManager {
     }
 
     /// Source side, after a completed migration: stop the paused source QEMU
-    /// and remove the VM record and workspace. The disk stays (shared storage).
+    /// and remove the VM record and workspace. The disk stays (shared storage),
+    /// a `ceph-rbd` clone included: the guest now runs on it.
     pub async fn finish_migration(&self, id: Uuid) -> Result<()> {
         let vm = self.get(id).await?;
         if vm.backend != BackendKind::Qemu {
@@ -469,6 +470,19 @@ impl VmManager {
             bail!(
                 "migration of {id} has not completed (phase {:?}); wait for it or cancel it",
                 status.phase
+            );
+        }
+        // `delete` removes a `ceph-rbd` clone, and this one holds the migrated
+        // guest's disk. Recorded before anything is torn down, so a crash or a
+        // later `delete` of this record leaves it too.
+        if vm.request.storage == StorageBackend::CephRbd {
+            let mut kept = vm.clone();
+            kept.request.storage = StorageBackend::CephRbdInPlace;
+            self.store.update(kept).await?;
+            tracing::warn!(
+                vm = %id,
+                disk = %vm.disk.display(),
+                "keeping the Ceph RBD clone for the migration target; remove it with `rbd rm` once nothing uses it"
             );
         }
         // The guest now runs on the target, so no graceful shutdown here.
