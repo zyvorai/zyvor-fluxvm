@@ -112,6 +112,10 @@ fn dnsmasq_args(
     use_resolv_conf: bool,
 ) -> Vec<String> {
     let mut args = vec![
+        // Without this dnsmasq also reads the host's /etc/dnsmasq.conf, which
+        // configures the host's own server: its `interface=`, `port=` or
+        // `dhcp-range=` lines break or change this namespace's.
+        "--conf-file=/dev/null".into(),
         "--no-daemon".into(),
         format!("--interface={bridge}"),
         "--bind-interfaces".into(),
@@ -620,6 +624,13 @@ mod tests {
         assert!(without.contains(&"--no-resolv".to_string()));
         assert!(without.contains(&"--server=1.1.1.1".to_string()));
         assert!(without.contains(&"--dhcp-range=169.254.0.3,169.254.0.14,1h".to_string()));
+    }
+
+    #[test]
+    fn dnsmasq_does_not_read_the_hosts_configuration() {
+        for use_resolv_conf in [true, false] {
+            assert!(args(use_resolv_conf).contains(&"--conf-file=/dev/null".to_string()));
+        }
     }
 
     async fn fake_dnsmasq(script: &str, timeout: Duration) -> (Result<()>, Child) {
