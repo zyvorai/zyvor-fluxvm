@@ -619,6 +619,7 @@ impl App {
             .collect()
     }
 
+    #[cfg(test)]
     /// The Deployment, Service and (when it keeps data) PersistentVolumeClaim, for namespace `default`, with the usual
     /// ports on the Mac.
     pub fn manifest(self) -> String {

@@ -91,6 +91,7 @@ pub struct OrgPool {
     pub token: Secret,
     pub explicit: Vec<(String, String)>,
     pub scan: Option<usize>,
+    #[allow(clippy::type_complexity)]
     cache: Mutex<Option<(Instant, Vec<(String, String)>)>>,
 }
 

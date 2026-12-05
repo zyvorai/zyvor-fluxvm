@@ -205,10 +205,10 @@ pub fn parse_descriptor(text: &str) -> Result<Descriptor> {
             }
         }
     }
-    if let Some(x) = v.get("rosetta") {
-        if !x.is_boolean() {
-            problems.push("rosetta: must be true or false".into());
-        }
+    if let Some(x) = v.get("rosetta")
+        && !x.is_boolean()
+    {
+        problems.push("rosetta: must be true or false".into());
     }
     if problems.is_empty() {
         match serde_json::from_value::<Descriptor>(v) {

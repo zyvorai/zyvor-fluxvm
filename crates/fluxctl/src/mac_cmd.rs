@@ -13,6 +13,7 @@ use fluxvm_image as image;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 pub enum MacCommand {
     /// List the local macOS images (`name:tag`, digest, size on disk).
@@ -583,7 +584,7 @@ pub async fn run_daemon(r: &crate::remote::Remote, command: MacCommand) -> Resul
             let build_args = parse_build_args(&build_arg)?;
             let (steps, mut config) = crate::mac_build::plan_with(&macfile, &build_args);
             crate::mac_build_exec::check_supported(&steps)?;
-            let (secrets, ssh_forward) = check_build_flags(
+            let (secrets, _) = check_build_flags(
                 &macfile,
                 &steps,
                 &build_args,
@@ -604,7 +605,6 @@ pub async fn run_daemon(r: &crate::remote::Remote, command: MacCommand) -> Resul
                 wait,
                 instance: None,
                 secrets,
-                ssh_forward,
             };
             let built = if no_cache {
                 crate::mac_build_exec::execute(&mut host, &steps).await
@@ -639,8 +639,6 @@ struct DaemonHost<'a> {
     instance: Option<(String, Option<String>)>,
     /// `--secret` files for `RUN --mount=type=secret` steps.
     secrets: crate::mac_secrets::Secrets,
-    /// `--ssh default` was given.
-    ssh_forward: bool,
 }
 
 /// The guest end of a mounted step: `scp` a file in, `ssh` a command, with the agent forwarded when asked.

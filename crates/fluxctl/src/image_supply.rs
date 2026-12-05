@@ -873,8 +873,10 @@ mod tests {
     #[test]
     fn known_finds_a_remembered_image_by_reference_and_digest_prefix() {
         let d = tempfile::tempdir().unwrap();
-        let mut cfg = Config::default();
-        cfg.state_dir = d.path().to_path_buf();
+        let cfg = Config {
+            state_dir: d.path().to_path_buf(),
+            ..Default::default()
+        };
         let s = Subject {
             reference: "ghcr.io/acme/app:1".into(),
             manifest_digest: format!("sha256:{}", "ab".repeat(32)),
@@ -896,8 +898,10 @@ mod tests {
     #[tokio::test]
     async fn offline_with_an_unknown_image_is_a_coded_error() {
         let d = tempfile::tempdir().unwrap();
-        let mut cfg = Config::default();
-        cfg.state_dir = d.path().to_path_buf();
+        let cfg = Config {
+            state_dir: d.path().to_path_buf(),
+            ..Default::default()
+        };
         let e = resolve(&cfg, "nope:1", None, true, false)
             .await
             .unwrap_err()

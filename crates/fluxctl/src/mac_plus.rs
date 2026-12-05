@@ -472,7 +472,7 @@ pub fn seed_dirs(
         .iter()
         .filter(|(n, _)| n != key && !crate::mac_cache::is_cache_ref(n) && repo(n) == want)
         .collect();
-    c.sort_by(|a, b| b.1.added_unix.cmp(&a.1.added_unix));
+    c.sort_by_key(|r| std::cmp::Reverse(r.1.added_unix));
     let mut out: Vec<PathBuf> = Vec::new();
     for (_, e) in c {
         let d = store_root.join(&e.dir);

@@ -166,7 +166,7 @@ pub fn edit_labels(
     Ok((out, name, labels))
 }
 
-fn load(path: &PathBuf) -> Result<(PathBuf, String)> {
+fn load(path: &std::path::Path) -> Result<(PathBuf, String)> {
     let p = crate::mac_fleet_inv::resolve_path(path).map_err(|e| {
         coded(
             format!(

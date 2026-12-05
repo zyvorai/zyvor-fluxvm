@@ -196,12 +196,12 @@ pub fn run(cmd: Option<AgentsCommand>) -> Result<i32> {
                     println!("  plist    {}", a.plist.display());
                     if let Some(l) = &a.log {
                         println!("  log      {}", l.display());
-                        if let Ok(t) = la::tail(l, 10) {
-                            if !t.is_empty() {
-                                println!("  last lines of the log:");
-                                for line in t.lines() {
-                                    println!("    {line}");
-                                }
+                        if let Ok(t) = la::tail(l, 10)
+                            && !t.is_empty()
+                        {
+                            println!("  last lines of the log:");
+                            for line in t.lines() {
+                                println!("    {line}");
                             }
                         }
                     }

@@ -446,26 +446,6 @@ pub struct RunOutcome {
     pub print_name: bool,
 }
 
-/// `fluxctl mac run`.
-#[allow(clippy::too_many_arguments)]
-pub async fn run(
-    r: &crate::remote::Remote,
-    rm: bool,
-    name: Option<String>,
-    publish: Vec<String>,
-    user: Option<String>,
-    wait: u64,
-    image: String,
-    cmd: Vec<String>,
-    opts: RunOpts,
-) -> Result<()> {
-    let o = run_outcome(r, rm, name, publish, user, wait, image, cmd, opts).await?;
-    if o.print_name {
-        println!("{}", o.name);
-    }
-    Ok(())
-}
-
 /// `fluxctl mac run`, returning what happened instead of printing it.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_outcome(

@@ -102,6 +102,8 @@ mod kube_policy;
 mod kube_preflight;
 mod kube_project;
 mod kube_prompt;
+// Not wired to a command yet; only its tests use it.
+#[allow(dead_code)]
 mod kube_provision;
 mod kube_ps;
 mod kube_recipes;
@@ -1156,6 +1158,7 @@ enum KubeCommand {
     },
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum KubeAgentCommand {
     /// Write ~/Library/LaunchAgents/dev.zyvor.fluxvm.kube.plist with these options and load it.

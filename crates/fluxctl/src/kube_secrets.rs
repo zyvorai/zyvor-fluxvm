@@ -20,6 +20,7 @@ impl EncryptionStatus {
     pub fn hashes_match(&self) -> bool {
         self.hashes.contains("All hashes match")
     }
+    #[cfg(test)]
     /// After `rotate-keys` has finished re-encrypting.
     pub fn rotation_finished(&self) -> bool {
         self.stage == "reencrypt_finished"

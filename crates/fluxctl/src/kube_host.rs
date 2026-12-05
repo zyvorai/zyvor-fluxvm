@@ -586,6 +586,7 @@ pub fn rosetta_commands() -> Vec<String> {
     ]
 }
 
+#[cfg(test)]
 /// The control-plane VM.
 pub fn kube_spec(o: &KubeOptions, user: &str, key: &str, shares: Vec<Value>) -> Value {
     node_spec(o, &Role::Server, &o.name, user, key, shares)
@@ -1891,6 +1892,7 @@ impl SuperviseLock {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn supervise<A: VmApi>(
     api: &A,
     o: &KubeOptions,
@@ -2095,6 +2097,7 @@ pub(crate) async fn restore_blocked(told: &mut bool) -> bool {
     session_blocks_restore(s, told)
 }
 
+#[allow(clippy::too_many_arguments)]
 /// A parked cluster: holds 127.0.0.1:<api-port> open, and the ports of the services that were published when it went to
 /// sleep (`parked`), and the first client to connect to any of them wakes it. That client waits for the cluster and is then
 /// proxied through. Returns after one wake, or after `every` with nobody connecting.
@@ -2181,6 +2184,7 @@ pub async fn services<A: VmApi>(api: &A, o: &KubeOptions) -> Result<Value> {
     Ok(serde_json::json!({ "services": items }))
 }
 
+#[cfg(test)]
 /// The LaunchAgent that runs `fluxctl kube supervise` at login and restarts it if it exits.
 pub fn render_agent(
     fluxctl: &Path,
