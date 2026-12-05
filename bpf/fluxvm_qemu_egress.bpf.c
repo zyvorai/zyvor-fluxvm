@@ -197,16 +197,14 @@ int fluxvm_qemu_egress(struct __sk_buff *skb)
         return 0;
     }
     if (skb->family == LINUX_AF_INET6) {
-        __u8 daddr[16];
+        __u32 daddr[4];
         if (bpf_skb_load_bytes(skb, IPV6_DADDR_OFFSET, &daddr, sizeof(daddr)) < 0)
             return 1;
-        __u8 loopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
-        int is_loopback = 1;
-        #pragma unroll
-        for (int i = 0; i < 16; i++) {
-            if (daddr[i] != loopback[i])
-                is_loopback = 0;
-        }
+        // ::1 exactly, compared without branches. A per-byte loop with a flag
+        // made the verifier follow 2^16 paths with clang 21 (the unrolled
+        // comparisons kept one register per byte), and it gave up at its
+        // 1,000,000 instruction limit.
+        int is_loopback = (daddr[0] | daddr[1] | daddr[2] | (daddr[3] ^ bpf_htonl(1))) == 0;
         if (is_loopback || mode == MODE_OPEN || mode == MODE_AUDIT)
             return 1;
         return 0;

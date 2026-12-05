@@ -38,6 +38,7 @@ kernel features. Run the repository's existing gates on the lab host:
 scripts/build-ebpf.sh
 sudo scripts/test-pod-policy-verdict.py
 sudo scripts/test-vm-edge-verdict.py
+sudo scripts/test-qemu-egress-verdict.py
 sudo scripts/test-verifier-budget.sh
 sudo scripts/test-direct-datapath.sh
 sudo scripts/test-direct-uplink.sh
