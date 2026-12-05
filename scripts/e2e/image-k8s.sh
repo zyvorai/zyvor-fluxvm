@@ -7,8 +7,8 @@
 #   - build the Dockerfile from a staged tree (stub binaries), run it, check what is inside;
 #   - render deploy/k8s with scripts/render-k8s.sh: pinned images, no placeholders, bad arguments refused;
 #   - every rendered document parses and has the fields an apply needs;
-#   - deploy/k8s/gitops/kustomization.yaml: records the known problem (it reaches outside its directory and
-#     keeps the __VERSION__/__DIGEST__ placeholders) as a KNOWN-GAP line, not a failure.
+#   - deploy/k8s/gitops: fluxvm.yaml is what render-k8s.sh produces from deploy/k8s for the release it pins, and
+#     the kustomization builds from its own directory with every image pinned and no placeholder.
 # Needs docker (or podman as docker), python3 with PyYAML, and kubectl for the kustomize check (skipped without).
 #   scripts/e2e/image-k8s.sh
 set -uo pipefail
@@ -17,7 +17,7 @@ for t in docker python3; do command -v "$t" >/dev/null || { echo "needs $t" >&2;
 python3 -c 'import yaml' 2>/dev/null || { echo "needs PyYAML" >&2; exit 2; }
 T="$(mktemp -d "${HOME}/.cache/fluxvm-imgk8s.XXXXXX" 2>/dev/null || mktemp -d)"; fails=0; IMG="fluxvm-e2e-image:$$"; CT=""
 trap '[[ -n "$CT" ]] && docker rm -f "$CT" >/dev/null 2>&1; docker rmi -f "$IMG" >/dev/null 2>&1; rm -rf "$T"' EXIT
-ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fails=$((fails + 1)); }; gap() { echo "KNOWN-GAP $1"; }
+ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { local n="$1"; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 VER=9.9.9; DIG="sha256:$(printf 'a%.0s' $(seq 1 64))"
 
@@ -46,7 +46,7 @@ else ok "image: a build without --build-context stage fails instead of shipping 
 # --- render ----------------------------------------------------------------------------------------------------
 check "render: a rendered file is produced" scripts/render-k8s.sh --version "$VER" --digest "$DIG" --out "$T/r.yaml"
 check "render: no placeholder survives" test "$(grep -c -E '__VERSION__|__DIGEST__' "$T/r.yaml")" = 0
-check "render: every image is pinned by version and digest" python3 - "$T/r.yaml" "$VER" "$DIG" <<'EOF'
+cat > "$T/pinned.py" <<'EOF'
 import sys, yaml
 imgs = []
 def walk(o):
@@ -63,6 +63,7 @@ bad = [i for i in imgs if i != want]
 print(f"{len(imgs)} images", "bad:" if bad else "", *bad)
 sys.exit(1 if bad or not imgs else 0)
 EOF
+check "render: every image is pinned by version and digest" python3 "$T/pinned.py" "$T/r.yaml" "$VER" "$DIG"
 check "render: refuses a version that is not x.y.z" bash -c "! scripts/render-k8s.sh --version latest --digest $DIG --out $T/x.yaml 2>/dev/null"
 check "render: refuses a tag-only digest" bash -c "! scripts/render-k8s.sh --version $VER --digest sha256:abc --out $T/x.yaml 2>/dev/null"
 check "render: refuses a missing digest" bash -c "! scripts/render-k8s.sh --version $VER --out $T/x.yaml 2>/dev/null"
@@ -93,14 +94,32 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
 EOF
 
 # --- gitops ----------------------------------------------------------------------------------------------------
+G=deploy/k8s/gitops
+pin="$(sed -nE 's|^[[:space:]]*image:[[:space:]]*ghcr\.io/zyvorai/fluxvm:([^@]+)@(sha256:[0-9a-f]{64})[[:space:]]*$|\1 \2|p' "$G/fluxvm.yaml" | head -1)"
+GVER="${pin%% *}"; GDIG="${pin##* }"
+check "gitops: fluxvm.yaml names a release by version and digest" test -n "$pin"
+if scripts/render-k8s.sh --version "$GVER" --digest "$GDIG" --out "$T/g.yaml" >/dev/null && diff -u "$G/fluxvm.yaml" "$T/g.yaml" >"$T/g.diff"; then
+  ok "gitops: fluxvm.yaml matches deploy/k8s"
+else
+  [[ -f "$T/g.diff" ]] && sed 's/^/     | /' "$T/g.diff" | head -40
+  bad "gitops: fluxvm.yaml is stale; run scripts/render-k8s.sh --version <ver> --digest <digest> --out $G/fluxvm.yaml"
+fi
 if command -v kubectl >/dev/null; then
-  export KUBECONFIG=/dev/null
-  if kubectl kustomize deploy/k8s/gitops >/dev/null 2>"$T/k1.log"; then ok "gitops kustomization builds from its own directory"
-  else gap "deploy/k8s/gitops/kustomization.yaml does not build: it reaches outside its directory ($(grep -o 'not in or below' "$T/k1.log" | head -1))"; fi
-  if kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/gitops >"$T/k2.yaml" 2>/dev/null; then
-    if grep -q -E '__VERSION__|__DIGEST__' "$T/k2.yaml"; then gap "gitops output (with the restrictor off) still carries __VERSION__/__DIGEST__ placeholders: it is not appliable as is"
-    else ok "gitops output has no placeholders"; fi
-  fi
+  if KUBECONFIG=/dev/null kubectl kustomize "$G" >"$T/k.yaml" 2>"$T/k.log"; then
+    ok "gitops: the kustomization builds from its own directory"
+    check "gitops: no placeholder in the output" test "$(grep -c -E '__VERSION__|__DIGEST__' "$T/k.yaml")" = 0
+    check "gitops: every image is pinned to that release" python3 "$T/pinned.py" "$T/k.yaml" "$GVER" "$GDIG"
+    check "gitops: same objects and selectors as the rendered manifest" python3 - "$T/k.yaml" "$T/g.yaml" <<'EOF'
+import sys, yaml
+def objs(p):
+    return {(d["kind"], d["metadata"].get("namespace"), d["metadata"]["name"]): d.get("spec", {}).get("selector")
+            for d in yaml.safe_load_all(open(p)) if d}
+a, b = objs(sys.argv[1]), objs(sys.argv[2])
+diff = [k for k in set(a) | set(b) if k not in a or k not in b or a[k] != b[k]]
+print(len(a), "objects", *diff)
+sys.exit(1 if diff or not a else 0)
+EOF
+  else sed 's/^/     | /' "$T/k.log" | head -10; bad "gitops: the kustomization builds from its own directory"; fi
 else echo "skip gitops: kubectl not installed"; fi
 
 echo; echo "$fails check(s) failed"; exit "$fails"

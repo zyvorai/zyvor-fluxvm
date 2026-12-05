@@ -23,6 +23,7 @@ on:
       - 'scripts/deploy-remote.sh'
       - 'Dockerfile'
       - 'deploy/k8s/**'
+      - 'scripts/render-k8s.sh'
       - '.github/workflows/packaging-checks.yml'
   pull_request:
     paths:
@@ -44,6 +45,7 @@ on:
       - 'scripts/deploy-remote.sh'
       - 'Dockerfile'
       - 'deploy/k8s/**'
+      - 'scripts/render-k8s.sh'
       - '.github/workflows/packaging-checks.yml'
 
 permissions:

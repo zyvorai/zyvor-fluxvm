@@ -89,6 +89,20 @@ up pinned by digest. It renders the namespace, RBAC, ConfigMap, both CRDs, the n
 node agent. It leaves out `microvm/secret.yaml` (a token you create) and `microvm/servicemonitor.yaml` (needs the
 Prometheus Operator CRDs).
 
+### GitOps
+
+`deploy/k8s/gitops` builds from a plain checkout (`kubectl kustomize deploy/k8s/gitops`, or point Argo CD or Flux at the
+path). kustomize cannot read the manifests one directory up, so the directory holds `fluxvm.yaml`, a committed rendering
+of them pinned to a published release, which can be older than the checkout. After changing a manifest, or to move to
+another release, regenerate it:
+
+```sh
+scripts/render-k8s.sh --version <ver> --digest sha256:<digest> --out deploy/k8s/gitops/fluxvm.yaml
+```
+
+`scripts/e2e/image-k8s.sh` fails when the file no longer matches `deploy/k8s`. Nothing updates the pin at release time.
+The cluster needs pull access to `ghcr.io/zyvorai/fluxvm`.
+
 ### Host preparation
 
 The node DaemonSet has a `host-prep` init container (the same image, **privileged**, only that container) that runs before the VMM

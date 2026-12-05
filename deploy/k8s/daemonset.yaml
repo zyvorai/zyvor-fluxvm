@@ -7,8 +7,8 @@
 #   - the node labeled `ragnarok.io/fluxvm-capable: "true"` (KVM-capable; the
 #     `host-prep` init container loads `nbd` and writes /etc/qemu/bridge.conf,
 #     but cannot create KVM or a kernel - see docs/container-image.md)
-#   - the __VERSION__/__DIGEST__ placeholders replaced: use the release's
-#     fluxvm-k8s-<ver>.yaml, or scripts/render-k8s.sh
+#   - the image's version and digest filled in: use the release's
+#     fluxvm-k8s-<ver>.yaml, scripts/render-k8s.sh, or deploy/k8s/gitops
 #   - crd.yaml and rbac.yaml applied first
 #   - VM images pre-staged under the state_dir hostPath below (no
 #     k8s-native image pull path exists yet — see README.md)
