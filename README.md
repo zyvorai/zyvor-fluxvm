@@ -249,6 +249,7 @@ Behaviour that changed on `main` since 0.4.21. The [CHANGELOG](CHANGELOG.md) has
 | `fluxctl exec`, `qga exec`, `qga powershell`, `qga firewall-open`/`firewall-close` and `fleet exec`/`run` exit with the guest command's status (they could exit 0 on failure) | Scripts under `set -e` that read `exit_code` from the JSON need `\|\| true` |
 | The QEMU egress filter loads again on newer toolchains, so on hosts where it silently failed, user-mode guests are now limited to loopback | [Set a policy](docs/qemu-egress.md#after-an-upgrade) and restart VMs that were already running |
 | LaunchAgents now carry the `--config`, `--state-dir`, `--server` and `--context` of the install command, and never a token | Run each agent's `install` again; put a token in a context first ([details](docs/apple-k3s.md#what-an-installed-agent-is-told)) |
+| A Kali VM keeps its network after a stop and start; Kali VMs created earlier keep the old seed | Create them again, or enable `netplan-configure.service` in the guest ([how](docs/macos.md#how-it-works)) |
 | Memory snapshots of Kali guests on a Mac could not be restored | Create Kali VMs made earlier again ([why](docs/macos.md#snapshots)) |
 | Fixes to how a Mac sandbox is seeded and addressed | Recreate VMs made by earlier versions ([which guest the daemon talks to](docs/macos.md#which-guest-the-daemon-talks-to)) |
 
