@@ -74,7 +74,7 @@ pub(crate) async fn wait_for_microvm(
 /// A jail's socket can sit deeper than `sun_path` holds (Firecracker itself
 /// binds the short in-jail path). Such a socket is reached through a
 /// descriptor of its directory, which must outlive the connect.
-fn connectable(api: &Path) -> (PathBuf, Option<File>) {
+pub(crate) fn connectable(api: &Path) -> (PathBuf, Option<File>) {
     if api.as_os_str().len() >= SUN_PATH_MAX
         && let (Some(parent), Some(name)) = (api.parent(), api.file_name())
         && let Ok(dir) = File::open(parent)
