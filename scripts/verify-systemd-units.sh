@@ -11,16 +11,15 @@
 #
 #   scripts/verify-systemd-units.sh [UNIT_DIR...]      (default: packaging/systemd deploy/systemd)
 #
-# Needs systemd-analyze (Linux). Elsewhere it prints a notice and exits 0, unless REQUIRE_SYSTEMD_ANALYZE=1.
+# It also fails a ReadWritePaths=/ReadOnlyPaths= entry that may be missing on a fresh install or after a boot
+# (systemd-analyze does not see this; the unit dies with 226/NAMESPACE). An entry must be optional ("-"),
+# created by the unit's StateDirectory=/RuntimeDirectory=, or /sys/fs/bpf or /var/lock. This part runs anywhere.
+#
+# The rest needs systemd-analyze (Linux). Elsewhere it prints a notice and skips it, failing only if
+# REQUIRE_SYSTEMD_ANALYZE=1.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if ! command -v systemd-analyze >/dev/null 2>&1; then
-  echo "verify-systemd-units: systemd-analyze not found; skipped" >&2
-  [[ "${REQUIRE_SYSTEMD_ANALYZE:-0}" == 1 ]] && exit 2
-  exit 0
-fi
-
 dirs=("$@")
 [[ ${#dirs[@]} -eq 0 ]] && dirs=("$ROOT/packaging/systemd" "$ROOT/deploy/systemd")
 
@@ -32,6 +31,40 @@ for d in "${dirs[@]}"; do
   [[ -d "$d" ]] || { echo "verify-systemd-units: no such directory: $d" >&2; exit 2; }
   find "$d" -maxdepth 1 -type f \( -name '*.service' -o -name '*.timer' \) -exec cp {} "$scratch"/ \;
 done
+
+missing=0
+for unit in "$scratch"/*.service; do
+  [[ -e "$unit" ]] || continue
+  problems="$(awk -F= '
+    $1 == "StateDirectory" || $1 == "RuntimeDirectory" {
+      base = $1 == "StateDirectory" ? "/var/lib/" : "/run/"
+      n = split($2, a, " "); for (i = 1; i <= n; i++) made[base a[i]] = 1
+    }
+    $1 == "ReadWritePaths" || $1 == "ReadOnlyPaths" { n = split($2, a, " "); for (i = 1; i <= n; i++) want[a[i]] = $1 }
+    END {
+      for (p in want) {
+        if (p ~ /^-/ || p == "/sys/fs/bpf" || p == "/var/lock") continue
+        ok = 0; for (m in made) if (m == p || index(m, p "/") == 1) ok = 1
+        if (!ok) print want[p] "=" p " may not exist when the unit starts (226/NAMESPACE)"
+      }
+    }' "$unit")"
+  if [[ -n "$problems" ]]; then
+    missing=$((missing + 1))
+    echo "FAIL $(basename "$unit")"
+    # shellcheck disable=SC2001
+    echo "$problems" | sed 's/^/     /'
+  fi
+done
+if [[ $missing -ne 0 ]]; then
+  echo "verify-systemd-units: $missing units list paths that may be missing"
+  exit 1
+fi
+
+if ! command -v systemd-analyze >/dev/null 2>&1; then
+  echo "verify-systemd-units: systemd-analyze not found; skipped" >&2
+  [[ "${REQUIRE_SYSTEMD_ANALYZE:-0}" == 1 ]] && exit 2
+  exit 0
+fi
 
 fail=0
 count=0

@@ -12,6 +12,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+StateDirectory=fluxvm/mesh
 ReadWritePaths=/var/lib/fluxvm/mesh
 
 [Install]

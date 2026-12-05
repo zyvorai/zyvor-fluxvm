@@ -6,4 +6,6 @@ ExecStart=/usr/local/libexec/fluxvm/fluxvm-migrate --state-root /var/lib/fluxvm/
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+StateDirectory=fluxvm/migrations
+StateDirectoryMode=0700
 ReadWritePaths=/var/lib/fluxvm/migrations

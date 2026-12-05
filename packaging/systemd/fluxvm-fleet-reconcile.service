@@ -11,4 +11,5 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+StateDirectory=fluxvm/sentinel-fleet-rollouts
 ReadWritePaths=/var/lib/fluxvm/sentinel-fleet-rollouts

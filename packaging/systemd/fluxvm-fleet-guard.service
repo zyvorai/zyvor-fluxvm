@@ -12,5 +12,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
+StateDirectory=fluxvm/sentinel-fleet-guard
+StateDirectoryMode=0750
 ReadWritePaths=/var/lib/fluxvm/sentinel-fleet-guard
 UMask=0027
