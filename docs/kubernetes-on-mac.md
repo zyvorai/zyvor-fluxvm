@@ -885,8 +885,8 @@ fluxctl kube agent uninstall
 ```
 
 The supervisor starts the VM if it is stopped and restores the forward if it dies. Only one supervisor can run per cluster: a second `kube supervise` for the same name is refused (it names the running one's pid), because two of them race each other's sleep and wake and can destroy the cluster's disk. With the options above it also publishes services, takes
-automatic checkpoints, and sleeps and wakes the cluster. The plist carries `FLUXVM_URL` and
-`FLUXVM_VZ_RUNNER` when set, never a token.
+automatic checkpoints, and sleeps and wakes the cluster. The agent is given the `--config`, `--state-dir`,
+`--server` and `--context` you install it with, never a token ([what an installed agent is told](apple-k3s.md#what-an-installed-agent-is-told)).
 
 ## Give disk space back: `kube trim`
 

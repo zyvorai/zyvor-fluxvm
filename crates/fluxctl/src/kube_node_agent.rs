@@ -99,8 +99,9 @@ pub fn install(n: &NodeArgs) -> Result<PathBuf> {
     n.validate()?;
     let (plist, log) = paths(&dh::home()?, n);
     let exe = crate::stable_exe::stable_exe()?;
+    let env = crate::agent_env::carried_env()?;
     std::fs::create_dir_all(plist.parent().unwrap())?;
-    std::fs::write(&plist, render(&exe, n, &log, &dh::carried_env()))?;
+    std::fs::write(&plist, render(&exe, n, &log, &env))?;
     dh::launchctl_load(&n.label(), &plist)?;
     Ok(plist)
 }

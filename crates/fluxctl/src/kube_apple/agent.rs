@@ -4,7 +4,8 @@
 //! A launchd LaunchAgent that keeps the API tunnel (or, for a multi-server cluster, the failover forwarder) of one cluster
 //! up: `fluxctl kube cluster tunnel NAME --foreground`, started at login and restarted whenever it exits (the guests'
 //! addresses are looked up again on each start). A LaunchAgent, not a daemon: the Virtualization framework and the user's ssh
-//! identity belong to the logged-in session. Nothing secret is written into the plist.
+//! identity belong to the logged-in session. It is given the installing command's global flags (see
+//! [`crate::agent_env`]); nothing secret is written into the plist.
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -31,8 +32,15 @@ fn xml_escape(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-/// The plist. `state_root` is passed on when the journals live somewhere other than the default.
-pub fn render_plist(exe: &Path, cluster: &str, log: &Path, state_root: Option<&Path>) -> String {
+/// The plist. `state_root` is passed on when the journals live somewhere other than the default; `env` says where the
+/// VMs are.
+pub fn render_plist(
+    exe: &Path,
+    cluster: &str,
+    log: &Path,
+    state_root: Option<&Path>,
+    env: &[(String, String)],
+) -> String {
     let args: String = [
         exe.display().to_string(),
         "kube".into(),
@@ -44,14 +52,23 @@ pub fn render_plist(exe: &Path, cluster: &str, log: &Path, state_root: Option<&P
     .iter()
     .map(|a| format!("    <string>{}</string>\n", xml_escape(a)))
     .collect();
-    let env = state_root
-        .map(|r| {
+    let rows: String = state_root
+        .map(|r| ("FLUXVM_APPLE_K3S_HOME".to_owned(), r.display().to_string()))
+        .into_iter()
+        .chain(env.iter().cloned())
+        .map(|(k, v)| {
             format!(
-                "  <key>EnvironmentVariables</key>\n  <dict>\n    <key>FLUXVM_APPLE_K3S_HOME</key><string>{}</string>\n  </dict>\n",
-                xml_escape(&r.display().to_string())
+                "    <key>{}</key><string>{}</string>\n",
+                xml_escape(&k),
+                xml_escape(&v)
             )
         })
-        .unwrap_or_default();
+        .collect();
+    let env = if rows.is_empty() {
+        String::new()
+    } else {
+        format!("  <key>EnvironmentVariables</key>\n  <dict>\n{rows}  </dict>\n")
+    };
     let log = xml_escape(&log.display().to_string());
     let label = label(cluster);
     format!(
@@ -96,6 +113,7 @@ pub fn install(
     exe: &Path,
     cluster: &str,
     state_root: Option<&Path>,
+    env: &[(String, String)],
     launchctl: Launchctl,
 ) -> Result<PathBuf> {
     let plist = plist_path(home, cluster);
@@ -103,7 +121,7 @@ pub fn install(
     for dir in [plist.parent(), log.parent()].into_iter().flatten() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    std::fs::write(&plist, render_plist(exe, cluster, &log, state_root))
+    std::fs::write(&plist, render_plist(exe, cluster, &log, state_root, env))
         .with_context(|| format!("writing {}", plist.display()))?;
     let target = format!("{}/{}", domain(), label(cluster));
     // Replacing a loaded agent: unload the old definition first; it is fine if none was loaded.
@@ -149,6 +167,7 @@ mod tests {
             "dev",
             Path::new("/Users/u/Library/Logs/x.log"),
             None,
+            &[],
         );
         assert!(p.contains("dev.zyvor.fluxvm.k3s-tunnel.dev"));
         for a in ["kube", "apple", "tunnel", "dev", "--foreground"] {
@@ -163,8 +182,11 @@ mod tests {
             "dev",
             Path::new("/l"),
             Some(Path::new("/a&b")),
+            &[("FLUXVM_CONFIG".into(), "/c<d.toml".into())],
         );
         assert!(q.contains("FLUXVM_APPLE_K3S_HOME") && q.contains("/a&amp;b"));
+        assert!(q.contains("<key>FLUXVM_CONFIG</key><string>/c&lt;d.toml</string>"));
+        assert_eq!(q.matches("EnvironmentVariables").count(), 1);
     }
 
     #[test]
@@ -175,7 +197,7 @@ mod tests {
             calls.borrow_mut().push(a[0].to_owned());
             Ok(ok())
         };
-        let plist = install(d.path(), Path::new("/f"), "dev", None, &run).unwrap();
+        let plist = install(d.path(), Path::new("/f"), "dev", None, &[], &run).unwrap();
         assert!(plist.is_file());
         assert_eq!(*calls.borrow(), ["bootout", "bootstrap"]);
         assert!(uninstall(d.path(), "dev", &run).unwrap());
@@ -194,7 +216,7 @@ mod tests {
             }
             Ok(o)
         };
-        let e = install(d.path(), Path::new("/f"), "dev", None, &run).unwrap_err();
+        let e = install(d.path(), Path::new("/f"), "dev", None, &[], &run).unwrap_err();
         assert!(e.to_string().contains("Bootstrap failed"));
     }
 }

@@ -196,8 +196,9 @@ pub struct SuperviseArgs {
     /// Do not reap instances whose TTL passed.
     #[arg(long)]
     pub no_reap: bool,
-    /// Write and load a LaunchAgent that runs this loop at login and restarts it. Carries `--server`, `--context` and `$FLUXVM_URL`;
-    /// never a token (use a context, which keeps its token in the keychain or a file).
+    /// Write and load a LaunchAgent that runs this loop at login and restarts it. It is given the `--config`, `--state-dir`,
+    /// `--server` and `--context` of this command, never a token (use a context, which keeps its token in the keychain or
+    /// a file).
     #[arg(long, conflicts_with_all = ["uninstall", "status"])]
     pub install: bool,
     /// Unload the LaunchAgent and delete its plist.
@@ -247,16 +248,12 @@ pub fn agent_command(a: &SuperviseArgs) -> Result<Option<Value>> {
     if a.install {
         let exe = crate::stable_exe::stable_exe().context("finding fluxctl's own path")?;
         let args = agent_args(&exe, a);
+        let env =
+            crate::agent_env::carried_env_for(a.daemon.as_deref(), a.daemon_context.as_deref())?;
         std::fs::create_dir_all(plist.parent().context("plist path")?)?;
         std::fs::write(
             &plist,
-            dh::render_plist_with(
-                AGENT_LABEL,
-                &args,
-                &log,
-                &dh::carried_env(),
-                &dh::PlistOpts::default(),
-            ),
+            dh::render_plist_with(AGENT_LABEL, &args, &log, &env, &dh::PlistOpts::default()),
         )?;
         dh::launchctl_load(AGENT_LABEL, &plist)?;
         return Ok(Some(json!({"installed": plist, "log": log})));
@@ -334,6 +331,12 @@ fn ensure(r: &crate::remote::Remote, policy: &str, what: &str) {
         Need::Nothing => {}
         Need::Tell => eprintln!("{}", missing_warning(what, "automatic install is off here")),
         Need::Install => {
+            // The daemon is whatever the global flags or the context say; `--daemon` is only needed when they say nothing
+            // (writing it otherwise would lose the context, and with it the token).
+            let named = crate::agent_env::carried_env().map(|env| {
+                env.iter()
+                    .any(|(k, _)| k == "FLUXVM_URL" || k == "FLUXCTL_CONTEXT")
+            });
             let args = SuperviseArgs {
                 interval: 15,
                 once: false,
@@ -342,7 +345,7 @@ fn ensure(r: &crate::remote::Remote, policy: &str, what: &str) {
                 install: true,
                 uninstall: false,
                 status: false,
-                daemon: Some(r.base().to_string()),
+                daemon: (!matches!(named, Ok(true))).then(|| r.base().to_string()),
                 daemon_context: None,
             };
             match agent_command(&args) {

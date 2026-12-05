@@ -2586,6 +2586,16 @@ fn install_guard(lock_held: bool, own_loaded: bool, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// `o` with its relative paths made absolute: launchd starts the agent in `/`.
+fn agent_paths_absolute(o: &KubeOptions, cwd: &Path) -> KubeOptions {
+    let mut o = o.clone();
+    for s in &mut o.shares {
+        *s = dh::absolute_share(s, cwd);
+    }
+    o.kubeconfig = o.kubeconfig.map(|p| crate::agent_env::absolute_in(cwd, &p));
+    o
+}
+
 /// `fluxctl kube agent install`: write the LaunchAgent and load it.
 pub fn agent_install(o: &KubeOptions, extras: &[String], opts: &dh::PlistOpts) -> Result<PathBuf> {
     validate(o)?;
@@ -2597,10 +2607,12 @@ pub fn agent_install(o: &KubeOptions, extras: &[String], opts: &dh::PlistOpts) -
         &o.name,
     )?;
     let exe = crate::stable_exe::stable_exe().context("finding fluxctl's own path")?;
+    let o = agent_paths_absolute(o, &std::env::current_dir()?);
+    let env = crate::agent_env::carried_env()?;
     std::fs::create_dir_all(plist.parent().unwrap())?;
     std::fs::write(
         &plist,
-        render_agent_with(&exe, o, &log, &dh::carried_env(), extras, opts),
+        render_agent_with(&exe, &o, &log, &env, extras, opts),
     )?;
     dh::launchctl_load(AGENT_LABEL, &plist)?;
     Ok(plist)
@@ -3222,6 +3234,18 @@ mod tests {
         assert!(!version_ok(&tag_of(
             "https://update.k3s.io/v1-release/channels/stable"
         )));
+    }
+
+    #[test]
+    fn the_agent_gets_absolute_paths() {
+        let o = KubeOptions {
+            shares: vec!["src:/src:ro".into(), "/abs".into(), "~/x".into()],
+            kubeconfig: Some("./kc".into()),
+            ..Default::default()
+        };
+        let a = agent_paths_absolute(&o, Path::new("/w"));
+        assert_eq!(a.shares, ["/w/src:/src:ro", "/abs", "~/x"]);
+        assert_eq!(a.kubeconfig.as_deref(), Some(Path::new("/w/kc")));
     }
 
     #[test]

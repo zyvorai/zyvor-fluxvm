@@ -27,6 +27,7 @@ use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
+mod agent_env;
 mod agent_session;
 mod agents_cmd;
 mod alerts_cmd;

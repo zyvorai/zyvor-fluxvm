@@ -563,12 +563,16 @@ impl<A: VmApi> Host for RealHost<'_, A> {
         }
         let home = crate::docker_host::home()?;
         let exe = crate::stable_exe::stable_exe().context("locating fluxctl")?;
-        let root = std::env::var_os("FLUXVM_APPLE_K3S_HOME").map(PathBuf::from);
+        let root = std::env::var_os("FLUXVM_APPLE_K3S_HOME")
+            .map(|r| crate::agent_env::absolute(std::path::Path::new(&r)))
+            .transpose()?;
+        let env = crate::agent_env::carried_env()?;
         super::agent::install(
             &home,
             &exe,
             &st.name,
             root.as_deref(),
+            &env,
             &super::agent::real_launchctl,
         )
     }

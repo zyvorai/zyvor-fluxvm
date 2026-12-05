@@ -320,16 +320,11 @@ fn install(daemon: Option<String>, ctx: Option<String>) -> Result<()> {
     let (plist, log) = agent_paths(&dh::home()?);
     let exe = crate::stable_exe::stable_exe().context("finding fluxctl's own path")?;
     let args = agent_args(&exe, daemon.as_deref(), ctx.as_deref());
+    let env = crate::agent_env::carried_env_for(daemon.as_deref(), ctx.as_deref())?;
     std::fs::create_dir_all(plist.parent().context("plist path")?)?;
     std::fs::write(
         &plist,
-        dh::render_plist_with(
-            AGENT_LABEL,
-            &args,
-            &log,
-            &dh::carried_env(),
-            &dh::PlistOpts::default(),
-        ),
+        dh::render_plist_with(AGENT_LABEL, &args, &log, &env, &dh::PlistOpts::default()),
     )?;
     dh::launchctl_load(AGENT_LABEL, &plist)?;
     println!("{}", json!({"installed": plist, "log": log}));

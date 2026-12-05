@@ -842,8 +842,8 @@ acts on it: each pass it starts instances whose policy says so (`always`; `unles
 back-off per instance (5 s doubling to 5 min, reset once the instance runs; a failed start such as a 409 is reported and retried later), runs due healthchecks, and reaps
 expired TTLs. `on-failure:N` is accepted, the count is not enforced. A transient daemon error does not end the loop.
 `mac supervise --install [--daemon URL] [--daemon-context NAME] [--interval S]` writes `~/Library/LaunchAgents/dev.zyvor.fluxvm.mac-supervise.plist` (RunAtLoad, KeepAlive, log
-`~/Library/Logs/fluxvm-mac-supervise.log`) and loads it; `--status` and `--uninstall` complete it. No sudo. The plist never holds a token: use a context, or the
-agent inherits only `$FLUXVM_URL`.
+`~/Library/Logs/fluxvm-mac-supervise.log`) and loads it; `--status` and `--uninstall` complete it. No sudo. The plist never holds a token: use a context. It is given the
+daemon you install it with ([what an installed agent is told](apple-k3s.md#what-an-installed-agent-is-told)).
 
 ### TTL and ownership: `mac run --ttl`, `mac reap`, `mac ttl`
 
