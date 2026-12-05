@@ -1,58 +1,47 @@
 # Deploying `fluxvm-kube` as a DaemonSet
 
-Packages the `DisposableVm` CRD + node-local operator (see the root
-[README.md](../../README.md)'s "Kubernetes CRD/operator" section) as an
-actual Kubernetes workload.
+Runs the `DisposableVm` CRD and its node-local operator ([Kubernetes operator](../../docs/kubernetes-operator.md)) on
+your cluster: one Pod per capable node with two containers, `fluxctl serve` and `fluxvm-kube`. A `DisposableVm` maps 1:1
+to a VM process on the node in `spec.node`; no Pods, RuntimeClass or containerd shim are involved. (Running ordinary OCI
+workloads inside a FluxVM is a different feature: [Secure Containers](../containerd/README.md).)
 
-## What this is, and isn't
+## Which manifests to apply
 
-`fluxvm-kube` never touches the Pod/CRI pipeline for `DisposableVm`: no RuntimeClass,
-no containerd shim, no Pod objects created on your behalf. A `DisposableVm` CR
-maps 1:1 to a raw VM process on the node named in `spec.node`, driven by a
-per-node operator instance talking to a *local* `fluxctl serve` REST API.
-This DaemonSet is a straight containerization of that model — one pod per
-`fluxvm-capable` node, two containers sharing the pod's network namespace.
+The files here pin the image as `ghcr.io/zyvorai/fluxvm:__VERSION__@sha256:__DIGEST__`, so **they cannot be applied as they
+are**. Use one of:
 
-A separate GA path — **Secure Containers** — does use containerd
-RuntimeClass `fluxvm` / `io.containerd.fluxvm.v2` for OCI workloads inside a
-FluxVM (Sets 2–5: CNI L2 + cgroups; task events + OCI hardening; Pod-UID
-write-through volumes + guest seccomp/paths; VSOCK stdio + TTY/PTY). That
-is not this DaemonSet; see
-[docs/secure-containers.md](../../docs/secure-containers.md),
-[docs/secure-containers-set3.md](../../docs/secure-containers-set3.md),
-[docs/secure-containers-set4.md](../../docs/secure-containers-set4.md),
-[docs/secure-containers-set5.md](../../docs/secure-containers-set5.md), and
-[`deploy/containerd/`](../containerd/).
+- `deploy/k8s/gitops` (`kubectl apply -k deploy/k8s/gitops`, or point Argo CD or Flux at it): a committed rendering pinned to
+  a published image, which can be older than your checkout ([GitOps](../../docs/container-image.md#gitops));
+- your own rendering with `scripts/render-k8s.sh --version <ver> --digest sha256:<digest>`;
+- a release's `fluxvm-k8s-<ver>.yaml`, when a release carries one.
 
-## Prerequisites, per node
+The cluster needs pull access to `ghcr.io/zyvorai/fluxvm`. Both renderings include the MicroVM controller and node agent.
 
-Before labeling a node `ragnarok.io/fluxvm-capable=true`:
+## Prepare each node
 
-1. **KVM**: `/dev/kvm` present and accessible (virtualization enabled in
-   firmware, `kvm`/`kvm_intel`/`kvm_amd` kernel modules loaded).
-2. **`nbd` kernel module**: needed by `guestkit` for image customization. The
-   DaemonSet's privileged `host-prep` init container runs the host's
-   `modprobe nbd max_part=16` and writes `/etc/qemu/bridge.conf`, but the node
-   kernel must ship `nbd` (and its module tree); see
-   [docs/container-image.md](../../docs/container-image.md#what-a-daemonset-still-cannot-do).
+Before labelling a node `ragnarok.io/fluxvm-capable=true`:
 
-   Images are pinned as `ghcr.io/zyvorai/fluxvm:__VERSION__@sha256:__DIGEST__`
-   in these files. Apply the release's `fluxvm-k8s-<ver>.yaml`, or render with
-   `scripts/render-k8s.sh`.
-3. **VM images pre-staged** under `/var/lib/fluxvm/images` (the
-   `state_dir` in configmap.yaml) — there is no k8s-native image pull path
-   yet (unlike, e.g., KubeVirt's `containerDisk`). Stage images with the
-   same host-prep step that applies the label, or by hand for a first test.
-4. A per-node bridge if you intend to use `network_mode: tap` — stage
-   bridges/parents on the host the same way a bare-metal FluxVM deploy does.
-5. **Optional eBPF / Cilium dataplane (Network Fabric GA; schema v4)**: the DaemonSet mounts
-   host `/sys/fs/bpf` and read-only `/var/run/cilium`, and grants `SYS_RESOURCE`
-   for BPF memlock. For `sandbox.dataplane.mode = "ebpf"` or `"cilium"`, ensure
-   the image includes `/usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o` (and optionally
-   `fluxvm_xdp.bpf.o`; Dockerfile builds both) and set dataplane fields in the
-   ConfigMap. See [docs/network-fabric.md](../../docs/network-fabric.md),
-   [docs/production-dataplane.md](../../docs/production-dataplane.md), and
-   [docs/ebpf-cilium.md](../../docs/ebpf-cilium.md).
+1. **KVM:** `/dev/kvm` present, virtualization enabled, kernel modules loaded.
+2. **`nbd` module** in the node kernel, for image customization. The privileged `host-prep` init container loads it and
+   writes `/etc/qemu/bridge.conf` ([limits](../../docs/container-image.md#what-a-daemonset-still-cannot-do)).
+3. **VM images** staged under `/var/lib/fluxvm/images` (`state_dir` in `configmap.yaml`). There is no image pull path.
+4. **Bridges or parents** staged on the host if you use `network_mode: tap` or macvtap.
+5. **Dataplane:** eBPF is the default (`mode = "ebpf"`, `required = true`). The image carries the BPF objects, `bpftool` and
+   `iproute2`, and the Pod mounts host `/sys/fs/bpf` (and `/var/run/cilium` read-only) with the capabilities it needs. Set
+   `mode = "legacy"` in the ConfigMap for nodes that cannot load BPF. Cilium mode only checks the agent is there; it does not
+   make FluxVM VMs Cilium endpoints. [Network Fabric](../../docs/network-fabric.md) ·
+   [production dataplane](../../docs/production-dataplane.md) · [Cilium](../../docs/ebpf-cilium.md)
+
+## Deploy
+
+```bash
+kubectl label node <node-name> ragnarok.io/fluxvm-capable=true
+kubectl apply -k deploy/k8s/gitops          # from the repository root
+kubectl -n fluxvm-system get pods -o wide
+kubectl -n fluxvm-system logs ds/fluxvm-kube -c fluxvm-kube --follow
+```
+
+The log should show `starting DisposableVm controller` with `node` set to your node.
 
 ## Probes
 
@@ -65,28 +54,6 @@ The `fluxvm` container uses:
 
 `/readyz` returns HTTP **503** when `"ok": false` (until BPF/bpffs or Cilium sock
 is healthy) — intentional fail-closed readiness, not a crash loop.
-
-## Deploy order
-
-```bash
-kubectl apply -f namespace.yaml
-kubectl apply -f crd.yaml
-kubectl apply -f rbac.yaml
-kubectl apply -f configmap.yaml
-kubectl label node <node-name> ragnarok.io/fluxvm-capable=true
-kubectl apply -f daemonset.yaml
-```
-
-Then verify:
-
-```bash
-kubectl -n fluxvm-system get pods -o wide
-kubectl -n fluxvm-system logs ds/fluxvm-kube -c fluxvm-kube --follow
-```
-
-The `fluxvm-kube` container's logs should show
-`starting DisposableVm controller` with `node` equal to the labeled node's
-name.
 
 ## Smoke test
 
@@ -117,16 +84,9 @@ appear to hang briefly for exactly that reason, not because it's stuck.
 
 ## MicroVM (scheduled path)
 
-After this DaemonSet is healthy, deploy the MicroVM stack (shadow-Pod
-scheduler + node-agent) from [`microvm/`](microvm/):
-
-```bash
-kubectl apply -f microvm/
-```
-
-Guide: [docs/microvm.md](../../docs/microvm.md) ·
-tutorials: [docs/tutorials/microvm/](../../docs/tutorials/microvm/README.md) ·
-deploy notes: [microvm/README.md](microvm/README.md).
+The MicroVM stack (shadow-Pod scheduler and node agent) comes with the rendered manifests. With `[[auth.tokens]]` set,
+create its token Secret: [microvm/README.md](microvm/README.md). Guide: [docs/microvm.md](../../docs/microvm.md) ·
+[tutorials](../../docs/tutorials/microvm/README.md).
 
 ## Rebuilding the CRD manifest
 
@@ -140,19 +100,6 @@ Regenerate it whenever `crates/fluxvm-kube/src/crd.rs` changes.
 
 ## Known limitations
 
-- **No image distribution**: images must already exist at the given path
-  on the target node.
-- **Placer is optional**: leave `spec.node` empty only when a
-  `fluxvm-kube --enable-placement` instance is running; otherwise pin
-  `spec.node` yourself (e.g. from Ragnarok's capable-nodes picker).
-- Tap/macvtap with `hostNetwork: true` interact with your CNI — stage
-  bridges/parents on the host the same way a bare-metal FluxVM deploy does.
-- **eBPF dataplane** is the default (`mode = "ebpf"`, `required = true`). The
-  shipped image carries the BPF objects, `bpftool` and `iproute2`, and the pod has
-  `SYS_ADMIN` plus a `/sys/fs/bpf` mount, so the default ConfigMap attaches natively;
-  set `mode = "legacy"` in the ConfigMap for nodes that cannot load BPF. Cilium mode
-  only verifies agent presence; it does not turn FluxVM VMs into Cilium
-  endpoints. L4 policy / stats / flows / optional XDP (schema v4):
-  [docs/network-fabric.md](../../docs/network-fabric.md),
-  [docs/production-dataplane.md](../../docs/production-dataplane.md),
-  [docs/ebpf-cilium.md](../../docs/ebpf-cilium.md).
+- No image distribution: images must already exist at the given path on the node.
+- Leave `spec.node` empty only when a `fluxvm-kube --enable-placement` instance is running.
+- Tap and macvtap with `hostNetwork: true` interact with your CNI.

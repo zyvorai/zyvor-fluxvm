@@ -1,11 +1,11 @@
-# tt/fluxvm client presentations
+# Client presentations
 
-H2kvm-format HTML decks (A4 portrait, purple cover, #ff8f3f accent).
+HTML slide decks (A4 portrait) for customer conversations.
 
 | File | Topic |
 | --- | --- |
-| 01-fluxvm-overview.html | FluxVM overview |
-| 02-fluxvm-architecture.html | Architecture |
-| 03-fluxvm-deployment.html | Deployment |
+| [01-fluxvm-overview.html](01-fluxvm-overview.html) | Overview |
+| [02-fluxvm-architecture.html](02-fluxvm-architecture.html) | Architecture |
+| [03-fluxvm-deployment.html](03-fluxvm-deployment.html) | Deployment |
 
-Generate PDFs locally with Chrome headless or run `npm run presentations:sync` from zyvor-platform-web.
+Print to PDF with headless Chrome, or run `npm run presentations:sync` in the separate `zyvor-platform-web` repository.
