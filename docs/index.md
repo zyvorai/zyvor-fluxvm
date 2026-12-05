@@ -8,8 +8,9 @@ Every feature area and every document, in one place.
 
 | You have | Go to |
 |---|---|
+| Time to learn it properly | [Step-by-step tutorials](tutorials/README.md) for Linux and Mac |
 | A Mac with Apple silicon | Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)), then [macos.md](macos.md); there is no prebuilt engine package or Homebrew formula |
-| A Linux x86_64 host with KVM | [getting-started.md](getting-started.md) (build from source; no Linux release is published) |
+| A Linux x86_64 host with KVM | [getting-started.md](getting-started.md) (install the pre-release, or build from source) |
 | FluxVM built and you want a working cluster with one command | `fluxctl up` ([up.md](up.md)) |
 | A ready-made development VM, build box or KVM guest with one command | `fluxctl templates run NAME` ([vm-templates.md](vm-templates.md)) |
 | Back up, verify and restore the k3s cluster | `fluxctl kube backup`, `kube restore` ([kube-backups.md](kube-backups.md)) |
@@ -145,6 +146,8 @@ Eleven use cases map onto what is implemented today — nothing below is aspirat
 | CI for these features (portable lane, hosted KVM smokes, lab gate) | [agent-sandbox.yml](../.github/workflows/agent-sandbox.yml) · [native-kvm.yml](../.github/workflows/native-kvm.yml) · [all-features.yml](../.github/workflows/all-features.yml) |
 | Ranked backlog / next features | [docs/NEXT-FEATURES.md](NEXT-FEATURES.md) |
 
-Hands-on tutorials: [network policy](tutorials/network-policy/README.md) ·
+Hands-on tutorials: [FluxVM on Linux](tutorials/linux/README.md) ·
+[FluxVM on a Mac](tutorials/mac/README.md) ·
+[network policy](tutorials/network-policy/README.md) ·
 [production readiness](tutorials/production/README.md) ·
 [MicroVM](tutorials/microvm/README.md).
