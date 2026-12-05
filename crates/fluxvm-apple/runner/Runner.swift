@@ -63,6 +63,7 @@ struct Config: Decodable {
     let rosetta: Bool?
     let nested_virtualization: Bool?
     let usb_controller: Bool?
+    let usb_input: Bool?
     let usb_controllers: Int?       // XHCI controller count (1-4)
     let vmnet: FluxVMNetSpec?       // macOS 26+ per-VM vmnet network (nil: NAT or bridge)
     let custom_virtio: Bool?        // macOS 27+ custom Virtio device hook (Linux guests)
@@ -611,8 +612,12 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
             let g = VZVirtioGraphicsDeviceConfiguration()
             g.scanouts = [VZVirtioGraphicsScanoutConfiguration(widthInPixels: cfg.display_width ?? 1280, heightInPixels: cfg.display_height ?? 800)]
             c.graphicsDevices = [g]
-            c.keyboards = [VZUSBKeyboardConfiguration()]
-            c.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
+            // These two bring a USB (xHCI) controller with them. Saved state with a controller the guest's kernel never
+            // started does not load ("invalid argument"), so a guest without USB drivers goes without.
+            if cfg.usb_input != false {
+                c.keyboards = [VZUSBKeyboardConfiguration()]
+                c.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
+            }
             // Guest serial console (hvc0) goes to the VM log, which FluxVM serves as /v1/vms/{id}/serial.
             if serialLog == nil {
                 let log = SerialLog(path: cfg.serial_log, limit: cfg.serial_log_max_bytes ?? 16 << 20)

@@ -150,8 +150,17 @@ state with Virtualization.framework (`saveMachineStateTo`), FluxVM clones the di
 were running keep running, nothing reboots, and the guest address is reported again. A running VM must be stopped first.
 
 If a restore fails, the files it was about to overwrite are put back: the VM stays `stopped` with the disk it had, can be
-started normally, the snapshot is kept, and the error says so. This has unit tests only; it has not been tried on a VM. One
-Kali guest's saved memory did not load ("invalid argument"), and why is not known.
+started normally, the snapshot is kept, and the error says so.
+
+**A guest without USB drivers needs `apple.usb_input: false`.** A Linux guest normally gets a USB keyboard and pointer for
+its screen, and with them a USB (xHCI) controller. If the guest's kernel never starts that controller, saving works but
+every restore fails with "invalid argument" (seen with Kali, whose cloud kernel is built without USB, and with Debian 13
+with `xhci_pci` and `xhci_hcd` blocked; macOS 27.3). A new VM from the built-in `kali` image therefore gets no USB
+keyboard or pointer; set `apple.usb_input: false` (`fluxctl create --no-usb-input`) for other guests like that, and leave
+`apple.usb_controller` off, which adds the same kind of controller. Such a VM takes no input through its screen
+(console and SSH work as usual). Snapshots taken with the controller present cannot be restored, and a Kali VM created
+before this default keeps it, so create it again. If you install a kernel with USB support in such a guest and want the
+keyboard, create the VM with `apple.usb_input: true`.
 
 - Needs macOS 14 or later, Apple silicon, and Linux guests.
 - **Restoring needs an unlocked login session.** Virtualization.framework encrypts the saved state with a Secure Enclave key that is

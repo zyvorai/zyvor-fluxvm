@@ -836,6 +836,19 @@ fn validate_netns_extras(req: &CreateVmRequest) -> Result<()> {
     Ok(())
 }
 
+/// A new `vz` Linux guest made from a built-in image without USB drivers gets no USB keyboard and pointer: it could not
+/// use them, and with them its memory snapshots could not be restored. An explicit `apple.usb_input` is kept.
+fn default_usb_input(cfg: &Config, req: &mut CreateVmRequest) {
+    if req.backend != BackendKind::Vz || !fluxvm_image::builtin::lacks_usb_drivers(cfg, &req.image)
+    {
+        return;
+    }
+    let apple = req.apple.get_or_insert_with(Default::default);
+    if apple.guest_os == fluxvm_core::model::AppleGuest::Linux && apple.usb_input.is_none() {
+        apple.usb_input = Some(false);
+    }
+}
+
 fn validate_policy(req: &CreateVmRequest, cfg: &Config) -> Result<()> {
     let p = &cfg.policy;
     if let Some(max) = p.max_vcpus {
@@ -2779,6 +2792,7 @@ impl VmManager {
         let image_sha256 = resolved.sha256.clone().unwrap_or_default();
         let signed_by = resolved.signed_by.clone().unwrap_or_default();
         req.image = resolved.path;
+        default_usb_input(&self.cfg, &mut req);
         validate_policy(&req, &self.cfg)?;
         validate_native_kvm_profile(&req, &self.cfg)?;
         validate_netns_extras(&req)?;
@@ -8488,5 +8502,43 @@ mod dataplane_edge_tests {
         let user = NetworkSpec::User { forwards: vec![] };
         assert!(!has_dataplane_edge(&user, false));
         assert!(has_dataplane_edge(&user, true));
+    }
+}
+
+#[cfg(test)]
+mod usb_input_tests {
+    use super::*;
+
+    fn defaulted(
+        cfg: &Config,
+        backend: &str,
+        image: &std::path::Path,
+        apple: serde_json::Value,
+    ) -> Option<bool> {
+        let mut req: CreateVmRequest = serde_json::from_value(serde_json::json!({
+            "name": "u", "backend": backend, "image": image, "vcpus": 1, "memory_mib": 512, "apple": apple,
+        }))
+        .unwrap();
+        default_usb_input(cfg, &mut req);
+        req.apple.and_then(|a| a.usb_input)
+    }
+
+    #[test]
+    fn only_a_new_vz_guest_without_usb_drivers_loses_the_usb_input_devices() {
+        let cfg = Config::default();
+        let images = cfg.state_dir.join("images");
+        let kali = images.join("kali-0123456789ab.raw");
+        let debian = images.join("debian-13-0123456789ab.raw");
+        let none = serde_json::Value::Null;
+        assert_eq!(defaulted(&cfg, "vz", &kali, none.clone()), Some(false));
+        let empty = serde_json::json!({});
+        assert_eq!(defaulted(&cfg, "vz", &kali, empty), Some(false));
+        let asked = serde_json::json!({"usb_input": true});
+        assert_eq!(defaulted(&cfg, "vz", &kali, asked), Some(true));
+        assert_eq!(defaulted(&cfg, "vz", &debian, none.clone()), None);
+        // A file of the user's own that happens to be called the same is not the built-in image.
+        let own = std::path::Path::new("/x/kali-1.raw");
+        assert_eq!(defaulted(&cfg, "vz", own, none.clone()), None);
+        assert_eq!(defaulted(&cfg, "qemu", &kali, none), None);
     }
 }

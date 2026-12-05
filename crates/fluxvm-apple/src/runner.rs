@@ -49,6 +49,8 @@ pub struct RunnerConfig {
     pub rosetta: bool,
     pub nested_virtualization: bool,
     pub usb_controller: bool,
+    /// Linux guests: attach the USB keyboard and pointer (and with them the xHCI controller they sit on).
+    pub usb_input: bool,
     /// XHCI controllers to create (1-4) when `usb_controller` is set.
     pub usb_controllers: u8,
     pub vmnet: Option<fluxvm_core::model::AppleVmnetSpec>,
@@ -232,6 +234,7 @@ impl RunnerConfig {
             rosetta: apple.rosetta,
             nested_virtualization: apple.nested_virtualization,
             usb_controller: apple.usb_controller || apple.usb_controllers > 0,
+            usb_input: apple.usb_input.unwrap_or(true),
             usb_controllers: apple.usb_controllers.max(1),
             vmnet: apple.vmnet.clone(),
             custom_virtio: apple.custom_virtio,
@@ -915,6 +918,7 @@ impl OneShotVm {
             network_none: true,
             network_mode: None,
             network_interface: None,
+            usb_input: true,
             kernel: Some(self.kernel.clone()),
             initrd: Some(self.initrd.clone()),
             cmdline: Some(self.cmdline.clone()),
