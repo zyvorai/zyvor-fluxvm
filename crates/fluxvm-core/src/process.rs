@@ -258,6 +258,30 @@ pub async fn terminate_pid(pid: u32) -> Result<()> {
     bail!("pid {pid} did not exit after SIGTERM/SIGKILL");
 }
 
+/// True while `pid` is running. `kill(pid, 0)` alone also succeeds for a child
+/// that has exited and not been reaped yet, which is what a sidecar that died
+/// during startup is while its caller still holds the `Child`. The `waitid`
+/// look leaves the child for its owner to reap (`WNOWAIT`).
+fn still_running(pid: u32) -> bool {
+    // SAFETY: `info` is a zeroed siginfo_t owned by this frame; `waitid` with
+    // WNOHANG | WNOWAIT neither blocks nor consumes the child's status.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let rc = libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        );
+        if rc == 0 {
+            // si_pid stays 0 while the child has not exited.
+            return info.si_pid() == 0;
+        }
+        // Not our child (ECHILD): only existence can be checked.
+        libc::kill(pid as libc::pid_t, 0) == 0
+    }
+}
+
 /// Polls `socket` for a listening child process (`pid`) to become ready --
 /// existence + liveness, then a brief settle-then-recheck once it appears
 /// (a virtiofsd/swtpm-shaped subprocess can create the socket and still
@@ -290,8 +314,7 @@ pub async fn wait_for_socket_ready(
                 log.display()
             );
         }
-        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) == 0 };
-        if !alive {
+        if !still_running(pid) {
             anyhow::bail!(
                 "{what}: exited before socket was ready; see {}",
                 log.display()
@@ -302,8 +325,7 @@ pub async fn wait_for_socket_ready(
             // then re-check liveness — the child can create the socket and
             // still exit right after.
             tokio::time::sleep(Duration::from_millis(250)).await;
-            let still_alive = unsafe { libc::kill(pid as libc::pid_t, 0) == 0 };
-            if !still_alive {
+            if !still_running(pid) {
                 anyhow::bail!(
                     "{what}: exited right after creating socket; see {}",
                     log.display()
@@ -377,6 +399,33 @@ pub async fn process_alive(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The caller still holds the `Child`, so the dead sidecar is a zombie.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sidecar_that_exited_is_not_ready_even_with_its_socket_left() {
+        let dir = std::env::temp_dir().join(format!("fluxvm-sidecar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (socket, log) = (dir.join("s.sock"), dir.join("s.log"));
+        for leave_socket in [false, true] {
+            let _ = std::fs::remove_file(&socket);
+            if leave_socket {
+                std::fs::write(&socket, "").unwrap();
+            }
+            let child = spawn_logged("sh", &["-c".into(), "exit 1".into()], &log)
+                .await
+                .unwrap();
+            let pid = child.id().unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let err = wait_for_socket_ready(pid, &socket, Duration::from_secs(5), "sidecar", &log)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("exited"), "{err}");
+            drop(child);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn netns_wrap_passes_through_unchanged_when_no_namespace() {
