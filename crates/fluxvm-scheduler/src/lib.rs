@@ -3720,6 +3720,14 @@ impl VmManager {
         if vm.status == VmStatus::Running {
             return Ok(vm);
         }
+        // A paused VM still has its hypervisor and its network: a second one would take both over, and a failure
+        // below would remove the network from under it.
+        if vm.status == VmStatus::Paused
+            && let Some(pid) = vm.pid
+            && process::process_alive(pid).await
+        {
+            bail!("VM {id} is paused; stop it before starting it from a snapshot");
+        }
         let dest = vm.workspace.join("snapshots").join(tag);
         let meta = dest.join("snap");
         if !meta.exists() {
@@ -3736,18 +3744,79 @@ impl VmManager {
         vm.guest_ip = network.guest_ip.clone();
 
         let api = vm.workspace.join("fluxvm.sock");
-        let _ = tokio::fs::remove_file(&api).await;
         let log_path = vm.workspace.join("vm.log");
+        let restored: Result<()> = async {
+            let mut child = self
+                .restore_in_new_hypervisor(network.netns.as_deref(), &api, &log_path, meta)
+                .await?;
+            let pid = child
+                .id()
+                .context("fluxvm-hypervisor exited after the restore")?;
+            vm.pid = Some(pid);
+            vm.control_socket = Some(api.clone());
+            let vfio = vm.request.vfio_devices.clone();
+            self.attach_cgroup(id, pid, &mut vm, &vfio);
+            vm.status = VmStatus::Running;
+            vm.error = None;
+            if let Err(e) = self.store.update(vm.clone()).await {
+                process::kill_tree(&mut child).await;
+                return Err(e);
+            }
+            Ok(())
+        }
+        .await;
+
+        if let Err(e) = restored {
+            if let Some(cgroup_path) = vm.cgroup_path.take() {
+                let _ = fluxvm_network::qemu_cgroup::detach(
+                    &self.cfg.sandbox.dataplane,
+                    id,
+                    &cgroup_path,
+                );
+                if let Ok(mgr) = fluxvm_cgroup::CgroupManager::from_path(cgroup_path) {
+                    let _ = mgr.remove();
+                }
+            }
+            if let Some(tap) = &vm.tap_name
+                && let Err(cleanup) = fluxvm_network::cleanup(
+                    &self.cfg.state_dir,
+                    id,
+                    &vm.request.network,
+                    tap,
+                    vm.netns.as_deref(),
+                )
+                .await
+            {
+                tracing::warn!(vm = %id, error = %format!("{cleanup:#}"), "removing the network after a failed snapshot start");
+            }
+            vm.netns = None;
+            vm.pid = None;
+            vm.control_socket = None;
+            vm.status = VmStatus::Failed;
+            vm.error = Some(format!("{e:#}"));
+            self.store.update(vm.clone()).await?;
+            return Err(e);
+        }
+        metrics::record_vm_start(started.elapsed().as_millis() as u64);
+        Ok(vm)
+    }
+
+    /// Starts a `fluxvm-hypervisor` and loads the snapshot described by `meta` into it. On `Err` neither the
+    /// hypervisor nor anything it started is left running.
+    async fn restore_in_new_hypervisor(
+        &self,
+        netns: Option<&str>,
+        api: &std::path::Path,
+        log_path: &std::path::Path,
+        meta: std::path::PathBuf,
+    ) -> Result<tokio::process::Child> {
+        let _ = tokio::fs::remove_file(api).await;
         let args = vec!["--api-sock".into(), api.display().to_string()];
-        let (program, args) = fluxvm_core::process::netns_wrap(
-            network.netns.as_deref(),
-            &self.cfg.fluxvm_hypervisor_binary,
-            &args,
-        );
-        let child = fluxvm_core::process::spawn_logged_with_env(
+        let (program, args) = process::netns_wrap(netns, &self.cfg.fluxvm_hypervisor_binary, &args);
+        let mut child = process::spawn_logged_with_env(
             &program,
             &args,
-            &log_path,
+            log_path,
             &[
                 (
                     "FLUXVM_FIRECRACKER_BINARY",
@@ -3763,40 +3832,41 @@ impl VmManager {
             ],
         )
         .await?;
-        let pid = child
-            .id()
-            .context("fluxvm-hypervisor exited before PID was available")?;
 
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-        loop {
-            if tokio::time::Instant::now() > deadline {
-                bail!("fluxvm-hypervisor API not ready for snapshot restore");
+        let loaded: Result<()> = async {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+            loop {
+                if let Some(status) = child.try_wait()? {
+                    bail!(
+                        "fluxvm-hypervisor exited before the snapshot restore ({status}); see {}",
+                        log_path.display()
+                    );
+                }
+                if tokio::time::Instant::now() > deadline {
+                    bail!("fluxvm-hypervisor API not ready for snapshot restore");
+                }
+                match fluxvm_hypervisor::control::request(api, &fluxvm_hypervisor::ApiRequest::Ping)
+                    .await
+                {
+                    Ok(_) => break,
+                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                }
             }
-            match fluxvm_hypervisor::control::request(&api, &fluxvm_hypervisor::ApiRequest::Ping)
-                .await
-            {
-                Ok(_) => break,
-                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+            let req = fluxvm_hypervisor::ApiRequest::SnapshotRestore { path: meta };
+            match fluxvm_hypervisor::control::request(api, &req).await? {
+                fluxvm_hypervisor::ApiResponse::Ok { .. } => Ok(()),
+                fluxvm_hypervisor::ApiResponse::Error { message } => bail!("{message}"),
+                other => bail!("unexpected restore response: {other:?}"),
             }
         }
+        .await;
 
-        let req = fluxvm_hypervisor::ApiRequest::SnapshotRestore { path: meta };
-        let resp = fluxvm_hypervisor::control::request(&api, &req).await?;
-        match resp {
-            fluxvm_hypervisor::ApiResponse::Ok { .. } => {}
-            fluxvm_hypervisor::ApiResponse::Error { message } => bail!("{message}"),
-            other => bail!("unexpected restore response: {other:?}"),
+        if let Err(e) = loaded {
+            process::kill_tree(&mut child).await;
+            let _ = tokio::fs::remove_file(api).await;
+            return Err(e);
         }
-
-        vm.pid = Some(pid);
-        vm.control_socket = Some(api);
-        let vfio = vm.request.vfio_devices.clone();
-        self.attach_cgroup(id, pid, &mut vm, &vfio);
-        vm.status = VmStatus::Running;
-        vm.error = None;
-        self.store.update(vm.clone()).await?;
-        metrics::record_vm_start(started.elapsed().as_millis() as u64);
-        Ok(vm)
+        Ok(child)
     }
 
     // ZYVOR_RUNTIME_BOUNDARY_V1: FluxVM performs the VMM transport; Fabric chooses hosts/policy.
@@ -7846,6 +7916,146 @@ mod tests {
                 "growing must leave existing members untouched (backfill tops up separately)"
             );
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod fluxvm_snapshot_start_tests {
+    use super::*;
+    use std::path::Path;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// A manager whose "hypervisor" runs `script`, and a stopped flux-vm record with a snapshot tagged `t`.
+    async fn setup(script: &str) -> (Arc<VmManager>, Uuid, std::path::PathBuf) {
+        let id = Uuid::new_v4();
+        let dir = std::env::temp_dir().join(format!("fxsnap-{}", &id.simple().to_string()[..8]));
+        let workspace = dir.join("ws");
+        std::fs::create_dir_all(workspace.join("snapshots/t")).unwrap();
+        std::fs::write(workspace.join("snapshots/t/snap"), "{}").unwrap();
+        let binary = dir.join("hypervisor");
+        // Written by another process: executing a file this one still has open for writing fails with ETXTBSY.
+        let wrote = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+                "sh",
+            ])
+            .arg(script.replace("DIR", dir.to_str().unwrap()))
+            .arg(&binary)
+            .status()
+            .unwrap();
+        assert!(wrote.success());
+        let cfg = Config {
+            state_dir: dir.join("state"),
+            run_dir: dir.join("run"),
+            fluxvm_hypervisor_binary: binary.display().to_string(),
+            ..Config::default()
+        };
+        let manager = VmManager::new(cfg).unwrap();
+        let record: VmRecord = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "name": "snap",
+            "backend": "flux-vm",
+            "status": "stopped",
+            "pid": null,
+            "created_at": Utc::now(),
+            "expires_at": null,
+            "workspace": workspace,
+            "disk": workspace.join("root.raw"),
+            "seed_disk": null,
+            "tap_name": null,
+            "control_socket": null,
+            "log_path": workspace.join("vm.log"),
+            "error": null,
+            "request": {
+                "name": "snap",
+                "backend": "flux-vm",
+                "image": "/nonexistent",
+                "vcpus": 1,
+                "memory_mib": 128,
+                "network": {"mode": "none"},
+            },
+        }))
+        .unwrap();
+        manager.store.insert(record).await.unwrap();
+        (manager, id, dir)
+    }
+
+    fn running(pid: &str) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|s| !s.rsplit(')').next().unwrap().trim_start().starts_with('Z'))
+    }
+
+    async fn assert_failed(manager: &VmManager, id: Uuid, why: &str) {
+        let vm = manager.get(id).await.unwrap();
+        assert_eq!(vm.status, VmStatus::Failed);
+        assert_eq!(vm.pid, None);
+        assert!(
+            vm.error.as_deref().unwrap_or_default().contains(why),
+            "{:?}",
+            vm.error
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_restore_leaves_no_process() {
+        let (manager, id, dir) =
+            setup("sleep 60 &\necho $! > DIR/grandchild\necho $$ > DIR/pid\nexec sleep 60").await;
+        // Stands in for the hypervisor's API once it is up: it answers the ping and refuses the restore.
+        let api = dir.join("ws/fluxvm.sock");
+        let started = dir.join("pid");
+        tokio::spawn(async move {
+            while std::fs::read_to_string(&started).map_or(true, |s| s.is_empty()) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let listener = tokio::net::UnixListener::bind(api).unwrap();
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (read, mut write) = stream.into_split();
+                let line = BufReader::new(read)
+                    .lines()
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let reply = if line.contains("ping") {
+                    fluxvm_hypervisor::ApiResponse::Ok {
+                        message: "pong".into(),
+                    }
+                } else {
+                    fluxvm_hypervisor::ApiResponse::Error {
+                        message: "restore refused".into(),
+                    }
+                };
+                let mut reply = serde_json::to_vec(&reply).unwrap();
+                reply.push(b'\n');
+                write.write_all(&reply).await.unwrap();
+            }
+        });
+
+        let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+        assert!(format!("{err:#}").contains("restore refused"), "{err:#}");
+        for name in ["pid", "grandchild"] {
+            let pid = std::fs::read_to_string(dir.join(name)).unwrap();
+            assert!(!running(pid.trim()), "{name} {pid} is still running");
+        }
+        assert!(!Path::new(&dir.join("ws/fluxvm.sock")).exists());
+        assert_failed(&manager, id, "restore refused").await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_hypervisor_that_exits_is_reported_at_once() {
+        let (manager, id, dir) = setup("exit 3").await;
+        let began = std::time::Instant::now();
+        let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("exited before the snapshot restore"),
+            "{err:#}"
+        );
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+        assert_failed(&manager, id, "exited before").await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
