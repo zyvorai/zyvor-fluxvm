@@ -1426,7 +1426,7 @@ step() {{ echo "STEP:$1"; }}
 printf %s '{entropy_b64}' | base64 -d | $S tee /dev/urandom >/dev/null 2>&1 && step entropy
 {{ $S hostname {hostname} && echo {hostname} | $S tee /etc/hostname >/dev/null; }} 2>/dev/null && step hostname
 $S rm -f /etc/machine-id
-{{ $S systemd-machine-id-setup >/dev/null 2>&1 || {{ tr -d - </proc/sys/kernel/random/uuid | $S tee /etc/machine-id >/dev/null; }}; }} && step machine-id
+tr -d - </proc/sys/kernel/random/uuid | $S tee /etc/machine-id >/dev/null && step machine-id
 if [ -d /etc/ssh ]; then
   $S sh -c 'rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; {install}ssh-keygen -A >/dev/null 2>&1; systemctl try-reload-or-restart ssh.service sshd.service >/dev/null 2>&1; true' && step ssh-host-keys
 else step ssh-host-keys; fi
@@ -1785,6 +1785,8 @@ mod tests {
         assert!(script.contains("hostname app-fork-1"));
         assert!(script.contains("printf %s 'QUJD'"));
         assert!(script.starts_with("set -u"));
+        // systemd-machine-id-setup derives the id from the VM's UUID, which every child restored from one parent shares.
+        assert!(!script.contains("systemd-machine-id-setup"));
         // A guest with no network card has nothing to reconfigure; that must not fail the step.
         assert!(script.contains("if [ -n \"$cards\" ] && systemctl is-active"));
     }
