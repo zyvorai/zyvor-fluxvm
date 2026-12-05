@@ -27,9 +27,9 @@ that omit the dataplane mode, follow the [eBPF upgrade guide](docs/primary-ebpf.
 
 **4 Linux backends + `vz` on Mac, one API** · **Native KVM, no QEMU** · **SDKs: Python, Go, TypeScript** · **Operator verified on real k3s**
 
-> **Install status:** there is **no Linux release to download today**. The [releases page](https://github.com/zyvorai/zyvor-fluxvm/releases) carries only the separate [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) app, so on Linux the one-line installer cannot install anything. [Build from source](#quickstart).
+> **Install status:** there is **no Linux release to download today**. The [releases page](https://github.com/zyvorai/zyvor-fluxvm/releases) carries only the separate [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) app, so on Linux the one-line installer cannot install anything. Build from source: [Linux](#quickstart) or [Mac](#quickstart-on-a-mac).
 
-[**Quickstart**](#quickstart) · [**From Lima or Docker**](#coming-from-lima-or-docker) · [**Mac cloud**](#your-own-mac-cloud) · [**Proof**](#maturity-whats-real-today) · [**Docs**](docs/index.md) · [**API**](docs/api.md) · [**Talk to Zyvor**](https://zyvor.dev/?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_hero)
+[**Quickstart**](#quickstart) · [**On a Mac**](#quickstart-on-a-mac) · [**From Lima or Docker**](#coming-from-lima-or-docker) · [**Mac cloud**](#your-own-mac-cloud) · [**Proof**](#maturity-whats-real-today) · [**Docs**](docs/index.md) · [**API**](docs/api.md) · [**Talk to Zyvor**](https://zyvor.dev/?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_hero)
 
 </div>
 
@@ -86,7 +86,7 @@ target/debug/fluxctl run                                         # a throwaway D
 target/debug/fluxctl sandbox run alpine:3.22 --rm -- echo hi     # a container in its own VM
 ```
 
-**macOS.** There is no prebuilt macOS package or Homebrew formula for the engine. Build it from source (`xcode-select --install && brew install hivex`, clone the sibling `guestkit` checkout as in the [Quickstart](#quickstart), then `cargo build -p fluxctl`, which builds and ad hoc signs the `vz` runner), or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a separate menu-bar app that bundles the engine and comes with a 30-day trial. The `fluxctl` commands elsewhere in this README assume `fluxctl` is on your `PATH`.
+**macOS.** There is no prebuilt macOS package or Homebrew formula for the engine. Build it from source ([Quickstart on a Mac](#quickstart-on-a-mac)), or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a separate menu-bar app that bundles the engine and comes with a 30-day trial. The `fluxctl` commands elsewhere in this README assume `fluxctl` is on your `PATH`.
 
 [**FluxVM on Mac**](https://zyvorai.github.io/zyvor-fluxvm/mac) · [**Build a Mac cloud**](https://zyvorai.github.io/zyvor-fluxvm/mac-cloud) · [Mac guide](docs/macos.md) · [Mac cloud guide](docs/mac-cloud.md) · [Tenancy, leases and roles](docs/mac-cloud-tenancy.md) · [Run central](docs/mac-cloud-operations.md) · [`fluxctl fleet`](docs/fluxctl-fleet.md) · [SDKs and Terraform](docs/fleet-sdk.md) · [Architecture](docs/macos-architecture.md)
 
@@ -318,6 +318,62 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 - FluxVM ships no guest images. `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have; use SSH as above.
 - Linux hosts older than glibc 2.35 (Rocky or Alma 9) will not be covered by the release tarball when one is published; aarch64 packaging is marked experimental in the release workflow.
 - Read [Maturity](#maturity-whats-real-today) before relying on a feature.
+
+## Quickstart on a Mac
+
+On a Mac you also build from source; there is no prebuilt engine package or Homebrew formula today. Guests run on the `vz` backend.
+
+### Prerequisites
+
+- Apple silicon, macOS 14 or newer.
+- Xcode command line tools, [Homebrew](https://brew.sh) and current stable Rust from [rustup](https://rustup.rs).
+- An unlocked login session for snapshot restores and warm starts.
+
+### Build and check
+
+```bash
+xcode-select --install                                              # compiler for the Swift runner, and git
+brew install hivex
+git clone https://github.com/zyvorai/zyvor-fluxvm.git
+git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit     # the directory name matters
+git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"
+cd zyvor-fluxvm
+cargo build -p fluxctl                                              # also builds and ad hoc signs the vz runner
+export PATH="$PWD/target/debug:$PATH"
+fluxctl vz doctor                                                   # checks this Mac and prints a fix for each problem
+```
+
+### First VM
+
+```bash
+fluxctl run                                  # a throwaway Debian 13 VM and a shell (downloads about 300 MB the first time)
+fluxctl run ubuntu-24.04 -- 'uname -a'       # run one command in another image
+fluxctl run --keep --name dev                # keep the VM
+fluxctl ssh dev                              # sign in to it again
+fluxctl delete dev
+```
+
+It uses your first `~/.ssh/id_*.pub` key, or creates `~/.ssh/fluxvm_ed25519`.
+
+### Daemon, API and Studio
+
+```bash
+fluxctl serve                                # API on 127.0.0.1:7788; runs until you stop it
+fluxctl dashboard                            # in another terminal: opens FluxVM Studio
+```
+
+Studio asks for an API token from `[[auth.tokens]]` ([UI guide](docs/ui.md)). To start the daemon at login instead, run `fluxctl service install`, and keep this checkout where it is. More: [Mac guide](docs/macos.md).
+
+### Uninstall
+
+Delete your VMs first. The state folder below is shared with any other FluxVM engine on this Mac, so keep it if you still use one. Then:
+
+```bash
+fluxctl service uninstall                    # only if you installed the service
+rm -rf ~/Library/Application\ Support/FluxVM ~/Library/Logs/fluxvm.log    # removes images and VM state
+```
+
+Then delete the two checkouts.
 
 <a id="use-cases"></a>
 
