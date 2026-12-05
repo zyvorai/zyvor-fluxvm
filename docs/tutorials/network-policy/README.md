@@ -32,7 +32,7 @@ Reference: [network-policy.md](../../network-policy.md) ·
 
 ## Shared prerequisites
 
-1. Linux host with KVM, `fluxvm` installed, and Network Fabric eBPF enabled:
+1. Linux host with KVM, `fluxctl` installed, and Network Fabric eBPF enabled:
 
 ```toml
 # /etc/fluxvm.toml (excerpt)
@@ -71,12 +71,12 @@ fx list
 | API / VM list | `curl -s localhost:7788/v1/vms` |
 | Per-VM dataplane status | `GET …/v1/vms/{id}/network/status` |
 | List identities | `fluxctl identity list` |
-| Apply / list CNP | `fluxvm cnp apply\|list\|get\|delete` |
-| Security groups | `fluxvm group …` |
+| Apply / list CNP | `fluxctl cnp apply\|list\|get\|delete` |
+| Security groups | `fluxctl group …` |
 | Observe snapshot | `fluxctl observe` |
-| Dataplane health | `fluxvm dataplane health` |
-| Guest IP → identity | `fluxvm dataplane ipcache` |
-| Refresh FQDN allowlist | `fluxvm dataplane refresh-dns` |
+| Dataplane health | `fluxctl dataplane health` |
+| Guest IP → identity | `fluxctl dataplane ipcache` |
+| Refresh FQDN allowlist | `fluxctl dataplane refresh-dns` |
 | Per-VM flows | `GET …/network/flows` |
 
 ## Automated checks

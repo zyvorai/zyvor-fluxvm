@@ -10,7 +10,7 @@ generation **6** (Service Fabric **v6**).
 dataplane enabled, bridged/tap VM or north-south uplink configured.
 
 Operator reference: [service-fabric.md](../../service-fabric.md) ·
-Fabric fan-out: [ebpf-service-fabric.md](https://github.com/zyvorai/fabric/blob/main/docs/ebpf-service-fabric.md).
+Fabric fan-out: [ebpf-service-fabric.md](https://github.com/zyvorai/zyvorai-fabric/blob/main/docs/ebpf-service-fabric.md).
 
 ## What you will learn
 

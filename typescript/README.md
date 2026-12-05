@@ -10,7 +10,7 @@ cd typescript && npm ci && npm run build      # then depend on this folder, or c
 ```ts
 import { FluxVM } from "@zyvorai/fluxvm";
 
-const fx = new FluxVM({ baseUrl: "http://127.0.0.1:8080", token: process.env.FLUXVM_TOKEN });
+const fx = new FluxVM({ baseUrl: "http://127.0.0.1:7788", token: process.env.FLUXVM_TOKEN });
 
 await fx.withSandbox({ name: "demo", ttlSeconds: 600, memoryMib: 512 }, async (sb) => {
   const r = await sb.run("echo hello", { timeoutSeconds: 10 });

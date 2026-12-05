@@ -1,153 +1,90 @@
-# FluxVM containerd runtime v2
+# FluxVM containerd runtime v2 (Secure Containers)
 
-Runtime id: `io.containerd.fluxvm.v2`  
-Shim binary: `containerd-shim-fluxvm-v2`  
-Kubernetes RuntimeClass handler: `fluxvm`
+Runs a Kubernetes Pod inside its own microVM through containerd.
 
-**Day-0:** [docs/secure-containers-15min-lab.md](../../docs/secure-containers-15min-lab.md) ·
-[flip runbook](../../docs/secure-containers-flip-runtimeclass.md) ·
-[supported profile](../../docs/secure-containers-supported-profile.md)
+| | |
+|---|---|
+| Runtime id | `io.containerd.fluxvm.v2` |
+| Shim binary | `containerd-shim-fluxvm-v2` |
+| RuntimeClass handler | `fluxvm` |
 
-`fluxvm-runtime.toml` is a merge fragment, not a complete containerd config.
-Use `scripts/install-secure-containers.sh` or
-`scripts/provision-secure-containers-lab.sh` to install the host binaries, then
-merge the runtime fragment and restart containerd. Example shim environment
-variables live in [`env.example`](env.example) (backends, CNI, hostPath,
-Firecracker kernel).
+**Status: GA**, not a Kata-equivalence claim: do not advertise this RuntimeClass as full Kata-compatible. Validate VSOCK
+stdio/TTY, CNI and PVC behaviour on your own KVM/containerd/Kubernetes node image before production.
+Overview: [docs/secure-containers.md](../../docs/secure-containers.md).
+
+## Install
+
+Start with the [15-minute lab](../../docs/secure-containers-15min-lab.md), then the
+[RuntimeClass flip runbook](../../docs/secure-containers-flip-runtimeclass.md) and the
+[supported profile](../../docs/secure-containers-supported-profile.md).
+
+1. Install the host binaries with `scripts/install-secure-containers.sh` or `scripts/provision-secure-containers-lab.sh`.
+2. Merge `fluxvm-runtime.toml` into your containerd config (it is a fragment, not a complete config) and restart containerd.
+3. Set shim environment variables as needed; examples are in [`env.example`](env.example).
+
+After rebuilding the shim, stop leaked shim processes before retesting: `pkill -f containerd-shim-fluxvm-v2`.
+
+**containerd 2.3+ / k3s 1.36+:** the stock `containerd-shim` 0.11 crate cannot parse containerd's `BootstrapParams`
+(`IncorrectTag(46)`). FluxVM vendors a [patched copy](../../vendor/containerd-shim/README.fluxvm.md), derives
+`TTRPC_ADDRESS` from `-address` when unset, and disables the shim's SIGCHLD reaper so CNI helper processes are not stolen.
 
 ## VMM backends
 
 | `FLUXVM_CONTAINER_BACKEND` | Shares | Notes |
 |---|---|---|
-| `qemu` (default) | virtiofs | warm-pool + hostPath broker hotplug |
+| `qemu` (default) | virtiofs | warm pool and hostPath broker hotplug |
 | `cloud-hypervisor` / `ch` | virtiofs | needs CNI/tap (no user NAT) |
-| `firecracker` / `fc` | ext4 pack at launch | set `FLUXVM_CONTAINER_KERNEL` (or daemon `firecracker_kernel`); no warm-pool share hotplug |
+| `firecracker` / `fc` | ext4 packed at launch | set `FLUXVM_CONTAINER_KERNEL` (or the daemon's `firecracker_kernel`); no warm-pool share hotplug |
 
-## containerd ≥ 2.3 / k3s 1.36+
+## Networking
 
-Stock crates.io `containerd-shim` 0.11 mis-parses containerd's
-`BootstrapParams` stdin (`IncorrectTag(46)`). FluxVM vendors a patched copy
-under `vendor/containerd-shim` (see `README.fluxvm.md`) and also:
+- **CNI L2** is on by default. When the CRI sandbox has a Pod network namespace, the guest gets the real CNI Pod IP, MAC
+  and routes. Plain `ctr` has no namespace and gets user-mode networking. Disable with `FLUXVM_CONTAINER_CNI=0`.
+- IPv4/IPv6 dual-stack is replayed for the primary interface. Extra routable interfaces are refused;
+  `FLUXVM_CONTAINER_CNI_STRICT_MULTI_INTERFACE=0` is for controlled labs only.
+- On Cilium, `FLUXVM_CONTAINER_CNI_PROVIDER=auto` (default) or `cilium`; Multus `netN` interfaces are ignored for the primary
+  handoff. See [cilium-cni.md](../../docs/cilium-cni.md) and [`deploy/k8s/cilium`](../k8s/cilium/README.md).
+- `FLUXVM_CONTAINER_CNI_DATAPATH=auto` (default) replaces the bridge chain with a bridge-less eBPF redirect when the
+  daemon's dataplane is `ebpf` or `cilium` and the Pod is a veth Pod without Multus secondaries; otherwise it uses the bridge
+  and logs why. `bridge` forces the bridge; `direct` refuses to start the Pod rather than fall back.
+  [direct-datapath.md](../../docs/direct-datapath.md)
 
-- derives `TTRPC_ADDRESS` from `-address` when unset;
-- disables the shim SIGCHLD reaper (`Config.no_reaper`) so `ip`/`nsenter`
-  used for CNI L2 are not stolen from `tokio::process`.
+## Processes, stdio and events
 
-After rebuilding `containerd-shim-fluxvm-v2`, restart any leaked shim
-processes (`pkill -f containerd-shim-fluxvm-v2`) before retesting
-RuntimeClass pods.
+- containerd task lifecycle events are published, with asynchronous exit watching.
+- Lifecycle RPC uses VSOCK port **17778**; authenticated stdin/stdout/stderr streams use **17779**. Terminal containers and
+  execs get a real guest PTY. `FLUXVM_CONTAINER_STREAMING_STDIO=0` is only for debugging legacy non-TTY file stdio.
+- Guest cgroup v2 stats and resource updates go through the container agent.
+- Details: [Set 3](../../docs/secure-containers-set3.md), [Set 5](../../docs/secure-containers-set5.md).
 
-## Set 2 notes
+## Volumes and devices
 
-- **CNI L2** (default on): when the CRI sandbox provides a Pod netns, the shim
-  attaches a QEMU TAP to a prepared host bridge and configures the guest with
-  the real CNI Pod IP/MAC/routes. Plain `ctr` has no netns → user-mode networking.
-  Disable with `FLUXVM_CONTAINER_CNI=0`.
-- **Guest cgroup v2** stats / resource updates are wired through the container
-  agent (`Stats`, `Update`, `Pids`).
+- Pod volumes under the sandbox UID (PVC, CSI, emptyDir, subpaths) are exported write-through into the guest.
+- Other hostPaths are refused unless listed in `FLUXVM_HOSTPATH_ALLOW` (colon-separated roots);
+  `FLUXVM_HOSTPATH_BROKER=1` adds QEMU/CH hotplug. Firecracker packs allowed roots at launch. [Set 4](../../docs/secure-containers-set4.md)
+- Raw block and VFIO devices are reference-counted per container and hot-unplugged after the last owner is deleted; a
+  failed unplug stays journaled for retry.
+- VFIO requires the whole IOMMU group (`FLUXVM_CONTAINER_VFIO_REQUIRE_IOMMU_GROUP=1`, default), every member listed in
+  `FLUXVM_CONTAINER_VFIO_ALLOW` and bound to `vfio-pci`. `FLUXVM_CONTAINER_GUEST_DEVICE_ALLOW` adds exact guest character
+  nodes; `FLUXVM_CONTAINER_DEVICE_UNPLUG_TIMEOUT_SECS` bounds the unplug wait.
+- Tools: `scripts/inspect-secure-container-devices.sh`, `scripts/e2e-secure-containers-device-lifecycle.sh` (use a disposable raw-block PVC).
 
-## Set 3 notes
+## Guest security
 
-- Publishes containerd task lifecycle events (create/start/exec/pause/resume/
-  exit/delete) with async exit watching.
-- Guest OCI process hardening: supplementary GIDs, umask, rlimits,
-  `noNewPrivileges`, and capability sets.
-- Detail: [docs/secure-containers-set3.md](../../docs/secure-containers-set3.md).
+- OCI hardening in the guest: supplementary GIDs, umask, rlimits, `noNewPrivileges`, capability sets, read-only rootfs,
+  masked and read-only paths, device nodes, sysctls.
+- Seccomp (including argument filters) needs `libseccomp.so.2` in the guest and fails closed. AppArmor and SELinux process
+  labels are applied fail-closed when requested. Device rules need cgroup v2 and `CONFIG_CGROUP_BPF`.
+- `SCMP_ACT_NOTIFY` rules are served by an in-guest supervisor that denies with `EPERM` by default; the annotations
+  `io.zyvor.seccomp.notify.mode` (`deny`, `continue`, `addfd`) and `io.zyvor.seccomp.notify.errno` change that. `NOTIFY` as the
+  default action, or on `sendmsg`, is rejected.
+- `linux.mountLabel` needs an SELinux guest with `libselinux.so.1`; it conflicts with an existing `context=` mount option.
+  The Pod rootfs's own virtiofs mount is not relabelled.
+- Run `scripts/preflight-secure-containers-set11.sh` in the guest image before enabling NOTIFY profiles, and
+  `scripts/e2e-secure-containers-security.sh` on the target node. Details: [Set 11](../../docs/secure-containers-set11.md).
 
-## Set 4 notes
+## Recovery
 
-- Kubernetes Pod volumes under the current sandbox UID are exported write-through
-  into the guest (PVC/CSI/emptyDir/`volume-subpaths`). Arbitrary hostPath
-  passthrough is allowlisted: set `FLUXVM_HOSTPATH_ALLOW` (colon-separated
-  roots) and optionally `FLUXVM_HOSTPATH_BROKER=1` for QEMU/CH hotplug (see
-  [`env.example`](env.example)). Firecracker packs allowlisted roots at launch.
-- Guest OCI security: read-only rootfs, masked/read-only paths, device nodes,
-  sysctls, and libseccomp by syscall name (fail closed). Guest images using OCI
-  seccomp profiles must include `libseccomp.so.2`.
-- Detail: [docs/secure-containers-set4.md](../../docs/secure-containers-set4.md).
-
-## Set 5 notes
-
-- Lifecycle RPC remains on VSOCK **17778**; streaming stdin/stdout/stderr uses
-  authenticated VSOCK **17779** (default `FLUXVM_CONTAINER_STREAMING_STDIO=1`).
-- Set `FLUXVM_CONTAINER_STREAMING_STDIO=0` only for legacy non-TTY regular-file
-  virtiofs stdio debugging. TTY requires streaming mode.
-- Terminal containers/execs use a real guest PTY with `ResizePty` / `CloseIO`.
-- Detail: [docs/secure-containers-set5.md](../../docs/secure-containers-set5.md).
-
-## Set 6 recovery and dual-stack
-
-Recovery is enabled by default and journals ownership under
-`FLUXVM_CONTAINERD_STATE_DIR` (default `/run/fluxvm/containerd`). A corrupt
-journal fails closed to avoid duplicate Pod VMs.
-
-The primary CNI interface now supports IPv4/IPv6 dual-stack replay. Extra
-routable interfaces are rejected by default; use
-`FLUXVM_CONTAINER_CNI_STRICT_MULTI_INTERFACE=0` only in controlled labs.
-On Cilium nodes set `FLUXVM_CONTAINER_CNI_PROVIDER=auto` (default) or
-`cilium` — Multus `netN` ifaces are ignored for the primary handoff; see
-[docs/cilium-cni.md](../../docs/cilium-cni.md) and
-`deploy/k8s/cilium/runtime-env.env`. `FLUXVM_CONTAINER_CNI_DATAPATH` defaults to `auto`: the primary NIC's bridge chain is replaced by a
-bridge-less eBPF redirect when the daemon's dataplane mode is `ebpf`/`cilium` and the Pod is a veth Pod
-without Multus secondaries, else the bridge chain is used and the reason logged. `bridge` forces the
-original chain; `direct` refuses to start the Pod instead of falling back — see [docs/direct-datapath.md](../../docs/direct-datapath.md).
-
-Set 6 does not change containerd dead-shim supervision policy. It provides
-safe recovery when a replacement shim is launched.
-- Detail: [docs/secure-containers-set6.md](../../docs/secure-containers-set6.md).
-
-## Set 9 device lifecycle
-
-Set 9 makes Set 8 raw-block/VFIO passthrough reference-counted by container and hot-unplugs a device after its last owner is deleted. QEMU `DEVICE_DELETED` is required before a raw block backend is removed; failed or delayed unplug remains journaled for retry.
-
-VFIO defaults to full IOMMU-group validation (`FLUXVM_CONTAINER_VFIO_REQUIRE_IOMMU_GROUP=1`). Every group member must be explicitly present in `FLUXVM_CONTAINER_VFIO_ALLOW` and bound to `vfio-pci`. `FLUXVM_CONTAINER_GUEST_DEVICE_ALLOW` adds exact guest-driver companion character nodes, and `FLUXVM_CONTAINER_DEVICE_UNPLUG_TIMEOUT_SECS` controls the QMP completion wait.
-
-Use `scripts/inspect-secure-container-devices.sh` for journal/device telemetry and `scripts/e2e-secure-containers-device-lifecycle.sh` with a disposable raw-block PVC for the node lifecycle gate.
-
-## Set 10 guest security
-
-OCI seccomp argument filters now use guest `libseccomp.so.2`
-`seccomp_rule_add_array`. AppArmor and SELinux process labels are applied
-fail-closed when requested. OCI `linux.resources.devices` rules are compiled
-into a `BPF_PROG_TYPE_CGROUP_DEVICE` program and attached to the per-container
-guest cgroup; the guest therefore needs cgroup v2 + `CONFIG_CGROUP_BPF` when a
-device policy is present. `SCMP_ACT_NOTIFY` and SELinux `mountLabel` are
-implemented in Set 11 below, not this Set.
-
-Run `scripts/e2e-secure-containers-security.sh` on the target node/guest image.
-
-## Set 11 seccomp notification + SELinux mount labels
-
-Explicit OCI `SCMP_ACT_NOTIFY` syscall rules are served by a bounded in-guest
-supervisor: the listener fd libseccomp creates is transferred via `SCM_RIGHTS`
-over a private socketpair to a broker thread that stays outside the
-workload's own filter/chroot. Default policy is fail closed
-(`io.zyvor.seccomp.notify.mode=deny` -> `EPERM`; opt in to
-`io.zyvor.seccomp.notify.mode=continue` and
-`io.zyvor.seccomp.notify.errno=<1..4095>` via OCI annotations). `NOTIFY` as
-`seccomp.defaultAction` and `NOTIFY` on `sendmsg` are both rejected at parse
-time — both would deadlock the listener bootstrap before the broker owns the
-fd. `SECCOMP_IOCTL_NOTIF_ADDFD` is available via
-`io.zyvor.seccomp.notify.mode=addfd`; remote policy RPC remains out of scope.
-
-OCI `linux.mountLabel` is validated against an enabled SELinux guest with
-`libselinux.so.1` present, then appended as `context="<label>"` to
-OCI-created mount options. An existing `context`/`fscontext`/`defcontext`/
-`rootcontext` mount option conflicts with `linux.mountLabel` and is rejected
-rather than merged. Process `selinuxLabel` remains Set 10 behavior; the Pod
-rootfs's own virtiofs superblock (staged before OCI mount setup) is not
-retroactively relabeled.
-
-The container-agent lifecycle protocol exposes a `SecurityStats` counter
-snapshot (notify received/denied/continued/errors, mounts labeled, LSM
-preflight failures); the shim logs one on init-container delete. Run
-`scripts/preflight-secure-containers-set11.sh` in the guest image before
-enabling NOTIFY profiles (checks kernel seccomp user-notify support and a
-v2.5-era `libseccomp.so.2`).
-
-Detail: [docs/secure-containers-set11.md](../../docs/secure-containers-set11.md).
-
-> **GA.** Validate VSOCK stdio/TTY, CNI, and PVC behavior on your
-> KVM/containerd/Kubernetes node image before production. See
-> [docs/secure-containers.md](../../docs/secure-containers.md). Do not advertise
-> this RuntimeClass as full Kata-compatible.
+On by default: ownership is journaled under `FLUXVM_CONTAINERD_STATE_DIR` (default `/run/fluxvm/containerd`) so a
+replacement shim can recover. A corrupt journal fails closed to avoid duplicate Pod VMs. containerd's dead-shim supervision
+is unchanged. [Set 6](../../docs/secure-containers-set6.md)

@@ -210,3 +210,62 @@ Windows tables (MSI-X, DSDT, firmware entry, ACPI reset) are in tree. Do not cla
 - USB, sound, floppy, PS/2 beyond reset (Linux USB passthrough is a QEMU concern; see [docs/USB-PASSTHROUGH.md](../../docs/USB-PASSTHROUGH.md))
 - Live nested QEMU device compatibility
 - A new guest Windows kernel
+
+## 13. SMP implementation notes (in-tree KVM)
+
+### Guest CPU topology
+
+The host's CPUID describes the physical package, so `cpuid_topology.rs` (pure functions, unit-tested) rewrites what the guest sees: one package, one thread per core (`smt=false`, as Firecracker), `--cpus` cores.
+
+- **Intel:** leaf 1 (initial APIC id, logical processors per package, HTT), leaf 4 (cores per package; L1/L2 private to a core, L3 shared by the package), leaves `0xB` and `0x1F` (SMT and core levels, x2APIC id in EDX, terminating sub-leaf; the host's are replaced, not zeroed).
+- **AMD** (vendor-gated): `0x80000008` (core count, APIC id size), `0x8000001E` (extended APIC id, core id, threads per core), and `0x80000001` ECX[22] (TopologyExtensions, forced on — without it Linux's `amd_get_topology()` never reads `0x8000001E` at all). Bit-for-bit cross-checked against the AMD64 APM Vol.3, `arch/x86/kernel/cpu/amd.c` (`amd_get_topology`, `bsp_init_amd`), and Firecracker's `cpuid/amd/normalize.rs`; unit-tested for every core count 1–128 against an independent decoder that mirrors the kernel's own parsing (`cpuid_topology.rs` tests). **Verified booting a real guest** (`scripts/test-kvm-topology-amd-spoof.sh`, 2026-09-29): since this hypervisor synthesizes every CPUID leaf rather than passing the host's through, it can present `AuthenticAMD` to the guest on this Intel lab host and exercise the guest kernel's real AMD topology-detection path end to end — 1/2/4 vCPUs, 6 runs, all passed (`vendor_id=AuthenticAMD`, correct `core_id`/siblings/`nproc`). **Still genuinely unverifiable without real AMD hardware:** AMD-specific MSRs, cache/TLB leaves `0x8000001D`/`0x80000006`, errata, and power management — none of which this CPUID-only approach can represent.
+- **Verified in the guest** (`scripts/test-kvm-topology.sh`, 1/2/4/8 vCPUs): `physical_package_id` is 0 everywhere, `core_id` is 0..N-1, `thread_siblings_list` is the CPU itself, `core_siblings_list` is `0-(N-1)`, `nproc` is N.
+- **vCPU headroom:** every vCPU up to `max_cpus` is created at boot, so the leaves describe that set (see "CPU hotplug" in the [README](README.md#smp-and-cpu-hotplug)).
+
+AP parking: with the in-kernel irqchip KVM creates non-BSP vCPUs `KVM_MP_STATE_UNINITIALIZED` by itself, so `create()`/hotplug no longer call `KVM_SET_MP_STATE`; they verify the state after setup and log `parking it` if a KVM ever disagrees (not seen on the lab kernel). Snapshot restore still sets MP state explicitly.
+
+Root causes found while getting there, kept so they are not re-derived:
+
+1. **Guest CPUID topology (the real AP crash).** With >1 vCPU the AP panicked in `start_secondary` (`Package 1 of CPU 1 exceeds BIOS package data 1`, `kernel BUG at arch/x86/kernel/cpu/common.c:1276`) and the `reboot=k` path turned that into a silent triple fault. Linux derives the package/thread topology from CPUID leaf 1 (HTT bit, logical processor count in EBX[23:16]) and leaf 4 (EAX[31:26], cores per package). `setup_cpuid` now presents the guest's own topology (see "Guest CPU topology" above), matching Firecracker's `cpuid.normalize()`. The panic text was recovered by decoding the AP's own 0x3f8 writes; nothing reaches the console because BSP and AP serial output interleave.
+2. **`KVM_SET_IDENTITY_MAP_ADDR` was never called.** Intel VMX hosts with an in-kernel irqchip need it alongside `KVM_SET_TSS_ADDR` so an AP can run in real mode after SIPI (Firecracker/crosvm/cloud-hypervisor all call both).
+3. **`KVM_RUN` returning `EAGAIN` is not an error.** For a not-yet-runnable vCPU (freshly SIPI'd AP) the kernel blocks and then returns `-EAGAIN` by design; retrying is correct. `run_once` treats it like `EINTR`.
+4. **AP virtio notifies were dropped.** Only the BSP drained the per-device pending-notify flag, so once the guest issued a block request from CPU 1 the boot stalled after the first request. Fixed properly by the ioeventfd design below (an intermediate AP-to-BSP signal hack was replaced by it).
+
+Ruled out: host oversubscription, nested virtualization, vCPU register state, and retry timing alone.
+
+### Pause barrier
+
+Same shape as Firecracker (`Pause` event + signal kick + `Paused` reply from every vCPU thread), Cloud Hypervisor (per-vCPU paused flag) and QEMU (`pause_all_vcpus`), implemented in `pause.rs`:
+
+1. The controller sets `paused`, bumps the pause epoch, and kicks every vCPU: `immediate_exit = 1` on its `kvm_run` page plus a `SIGUSR1` (no-op handler) to its thread, so even a vCPU sleeping in an in-kernel HLT (or an AP still waiting for SIPI) leaves `KVM_RUN`. It re-kicks until the barrier completes.
+2. Each vCPU loop clears `immediate_exit` and *then* re-checks `paused`, so a pause that races the check still forces the next `KVM_RUN` to return instead of sleeping in the guest.
+3. Each AP parks in userspace and acknowledges the current epoch; the BSP publishes the quiesced epoch only once every AP has acknowledged, so a snapshot never sees a vCPU still running. Pausing times out with an error if any vCPU fails to park.
+
+Snapshot format is `FLUXKVM1` v5: v4 (v3 plus one `KVM_MP_STATE` per vCPU so restored APs come back runnable) followed by tagged, length-prefixed sections (`[tag u32][len u32][payload]`, unknown tags skipped) holding full-fidelity KVM state:
+
+* per vCPU: XSAVE (`KVM_GET_XSAVE2` when `KVM_CAP_XSAVE2` reports more than 4 KiB), XCRS, every MSR in `KVM_GET_MSR_INDEX_LIST` (including `TSC`/`TSC_DEADLINE`), LAPIC, vCPU events, debug registers, TSC kHz;
+* per VM: `kvmclock`, PIC master/slave + IOAPIC (`KVM_GET_IRQCHIP`), PIT2.
+
+Restore applies VM state first, then per vCPU sregs, regs, XSAVE, XCRS, LAPIC, TSC kHz, MSRs (skip-and-continue over MSRs the destination rejects), events and debug registers. The guest clock is restored without `KVM_CLOCK_REALTIME`/`HOST_TSC`, so the guest resumes from the instant it was paused rather than jumping forward by the wall time spent in the snapshot. v1-v4 files still load but restore registers only and print a warning; `preflight_restore` rejects a v5 file whose sections are missing or incomplete. Shutting down a guest (including the old guest during a restore) now kicks every vCPU out of `KVM_RUN` until its thread exits, so an idle vCPU can no longer hang the restore. `scripts/test-kvm-snapshot-progress.sh` (`VCPUS=1|2`, `MODE=v4` for the register-only comparison) proves the restored guest rewinds, keeps its clock and timers, and keeps doing checksummed disk I/O.
+ The pause and snapshot smokes take `VCPUS=N` and verify each AP parked once per pause (`[kvm] vcpuN paused`), 12 back-to-back cycles at 4 vCPUs, and that a restored 2/4-vCPU guest does not crash after resume.
+
+### Virtio queue servicing
+
+Every virtio-mmio `QueueNotify` register (offset `0x50`) is bound with `KVM_IOEVENTFD` to one eventfd per device queue, matched on the queue index -- the same approach as Firecracker and Cloud Hypervisor. A guest notify from *any* vCPU completes in the kernel and wakes a dedicated worker thread (`queue_service.rs`); no vCPU exits to userspace for it, so it does not matter which CPU the guest happens to notify from, and simultaneous notifies for different queues can no longer coalesce into one pending slot. Completions go back through the existing `KVM_IRQFD` interrupts.
+
+The worker and everything it touches (guest RAM alias, backends, rate limiters, TAP/vhost) live in one `QueueService` behind a mutex. Snapshot dumps take that lock so device state and RAM are consistent while paused. The same worker waits on the host end of vsock (the listening socket and each connection), so host-initiated traffic does not depend on any vCPU leaving `KVM_RUN`: an idle guest halts inside the kernel. A failed `KVM_IOEVENTFD` registration fails VM creation rather than silently dropping notifies. The worker is spawned after the jailer/seccomp setup and uses only `poll`/`read`/`futex` beyond what the vCPU threads already need (checked with `strace -f` against the allowlist).
+
+`scripts/test-kvm-smp-boot.sh` covers it: it boots N vCPUs (`CPUS=2|4|8`), and its probe runs one `dd` reader per CPU so notifies arrive from every vCPU at once. Verified on real hardware at 2, 4 and 8 vCPUs.
+
+## 14. Fixed: guests froze at `Run /sbin/init`
+
+Every control-plane-launched VM (`guest.rs`, the real path
+`fluxvm.service` uses for `fluxvm_engine = "kvm"`) used to have its vCPU
+execution silently and permanently freeze the instant the guest kernel
+logged `Run /sbin/init` — indistinguishable from a hang, and the guest's
+real agent never got to run. Root cause: `run_until()`'s serial-log
+string-match break (a CLI `--guest` demo/smoke-test convenience) was
+unconditionally shared by the production boot path too. Fixed by gating
+it behind an explicit `exit_on_boot_marker` flag, true only for the CLI
+demo entry point. This was never caught before because the (also now
+fixed) `init_zbud` kernel hang meant no VM ever reached that point.
