@@ -1,5 +1,7 @@
 SC + FluxVM hot-cake evidence bundle — 20260926 (finish pass)
-Lab hosts: 175.110.122.71 (SC live / wow / CNI / full phase deploy+test)
+Lab hosts: 192.0.2.30 (SC live / wow / CNI / full phase deploy+test)
+Note: lab host addresses were later replaced with documentation addresses (RFC 5737), here and in member
+files, so the hashes of edited files and of this bundle no longer match.
 SHA-256 of member files (content-addressed pack; not a GPG signature):
 d5b484fd7257c71b8277420c6d25a9cfa910937e6df13e51a0f38f5b77d160fa  docs/benchmarks/evidence/sc-live-remaining-20260926.txt
 2038aa1ea648d77ab926c3f12a678043c750e85cfe8656f6b372ff1192aa7ecb  docs/benchmarks/evidence/sc-live-s2-real-kubeconfig-20260926.txt
@@ -18,9 +20,9 @@ abd3ee8a6bf20a9ad46e653e2fa6ca499062f73bbcfd1f3a7b24a54287211588  docs/benchmark
 aeb7d92576feb227e1c8de6c49471433e617a87059068c37b91e540d12e5b966  docs/benchmarks/evidence/s2-second-cni-20260918T035335Z.txt
 55ce0d9ace376d2f2f80f32a1fd8431be83011781c622c11028b007f3accb312  docs/benchmarks/evidence/policy-observer-scrape-20260918T035554Z.txt
 1c2abbddcab5c618a1239f2d35a9c331f654172c875d308976e0aa7bc10372a4  docs/benchmarks/evidence/direct-datapath-live-realguest-20260920.txt
-8b467a5ff7fcbede1e886abf8f840d7f59e5a894247fe410ccf4b389575722f1  docs/benchmarks/evidence/density-20260918-80.79.5.173.txt
+8b467a5ff7fcbede1e886abf8f840d7f59e5a894247fe410ccf4b389575722f1  docs/benchmarks/evidence/density-20260918-192.0.2.10.txt
 == Member summaries ==
--- s2 real kubeconfig 20260926: SECOND CNI (kubeconfig) PASS vs 80.79.5.173
+-- s2 real kubeconfig 20260926: SECOND CNI (kubeconfig) PASS vs 192.0.2.10
 -- soft-skips closed 20260926: e2e-ctr + seccomp-notify PASS (teardown hang OK)
 -- finish pass 20260926: pass=7 skip=3 fail=0 (SC_LIVE_FINISH=COMPLETE)
    PASS: e2e-sec, userns-k8s, userns-k8s-multi, selinux-mountlabel, ns, cni-churn, wow

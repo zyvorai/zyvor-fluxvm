@@ -1,4 +1,4 @@
-# H5 density archive — sus@80.79.5.173 (NLDW4-4-16-36)
+# H5 density archive — user@host (NLDW4-4-16-36)
 # 2026-09-18 — scripts/bench-density.sh against live fluxvm serve
 # Image: /var/lib/fluxvm/images/bionic-fabric-rootfs.ext4  kernel: vmlinux
 # Backend: flux-vm sandboxes, network=none

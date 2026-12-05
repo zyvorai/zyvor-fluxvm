@@ -26,8 +26,8 @@
 #
 # Usage:
 #   ./scripts/test-fleet-agent.sh \
-#       --central sus@175.110.122.71 --central-image /var/lib/fluxvm/images/test.qcow2 \
-#       --node sus@80.79.5.173      --node-image    /var/lib/fluxvm/images/test.qcow2
+#       --central user@host --central-image /var/lib/fluxvm/images/test.qcow2 \
+#       --node user@host      --node-image    /var/lib/fluxvm/images/test.qcow2
 #
 # Both hosts must already have `fluxvm` and `fluxvm-agent` built at
 # /home/<user>/.deployments/fluxvm/target/release/ (see deploy-remote.sh)

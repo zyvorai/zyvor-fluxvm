@@ -33,4 +33,4 @@ FLUXVM_SECURE_CONTAINERS_E2E=1 \
   debug-only.
 
 Evidence pack: [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](benchmarks/evidence/sc-hotcake-bundle-20260926.txt)
-(includes wow demo + CNI churn + S2 nftables re-run on 175.110.122.71).
+(includes wow demo + CNI churn + S2 nftables re-run on 192.0.2.30).

@@ -13,7 +13,7 @@
 #
 # Exposure: central listens on 0.0.0.0:17798 behind a token; for the run, four iptables rules per host (loopback, the host itself, the peer, drop the rest) (comment fluxvm-e2e)
 # let only the two hosts reach that port, and are removed on exit. INPUT is checksummed before/after.
-#   scripts/e2e/fleet-two-host.sh --a sus@212.8.248.187 --b sus@80.79.5.173 [--image /var/lib/fluxvm/images/node22-agent.qcow2]
+#   scripts/e2e/fleet-two-host.sh --a user@host --b user@host [--image /var/lib/fluxvm/images/node22-agent.qcow2]
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 A=""; B=""; IMAGE="/var/lib/fluxvm/images/node22-agent.qcow2"

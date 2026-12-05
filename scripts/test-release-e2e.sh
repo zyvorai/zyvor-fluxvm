@@ -4,7 +4,7 @@
 #
 # Runs every release/fleet suite in one go, locally or on a Linux host over ssh, and prints one line per suite.
 #   scripts/test-release-e2e.sh                         on this machine (Linux needed for most suites)
-#   scripts/test-release-e2e.sh --host sus@212.8.248.187 [--suite NAME ...] [--keep]
+#   scripts/test-release-e2e.sh --host user@host [--suite NAME ...] [--keep]
 # Suites: static bootstrap-tarball image-k8s ha enroll-invariants enroll-security
 #         central-node agent-central-api agent-central-ha agent-tunnel agents scale   (default: all of these; the two agent-central ones also run on macOS)
 #         console-ui  (opt-in: the fleet Studio in headless Chrome via playwright-core)

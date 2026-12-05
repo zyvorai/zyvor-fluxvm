@@ -948,7 +948,7 @@ lock through `reqwest`).
   client and LaunchAgent entries that still point at a removed Homebrew `Cellar` path. Each warning or failure
   prints the command that fixes it; exit code 1 on a failure. Text by default, JSON with `-o json`. Unit-tested
   (the checks take injected observations) and run on an M4 with the daemon down (exit 1, fix printed) and up
-  (exit 0). Run on a Linux host (80.79.5.173) as an unprivileged user, as root and with no daemon: see the next entry for what it
+  (exit 0). Run on a Linux host (192.0.2.10) as an unprivileged user, as root and with no daemon: see the next entry for what it
   found. **Not run:** the stale-path warning against a real upgraded Homebrew install (unit-tested only).
 
 - **Fleet-level macOS pool checkout.** The per-Mac macOS pool (`/v1/macos-pool`, two slot-bound guests) could only be
@@ -2508,7 +2508,7 @@ Sandboxes
 - **Secure Containers live lab gates.** Provision helper
   (`scripts/provision-secure-containers-lab.sh`), evidence runner
   (`scripts/evidence-sc-live-matrix.sh`), and e2e legs for userns-load /
-  seccomp-NOTIFY / SELinux-mountLabel. Lab evidence on 175.110.122.71:
+  seccomp-NOTIFY / SELinux-mountLabel. Lab evidence on 192.0.2.30:
   ctr + TTY + namespaces + userns-load + CNI churn PASS; seccomp NOTIFY
   deny PASS (`docs/benchmarks/evidence/sc-live-remaining-*.txt`); SELinux
   mountLabel fail-closed PASS (guest `is_selinux_enabled` false at check);
