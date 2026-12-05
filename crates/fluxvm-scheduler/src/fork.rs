@@ -1431,9 +1431,10 @@ if [ -d /etc/ssh ]; then
   $S sh -c 'rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; {install}ssh-keygen -A >/dev/null 2>&1; systemctl try-reload-or-restart ssh.service sshd.service >/dev/null 2>&1; true' && step ssh-host-keys
 else step ssh-host-keys; fi
 if command -v cloud-init >/dev/null 2>&1; then $S cloud-init clean --logs >/dev/null 2>&1 && step cloud-init; else step cloud-init; fi
-if systemctl is-active --quiet systemd-networkd 2>/dev/null; then
+cards=$(ls /sys/class/net | grep -v '^lo$')
+if [ -n "$cards" ] && systemctl is-active --quiet systemd-networkd 2>/dev/null; then
   $S networkctl reload >/dev/null 2>&1
-  $S networkctl reconfigure $(ls /sys/class/net | grep -v '^lo$') >/dev/null 2>&1 && step dhcp
+  $S networkctl reconfigure $cards >/dev/null 2>&1 && step dhcp
 else step dhcp; fi
 {{ $S ip neigh flush all; $S ip route flush cache; }} >/dev/null 2>&1 && step network-state
 exit 0
@@ -1784,6 +1785,8 @@ mod tests {
         assert!(script.contains("hostname app-fork-1"));
         assert!(script.contains("printf %s 'QUJD'"));
         assert!(script.starts_with("set -u"));
+        // A guest with no network card has nothing to reconfigure; that must not fail the step.
+        assert!(script.contains("if [ -n \"$cards\" ] && systemctl is-active"));
     }
 
     #[test]

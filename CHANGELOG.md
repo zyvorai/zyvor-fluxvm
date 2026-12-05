@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A multi-server k3s cluster works with `--config`, `--server` and `--context`.** The forwarder in front of the API servers is started as its own process and did not get those flags, so it looked for the servers in the default state directory and every `kubectl` connection was reset. A forwarder installed with `tunnel NAME --install-agent` is still not given them.
+- **A Mac sandbox with no network can be forked with a unique identity.** Without the guest agent the reset runs over SSH, and its network step failed on a guest with no card (`networkctl reconfigure` with no interface), so `fork` refused every such guest.
 
 - Docs: how to uninstall FluxVM for Mac and which files it leaves behind ([docs/install-macos.md](docs/install-macos.md)).
 
