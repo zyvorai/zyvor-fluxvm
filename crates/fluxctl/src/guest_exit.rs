@@ -13,8 +13,8 @@ static STATUS: AtomicI32 = AtomicI32::new(0);
 
 /// The guest ran longer than its timeout and was killed (what `timeout(1)` uses).
 const TIMED_OUT: i32 = 124;
-/// There is a failure but no status a process can exit with: killed by a signal (the agent reports -1), or a Windows
-/// status above 255. `ssh` uses it too.
+/// There is a failure but no status a process can exit with: killed by a signal as an older guest agent or the QEMU
+/// guest agent reports it (-1; current guest agents report 128+signal), or a Windows status above 255. `ssh` uses it too.
 const NO_STATUS: i32 = 255;
 
 pub fn set(status: i32) {

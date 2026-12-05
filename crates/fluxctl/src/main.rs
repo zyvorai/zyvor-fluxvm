@@ -1939,7 +1939,7 @@ enum Command {
         follow: bool,
     },
     /// Run a command inside the guest over vsock (requires agent.enabled in the VM spec). Prints the result as JSON and
-    /// exits with the guest command's status: 124 if it timed out, 255 if a signal killed it, 1 if it was not run.
+    /// exits with the guest command's status: 124 if it timed out, 128+signal if a signal killed it, 1 if it was not run.
     Exec {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
