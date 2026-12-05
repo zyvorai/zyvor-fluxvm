@@ -142,6 +142,22 @@ pub const BUILTIN_IMAGES: &[BuiltinImage] = &[
     },
 ];
 
+/// Built-in images whose kernel is built without USB support (Kali's `cloud` kernel).
+const WITHOUT_USB_DRIVERS: &[&str] = &["kali"];
+
+/// Whether `image` is the downloaded copy of a built-in image whose guest cannot drive a USB controller.
+pub fn lacks_usb_drivers(cfg: &Config, image: &Path) -> bool {
+    let Some(file) = image.file_name().and_then(|f| f.to_str()) else {
+        return false;
+    };
+    image.parent() == Some(cfg.state_dir.join("images").as_path())
+        && file.ends_with(".raw")
+        && WITHOUT_USB_DRIVERS.iter().any(|n| {
+            file.strip_prefix(n)
+                .is_some_and(|rest| rest.starts_with('-'))
+        })
+}
+
 pub fn find(name: &str) -> Option<&'static BuiltinImage> {
     BUILTIN_IMAGES.iter().find(|i| i.name == name)
 }

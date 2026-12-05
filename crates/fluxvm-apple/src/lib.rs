@@ -224,6 +224,22 @@ pub async fn warm_claim(
 /// How long `launch` waits for the runner to report a running guest.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// What to add to a failed memory restore that looks like the guest never started its USB controller: the framework
+/// only says "invalid argument".
+fn usb_restore_hint(conf: &RunnerConfig, log: &str) -> &'static str {
+    let has_controller = conf.usb_input || conf.usb_controller;
+    if conf.restore_state.is_some()
+        && conf.guest_os == "linux"
+        && has_controller
+        && log.contains("restore failed")
+        && log.contains("invalid argument")
+    {
+        " (a likely cause: the guest's kernel has no USB (xHCI) driver, as with Kali's cloud kernel, and Virtualization.framework cannot load saved state for a USB controller the guest never started. This memory snapshot cannot be restored; for snapshots that can, create the VM with apple.usb_input = false (fluxctl create --no-usb-input) and no apple.usb_controller)"
+    } else {
+        ""
+    }
+}
+
 pub struct AppleBackend;
 
 #[async_trait]
@@ -389,9 +405,10 @@ impl VmBackend for AppleBackend {
         let deadline = tokio::time::Instant::now() + START_TIMEOUT;
         loop {
             if let Ok(Some(status)) = child.try_wait() {
+                let log = runner::tail_runner_log(&ctx.workspace);
                 bail!(
-                    "the Apple runner exited ({status}): {}",
-                    runner::tail_runner_log(&ctx.workspace)
+                    "the Apple runner exited ({status}): {log}{}",
+                    usb_restore_hint(&conf, &log)
                 );
             }
             if let Ok(reply) = control_call(&conf.control_socket, "status").await
@@ -922,5 +939,33 @@ mod snapshot_tests {
         let ws = tempfile::tempdir().unwrap();
         let err = restore_files(ws.path(), &ws.path().join("disk.raw"), "nope").unwrap_err();
         assert!(err.to_string().contains("no saved state"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod usb_restore_hint_tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_is_only_for_an_invalid_argument_restore_with_a_usb_controller() {
+        let log = "fluxvm-vz-runner: restore failed: it failed to restore with error \u{201c}invalid argument\u{201d}.";
+        let mut conf = RunnerConfig {
+            guest_os: "linux",
+            usb_input: true,
+            restore_state: Some("/s/state.bin".into()),
+            ..RunnerConfig::default()
+        };
+        assert!(usb_restore_hint(&conf, log).contains("apple.usb_input = false"));
+        assert_eq!(
+            usb_restore_hint(&conf, "restore failed: permission denied"),
+            ""
+        );
+        conf.usb_input = false;
+        assert_eq!(usb_restore_hint(&conf, log), "");
+        // An extra controller for hot-plugged disks is a controller too.
+        conf.usb_controller = true;
+        assert_ne!(usb_restore_hint(&conf, log), "");
+        conf.restore_state = None;
+        assert_eq!(usb_restore_hint(&conf, log), "");
     }
 }

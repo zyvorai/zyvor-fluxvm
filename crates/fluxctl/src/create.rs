@@ -79,6 +79,10 @@ pub struct CreateArgs {
     /// Add an XHCI controller so USB devices can be hot-attached.
     #[arg(long)]
     pub usb_controller: bool,
+    /// No USB keyboard and pointer behind a Linux guest's screen (`apple.usb_input`): needed to restore memory
+    /// snapshots of a guest whose kernel has no USB drivers. Already the default for the built-in `kali` image.
+    #[arg(long)]
+    pub no_usb_input: bool,
     /// Number of XHCI controllers (USB buses, 1-4); implies --usb-controller.
     #[arg(long, value_name = "N")]
     pub usb_controllers: Option<u8>,
@@ -207,6 +211,9 @@ pub fn create_body(a: &CreateArgs) -> Result<Value> {
     }
     if a.mute {
         apple.insert("audio_output".into(), json!(false));
+    }
+    if a.no_usb_input {
+        apple.insert("usb_input".into(), json!(false));
     }
     if !a.vsock_service.is_empty() {
         let list = a

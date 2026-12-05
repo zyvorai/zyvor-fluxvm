@@ -1141,6 +1141,11 @@ pub struct AppleSpec {
     /// Opt-in so hosts that still run the supported macOS 14 baseline do not regress.
     #[serde(default)]
     pub usb_controller: bool,
+    /// Linux guests: the USB keyboard and pointer behind the VM's screen, which add a USB (xHCI) controller. A memory
+    /// snapshot of a guest whose kernel never starts that controller cannot be restored, so `false` leaves them out.
+    /// Unset means on, except for a new VM from a built-in image without USB drivers (`kali`), where FluxVM sets `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb_input: Option<bool>,
     /// Number of XHCI controllers (USB buses), 1-4; implies `usb_controller`. 0 keeps the default of one when
     /// `usb_controller` is set. Hot-plugged USB disks pick a bus with `usb_bus`.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -1495,6 +1500,7 @@ impl Default for AppleSpec {
             rosetta: false,
             nested_virtualization: false,
             usb_controller: false,
+            usb_input: None,
             usb_controllers: 0,
             vmnet: None,
             custom_virtio: false,
