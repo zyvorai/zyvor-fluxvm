@@ -109,6 +109,11 @@ to the VM log, and records the guest's NAT address.
   FluxVM itself (no qemu-img needed), and every image is kept sparse. `kali` follows Kali's current rolling build. Vendor root
   disks are small (Ubuntu's is about 3.5 GiB), so set `disk_size_gib` for real work. A file of the same name, or a catalog entry, wins. Named images are not catalog images, so `policy.require_catalog_names` rejects them.
 - **Cloud-init:** a NoCloud ISO built with `hdiutil`, with a MAC-based DHCP identity so the address stays stable.
+- **Network after a restart (netplan 1.2):** such a guest writes its network configuration at every boot from
+  `netplan-configure.service`, which Kali's cloud image ships disabled, leaving no network after a stop and start. FluxVM's
+  cloud-init enables the unit in the first boot where it exists and is disabled (a masked one is left alone). A Kali VM
+  created by an earlier version needs `sudo systemctl enable netplan-configure.service` in the guest and a restart, or
+  create it again.
 - **Offline injection (Linux guests, private raw clone, never a running VM):** the guest agent token is written straight into the
   root disk's ext4 filesystem by `fluxvm-diskinject` (no seed ISO needed for it), and the request's SSH public keys
   (`cloud_init.ssh_authorized_keys`) are appended to `/root/.ssh/authorized_keys` the same way. Both are skipped, and the
