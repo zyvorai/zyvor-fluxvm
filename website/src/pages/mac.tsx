@@ -21,7 +21,7 @@ type Stat = {value: string; label: string; note: string};
 // docs/macos-sandboxes.md and docs/oci-sandboxes.md ("Measured" / "Verified" sections).
 const STATS: Stat[] = [
   {value: '~10 s', label: 'Cold boot to SSH', note: 'Debian 13 through the REST API'},
-  {value: '~2 s', label: 'Warm start', note: 'restore a saved VM state instead of booting'},
+  {value: '~2 s', label: 'Warm start', note: 'restore a saved VM state instead of booting; measured before the NAT address renewal'},
   {value: '0.7 s', label: 'Snapshot', note: 'running VM, APFS-cloned disk'},
   {value: '~1.75 s', label: 'Container sandbox', note: 'cold start of a cached OCI image (warm claim ~1.3 s)'},
 ];
@@ -570,7 +570,8 @@ function HowItWorks() {
               <Heading as="h3">Warm pool</Heading>
               <p>
                 Each warm slot is a stopped VM with its own MAC address and its own snapshot. A new
-                sandbox restores one in about two seconds instead of booting.
+                sandbox restores one instead of booting (about two seconds, measured before a restored guest
+                also had to ask the NAT for its address again, which can add seconds).
               </p>
             </div>
             <div className={styles.card}>

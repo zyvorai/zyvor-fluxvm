@@ -52,9 +52,22 @@ More: [install-macos.md](install-macos.md#troubleshooting).
 | You see | Cause and fix |
 |---|---|
 | `the Apple runner fluxvm-vz-runner was not found (looked at: …/target/debug/…)` | A VM record from a development build points at a path that no longer exists. Delete the VM (`fluxctl delete <id>`) and create it again. |
-| Snapshot restore or a warm slot fails | The login session is locked or absent. `fluxctl doctor` reports it (`login session`). Unlock it, or set up the dedicated auto-login user ([Unattended hosts](agent-density.md#unattended-hosts)). |
+| Snapshot restore or a warm slot fails | Often the login session is locked or absent. `fluxctl doctor` reports it (`login session`). Unlock it, or set up the dedicated auto-login user ([Unattended hosts](agent-density.md#unattended-hosts)). |
+| `restoring snapshot "…" failed; the VM's disk is as it was before and the snapshot is kept` | The saved memory did not load. The VM is `stopped` and can be started normally ([macos.md](macos.md#snapshots)). |
+| `nothing was run: the machine answering at … does not hold this VM's SSH host key` | Another guest may be using the address. Stop the VM and start it again ([macos.md](macos.md#which-guest-the-daemon-talks-to)). |
+| `Connection timed out during banner exchange` after many commands in a short time, or an Ubuntu 24.04 guest that no longer answers SSH | The VM was made by an earlier version and keeps its old cloud-init seed. Delete it and create it again with a current build ([macos.md](macos.md#which-guest-the-daemon-talks-to)). |
 | A VM needs vmnet, bridged networking or USB | Not available in the ad hoc signed package; see [macos-signing.md](macos-signing.md). |
 | Offline sandbox cannot reach a local model | Prefer `host_gpu: true` / `fluxctl agent run --host-gpu` (0.4.10+) so the guest gets `OPENAI_BASE_URL` over vsock. Serve something on `[apple].host_infer_port` (default 8080); probe with `fluxctl infer status`. See [host-inference.md](host-inference.md). |
+
+## Guests and images
+
+| You see | Cause and fix |
+|---|---|
+| `requested disk size of N GiB is smaller than the source image (… bytes): ask for at least M GiB` | A raw disk can only grow. Set `disk_size_gib` to at least the size the message names. |
+| QEMU: `exec` fails with `Resource temporarily unavailable (os error 11)` when a command prints its result after more than 10 s | A bug in earlier builds: the host stopped waiting while the command kept running in the guest. Build from current source; the wait now follows `--timeout-seconds` ([CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md)). |
+| An agent added by `build-image` to a Rocky, RHEL or Fedora image does not start (`status=203/EXEC`) | An earlier build left the added files without an SELinux label. Build the image again with current source ([build-image-tutorials.md](build-image-tutorials.md)). |
+| A native-KVM Debian 13 image from `scripts/build-native-guest-image.sh` waits about two minutes at boot | The image predates the fix: build it again. With the fix, a DHCP answer slower than 5 s lets boot continue without it ([native-kvm-no-qemu.md](native-kvm-no-qemu.md)). |
+| In the container image's Kubernetes DaemonSet: `No /dev/nbd* devices found` | The `fluxctl` container is not given the NBD devices ([container-image.md](container-image.md#what-a-daemonset-still-cannot-do)). |
 
 ## Reading `fluxctl` output
 

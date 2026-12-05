@@ -356,12 +356,14 @@ So each **slot** is an ordinary stopped VM with its own MAC and its own `warm` s
   `warm_slots`) fills it further before a burst; surplus slots stay until claimed or deleted. A slot costs an APFS clone plus a few
   hundred MB of saved memory, and no RAM while stopped.
 - **Addresses after a restore.** A resumed guest still uses the address it was saved with, and the NAT may have given it away since. The
-  card is unplugged and plugged back right after every restore of saved memory, so the guest asks again. See
+  card is unplugged and plugged back right after every restore of saved memory, and again until the NAT records a request, so
+  the restore can take several seconds longer. See
   [macos.md](macos.md#which-guest-the-daemon-talks-to).
 - **The pool follows the base image.** Slots are labelled with the build of `debian-13` they came from (`fluxvm.image-id`). When a
   newer build is downloaded (the vendor's list is checked at most once a day), old slots are never restored, are deleted, and the pool
   is rebuilt.
-- **Needs** an unlocked login session. Without one, the restore fails and the create cold-boots.
+- **Needs** an unlocked login session. Without one, the restore fails and the create cold-boots. A slot that fails to restore
+  although the session allows it is deleted for the refill to rebuild.
 
 ## 9. Devices
 
