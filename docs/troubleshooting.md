@@ -83,7 +83,7 @@ More: [install-macos.md](install-macos.md#troubleshooting).
 | `0` | Success |
 | `1` | An error (the message is on stderr), or `fluxctl doctor` found a failing check |
 | `2` | A usage error: an unknown flag or a missing argument |
-| `N` | For `exec`, `qga exec`, `qga powershell`, `qga firewall-open`, `qga firewall-close`, `run`, `sandbox run`, `ssh`, `fleet exec`, `fleet run` and `agent exec` (also when following an agent job or shell): the command's own exit status, so a script can branch on what ran inside the guest. `exec` uses `124` for a timeout, `255` for a command killed by a signal and `1` for one that was not run |
+| `N` | For `exec`, `qga exec`, `qga powershell`, `qga firewall-open`, `qga firewall-close`, `run`, `sandbox run`, `ssh`, `fleet exec`, `fleet run` and `agent exec` (also when following an agent job or shell): the command's own exit status, so a script can branch on what ran inside the guest. `exec` uses `124` for a timeout, `128` plus the signal number for a command killed by a signal (`255` with an older guest agent) and `1` for one that was not run |
 
 `fluxctl --help` prints the same table.
 
