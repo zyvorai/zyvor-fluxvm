@@ -40,7 +40,7 @@ const AGENT_READY_DEADLINE: std::time::Duration = std::time::Duration::from_secs
 /// Retry gap while the agent is unreachable. It bounds the resolution of
 /// `first_command_ms`, so keep it well under a warm claim or fork.
 const AGENT_RETRY_GAP: std::time::Duration = std::time::Duration::from_millis(25);
-const RESTORE_META: &str = "snap.restore.json";
+pub(crate) const RESTORE_META: &str = "snap.restore.json";
 
 /// Typed failures so the API can answer with precise statuses.
 #[derive(Debug)]
