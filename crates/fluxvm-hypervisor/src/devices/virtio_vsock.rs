@@ -1215,6 +1215,10 @@ mod tests {
     /// One kick covers everything on the TX ring, however many RX packets are
     /// flushed in the same pass; a packet left behind has no second kick.
     #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "needs guest RAM; GuestMemory::allocate always fails off Linux (stubbed mmap)"
+    )]
     fn one_kick_drains_the_whole_tx_ring() {
         let dir = tempfile::tempdir().unwrap();
         let be = VsockBackend::new(&dir.path().join("vsock.sock"), 5).unwrap();
@@ -1302,6 +1306,10 @@ mod tests {
     /// Closing the whole socket still ends the connection, at once or after a
     /// half-close.
     #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "relies on Linux poll(2) reporting POLLHUP with no events asked for; macOS reports nothing"
+    )]
     fn a_closed_host_client_ends_the_connection() {
         let dir = tempfile::tempdir().unwrap();
         let uds = dir.path().join("vsock.sock");
