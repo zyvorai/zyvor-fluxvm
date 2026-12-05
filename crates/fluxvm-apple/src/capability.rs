@@ -1163,6 +1163,17 @@ fn sshd_penalties_script() -> String {
     )
 }
 
+/// systemd 256 and later serve sshd on vsock through a socket unit of their own, which stops being polled for the rest of 30 s
+/// after 50 connections. Every command the daemon runs is a connection, and only this Mac can connect to the port, so the limits
+/// are lifted. (The trigger limit goes too: without the poll limit a burst would trip it, and that stops the socket for good.)
+const VSOCK_SSH_LIMITS_CONF: &str = "/etc/systemd/system/sshd-vsock.socket.d/10-fluxvm.conf";
+
+fn vsock_ssh_limits_script() -> String {
+    format!(
+        "f={VSOCK_SSH_LIMITS_CONF}; [ -e $f ] && exit 0; mkdir -p ${{f%/*}} && printf '[Socket]\\nPollLimitIntervalSec=0\\nTriggerLimitIntervalSec=0\\n' > $f && systemctl daemon-reload && systemctl --no-block try-restart sshd-vsock.socket; true"
+    )
+}
+
 /// Adds what the Apple backend needs from the guest: a service that prints `VELORA-IP <addr>` on the serial
 /// console (the host cannot read DHCP leases or ARP on macOS), and an sshd setting that stops OpenSSH's per-source
 /// penalties from locking out the host that manages these local VMs.
@@ -1173,6 +1184,7 @@ pub fn with_guest_reporting(mut ci: CloudInitSpec) -> CloudInitSpec {
         permissions: Some("0644".into()),
     });
     ci.bootcmd.push(sshd_penalties_script());
+    ci.bootcmd.push(vsock_ssh_limits_script());
     ci.write_files.push(CloudInitFile {
         path: "/usr/local/sbin/fluxvm-report-ip".into(),
         content: concat!(
@@ -2151,8 +2163,36 @@ mod tests {
                 .iter()
                 .any(|f| f.content.contains("PerSourcePenalties"))
         );
-        assert_eq!(ci.bootcmd.len(), 1);
+        assert_eq!(ci.bootcmd.len(), 2);
         assert!(ci.runcmd[0].starts_with("systemctl restart ssh"));
+    }
+
+    /// The boot script, run by a real `sh` with a stand-in `systemctl`.
+    #[cfg(unix)]
+    #[test]
+    fn the_vsock_socket_limits_are_lifted_once() {
+        let d = tempfile::tempdir().unwrap();
+        let conf = d.path().join("sshd-vsock.socket.d/10-fluxvm.conf");
+        let calls = d.path().join("calls");
+        let script = vsock_ssh_limits_script()
+            .replace(VSOCK_SSH_LIMITS_CONF, &conf.display().to_string())
+            .replace("systemctl", &format!("echo >> {}", calls.display()));
+        for _ in 0..2 {
+            let ok = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+        }
+        assert_eq!(
+            std::fs::read_to_string(&conf).unwrap(),
+            "[Socket]\nPollLimitIntervalSec=0\nTriggerLimitIntervalSec=0\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap(),
+            "daemon-reload\n--no-block try-restart sshd-vsock.socket\n"
+        );
     }
 
     /// The boot script, run by a real `sh` against a stand-in for each kind of sshd.

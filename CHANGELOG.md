@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **More than 50 commands in 30 seconds no longer fail on a Mac sandbox.** Commands go to a newer guest's sshd over vsock, where systemd's socket accepts 50 connections per 30 s; the rest failed with `Connection timed out during banner exchange`. FluxVM now lifts that limit early in the guest's boot. VMs created earlier keep the old seed: recreate them.
+
 - **A restored Mac sandbox really does ask for its address again.** The single unplug of the guest's card after a memory restore often went unnoticed by the just-resumed guest, which then kept an address another running guest could be given. The card is now unplugged again until the NAT's lease database records a request, so such a restore can take several seconds longer.
 
 - **A dropped connection no longer fails an image download.** Built-in images such as `debian-13` are tried three times.
