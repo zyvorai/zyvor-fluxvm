@@ -663,7 +663,7 @@ pub fn set_vm_source(env: Vec<(&'static str, OsString)>) {
     let _ = VM_SOURCE.set(env);
 }
 
-/// For the forwarder, which is a new process: without these it looks for the servers in the default state directory.
+/// For the forwarder, which is a new process (and, through [`crate::agent_env`], for LaunchAgents): without these it looks for the servers in the default state directory.
 pub(crate) fn vm_source() -> impl Iterator<Item = (&'static str, &'static OsString)> {
     VM_SOURCE.get().into_iter().flatten().map(|(k, v)| (*k, v))
 }

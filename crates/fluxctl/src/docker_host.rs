@@ -593,19 +593,6 @@ pub(crate) fn render_plist_with(
     )
 }
 
-/// Where the daemon is and which VZ runner it uses, carried into a plist. Never a token: nothing secret goes in a plist.
-pub(crate) fn carried_env() -> Vec<(String, String)> {
-    ["FLUXVM_URL", "FLUXVM_VZ_RUNNER"]
-        .iter()
-        .filter_map(|k| {
-            std::env::var(k)
-                .ok()
-                .filter(|v| !v.is_empty())
-                .map(|v| (k.to_string(), v))
-        })
-        .collect()
-}
-
 /// The LaunchAgent that runs `fluxctl docker supervise` at login and restarts it if it exits.
 pub fn render_agent(
     fluxctl: &Path,
@@ -699,13 +686,36 @@ pub(crate) fn launchctl_unload(label: &str, plist: &Path) -> Result<bool> {
     }
 }
 
+/// `o` with its relative paths made absolute: launchd starts the agent in `/`.
+fn agent_options(o: &EngineOptions, cwd: &Path) -> EngineOptions {
+    let mut o = o.clone();
+    for s in &mut o.shares {
+        *s = absolute_share(s, cwd);
+    }
+    o.socket = o.socket.map(|p| crate::agent_env::absolute_in(cwd, &p));
+    o
+}
+
+/// A `--share` value (`HOST[:GUEST][:ro|rw]`) whose relative host folder is given from `cwd`.
+pub(crate) fn absolute_share(s: &str, cwd: &Path) -> String {
+    let end = s.find(':').unwrap_or(s.len());
+    let (host, rest) = s.split_at(end);
+    if host.is_empty() || host.starts_with('/') || host == "~" || host.starts_with("~/") {
+        return s.to_owned();
+    }
+    let host = crate::agent_env::absolute_in(cwd, Path::new(host));
+    format!("{}{rest}", host.display())
+}
+
 /// `fluxctl docker agent install`: write the LaunchAgent and load it.
 pub fn agent_install(o: &EngineOptions) -> Result<PathBuf> {
+    let o = agent_options(o, &std::env::current_dir()?);
+    let env = crate::agent_env::carried_env()?;
     let home = home()?;
     let (plist, log) = agent_paths(&home);
     let exe = crate::stable_exe::stable_exe().context("finding fluxctl's own path")?;
     std::fs::create_dir_all(plist.parent().unwrap())?;
-    std::fs::write(&plist, render_agent(&exe, o, &log, &carried_env()))?;
+    std::fs::write(&plist, render_agent(&exe, &o, &log, &env))?;
     launchctl_load(AGENT_LABEL, &plist)?;
     Ok(plist)
 }

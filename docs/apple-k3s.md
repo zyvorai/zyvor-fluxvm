@@ -348,8 +348,30 @@ fluxctl kube cluster tunnel dev --foreground         # what the agent runs
 The agent runs `fluxctl kube cluster tunnel NAME --foreground` at login and restarts it whenever it exits (launchd `KeepAlive`, 10 s throttle). With one
 server that is a single ssh tunnel; with several it is the failover forwarder plus an ssh tunnel per server. The guests' addresses are looked up
 again on each start, and the forwarder restarts a dead ssh tunnel itself every few seconds; when the number of servers in the journal changes it exits so
-launchd starts it with the new set. It is a LaunchAgent, not a daemon: it needs the logged-in session (the daemon's address and your ssh identity). The plist
-holds no secret. If the daemon is not at its default address, run `tunnel` yourself or set the daemon address in the environment the agent starts in.
+launchd starts it with the new set. It is a LaunchAgent, not a daemon: it needs the logged-in session (your ssh identity). The plist holds no secret.
+
+### What an installed agent is told
+
+launchd starts a job without your shell's variables and in `/`. Every `fluxctl` command that installs a LaunchAgent for a loop (`tunnel --install-agent`,
+`kube agent install`, `kube agent node install`, `docker agent install`, `mac supervise --install`, `mac schedule install`) therefore writes into the plist's
+environment what the installing command used:
+
+| Given to the installing command | In the plist |
+|---|---|
+| `--config` / `FLUXVM_CONFIG`, `--state-dir` / `FLUXVM_STATE_DIR` | the same, as absolute paths |
+| `--server` / `FLUXVM_URL` | `FLUXVM_URL` |
+| `--context` / `FLUXCTL_CONTEXT`, or a current context | the context's name, so a later `context use` does not move the agent; the contexts file too if `FLUXCTL_CONTEXTS` or `XDG_CONFIG_HOME` moved it |
+| `FLUXVM_VZ_RUNNER` (and, for the tunnel, `FLUXVM_APPLE_K3S_HOME`) | the same |
+
+A token is never written into a plist. If the daemon needs one, save it in a context and install through that:
+
+```sh
+fluxctl context add lab --server https://lab:7788 --token-keychain fluxvm-api   # or --token TOKEN (stored 0600)
+fluxctl --context lab kube cluster tunnel dev --install-agent
+```
+
+Installing with `--server-token` / `FLUXVM_TOKEN` that no context holds is refused. So is a `--config` file with a relative `state_dir` or `run_dir` (unless
+`--state-dir` replaces the first and the second is absolute): make them absolute. To change any of this, run the `install` again.
 
 ## `doctor`
 
