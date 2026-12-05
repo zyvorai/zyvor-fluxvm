@@ -473,7 +473,7 @@ impl VmManager {
         }
         // The guest now runs on the target, so no graceful shutdown here.
         if let Some(pid) = vm.pid
-            && process::process_alive(pid).await
+            && crate::vmm_alive(&vm, pid).await
         {
             process::terminate_pid(pid).await?;
         }

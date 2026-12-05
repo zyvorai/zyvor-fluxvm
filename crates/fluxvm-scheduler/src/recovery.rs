@@ -1477,6 +1477,99 @@ mod tests {
         );
     }
 
+    /// Stands in for a VMM or sidecar: a process with `arg` on its command line,
+    /// reaped as soon as it exits.
+    #[cfg(unix)]
+    fn process_naming(arg: &str) -> (u32, tokio::task::JoinHandle<()>) {
+        let mut child = tokio::process::Command::new("sh")
+            .args(["-c", "while :; do sleep 1; done", arg])
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let pid = child.id().unwrap();
+        let reaper = tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+        (pid, reaper)
+    }
+
+    /// After a reboot, or once a process has died, its recorded pid is free for
+    /// any other process.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_and_kill_signal_only_processes_that_are_still_the_vms() {
+        for hard in [false, true] {
+            for ours in [false, true] {
+                let td = tempfile::tempdir().unwrap();
+                let m = manager(td.path());
+                let id = Uuid::new_v4();
+                let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+                fs::create_dir_all(&ws).unwrap();
+                let dir = if ours {
+                    ws.clone()
+                } else {
+                    td.path().join("somebody-else")
+                };
+                let spawned: Vec<_> = ["api.sock", "virtiofs-0.sock", "swtpm.sock"]
+                    .iter()
+                    .map(|f| process_naming(&dir.join(f).display().to_string()))
+                    .collect();
+                // Let each shell finish its exec.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let mut rec = creating_record(id, &ws, 1);
+                rec.status = VmStatus::Running;
+                rec.pid = Some(spawned[0].0);
+                rec.virtiofsd_pids = vec![spawned[1].0];
+                rec.swtpm_pid = Some(spawned[2].0);
+                m.store.insert_with_cid(rec, false, 3).await.unwrap();
+                let stopped = if hard {
+                    m.kill(id).await.unwrap()
+                } else {
+                    m.stop_with(id, false).await.unwrap()
+                };
+                assert_eq!(stopped.status, VmStatus::Stopped);
+                assert!(stopped.pid.is_none() && stopped.swtpm_pid.is_none());
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                for (pid, reaper) in spawned {
+                    assert_eq!(reaper.is_finished(), ours, "hard={hard} pid={pid}");
+                    if !reaper.is_finished() {
+                        fluxvm_core::process::terminate_pid(pid).await.unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The same for a migration receiver's recorded pid.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn deleting_a_receiver_does_not_signal_a_reused_pid() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (pid, reaper) = process_naming("somebody-else");
+        let id = Uuid::new_v4();
+        let rec: fluxvm_core::model::MigrationReceiver =
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "uri": "tcp:127.0.0.1:4444",
+                "listen_uri": "",
+                "token": "t",
+                "expires_at_unix": 0,
+                "pid": pid,
+                "qmp_socket": td.path().join("mr/qmp.sock"),
+                "workspace": td.path().join("mr"),
+                "disk": "/srv/shared/m1.raw",
+                "vcpus": 0,
+                "memory_mib": 0,
+            }))
+            .unwrap();
+        m.write_receiver(&rec).unwrap();
+        m.delete_migration_receiver(id).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!reaper.is_finished(), "an unrelated process was signalled");
+        fluxvm_core::process::terminate_pid(pid).await.unwrap();
+    }
+
     /// A `delete()` of a stopped VM that died right after removing the record.
     async fn crash_after_record_removed(m: &VmManager, rec: fluxvm_core::model::VmRecord) {
         let intent = journal::DeleteIntent::of(&rec);

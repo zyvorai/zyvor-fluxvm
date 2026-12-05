@@ -433,6 +433,60 @@ pub fn close_fd(fd: i32) {
     }
 }
 
+/// True while `pid` is running and has not visibly passed to another process:
+/// its command line still mentions one of `needles` (a VM's id, or a path under
+/// its workspace). A pid in a record outlives its process, across a reboot too,
+/// so check this before signalling one. A command line that cannot be read
+/// counts as a match, so a process that may be ours is never abandoned.
+pub async fn process_alive_matching(pid: u32, needles: &[String]) -> bool {
+    process_alive(pid).await && may_reference(pid, needles)
+}
+
+#[cfg(target_os = "linux")]
+fn may_reference(pid: u32, needles: &[String]) -> bool {
+    match std::fs::read(format!("/proc/{pid}/cmdline")) {
+        Ok(raw) if raw.is_empty() => {
+            // A VMM part way through exiting has none; nor has a kernel thread.
+            !std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|s| is_kernel_thread(&s))
+        }
+        Ok(raw) => mentions(&String::from_utf8_lossy(&raw), needles),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// `PF_KTHREAD` in field 9 of a `/proc/<pid>/stat` line.
+#[cfg(any(target_os = "linux", test))]
+fn is_kernel_thread(stat: &str) -> bool {
+    stat.rfind(')')
+        .and_then(|i| stat[i + 1..].split_whitespace().nth(6))
+        .and_then(|f| f.parse::<u64>().ok())
+        .is_some_and(|flags| flags & 0x0020_0000 != 0)
+}
+
+/// There is no `/proc` outside Linux; ask `ps`.
+#[cfg(not(target_os = "linux"))]
+fn may_reference(pid: u32, needles: &[String]) -> bool {
+    let Ok(out) = std::process::Command::new("/bin/ps")
+        .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
+        .output()
+    else {
+        return true;
+    };
+    let command = String::from_utf8_lossy(&out.stdout);
+    let command = command.trim();
+    // `ps` prints `(name)` or `<defunct>` for a process that is exiting.
+    out.status.success()
+        && (command.is_empty()
+            || command.starts_with('(')
+            || command == "<defunct>"
+            || mentions(command, needles))
+}
+
+fn mentions(command: &str, needles: &[String]) -> bool {
+    needles.iter().any(|n| command.contains(n.as_str()))
+}
+
 pub async fn process_alive(pid: u32) -> bool {
     // A dead pid is an expected, common result (e.g. while polling for exit
     // in terminate_pid), so capture output rather than let `kill`'s "No such
@@ -449,6 +503,33 @@ pub async fn process_alive(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_pid_matches_only_while_its_command_line_names_us() {
+        let mut child = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "while :; do sleep 1; done",
+                "/srv/vm-7/virtiofs-0.sock",
+            ])
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let ours = ["/srv/vm-7/".to_string()];
+        let theirs = ["/srv/vm-8/".to_string()];
+        assert!(process_alive_matching(pid, &ours).await);
+        assert!(!process_alive_matching(pid, &theirs).await);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!process_alive_matching(pid, &ours).await);
+    }
+
+    #[test]
+    fn kernel_threads_are_told_apart_by_their_flags() {
+        assert!(is_kernel_thread("2 (kthreadd) S 0 0 0 0 -1 2129984 0"));
+        assert!(!is_kernel_thread("9 (a) b) Z 1 9 9 0 -1 4194560 0"));
+    }
 
     /// The caller still holds the `Child`, so the dead sidecar is a zombie.
     #[cfg(unix)]
