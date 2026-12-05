@@ -321,8 +321,8 @@ sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml resume <id>
 sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml exec <id> -- echo hello
 ```
 
-`exec` prints the result as JSON and exits with the guest command's status, as `ssh` does: 124 if it timed out, 255 if a
-signal killed it, 1 if the agent did not run it. Add `|| true` where a failure is expected.
+`exec` prints the result as JSON and exits with the guest command's status, as `ssh` does: 124 if it timed out, 128+signal if a
+signal killed it (255 with an older guest agent), 1 if the agent did not run it. Add `|| true` where a failure is expected.
 
 `exec` requires `agent.enabled: true` in the VM spec (see [the JSON contract](api.md#vm-json-contract))
 and the guest image to have `fluxvm-guest-agent` installed and running — build it with `cargo build
