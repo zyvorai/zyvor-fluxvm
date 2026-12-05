@@ -5054,6 +5054,7 @@ impl VmManager {
             bail!(why);
         }
         let root_format = backup::root_disk_format(&vm);
+        let root_disk = backup::root_disk(&vm)?;
         let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
         // Linked images and block devices belong to someone else, the same
         // reason restore skips them.
@@ -5080,7 +5081,7 @@ impl VmManager {
             let dir = dest.unwrap_or(default_base);
             let mut t = vec![(
                 fluxvm_qemu::disks::ROOT_DISK.to_string(),
-                vm.disk.clone(),
+                root_disk,
                 dir.join("root.qcow2"),
             )];
             t.extend(
@@ -5092,11 +5093,7 @@ impl VmManager {
             let file = dest.unwrap_or_else(|| default_base.with_extension("qcow2"));
             (
                 file.clone(),
-                vec![(
-                    fluxvm_qemu::disks::ROOT_DISK.to_string(),
-                    vm.disk.clone(),
-                    file,
-                )],
+                vec![(fluxvm_qemu::disks::ROOT_DISK.to_string(), root_disk, file)],
             )
         };
         if dest.exists() {
@@ -6208,7 +6205,7 @@ impl VmManager {
                         src.status
                     );
                 }
-                src.disk.clone()
+                backup::root_disk(&src)?
             }
         };
         if src.request.storage != StorageBackend::Default || !disk.is_file() {
@@ -6283,8 +6280,15 @@ impl VmManager {
             }
         } else {
             let out = tokio::process::Command::new(&self.cfg.qemu_img_binary)
-                .args(["convert", "-O", "qcow2"])
-                .arg(&src.disk)
+                // Named, not probed: a guest can write an image header to its raw disk.
+                .args([
+                    "convert",
+                    "-f",
+                    &backup::root_disk_format(&src),
+                    "-O",
+                    "qcow2",
+                ])
+                .arg(&disk)
                 .arg(&base)
                 .output()
                 .await
