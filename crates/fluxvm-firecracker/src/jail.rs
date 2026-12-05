@@ -26,6 +26,8 @@ const ROOT_DISK: &str = "rootfs";
 const COPY_RECORD: &str = "rootfs.copied-from";
 /// Where a jail's root disk goes when the VM's disk was replaced under it.
 const REPLACED_DISK: &str = "rootfs.replaced";
+/// The kernel's name inside a jail.
+const KERNEL: &str = "vmlinux";
 
 /// Removes what the previous run of this jail left that would stop the next
 /// one: `jailer` refuses to create device nodes and its pid file if they
@@ -49,6 +51,9 @@ pub(crate) async fn clear_previous_run(chroot_root: &Path, exec_file_name: &Path
     for file in [
         exec_file_name,
         &pid_file,
+        // Placed after the jail is handed to its uid: see `place_kernel`.
+        Path::new(KERNEL),
+        &sibling(Path::new(KERNEL), ".new"),
         Path::new("vsock.sock"),
         Path::new("config.json"),
     ] {
@@ -185,6 +190,43 @@ fn place_new_disk(disk: &Path, jailed: &Path, record: &Path) -> Result<()> {
         write_new(record, identity(&source).as_bytes())?;
     }
     Ok(())
+}
+
+/// Puts the kernel at `<chroot_root>/vmlinux`. Call it after the jail has been
+/// chowned to `uid`: a kernel is shared by many VMs, and as a hard link it has
+/// one owner for all of them, who may rewrite it.
+///
+/// So it is linked only where the jailed uid can read it but never write it (a
+/// root-owned, world-readable file). Otherwise the jail gets a copy of its own.
+pub(crate) fn place_kernel(kernel: &Path, chroot_root: &Path, uid: u32, gid: u32) -> Result<()> {
+    let jailed = chroot_root.join(KERNEL);
+    let source = fs::metadata(kernel).with_context(|| format!("reading {}", kernel.display()))?;
+    if can_be_shared(&source, uid) {
+        if !link_or_copy(kernel, &jailed)? {
+            return Ok(());
+        }
+    } else {
+        let staged = sibling(&jailed, ".new");
+        ignore_missing(fs::remove_file(&staged))
+            .with_context(|| format!("removing {}", staged.display()))?;
+        fs::copy(kernel, &staged)
+            .with_context(|| format!("copying {} to {}", kernel.display(), staged.display()))?;
+        fs::rename(&staged, &jailed)
+            .with_context(|| format!("moving {} into place", jailed.display()))?;
+    }
+    // A copy is this jail's alone.
+    std::os::unix::fs::lchown(&jailed, Some(uid), Some(gid))
+        .with_context(|| format!("chowning {} to the jailer uid/gid", jailed.display()))
+}
+
+/// Whether the jailed `uid` can use this very file as it is, and do no more
+/// than read it.
+fn can_be_shared(kernel: &Metadata, uid: u32) -> bool {
+    shareable(kernel.uid(), kernel.mode(), uid)
+}
+
+fn shareable(owner: u32, mode: u32, jail_uid: u32) -> bool {
+    owner == 0 && owner != jail_uid && mode & 0o004 != 0 && mode & 0o022 == 0
 }
 
 /// Creates `path` with `content`, replacing whatever had the name.
@@ -364,5 +406,42 @@ mod tests {
             .to_string();
         assert!(err.contains("still serving"), "{err}");
         assert!(dir.path().join("dev").exists());
+    }
+
+    #[test]
+    fn only_a_root_owned_read_only_kernel_is_shared() {
+        assert!(shareable(0, 0o100644, 123));
+        assert!(shareable(0, 0o100444, 123));
+        for (owner, mode, jail_uid) in [
+            // Chowned to a jail by an earlier version, or someone's own file.
+            (123, 0o100644, 123),
+            (1000, 0o100644, 123),
+            // Unreadable to the jail as it is.
+            (0, 0o100600, 123),
+            (0, 0o100666, 123),
+            (0, 0o100664, 123),
+            (0, 0o100644, 0),
+        ] {
+            assert!(
+                !shareable(owner, mode, jail_uid),
+                "{owner} {mode:o} {jail_uid}"
+            );
+        }
+    }
+
+    /// Run unprivileged the kernel here is not root's, so it must be copied.
+    #[test]
+    fn a_kernel_the_jail_could_rewrite_is_copied() {
+        let dir = tempfile::tempdir().unwrap();
+        let (kernel, jail) = (dir.path().join("vmlinux-1"), dir.path().join("jail"));
+        fs::create_dir(&jail).unwrap();
+        fs::write(&kernel, "kernel").unwrap();
+        let me = fs::metadata(&kernel).unwrap();
+        place_kernel(&kernel, &jail, me.uid(), me.gid()).unwrap();
+        let placed = fs::metadata(jail.join(KERNEL)).unwrap();
+        if me.uid() != 0 || me.uid() == placed.uid() {
+            assert_ne!(placed.ino(), me.ino());
+        }
+        assert_eq!(read(&jail.join(KERNEL)), "kernel");
     }
 }
