@@ -1428,9 +1428,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(out.digest, d);
-        let s = st.lock().unwrap();
-        assert_eq!(s.manifests["stable"].1, s.manifests["v1"].1);
-        drop(s);
+        {
+            let s = st.lock().unwrap();
+            assert_eq!(s.manifests["stable"].1, s.manifests["v1"].1);
+        }
         assert!(
             retag(&format!("{addr}/app:v1"), "bad tag", None)
                 .await

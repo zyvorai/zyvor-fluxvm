@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn config_needs_an_explicit_grace_and_has_a_floor() {
         // Parsing is env based; the pure rule is covered above. The floor keeps grace above the healthy window.
-        assert!(MIN_GRACE_SECS >= 2 * HEALTHY_WINDOW_SECS);
+        const { assert!(MIN_GRACE_SECS >= 2 * HEALTHY_WINDOW_SECS) }
     }
 
     async fn fake_node() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
