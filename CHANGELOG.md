@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`scripts/test-crash-recovery.sh` keeps its eBPF state to itself.** Its daemon used the default pin and metadata directories, so on a host with a running `fluxvm` service each daemon removed the eBPF state of the other's VMs as orphans (seen: a create in the test failing with `can't pin BPF object`). It now uses its own and removes the pins when it ends.
+
 - **`fluxvm.service` starts on a fresh Linux host.** It failed with `status=226/NAMESPACE` and restart-looped when `/run/netns` did not exist (every boot of a host where nothing else had created it), and then again on a host without `/var/lib/kubelet`: both were required `ReadWritePaths`, and systemd sets up the mount namespace before the `mkdir` that was meant to create one. The unit now creates both outside the sandbox and lists them as optional. Hosts that installed the unit earlier need the new file in `/etc/systemd/system` and `systemctl daemon-reload`. The same fault is fixed in `fluxvm-intelligence`, `fluxvm-memprof`, `fluxvm-topology`, `fluxvm-scx`, the Sentinel fleet, migration, upgrade and reconcile units and the FluxMesh units; `scripts/verify-systemd-units.sh` now fails a unit that lists a path which may be missing.
 
 - **Stopping a VM no longer signals unrelated processes.** `stop`, `kill`, `delete`, `migration finish` and removing a migration receiver trusted the recorded pids of the VMM, `virtiofsd`, `swtpm`, `qemu-storage-daemon` and a netns VM's `dnsmasq`. After a reboot, or once such a process had died, the pid could belong to any other process, which was then sent SIGTERM and SIGKILL. A pid is now signalled only while its command line still names the VM (or the network namespace).
