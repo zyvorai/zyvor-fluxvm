@@ -361,6 +361,7 @@ environment what the installing command used:
 | `--config` / `FLUXVM_CONFIG`, `--state-dir` / `FLUXVM_STATE_DIR` | the same, as absolute paths |
 | `--server` / `FLUXVM_URL` | `FLUXVM_URL` |
 | `--context` / `FLUXCTL_CONTEXT`, or a current context | the context's name, so a later `context use` does not move the agent; the contexts file too if `FLUXCTL_CONTEXTS` or `XDG_CONFIG_HOME` moved it |
+| `mac supervise --install` or `mac schedule install` with neither a server nor a context | this Mac's daemon: `--server http://127.0.0.1:7788` (or `listen`) in the arguments and `FLUXVM_URL` |
 | `FLUXVM_VZ_RUNNER` (and, for the tunnel, `FLUXVM_APPLE_K3S_HOME`) | the same |
 
 A token is never written into a plist. If the daemon needs one, save it in a context and install through that:

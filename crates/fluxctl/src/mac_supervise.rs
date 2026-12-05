@@ -198,7 +198,8 @@ pub struct SuperviseArgs {
     pub no_reap: bool,
     /// Write and load a LaunchAgent that runs this loop at login and restarts it. It is given the `--config`, `--state-dir`,
     /// `--server` and `--context` of this command, never a token (use a context, which keeps its token in the keychain or
-    /// a file).
+    /// a file). With no server and no context it is given this Mac's daemon (`listen`, 127.0.0.1:7788), which the loop
+    /// also uses when run by hand.
     #[arg(long, conflicts_with_all = ["uninstall", "status"])]
     pub install: bool,
     /// Unload the LaunchAgent and delete its plist.
@@ -208,10 +209,10 @@ pub struct SuperviseArgs {
     #[arg(long)]
     pub status: bool,
     /// For `--install`: the daemon URL to write into the agent's arguments.
-    #[arg(long = "daemon", value_name = "URL")]
+    #[arg(long = "daemon", value_name = "URL", requires = "install")]
     pub daemon: Option<String>,
     /// For `--install`: the context to write into the agent's arguments.
-    #[arg(long = "daemon-context", value_name = "NAME")]
+    #[arg(long = "daemon-context", value_name = "NAME", requires = "install")]
     pub daemon_context: Option<String>,
 }
 

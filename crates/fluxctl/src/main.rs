@@ -167,6 +167,7 @@ mod mac_instance;
 mod mac_ipsw;
 mod mac_json;
 mod mac_lifecycle;
+mod mac_local;
 mod mac_login;
 mod mac_mcp;
 mod mac_metrics;
@@ -6915,6 +6916,29 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     if let Command::Import(a) = &cli.command {
         return share_cmd::run_import(a).await;
     }
+    // `mac supervise --install` and `mac schedule install` told nothing about a daemon: their LaunchAgent gets this
+    // Mac's, without which it could do nothing.
+    let mut cli = cli;
+    if let Command::Mac { command } = &mut cli.command
+        && let Some((daemon, daemon_context)) = command.agent_install()
+        && !mac_local::names_daemon(
+            daemon.as_deref(),
+            daemon_context,
+            cli.server.as_deref(),
+            cli.context.as_deref(),
+            &contexts::Contexts::load()?,
+        )?
+    {
+        let state_dir_alone =
+            cli.state_dir.is_some() && cli.listen.is_none() && cli.config.is_none();
+        let mut cfg = Config::load(cli.config.as_deref())?;
+        if let Some(l) = &cli.listen {
+            cfg.listen = l.trim().to_owned();
+        }
+        let url = mac_local::for_install(&cfg, state_dir_alone)?;
+        mac_local::note_if_silent(&url);
+        *daemon = Some(url);
+    }
     if let Command::Mac { command } = &cli.command
         && command.is_client_side()
     {
@@ -6969,6 +6993,19 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         )?
     {
         return run_remote(&r, cli.command, format).await;
+    }
+    // The loops a LaunchAgent runs need a daemon: with none named, it is this Mac's.
+    if let Command::Mac { command } = &cli.command
+        && command.uses_local_daemon()
+    {
+        let state_dir_alone =
+            cli.state_dir.is_some() && cli.listen.is_none() && cli.config.is_none();
+        let url = mac_local::url(&load_cfg(&cli)?, state_dir_alone)?;
+        let r = remote::Remote::new(&url, cli.server_token.clone());
+        let Command::Mac { command } = cli.command else {
+            unreachable!()
+        };
+        return Box::pin(mac_cmd::run_daemon(&r, command)).await;
     }
     let cfg = load_cfg(&cli)?;
     if let Command::Events(args) = &cli.command {
