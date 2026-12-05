@@ -1,10 +1,6 @@
-> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21, so the `brew install` steps below no longer work for new installs. Build from source (see the README Quickstart) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
+> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21, so the `brew install` steps below no longer work for new installs. Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
 
 # Install FluxVM on a Mac with Homebrew
-
-> **Prefer one command and no Homebrew formula?** `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash`
-> downloads and verifies the same release package into `~/.local` (no sudo), with `--service` and `--client` options.
-> See [install.md](install.md). This page is the Homebrew route.
 
 The quickest way to a working FluxVM on Apple silicon: one `brew install`, the daemon as a background service, and
 an AI agent client wired to it over MCP. The latest release is **0.4.21**; `brew info zyvorai/tap/fluxvm` shows the version the tap serves (`fluxctl agent`, `host_gpu` /

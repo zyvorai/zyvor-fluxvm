@@ -73,6 +73,10 @@ Day-2 details (scheduled snapshots, disks, backup, templates, contexts):
 `cargo build --release` also produces `fluxvm-kube`, `fluxvm-agent`, `containerd-shim-fluxvm-v2`,
 and `fluxvm-container-agent` — see [Feature highlights](index.md#feature-highlights) for what each is.
 
+> **User-mode guests start with loopback-only egress.** Where the filter is attached, a guest on `"mode": "user"` cannot
+> reach the network (so `cloud_init.packages` fails) and its port forwards answer only from this host. Add
+> `"egress": {"mode": "open"}` or an allow list to the spec: [QEMU egress](qemu-egress.md).
+
 **Pick a network mode:**
 
 | Mode | Spec sketch | Guest IP |

@@ -381,31 +381,16 @@ const INSTALL_TABS: {id: string; label: string; note: ReactNode; code: string}[]
   {
     id: 'source',
     label: 'From source',
-    note: 'Needs Xcode 27 for the Swift runner. The build signs the runner for you.',
+    note: 'There is no prebuilt engine package or Homebrew formula. The build signs the Swift runner for you (verified with Xcode 27).',
     code: [
       'xcode-select --install',
       'brew install hivex',
-      'git clone https://github.com/zyvorai/zyvor-fluxvm && cd zyvor-fluxvm',
-      'cargo build -p fluxctl',
-      './scripts/macos-live-test.sh   # boots Debian 13 through the API',
-    ].join('\n'),
-  },
-  {
-    id: 'brew',
-    label: 'Homebrew',
-    note: (
-      <>
-        The prebuilt package (Apple silicon, macOS 14 or newer) is in the tap. It is ad hoc signed and leaves out
-        the USB helper; vmnet and bridged networking need a Developer ID build. Install, upgrade and uninstall were
-        run for real: <Link to="/docs/install-macos">Install on a Mac</Link>.
-      </>
-    ),
-    code: [
-      '# one command, no sudo (or: brew install zyvorai/tap/fluxvm)',
-      'curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --service',
-      'curl -s http://127.0.0.1:7788/healthz     # the daemon, API on 127.0.0.1:7788',
-      'fluxctl run -- uname -a                  # a throwaway Debian VM, one command',
-      'fluxctl mcp install claude-code --allow-write   # wire up an agent',
+      'git clone https://github.com/zyvorai/zyvor-fluxvm.git',
+      'git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit',
+      'git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"',
+      'cd zyvor-fluxvm && cargo build -p fluxctl',
+      'export PATH="$PWD/target/debug:$PATH"',
+      'fluxctl vz doctor                          # checks this Mac',
     ].join('\n'),
   },
   {
@@ -735,7 +720,7 @@ function Honest(): ReactNode {
                 second Mac has been used.
               </li>
               <li>
-                The published package installs from the tap, and its service, upgrade and uninstall were run on
+                The Homebrew package, since withdrawn, had its install, service, upgrade and uninstall run on
                 the M4. Self-service sign-up and Stripe in the fleet central are off by default; sign-up confirms
                 the address by a mailed link and cannot be opened without a mail webhook.
               </li>
@@ -763,7 +748,7 @@ function Cta() {
             sandbox through the API.
           </p>
           <div className={styles.buttons}>
-            <Link className="button button--primary button--lg" href={`${REPO}#quick-start`}>
+            <Link className="button button--primary button--lg" href={`${REPO}#quickstart-on-a-mac`}>
               Quick start
             </Link>
             <Link className="button button--outline button--lg button--secondary" to="/docs/macos">

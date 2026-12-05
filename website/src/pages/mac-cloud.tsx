@@ -49,12 +49,12 @@ const STEPS: {n: number; title: string; body: string; code: string}[] = [
     n: 1,
     title: 'Run FluxVM on every Mac',
     body: 'The daemon as a service in a logged-in session, so warm starts and snapshot restore survive a reboot.',
-    code: ['brew install zyvorai/tap/fluxvm', 'brew services start zyvorai/tap/fluxvm'].join('\n'),
+    code: ['cargo build -p fluxctl          # in a source checkout', 'target/debug/fluxctl service install'].join('\n'),
   },
   {
     n: 2,
     title: 'Start one central',
-    body: 'The fleet registry and API. Built from source today (cargo build -p fluxvm-agent); it is not in the Homebrew package yet.',
+    body: 'The fleet registry and API. Built from source (cargo build -p fluxvm-agent).',
     code: [
       'TOKEN=$(openssl rand -hex 16)',
       'fluxvm-agent central --listen 127.0.0.1:7799 --token $TOKEN \\',

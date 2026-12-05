@@ -34,10 +34,9 @@ kubectl get crd | grep microvm.fluxvm.zyvor.io
 ## 3. Deploy controller + node-agent
 
 ```bash
-kubectl apply -f deploy/k8s/microvm/rbac.yaml
-kubectl apply -f deploy/k8s/microvm/controller.yaml
-kubectl apply -f deploy/k8s/microvm/node-agent.yaml
-# or: kubectl apply -f deploy/k8s/microvm/
+# The checked-in controller and node-agent manifests carry image placeholders. This applies a pinned
+# rendering of them (and of the DaemonSet):
+kubectl apply -k deploy/k8s/gitops
 
 kubectl -n fluxvm-system get deploy,ds | grep microvm
 ```

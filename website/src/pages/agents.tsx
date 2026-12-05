@@ -16,7 +16,7 @@ const REPO = 'https://github.com/zyvorai/zyvor-fluxvm';
 // Every figure on this page was measured on one Apple M4 mini (16 GB, macOS 27.2) with a debian-13 guest.
 // Sources: examples/agent-sandbox-demo/README.md (timings, two runs), docs/agent-density.md (memory, 21 sandboxes),
 // docs/install-macos.md (install and MCP). The timings and the 0.4.11 handshake were measured on those packages; the tool count was
-// re-counted on a 0.4.13 build (66 with --allow-write); the macOS package is now 0.4.18.
+// re-counted on a 0.4.13 build (66 with --allow-write). The macOS packages have since been withdrawn: build from source.
 type Stat = {value: string; label: string; note: string};
 const PROOF: Stat[] = [
   {value: '4.5 s', label: 'A fresh offline sandbox', note: 'cold boot, no network card; a default sandbox claiming a warm slot takes about 1 s'},
@@ -54,8 +54,8 @@ const MEMORY: Row[] = [
 ];
 
 const MCP_STEPS = [
-  '# once per Mac',
-  'curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --service',
+  '# once per Mac, in a source build (see Install below)',
+  'fluxctl service install',
   '',
   '# once per agent client',
   'fluxctl mcp install claude-code --allow-write',
@@ -65,62 +65,33 @@ const MCP_STEPS = [
   '#   vm_fork {"vm": id, "count": 4}   ...   vm_delete',
 ].join('\n');
 
-// Install variants. The one-liner and Homebrew install the published package (0.4.18 on macOS; sessions + host_gpu).
-// See docs/install.md.
+// There is no published engine package or Homebrew formula, so both variants build from source. See README.md.
+const CHECKOUT = [
+  'git clone https://github.com/zyvorai/zyvor-fluxvm.git',
+  'git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit     # the directory name matters',
+  'git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"',
+  'cd zyvor-fluxvm',
+];
 const INSTALL_TABS = [
   {
-    id: 'script',
-    label: 'One line',
+    id: 'mac',
+    label: 'Mac',
     body: [
-      'curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash',
-      '',
-      '# with the daemon at login and an MCP client wired up:',
-      'curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --service --client claude-code',
-      '',
-      '# it verifies the SHA-256, needs no sudo, writes under ~/.local;',
-      '# --dry-run prints the plan, --version X pins or rolls back, --uninstall reverses it.',
-      '',
-      'fluxctl --version   # 0.4.18',
-      'fluxctl agent --help',
-    ].join('\n'),
-  },
-  {
-    id: 'brew',
-    label: 'Homebrew',
-    body: [
-      'brew install zyvorai/tap/fluxvm',
-      'brew services start zyvorai/tap/fluxvm',
-      'curl -s http://127.0.0.1:7788/healthz     # {"ok":true}',
-      '',
-      '# let an agent drive it',
-      'fluxctl mcp install claude-code --allow-write',
-      '',
-      '# offline session + host Metal/MLX:',
-      '# fluxctl agent run --policy offline --host-gpu',
+      'xcode-select --install && brew install hivex',
+      ...CHECKOUT,
+      'cargo build -p fluxctl',
+      'export PATH="$PWD/target/debug:$PATH"',
+      'fluxctl vz doctor',
     ].join('\n'),
   },
   {
     id: 'linux',
     label: 'Linux',
     body: [
-      '# the same one-liner; it picks the linux-x86_64 package when the release has one',
-      'curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.11',
-      'sudo apt-get install -y libhivex0 libsystemd0     # runtime libraries (glibc 2.35+)',
-      '',
-      '# the daemon needs root and /dev/kvm; the installer prints the exact steps with --service',
-      'curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --service',
-    ].join('\n'),
-  },
-  {
-    id: 'source',
-    label: 'From source',
-    body: [
-      'git clone https://github.com/zyvorai/guestkit',
-      'git clone https://github.com/zyvorai/zyvor-fluxvm && cd zyvor-fluxvm',
-      'xcode-select --install && brew install hivex      # Linux: libsystemd-dev libhivex-dev clang llvm libbpf-dev',
-      'cargo build -p fluxctl',
-      'FLUXVM_VZ_RUNNER=/opt/homebrew/opt/fluxvm/bin/fluxvm-vz-runner \\',
-      '  target/debug/fluxctl serve',
+      ...CHECKOUT,
+      './scripts/install-deps.sh && . "$HOME/.cargo/env"     # Debian or Ubuntu',
+      'cargo build --release',
+      '# host preparation, eBPF objects and the service: see the README Quickstart',
     ].join('\n'),
   },
 ];
@@ -143,7 +114,7 @@ const SESSION_LOOP = [
 
 function Hero() {
   const [copied, setCopied] = useState(false);
-  const cmd = 'curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash';
+  const cmd = 'fluxctl mcp install claude-code --allow-write';
   const copy = () => {
     navigator.clipboard?.writeText(cmd).then(() => {
       setCopied(true);
@@ -402,12 +373,12 @@ function PlugIn() {
           <div className="text--center">
             <p className={styles.kicker}>Plugs into your agent</p>
             <Heading as="h2" className={styles.h2}>
-              Two commands from a clean Mac
+              Two commands from a source build
             </Heading>
             <p className={styles.lead}>
               Claude Code, Cursor, Claude Desktop, Codex, VS Code, Windsurf and Gemini CLI each get a{' '}
               <code>fluxvm</code> MCP server in their own config. Tested end to end from a fresh home directory on the
-              published package: handshake, 66 tools in 0.4.11, a sandbox created, a command run, a fork, a delete.
+              0.4.11 package (since withdrawn): handshake, 66 tools, a sandbox created, a command run, a fork, a delete.
             </p>
           </div>
           <div className={styles.terminal} style={{maxWidth: 760, margin: '0 auto'}}>
@@ -439,13 +410,11 @@ function Install() {
           <div className="text--center">
             <p className={styles.kicker}>Install</p>
             <Heading as="h2" className={styles.h2}>
-              One command, no sudo
+              Build from source
             </Heading>
             <p className={styles.lead}>
-              The installer downloads the release package for your machine, verifies its SHA-256 and links the binaries
-              into <code>~/.local/bin</code>. Run it again to upgrade; <code>--version</code> rolls back. Current is{' '}
-              <strong>0.4.18</strong> on macOS: <code>fluxctl agent</code>, sessions and <code>--host-gpu</code> are in the
-              package (<code>fluxctl agent --help</code> confirms it).
+              There is no published engine package or Homebrew formula today. FluxVM builds with a stable Rust toolchain
+              and a GuestKit checkout next to it; <code>fluxctl agent --help</code> confirms your build has sessions.
             </p>
           </div>
           <div className={styles.terminal} style={{maxWidth: 760, margin: '0 auto'}}>
@@ -470,10 +439,9 @@ function Install() {
             <pre className={styles.terminalBody}>{cur.body}</pre>
           </div>
           <p className={clsx(styles.footnote, 'text--center')}>
-            macOS 14+ on Apple silicon; Linux x86_64 from the same installer when the release has that asset
-            (check the release page; the package is built in ubuntu:22.04).{' '}
-            <Link to="/docs/install">Every option, upgrade and uninstall</Link> ·{' '}
-            <Link to="/docs/install-macos">Homebrew notes</Link>
+            macOS 14+ on Apple silicon, or Linux x86_64 with KVM.{' '}
+            <Link href={`${REPO}#readme`}>Full steps</Link> ·{' '}
+            <Link to="/docs/install">The installer, for when a release exists</Link>
           </p>
         </Reveal>
       </div>
@@ -699,8 +667,7 @@ function Cta() {
             Give your agent a clean machine.
           </Heading>
           <p className={styles.ctaSub}>
-            <code>curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash</code>, then run the demo and watch
-            four attempts become one.
+            Build FluxVM from source, then run the demo and watch four attempts become one.
           </p>
           <div className={styles.buttons}>
             <Link className="button button--primary button--lg" to="/docs/install">

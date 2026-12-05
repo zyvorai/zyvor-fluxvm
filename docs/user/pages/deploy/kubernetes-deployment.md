@@ -52,13 +52,12 @@ Before labeling a node `ragnarok.io/fluxvm-capable=true` (or your own equivalent
 ## Deploy order
 
 ```bash
-kubectl apply -f deploy/k8s/namespace.yaml
-kubectl apply -f deploy/k8s/crd.yaml
-kubectl apply -f deploy/k8s/rbac.yaml
-kubectl apply -f deploy/k8s/configmap.yaml
 kubectl label node <node-name> ragnarok.io/fluxvm-capable=true
-kubectl apply -f deploy/k8s/daemonset.yaml
+kubectl apply -k deploy/k8s/gitops     # DaemonSet, CRDs, RBAC and the MicroVM stack, with a pinned image
 ```
+
+The other files under `deploy/k8s` carry image placeholders and cannot be applied as they are
+([which manifests to apply](../../../container-image.md#gitops)).
 
 `crd.yaml` is generated straight from the Rust type (`cargo run -p fluxvm-kube -- --print-crd`),
 not hand-maintained — regenerate it whenever the CRD's Rust definition changes.
@@ -87,7 +86,7 @@ VM is torn down, so a brief pause there is expected, not a hang.
 | Where the VMM runs | Host `fluxctl serve` | Host `fluxctl serve` (same DaemonSet) |
 | Extra kinds | — | `MicroVMJob`, `MicroVMPool`, `GuestImage` (host-file Ready) |
 
-Deploy MicroVM **after** this DaemonSet: `kubectl apply -f deploy/k8s/microvm/`.
+The MicroVM controller and node agent are part of that rendering.
 Full guide: [microvm.md](../../../microvm.md). Tutorials:
 [tutorials/microvm/](../../../tutorials/microvm/README.md). Deploy leaves `--convert`
 **off**; opt in with `fluxvm-microvm controller --convert` (converted MicroVMs
