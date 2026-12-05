@@ -212,8 +212,11 @@ Guests on the Mac's NAT can end up with one address: a guest that resumes saved 
 may have given to another machine meanwhile. The daemon's SSH key opens every sandbox, so it does not trust an address:
 
 - **After every restore of saved memory** (snapshot restore, rewind, warm sandbox, hibernated sandbox, macOS pool) the runner unplugs
-  and replugs the guest's card, and the guest asks for its address again. The same happens on `resume` when the lease ran out during
-  the pause. Between the resume and the new request (well under a second) two guests can still hold one address.
+  and replugs the guest's card, and the guest asks for its address again. A guest that has only just resumed often misses this,
+  so the card is unplugged again until the NAT records a request (a guest that asked by itself is left alone); the restore returns
+  then, usually within a second or two and sometimes after about ten. A guest that never asks is logged as a warning after about
+  25 s. The same happens on `resume` when the lease ran out during the pause. Between the resume and the new request two guests can
+  still hold one address.
 - **Exec, files and terminals go through the VM's own runner** (the guest's sshd on vsock port 22) when the guest listens there,
   which systemd 256 and later set up by itself (seen on Debian 13; not on Ubuntu 24.04 or Debian 12). An address plays no part.
 - **Otherwise SSH over the network accepts only that VM's host key.** The daemon chooses an ed25519 host key for each Linux `vz` VM
