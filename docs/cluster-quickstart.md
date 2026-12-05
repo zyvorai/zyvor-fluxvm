@@ -8,6 +8,9 @@ Kubernetes is not involved. [k3s](#optional-add-ons) is an add-on you can switch
 > end to end on a real Linux or Mac pair**: expect a rough edge, and use `--dry-run` first. See
 > [What is verified, and what is not](#what-is-verified-and-what-is-not).
 
+> **The commands below cannot work yet.** `install.sh` installs a published FluxVM release, and
+> [none is published](install.md) today.
+
 ## Three commands
 
 ```bash

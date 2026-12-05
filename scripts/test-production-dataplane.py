@@ -20,7 +20,7 @@ class ProdProfile(unittest.TestCase):
 
     def test_runbook_exists(self):
         md = (ROOT / "docs/production-dataplane.md").read_text()
-        self.assertIn("fluxvm dataplane health", md)
+        self.assertIn("fluxctl dataplane health", md)
         self.assertIn("refresh-dns", md)
 
     def test_fqdn_wildcard_skipped(self):

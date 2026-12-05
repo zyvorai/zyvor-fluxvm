@@ -32,6 +32,25 @@ If the host kernel will not load or attach the egress program, the VM still star
 but its QEMU process has **no egress filter**. The daemon logs `Set 7S QEMU cgroup hardening attach failed` with
 `QEMU egress filter not attached`.
 
+## After an upgrade
+
+Where the egress program used to fail to load (seen with objects built by clang 21 on Linux 7.0), user-mode guests ran
+with no filter at all. With the fix it loads, so a guest with no policy of its own and no node or config default is
+limited to loopback: it cannot reach the network, and a port forward answers only from this host.
+
+* **Restart VMs that were already running** (`fluxctl restart <vm>`): they have no policy maps until they start again.
+* **Give guests that need the network a policy**, before or after the restart:
+
+```
+fluxctl network egress-set <vm> --mode allowlist --allow 0.0.0.0/0:tcp/443 --allow 0.0.0.0/0:udp/53
+fluxctl network egress-set-defaults --mode open          # every VM without a policy of its own
+```
+
+  In a create request, `"egress": {"mode": "open"}` (or `{"mode": "allowlist", "rules": [{"cidr": "10.0.0.0/8"}]}`)
+  sets it from the first boot. For the whole host, use `qemu_egress_mode` in `[sandbox.dataplane]`.
+* **Check what is enforced** with `fluxctl network egress <vm>`: `programmed` is what the kernel has, and is absent
+  when no filter is attached.
+
 ## Observe, suggest, apply
 
 ```

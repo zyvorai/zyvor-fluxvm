@@ -24,32 +24,20 @@ Ragnarok never calls `fluxctl serve` over the host REST API from the product pat
 
 ## Install order (user / lab)
 
-0. **Optional — Ragnarok binary trial** (proprietary):
-
-   ```bash
-   VER=0.5.1
-   curl -LO "https://github.com/zyvorai/fluxvm/releases/download/ragnarok-v${VER}/ragnarok-${VER}-linux-amd64.tar.gz"
-   tar xzf "ragnarok-${VER}-linux-amd64.tar.gz" && cd "ragnarok-${VER}-linux-amd64"
-   ls -l trial.token    # signed evaluation token — keep beside ./ragnarok
-   ./install.sh
-   # edit ragnarok.env — then: set -a && source ragnarok.env && set +a && ./ragnarok
-   curl -s http://127.0.0.1:5010/api/v1/license/status
-   ```
-
-   Or install Ragnarok via Helm / `deploy-remote.sh` from the private repo with
-   `--set license.key=<jwt>` (same JWT as `trial.token`). After expiry:
-   **sales@zyvor.dev** for a renewed token.
+0. **Optional: Ragnarok evaluation** (proprietary). No Ragnarok binary is published on this repository's
+   [releases page](https://github.com/zyvorai/zyvor-fluxvm/releases) today. Ask [sales@zyvor.dev](mailto:sales@zyvor.dev)
+   for an evaluation build and its signed trial token. With access to the Ragnarok repository, install it via Helm or
+   `deploy-remote.sh` with `--set license.key=<jwt>`.
 
 1. **FluxVM on capable nodes** — see `deploy/k8s/` in this repo (and [Kubernetes deployment](https://zyvor.dev/docs/fluxvm-manual/kubernetes-deployment) on the site):
 
    ```bash
-   kubectl apply -f deploy/k8s/namespace.yaml
-   kubectl apply -f deploy/k8s/crd.yaml
-   kubectl apply -f deploy/k8s/rbac.yaml
-   kubectl apply -f deploy/k8s/daemonset.yaml
-   kubectl label node <node> ragnarok.io/fluxvm-capable=true
-   # Stage VM images under the DaemonSet state_dir hostPath on each node
+   kubectl label node <node-name> ragnarok.io/fluxvm-capable=true
+   kubectl apply -k deploy/k8s/gitops     # DaemonSet, CRDs, RBAC and the MicroVM stack, with a pinned image
    ```
+
+   The other files under `deploy/k8s` carry image placeholders and cannot be applied as they are
+   ([which manifests to apply](../../../container-image.md#gitops)).
 
 2. **Ragnarok** — install KubeVirt first, then Ragnarok (Helm / Kustomize / `./scripts/deploy-remote.sh`). Docs:
    - Technical: [zyvor.dev Ragnarok docs](https://zyvor.dev/docs/ragnarok)

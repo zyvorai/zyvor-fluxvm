@@ -228,7 +228,7 @@ check current utilization directly:
 ```bash
 curl -s localhost:7788/v1/network/ipam | jq
 # or
-fluxvm dataplane ipam-status
+fluxctl dataplane ipam-status
 ```
 
 ```json

@@ -22,18 +22,18 @@ profile, optional restart). Dataplane knobs match
    `/usr/lib/fluxvm/bpf/`, ensure `LimitMEMLOCK=infinity` + `ReadWritePaths`
    for `/sys/fs/bpf` and `/run/fluxvm`, merge `network-fabric-prod.toml`.
 4. Nodes with an existing CNI agent: `mode = "cilium"`, mount `/var/run/cilium` read-only, do not enable FluxVM XDP.
-5. `curl -sf http://127.0.0.1:7788/readyz` and `fluxvm dataplane health` must report `"ok": true` before creating tenant VMs.
+5. `curl -sf http://127.0.0.1:7788/readyz` and `fluxctl dataplane health` must report `"ok": true` before creating tenant VMs.
 6. Prefer `tenant` on create (or token `tenant`) so `GET /v1/vms?tenant=` works for fleet filters.
 
 ## Operator loop
 
 ```bash
-fluxvm dataplane health
-fluxvm cnp apply --spec examples/cnp-web.json
+fluxctl dataplane health
+fluxctl cnp apply --spec examples/cnp-web.json
 fluxctl identity list
 fluxctl observe
-fluxvm dataplane ipcache
-fluxvm dataplane refresh-dns   # after FQDN allowlist / DNS TTL change
+fluxctl dataplane ipcache
+fluxctl dataplane refresh-dns   # after FQDN allowlist / DNS TTL change
 ```
 
 REST: `GET /v1/network/health`, `/ipcache`, `/observe`; `POST /v1/network/refresh-dns`.
