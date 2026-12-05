@@ -118,7 +118,7 @@ See [PRODUCTION.md](PRODUCTION.md) and [service-fabric-phase6.md](service-fabric
 
 ## Kubernetes
 
-DaemonSet in `deploy/k8s/` uses hostNetwork so Fabric on the same node can reach `127.0.0.1:7788`. GitOps wrapper: `deploy/k8s/gitops`.
+DaemonSet in `deploy/k8s/` uses hostNetwork so Fabric on the same node can reach `127.0.0.1:7788`. GitOps wrapper: `deploy/k8s/gitops` (see [container-image.md](container-image.md#gitops)).
 
 ## Upgrade with Fabric
 

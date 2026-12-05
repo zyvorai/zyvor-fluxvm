@@ -1,0 +1,658 @@
+---
+# source: deploy/k8s/namespace.yaml
+# Copyright 2026 Zyvor
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fluxvm-system
+
+---
+# source: deploy/k8s/rbac.yaml
+# Copyright 2026 Zyvor
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# RBAC for the fluxvm-kube DaemonSet. Scoped to exactly what
+# crates/fluxvm-kube/src/controller.rs does: watch DisposableVm cluster-
+# wide (Api::all), and patch the finalizer (metadata.finalizers, part of the
+# base resource — this CRD does not declare a /finalizers subresource) and
+# status (the /status subresource, since `#[kube(status = "...")]` does
+# declare one). No create/delete on disposablevms: the operator only reacts
+# to CRs created/deleted by whoever owns placement (see ../../README.md's
+# "Kubernetes CRD/operator" section) — it never creates or deletes the CR
+# itself, only the underlying VM.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fluxvm-kube
+  namespace: fluxvm-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fluxvm-kube
+rules:
+  - apiGroups: ["fluxvm.zyvor.io"]
+    resources: ["disposablevms"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["fluxvm.zyvor.io"]
+    resources: ["disposablevms/status"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fluxvm-kube
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: fluxvm-kube
+subjects:
+  - kind: ServiceAccount
+    name: fluxvm-kube
+    namespace: fluxvm-system
+
+---
+# source: deploy/k8s/configmap.yaml
+# Copyright 2026 Zyvor
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# Same shape as ../../config.example.toml, trimmed to what the DaemonSet
+# needs. All paths here must match the hostPath volumes in daemonset.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluxvm-config
+  namespace: fluxvm-system
+data:
+  fluxvm.toml: |
+    listen = "127.0.0.1:7788"
+    state_dir = "/var/lib/fluxvm"
+    run_dir = "/run/fluxvm"
+    qemu_binary = "qemu-system-x86_64"
+    qemu_img_binary = "qemu-img"
+    cloud_hypervisor_binary = "cloud-hypervisor"
+    cloud_localds_binary = "cloud-localds"
+    firecracker_binary = "firecracker"
+    default_bridge = "vmbr0"
+    reaper_interval_secs = 5
+
+    # Omitted => native eBPF, required = true (BPF objects ship in the image;
+    # the pod mounts /sys/fs/bpf). Nodes that cannot load BPF:
+    # [sandbox.dataplane]
+    # mode = "legacy"
+
+---
+# source: deploy/k8s/crd.yaml
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "disposablevms.fluxvm.zyvor.io"
+  },
+  "spec": {
+    "group": "fluxvm.zyvor.io",
+    "names": {
+      "categories": [],
+      "kind": "DisposableVm",
+      "plural": "disposablevms",
+      "shortNames": [
+        "dvm"
+      ],
+      "singular": "disposablevm"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".status.phase",
+            "name": "Phase",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.node",
+            "name": "Node",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.vmId",
+            "name": "VmId",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".metadata.creationTimestamp",
+            "name": "Age",
+            "type": "date"
+          }
+        ],
+        "name": "v1",
+        "schema": {
+          "openAPIV3Schema": {
+            "description": "Auto-generated derived type for DisposableVmSpec via `CustomResource`",
+            "properties": {
+              "spec": {
+                "description": "A disposable VM, declared as a Kubernetes custom resource. The operator running on each node (see `crate::controller`) watches these and drives a *local* `fluxctl serve` instance's REST API to create/delete the underlying VM — it never talks to another node's fluxvm, matching the \"node-local daemonset\" model described in the project README rather than a centralized scheduler that place VMs across a fleet.",
+                "properties": {
+                  "backend": {
+                    "default": "qemu",
+                    "description": "One of \"qemu\", \"cloud-hypervisor\", \"firecracker\", \"auto\" — passed straight through to the local fluxvm's `CreateVmRequest.backend`.",
+                    "type": "string"
+                  },
+                  "bridge": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "diskSizeGib": {
+                    "format": "uint64",
+                    "minimum": 0.0,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "image": {
+                    "description": "Passed straight through as `CreateVmRequest.image`. No catalog aliasing awareness beyond whatever the local fluxvm is itself configured with (see README's \"Image catalog & signing\").",
+                    "type": "string"
+                  },
+                  "mac": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "macvtapMode": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "memoryMib": {
+                    "default": 2048,
+                    "format": "uint64",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "netns": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "networkMode": {
+                    "default": "none",
+                    "description": "\"none\", \"user\", \"tap\", or \"macvtap\". Tap needs optional `bridge`/ `tapName`/`mac`/`netns`; macvtap needs `parent` (+ optional `macvtapMode`/`mac`).",
+                    "type": "string"
+                  },
+                  "node": {
+                    "description": "Node this VM must run on. Optional when a cluster placer (`fluxvm-kube --enable-placement`) is running — it fills this in. A `DisposableVm` with no `node` set is ignored by node-local operators until placement assigns one.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "parent": {
+                    "description": "Parent link for `networkMode: macvtap` (required in that mode).",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "default": "default",
+                    "description": "One of \"default\", \"lvm-thin\", \"nbd\", \"ceph-rbd\" — see README's \"Storage backends\".",
+                    "type": "string"
+                  },
+                  "tapName": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "ttlSeconds": {
+                    "format": "uint64",
+                    "minimum": 0.0,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "vcpus": {
+                    "default": 2,
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "image"
+                ],
+                "type": "object"
+              },
+              "status": {
+                "nullable": true,
+                "properties": {
+                  "error": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "phase": {
+                    "default": "",
+                    "description": "\"Pending\" (finalizer not yet attached), \"Running\", or \"Failed\" — mirrors `fluxvm_core::model::VmStatus` where they overlap, plus the CR-lifecycle-only \"Pending\". \"Failed\" is momentary in practice: this CRD is declarative (like a `Deployment`, not a one-shot `Job`) — if the underlying VM vanishes on its own (its `ttl_seconds` expired, or something deleted it directly via the REST API) the *next* reconcile clears `vm_id` and briefly reports \"Failed\", but the reconcile immediately after that creates a fresh VM and returns to \"Running\". Confirmed on real hardware: deleting a VM out from under a live CR via `DELETE /v1/vms/{id}` produced a genuinely new VM (a different id, a different pid) within two reconcile ticks, with no action needed on the CR itself. Only deleting the `DisposableVm` object stops this — see `controller::cleanup`.",
+                    "type": "string"
+                  },
+                  "vmId": {
+                    "description": "The underlying VM's UUID once `POST /v1/vms` has succeeded — `None` before that, and briefly `None` again if the VM disappeared and is about to be recreated (see `phase`'s doc comment).",
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "title": "DisposableVm",
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}
+
+---
+# source: deploy/k8s/daemonset.yaml
+# Copyright 2026 Zyvor
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# One instance per fluxvm-capable node, matching the "node-local
+# daemonset" model crates/fluxvm-kube/src/crd.rs and controller.rs are
+# written for. Requires:
+#   - the node labeled `ragnarok.io/fluxvm-capable: "true"` (KVM-capable; the
+#     `host-prep` init container loads `nbd` and writes /etc/qemu/bridge.conf,
+#     but cannot create KVM or a kernel - see docs/container-image.md)
+#   - the image's version and digest filled in: use the release's
+#     fluxvm-k8s-<ver>.yaml, scripts/render-k8s.sh, or deploy/k8s/gitops
+#   - crd.yaml and rbac.yaml applied first
+#   - VM images pre-staged under the state_dir hostPath below (no
+#     k8s-native image pull path exists yet — see README.md)
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluxvm-kube
+  namespace: fluxvm-system
+  labels:
+    app: fluxvm-kube
+spec:
+  selector:
+    matchLabels:
+      app: fluxvm-kube
+  template:
+    metadata:
+      labels:
+        app: fluxvm-kube
+    spec:
+      serviceAccountName: fluxvm-kube
+      nodeSelector:
+        ragnarok.io/fluxvm-capable: "true"
+      # TAP/bridge devices and the per-VM-netns dnsmasq DHCP server are
+      # host-network-namespace objects in FluxVM's design (see
+      # fluxvm_network::netns and NetworkSpec::Tap) — the `fluxvm`
+      # container needs the pod in the host's network namespace for that to
+      # mean anything, the same way fluxvm.service runs directly on the
+      # host rather than in a container's isolated netns. Not a hardening
+      # relaxation to revisit later.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      # Host preparation, run before the VMM starts (every pod start, idempotent).
+      # Privileged on purpose and ONLY this container: it chroots into the host
+      # root to run the host's own modprobe, and writes the host's
+      # /etc/qemu/bridge.conf. What it cannot fix (KVM absent, kernel too old
+      # or without nbd, no kernel-module tree) it reports and fails on, so the
+      # pod stays Init:Error instead of starting a VMM that cannot work.
+      # See docs/container-image.md.
+      initContainers:
+        - name: host-prep
+          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          command:
+            - /bin/sh
+            - -ceu
+            - |
+              [ -c /dev/kvm ] || { echo "host-prep: /dev/kvm is absent on this node" >&2; exit 1; }
+              chroot /host /sbin/modprobe nbd max_part=16 \
+                || { echo "host-prep: modprobe nbd failed (kernel without nbd, or no module tree)" >&2; exit 1; }
+              mp=$(cat /sys/module/nbd/parameters/max_part 2>/dev/null || echo 0)
+              [ "$mp" -ge 16 ] || echo "host-prep: nbd already loaded with max_part=$mp; unload it or reboot to get 16" >&2
+              mkdir -p /host/etc/qemu
+              echo "allow all" > /host/etc/qemu/bridge.conf
+              chmod 0644 /host/etc/qemu/bridge.conf
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: host-root
+              mountPath: /host
+            - name: kvm
+              mountPath: /dev/kvm
+      containers:
+        - name: fluxctl
+          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          command: ["fluxvm", "--config", "/etc/fluxvm.toml", "serve"]
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN", "SYS_ADMIN", "SYS_RESOURCE", "NET_BIND_SERVICE", "NET_RAW"]
+              drop: ["ALL"]
+          volumeMounts:
+            - name: kvm
+              mountPath: /dev/kvm
+            - name: netns
+              mountPath: /run/netns
+            - name: var-lib-fluxvm
+              mountPath: /var/lib/fluxvm
+            - name: run-fluxvm
+              mountPath: /run/fluxvm
+            - name: bpffs
+              mountPath: /sys/fs/bpf
+            - name: cilium-run
+              mountPath: /var/run/cilium
+              readOnly: true
+            - name: config
+              mountPath: /etc/fluxvm.toml
+              subPath: fluxvm.toml
+            # The image's qemu-bridge-helper reads /etc/qemu/bridge.conf from
+            # the container filesystem; this is the file host-prep wrote.
+            - name: etc-qemu
+              mountPath: /etc/qemu
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 7788
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 7788
+            initialDelaySeconds: 10
+            periodSeconds: 20
+        - name: fluxvm-kube
+          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          command: ["fluxvm-kube"]
+          env:
+            # Must be the real Kubernetes node name — this is what a
+            # DisposableVm's spec.node has to equal for this instance to
+            # pick it up (see crd.rs's doc comment on `node`).
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: FLUXVM_URL
+              value: "http://127.0.0.1:7788"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: host-root
+          hostPath:
+            path: /
+            type: Directory
+        - name: etc-qemu
+          hostPath:
+            path: /etc/qemu
+            type: DirectoryOrCreate
+        - name: kvm
+          hostPath:
+            path: /dev/kvm
+            type: CharDevice
+        - name: netns
+          hostPath:
+            path: /run/netns
+            type: DirectoryOrCreate
+        - name: var-lib-fluxvm
+          hostPath:
+            path: /var/lib/fluxvm
+            type: DirectoryOrCreate
+        - name: run-fluxvm
+          hostPath:
+            path: /run/fluxvm
+            type: DirectoryOrCreate
+        - name: bpffs
+          hostPath:
+            path: /sys/fs/bpf
+            type: Directory
+        - name: cilium-run
+          hostPath:
+            path: /var/run/cilium
+            type: DirectoryOrCreate
+        - name: config
+          configMap:
+            name: fluxvm-config
+
+---
+# source: deploy/k8s/microvm/crd.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: microvms.microvm.fluxvm.zyvor.io}
+spec:
+  group: microvm.fluxvm.zyvor.io
+  names: {kind: MicroVM, plural: microvms, singular: microvm, shortNames: [mvm]}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      additionalPrinterColumns:
+        - {name: Phase, type: string, jsonPath: .status.phase}
+        - {name: Node, type: string, jsonPath: .status.runtime.node}
+        - {name: GuestIP, type: string, jsonPath: .status.guestIP}
+        - {name: Backend, type: string, jsonPath: .spec.backend}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true, required: [image]}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: microvmjobs.microvm.fluxvm.zyvor.io}
+spec:
+  group: microvm.fluxvm.zyvor.io
+  names: {kind: MicroVMJob, plural: microvmjobs, singular: microvmjob, shortNames: [mvmj]}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      additionalPrinterColumns:
+        - {name: Phase, type: string, jsonPath: .status.phase}
+        - {name: Succeeded, type: integer, jsonPath: .status.succeeded}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true, required: [template]}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: microvmpools.microvm.fluxvm.zyvor.io}
+spec:
+  group: microvm.fluxvm.zyvor.io
+  names: {kind: MicroVMPool, plural: microvmpools, singular: microvmpool, shortNames: [mvmp]}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      additionalPrinterColumns:
+        - {name: Phase, type: string, jsonPath: .status.phase}
+        - {name: Ready, type: integer, jsonPath: .status.ready}
+        - {name: Claimed, type: integer, jsonPath: .status.claimed}
+        - {name: Replicas, type: integer, jsonPath: .spec.replicas}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true, required: [template]}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: guestimages.microvm.fluxvm.zyvor.io}
+spec:
+  group: microvm.fluxvm.zyvor.io
+  names: {kind: GuestImage, plural: guestimages, singular: guestimage, shortNames: [gimg]}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      additionalPrinterColumns:
+        - {name: Ready, type: boolean, jsonPath: .status.ready}
+        - {name: Path, type: string, jsonPath: .status.path}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true, required: [source]}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+
+---
+# source: deploy/k8s/microvm/rbac.yaml
+# Copyright 2026 Zyvor
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: fluxvm-microvm-controller, namespace: fluxvm-system}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: fluxvm-microvm-node, namespace: fluxvm-system}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: fluxvm-microvm-controller}
+rules:
+  - apiGroups: [microvm.fluxvm.zyvor.io]
+    resources: [microvms, microvms/status, microvmjobs, microvmjobs/status, microvmpools, microvmpools/status, guestimages, guestimages/status]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [fluxvm.zyvor.io]
+    resources: [disposablevms]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: fluxvm-microvm-node}
+rules:
+  - apiGroups: [microvm.fluxvm.zyvor.io]
+    resources: [microvms, microvms/status, microvmpools, microvmpools/status, guestimages, guestimages/status]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes, nodes/status]
+    verbs: [get, list, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: fluxvm-microvm-controller}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: fluxvm-microvm-controller}
+subjects: [{kind: ServiceAccount, name: fluxvm-microvm-controller, namespace: fluxvm-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: fluxvm-microvm-node}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: fluxvm-microvm-node}
+subjects: [{kind: ServiceAccount, name: fluxvm-microvm-node, namespace: fluxvm-system}]
+
+---
+# source: deploy/k8s/microvm/controller.yaml
+# Convert is OFF by default. Dual-running fluxvm-kube + MicroVM convert on the
+# same DisposableVm would POST /v1/vms twice unless the MicroVM is annotated
+# microvm.fluxvm.zyvor.io/driven-by=fluxvm-kube (node agent skips). Enable with
+# --convert only after you understand that annotation.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fluxvm-microvm-controller, namespace: fluxvm-system}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: fluxvm-microvm-controller}}
+  template:
+    metadata: {labels: {app: fluxvm-microvm-controller}}
+    spec:
+      serviceAccountName: fluxvm-microvm-controller
+      containers:
+        - name: controller
+          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          command: ["fluxvm-microvm", "controller"]
+          env: [{name: RUST_LOG, value: info}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+
+---
+# source: deploy/k8s/microvm/node-agent.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: fluxvm-microvm-node, namespace: fluxvm-system}
+spec:
+  selector: {matchLabels: {app: fluxvm-microvm-node}}
+  template:
+    metadata:
+      labels: {app: fluxvm-microvm-node}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9108"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: fluxvm-microvm-node
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector: {ragnarok.io/fluxvm-capable: "true"}
+      containers:
+        - name: agent
+          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          command: ["fluxvm-microvm", "node-agent"]
+          env:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: FLUXVM_URL
+              value: "http://127.0.0.1:7788"
+            - name: FLUXVM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: fluxvm-microvm-token
+                  key: token
+                  optional: true
+            - name: MICROVM_KVM_SLOTS
+              value: "16"
+            - name: MICROVM_METRICS_ADDR
+              value: "0.0.0.0:9108"
+            - name: RUST_LOG
+              value: info
+          ports:
+            - name: metrics
+              containerPort: 9108
+              hostPort: 9108
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+

@@ -48,9 +48,9 @@ recorded, not gated.
 
 ## Findings that are not bug fixes
 
-- `deploy/k8s/gitops/kustomization.yaml` does not build (`kubectl kustomize` refuses its `../` resources), and with the
-  load restrictor off it still carries the `__VERSION__` / `__DIGEST__` placeholders. `image-k8s` prints these as `KNOWN-GAP`.
-  The supported path is `scripts/render-k8s.sh`.
+- `deploy/k8s/gitops/kustomization.yaml` did not build (`kubectl kustomize` refused its `../` resources), and with the
+  load restrictor off it still carried the `__VERSION__` / `__DIGEST__` placeholders. Fixed since: it builds a committed
+  rendering (see [container-image.md](container-image.md#gitops)) and `image-k8s` checks it.
 - `purge` keeps `/etc/fluxvm.toml`, `/etc/fluxvm` and `/var/lib/fluxvm` on purpose (`postrm.sh`).
 - The rotation window (one hour) cannot be waited out by the shell suite; only the unit test covers its end.
 - The `.deb` was not installed on the test host itself: that host already runs a hand-deployed `fluxvm.service` from

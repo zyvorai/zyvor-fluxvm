@@ -1,16 +1,22 @@
+# GitOps entry point: `kubectl kustomize deploy/k8s/gitops`, or an Argo CD / Flux path.
+#
+# kustomize only reads files at or below this directory, so fluxvm.yaml is a committed rendering of deploy/k8s with the
+# image pinned to a published release. Do not edit it; after changing a manifest, or to move to another release, run
+# from the repository root:
+#
+#   scripts/render-k8s.sh --version <ver> --digest sha256:<digest> --out deploy/k8s/gitops/fluxvm.yaml
+#
+# scripts/e2e/image-k8s.sh fails when fluxvm.yaml and deploy/k8s disagree. As with the release manifest, create the
+# microvm token Secret yourself (deploy/k8s/microvm/README.md).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: fluxvm-system
 resources:
-  - ../namespace.yaml
-  - ../rbac.yaml
-  - ../configmap.yaml
-  - ../crd.yaml
-  - ../daemonset.yaml
-  - ../microvm/crd.yaml
-  - ../microvm/rbac.yaml
-  - ../microvm/controller.yaml
-  - ../microvm/node-agent.yaml
-commonLabels:
-  app.kubernetes.io/part-of: zyvor
-  zyvor.dev/component: fluxvm
+  - fluxvm.yaml
+# Selectors are immutable, so these labels stay out of them.
+labels:
+  - includeSelectors: false
+    includeTemplates: true
+    pairs:
+      app.kubernetes.io/part-of: zyvor
+      zyvor.dev/component: fluxvm
