@@ -30,7 +30,7 @@ API group: `microvm.fluxvm.zyvor.io`. Controllers: `fluxvm-system`. Design:
 | Task | Command |
 |------|---------|
 | Print CRDs | `fluxvm-microvm --print-crd` |
-| Apply MicroVM stack | `kubectl apply -f deploy/k8s/microvm/` |
+| Apply the DaemonSet and MicroVM stack | `kubectl apply -k deploy/k8s/gitops` |
 | List guests | `kubectl get mvm -A` |
 | Watch phase | `kubectl get mvm <name> -w` |
 | Jobs / pools | `kubectl get mvmj,mvmp -A` |

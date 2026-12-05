@@ -24,6 +24,8 @@ unbounded label churn when Pods are recreated.
 
 ## Run on a FluxVM node
 
+From this directory (or deploy [`deploy/daemonset.yaml`](deploy/daemonset.yaml)):
+
 ```bash
 go run ./cmd/fluxvm-policy-observer \
   --pin-root /sys/fs/bpf/fluxvm \
