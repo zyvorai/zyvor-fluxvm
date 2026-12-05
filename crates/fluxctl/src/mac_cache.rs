@@ -771,6 +771,6 @@ mod tests {
     fn budget_reads_the_environment_variable() {
         // Not set in the test environment unless a developer exports it; only check the parser path.
         assert!(crate::mac_config::parse_memory_mib("50g").unwrap() == 50 * 1024);
-        assert!(DEFAULT_BUDGET_MIB > 0);
+        const { assert!(DEFAULT_BUDGET_MIB > 0) };
     }
 }

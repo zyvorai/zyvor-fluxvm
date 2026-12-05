@@ -33,6 +33,7 @@ pub fn pub_key_line(raw: &str) -> String {
 
 /// The VM request for one node. The only secrets in it are the node's own SSH host key (so the Mac can pin it before the
 /// first connection) and the user's public key; the cluster token is not in it.
+#[cfg(test)]
 pub fn node_spec(
     p: &Params,
     cluster: &str,
@@ -89,6 +90,7 @@ pub fn node_spec_on(
     })
 }
 
+#[cfg(test)]
 /// Reads the guest's boot id and architecture; the first command run in every node.
 pub fn preflight_script() -> String {
     preflight_script_for("aarch64")

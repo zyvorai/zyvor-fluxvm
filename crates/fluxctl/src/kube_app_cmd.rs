@@ -962,10 +962,6 @@ mod tests {
         json!({"items": [dep, l[1].clone(), {"kind": "Pod", "metadata": {"namespace": "default", "name": "web-1", "labels": {kube_app::NAME_KEY: "web"}},
             "spec": {"containers": [{"name": "web"}]}, "status": {"phase": "Running", "containerStatuses": [{"ready": pod_wait.is_none(), "restartCount": 0, "state": state}]}}]})
     }
-    fn ok() -> RunOut {
-        RunOut::default()
-    }
-
     #[test]
     fn one_cluster_is_picked_none_falls_back_and_many_must_be_named() {
         let t = Target::default();

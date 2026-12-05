@@ -93,6 +93,7 @@ impl NodeAgentArgs {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 /// The labels every Mac node reports: the backend, the chip (`Apple M4 Max` becomes `m4-max`) and the memory in GiB.
 /// These are the conventions of deploy/kairon-node-mac.md.
 pub fn auto_labels(brand: Option<&str>, mem_bytes: Option<u64>) -> Vec<(String, String)> {

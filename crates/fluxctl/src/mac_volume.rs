@@ -11,7 +11,9 @@
 //! guest is the same: the share path under `/Volumes/My Shared Files` is unverified.
 
 use crate::mac_errors::coded;
-use crate::mac_inspect::{human_bytes, status};
+use crate::mac_inspect::human_bytes;
+#[cfg(test)]
+use crate::mac_inspect::status;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -239,6 +241,7 @@ pub fn check_unused(name: &str, used_by: &[String]) -> Result<()> {
     ))
 }
 
+#[cfg(test)]
 /// The status of the instances that hold a volume, e.g. `web (running)`.
 pub fn used_by_text(instances: &[&Value], names: &[String]) -> String {
     names

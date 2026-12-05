@@ -8,6 +8,8 @@
 //! or passes the cluster token on a command line. See `docs/apple-k3s.md`.
 
 mod agent;
+// Not wired to a command yet; only its tests use it.
+#[allow(dead_code)]
 mod distro;
 mod doctor;
 mod extras;
@@ -215,6 +217,7 @@ pub enum TokenCommand {
     },
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand, Debug)]
 pub enum AppleCommand {
     /// etcd snapshots (clusters created with --embedded-etcd): save, ls, delete, prune, pull, restore.

@@ -1807,19 +1807,20 @@ fn script_helpers_used_by_the_fake_stay_in_sync() {
 async fn agents_join_with_their_own_token_that_is_never_the_server_token() {
     let (_d, s, f) = setup();
     create(&f, &s, &create_req("dev")).await.unwrap();
-    let seen = f.stdin_seen.borrow();
-    let at = seen
-        .iter()
-        .find(|(n, t, _)| n == "dev" && t == "agent-token")
-        .unwrap();
-    let tok = String::from_utf8_lossy(&at.2).into_owned();
-    assert_eq!(tok.len(), 64);
-    assert!(token_ok(&tok));
-    // It is not in the VM request, the journal or the log; the server unit reads it from a file.
-    let journal = std::fs::read_to_string(s.path("dev")).unwrap();
-    assert!(!journal.contains(&tok));
-    assert!(!f.lines().join("\n").contains(&tok));
-    drop(seen);
+    {
+        let seen = f.stdin_seen.borrow();
+        let at = seen
+            .iter()
+            .find(|(n, t, _)| n == "dev" && t == "agent-token")
+            .unwrap();
+        let tok = String::from_utf8_lossy(&at.2).into_owned();
+        assert_eq!(tok.len(), 64);
+        assert!(token_ok(&tok));
+        // It is not in the VM request, the journal or the log; the server unit reads it from a file.
+        let journal = std::fs::read_to_string(s.path("dev")).unwrap();
+        assert!(!journal.contains(&tok));
+        assert!(!f.lines().join("\n").contains(&tok));
+    }
     f.clear();
     join(&f, &s, &join_req("dev")).await.unwrap();
     let l = f.lines();

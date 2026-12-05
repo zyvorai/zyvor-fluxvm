@@ -690,6 +690,7 @@ destination:\n    server: https://kubernetes.default.svc\n    namespace: default
 
     #[tokio::test]
     async fn bad_requests_install_nothing() {
+        #[allow(clippy::type_complexity)]
         let cases: Vec<Box<dyn Fn(&mut GitopsReq)>> = vec![
             Box::new(|q| q.key = None),         // ssh repo without a key
             Box::new(|q| q.known_hosts = None), // Flux without host keys

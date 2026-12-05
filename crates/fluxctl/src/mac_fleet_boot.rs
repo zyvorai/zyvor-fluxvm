@@ -253,7 +253,6 @@ mod tests {
             token: None,
             k3s: K3sSpec::default(),
             labels: vec![],
-            all_k3s: false,
         }
     }
 

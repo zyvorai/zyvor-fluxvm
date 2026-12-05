@@ -26,21 +26,6 @@ pub const MIGRATION_SERVER_NAME: &str = "kairon-node";
 pub const NOT_AFTER_ANNOTATION: &str = "fluxvm.zyvor.dev/not-after";
 pub const CRD_GROUP: &str = "kairon.zyvor.dev";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Profile {
-    Evaluation,
-    Production,
-}
-
-impl Profile {
-    pub fn name(self) -> &'static str {
-        match self {
-            Profile::Evaluation => "evaluation",
-            Profile::Production => "production",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     pub version: String,

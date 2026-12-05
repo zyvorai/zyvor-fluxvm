@@ -664,6 +664,7 @@ pub fn start_order(deps: &BTreeMap<String, Vec<String>>) -> Result<Vec<String>> 
     Ok(done)
 }
 
+#[cfg(test)]
 /// Validate and turn a parsed file into start-ordered plans. `base` is the directory relative volume paths are read from.
 pub fn resolve(
     file: &ComposeFile,
@@ -682,6 +683,7 @@ fn selected(svc: &Service, active: &[String]) -> bool {
         || svc.profiles.iter().any(|p| active.contains(p))
 }
 
+#[cfg(test)]
 /// [`resolve`] with `--profile` selection. The two-VM limit applies to the SELECTED services.
 pub fn resolve_with(
     file: &ComposeFile,
@@ -1147,10 +1149,6 @@ fn find_file(file: Option<PathBuf>) -> Result<PathBuf> {
         }
     }
     bail!("no compose file: pass -f FILE, or create mac-compose.yaml in this directory")
-}
-
-fn load(file: Option<PathBuf>, project: Option<&str>) -> Result<Resolved> {
-    load_with(file, project, &profiles_from_env(&[]))
 }
 
 /// `--profile` values plus `COMPOSE_PROFILES` (comma separated).

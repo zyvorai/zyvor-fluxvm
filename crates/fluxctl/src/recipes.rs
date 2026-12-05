@@ -863,6 +863,7 @@ mod tests {
 
     #[test]
     fn every_recipe_renders_and_matches_its_golden_file() {
+        #[allow(clippy::type_complexity)]
         let cases: &[(&str, &str, &[(&str, &str)])] = &[
             ("dev-database", "dev-database", &[]),
             ("dev-database", "dev-database-mysql", &[("engine", "mysql")]),

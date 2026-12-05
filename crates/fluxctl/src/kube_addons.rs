@@ -129,6 +129,7 @@ pub(crate) fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
+#[cfg(test)]
 /// Records every call and answers `run` from a table of (command substring, output).
 #[derive(Default)]
 pub struct FakeGuest {
@@ -136,12 +137,14 @@ pub struct FakeGuest {
     pub log: std::sync::Mutex<Vec<String>>,
 }
 
+#[cfg(test)]
 impl FakeGuest {
     pub fn calls(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
     }
 }
 
+#[cfg(test)]
 impl GuestOps for FakeGuest {
     fn run(&self, cmd: &str) -> Result<String> {
         self.log.lock().unwrap().push(format!("run {cmd}"));

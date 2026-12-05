@@ -504,11 +504,13 @@ mod tests {
 
     #[test]
     fn a_cluster_without_snapshots_has_no_age_series() {
-        let mut i = Inputs::default();
-        i.kube = Some(vec![KubeClusterReading {
-            name: "dev".into(),
+        let i = Inputs {
+            kube: Some(vec![KubeClusterReading {
+                name: "dev".into(),
+                ..Default::default()
+            }]),
             ..Default::default()
-        }]);
+        };
         let t = render(&i);
         assert!(!t.contains("fluxvm_kube_apple_snapshot_age_seconds{"));
     }

@@ -321,7 +321,6 @@ pub struct Settings {
     pub token: Option<Secret>,
     pub k3s: K3sSpec,
     pub labels: Vec<String>,
-    pub all_k3s: bool,
 }
 
 // ---- plumbing --------------------------------------------------------------------------------------------------------
@@ -555,7 +554,6 @@ pub fn build_settings(
         token,
         k3s: k,
         labels: f.labels.clone(),
-        all_k3s: f.k3s,
     })
 }
 
@@ -567,6 +565,7 @@ pub(crate) fn fail(mut r: HostResult, msg: impl Into<String>) -> HostResult {
     r
 }
 
+#[allow(clippy::result_large_err)]
 /// The probe: `Ok(facts)`, or the host result to return when the Mac cannot be reached or the probe broke.
 fn probe(
     t: &dyn Transport,
@@ -1295,7 +1294,6 @@ mod tests {
             token: token.map(|t| Secret::new(t.as_bytes().to_vec())),
             k3s: K3sSpec::default(),
             labels: vec![],
-            all_k3s: false,
         }
     }
 
