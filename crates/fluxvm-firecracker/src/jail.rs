@@ -19,6 +19,8 @@ use tokio::net::UnixStream;
 
 use crate::startup;
 
+/// The root disk's name inside a jail.
+const ROOT_DISK: &str = "rootfs";
 /// Beside a root disk that had to be copied into the jail: what the VM's disk
 /// looked like then.
 const COPY_RECORD: &str = "rootfs.copied-from";
@@ -87,20 +89,24 @@ pub(crate) fn link_or_copy(src: &Path, dst: &Path) -> Result<bool> {
     Ok(copied)
 }
 
-/// Puts the VM's writable root disk at `<chroot_root>/rootfs`.
-///
-/// On later launches the file there is the VM's disk: either `disk` itself, by
-/// hard link, or, when the jail could only take a copy, the copy the guest has
-/// been writing to. It is kept. The exception is a linked disk that was since
-/// replaced under its name (a backup restore): the new one is linked, and the
-/// old one kept as `rootfs.replaced`. A copied jail whose source changed is
-/// refused, since either file could be the one wanted.
-pub(crate) fn place_root_disk(disk: &Path, chroot_root: &Path) -> Result<()> {
-    let jailed = chroot_root.join("rootfs");
+/// What `<chroot_root>/rootfs` is to the VM's disk.
+enum Jailed {
+    /// Nothing there: no launch has used this jail.
+    Missing,
+    /// The disk itself, by hard link.
+    TheDisk,
+    /// A copy, which the guest has been writing to instead of the disk.
+    Copy,
+    /// A link to a disk that has since been replaced under its name.
+    Replaced,
+}
+
+fn jailed_disk(disk: &Path, chroot_root: &Path) -> Result<Jailed> {
+    let jailed = chroot_root.join(ROOT_DISK);
     let record = chroot_root.join(COPY_RECORD);
     let held = match fs::symlink_metadata(&jailed) {
         Ok(held) => held,
-        Err(e) if e.kind() == ErrorKind::NotFound => return place_new_disk(disk, &jailed, &record),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Jailed::Missing),
         Err(e) => return Err(e).with_context(|| format!("reading {}", jailed.display())),
     };
     if !held.is_file() {
@@ -111,10 +117,10 @@ pub(crate) fn place_root_disk(disk: &Path, chroot_root: &Path) -> Result<()> {
     }
     let source = fs::metadata(disk).with_context(|| format!("reading {}", disk.display()))?;
     if same_file(&source, &held) {
-        return Ok(());
+        return Ok(Jailed::TheDisk);
     }
     match fs::read_to_string(&record) {
-        Ok(then) if then == identity(&source) => Ok(()),
+        Ok(then) if then == identity(&source) => Ok(Jailed::Copy),
         Ok(_) => bail!(
             "{} changed after it was copied into the jail, and {} holds what the guest has written \
              since. Neither was touched: remove the jail's copy to boot from the changed disk, or \
@@ -124,14 +130,49 @@ pub(crate) fn place_root_disk(disk: &Path, chroot_root: &Path) -> Result<()> {
         ),
         // No record: a jail on another filesystem holds a copy (a block
         // device, or a jail from an earlier version).
-        Err(e) if e.kind() == ErrorKind::NotFound && source.dev() != held.dev() => Ok(()),
-        Err(e) if e.kind() == ErrorKind::NotFound => {
+        Err(e) if e.kind() == ErrorKind::NotFound && source.dev() != held.dev() => Ok(Jailed::Copy),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Jailed::Replaced),
+        Err(e) => Err(e).with_context(|| format!("reading {}", record.display())),
+    }
+}
+
+/// The file that holds a stopped or running VM's root disk: `disk`, unless the
+/// VM was launched in a jail (`jail_path`) that could only take a copy. The
+/// guest writes to that copy and `disk` stays as it was before the first boot.
+///
+/// The jail belongs to the jailed uid, so anything there but a regular file is
+/// refused. Anything that writes beside the returned path must replace, not
+/// open, what it finds there.
+pub fn disk_in_use(disk: &Path, jail_path: Option<&Path>) -> Result<PathBuf> {
+    let Some(chroot_root) = jail_path else {
+        return Ok(disk.to_path_buf());
+    };
+    Ok(match jailed_disk(disk, chroot_root)? {
+        Jailed::Copy => chroot_root.join(ROOT_DISK),
+        Jailed::Missing | Jailed::TheDisk | Jailed::Replaced => disk.to_path_buf(),
+    })
+}
+
+/// Puts the VM's writable root disk at `<chroot_root>/rootfs`.
+///
+/// On later launches the file there is the VM's disk: either `disk` itself, by
+/// hard link, or, when the jail could only take a copy, the copy the guest has
+/// been writing to. It is kept. The exception is a linked disk that was since
+/// replaced under its name (a backup restore): the new one is linked, and the
+/// old one kept as `rootfs.replaced`. A copied jail whose source changed is
+/// refused, since either file could be the one wanted.
+pub(crate) fn place_root_disk(disk: &Path, chroot_root: &Path) -> Result<()> {
+    let jailed = chroot_root.join(ROOT_DISK);
+    let record = chroot_root.join(COPY_RECORD);
+    match jailed_disk(disk, chroot_root)? {
+        Jailed::TheDisk | Jailed::Copy => Ok(()),
+        Jailed::Missing => place_new_disk(disk, &jailed, &record),
+        Jailed::Replaced => {
             let aside = chroot_root.join(REPLACED_DISK);
             fs::rename(&jailed, &aside)
                 .with_context(|| format!("keeping the previous disk as {}", aside.display()))?;
             place_new_disk(disk, &jailed, &record)
         }
-        Err(e) => Err(e).with_context(|| format!("reading {}", record.display())),
     }
 }
 
@@ -251,6 +292,8 @@ mod tests {
         fs::write(jail.join("rootfs"), "image+guest").unwrap();
         place_root_disk(&disk, jail).unwrap();
         assert_eq!(read(&jail.join("rootfs")), "image+guest");
+        assert_eq!(disk_in_use(&disk, Some(jail)).unwrap(), jail.join("rootfs"));
+        assert_eq!(disk_in_use(&disk, None).unwrap(), disk);
         // A jail from before the record was kept.
         fs::remove_file(jail.join(COPY_RECORD)).unwrap();
         place_root_disk(&disk, jail).unwrap();
@@ -264,8 +307,25 @@ mod tests {
         fs::write(&disk, "restored backup").unwrap();
         let err = place_root_disk(&disk, jail).unwrap_err().to_string();
         assert!(err.contains("Neither was touched"), "{err}");
+        assert!(disk_in_use(&disk, Some(jail)).is_err());
         assert_eq!(read(&disk), "restored backup");
         assert_eq!(read(&jail.join("rootfs")), "image+guest");
+    }
+
+    #[test]
+    fn the_disk_itself_is_in_use_unless_the_jail_holds_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = dir.path().join("root.raw");
+        let jail = dir.path().join("jail");
+        fs::create_dir(&jail).unwrap();
+        fs::write(&disk, "data").unwrap();
+        assert_eq!(disk_in_use(&disk, Some(&jail)).unwrap(), disk);
+        place_root_disk(&disk, &jail).unwrap();
+        assert_eq!(disk_in_use(&disk, Some(&jail)).unwrap(), disk);
+        // What a compromised VMM could leave for a reader running as root.
+        fs::remove_file(jail.join("rootfs")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", jail.join("rootfs")).unwrap();
+        assert!(disk_in_use(&disk, Some(&jail)).is_err());
     }
 
     #[tokio::test]

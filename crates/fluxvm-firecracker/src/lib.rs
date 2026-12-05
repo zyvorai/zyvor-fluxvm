@@ -6,6 +6,7 @@ mod jail;
 pub mod snapshot;
 mod startup;
 
+pub use jail::disk_in_use;
 use jail::link_or_copy;
 
 use anyhow::{Context, Result, bail};
