@@ -258,6 +258,56 @@ pub async fn terminate_pid(pid: u32) -> Result<()> {
     bail!("pid {pid} did not exit after SIGTERM/SIGKILL");
 }
 
+/// Kills `child` and everything descended from it, and reaps `child`. A VMM that supervises another
+/// (`fluxvm-hypervisor` runs Firecracker, in a process group of its own) would otherwise leave that one running.
+/// Descendants are found through `/proc`, so elsewhere only `child` is killed.
+pub async fn kill_tree(child: &mut Child) {
+    let Some(root) = child.id() else {
+        return;
+    };
+    let signal = |pid: u32, sig: libc::c_int| {
+        // SAFETY: plain kill(2) on a pid.
+        unsafe { libc::kill(pid as libc::pid_t, sig) };
+    };
+    // Stopped, it can neither start another process nor reap one, so the pids listed stay theirs.
+    signal(root, libc::SIGSTOP);
+    let mut tree = vec![root];
+    let mut next = 0;
+    while next < tree.len() {
+        for pid in children_of(tree[next]) {
+            signal(pid, libc::SIGSTOP);
+            tree.push(pid);
+        }
+        next += 1;
+    }
+    for &pid in &tree[1..] {
+        signal(pid, libc::SIGKILL);
+    }
+    let _ = child.kill().await;
+    // Gone, not merely signalled, before the caller takes their devices away.
+    for &pid in &tree[1..] {
+        let _ = wait_for_exit(pid, 50).await;
+    }
+}
+
+fn children_of(parent: u32) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            // "pid (comm) state ppid ...": comm may hold spaces and parentheses.
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+                stat.rsplit_once(')')
+                    .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+                    .and_then(|ppid| ppid.parse::<u32>().ok())
+                    == Some(parent)
+            })
+        })
+        .collect()
+}
+
 /// True while `pid` is running. `kill(pid, 0)` alone also succeeds for a child
 /// that has exited and not been reaped yet, which is what a sidecar that died
 /// during startup is while its caller still holds the `Child`. The `waitid`
