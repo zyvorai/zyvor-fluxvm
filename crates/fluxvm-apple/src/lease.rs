@@ -19,8 +19,16 @@ use std::{
 const LEASES: &str = "/var/db/dhcpd_leases";
 /// How long the card stays unplugged: long enough for the guest to notice.
 const UNPLUGGED: Duration = Duration::from_millis(300);
-/// How long to wait for bootpd to record the guest's new request.
-const RENEWAL_WAIT: Duration = Duration::from_secs(5);
+/// How long to wait for bootpd to record the guest's new request, after each unplug in turn. A guest that has only just resumed
+/// often does not notice its card going away at all (seen for more than 5 s), so the card is unplugged again; the waits grow so
+/// that a guest which is merely slow to ask is left alone long enough.
+const RENEWAL_WAITS: [Duration; 5] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(8),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lease {
@@ -68,7 +76,11 @@ pub fn parse(text: &str) -> Vec<Lease> {
 }
 
 fn read() -> Vec<Lease> {
-    std::fs::read_to_string(LEASES)
+    read_from(Path::new(LEASES))
+}
+
+fn read_from(database: &Path) -> Vec<Lease> {
+    std::fs::read_to_string(database)
         .map(|t| parse(&t))
         .unwrap_or_default()
 }
@@ -125,9 +137,39 @@ pub fn lease_lapsed(workspace: &Path) -> bool {
     holder(&read(), &ip).is_some_and(|l| l.mac != mine || l.expires <= now())
 }
 
-/// Makes the running guest of the VM in `workspace` ask for its address again, and records the answer. Does nothing for a card
-/// that `fluxctl vz network off` unplugged. Fails only when the card could not be put back.
-pub async fn renew(workspace: &Path, control_socket: &Path) -> anyhow::Result<()> {
+/// How recent bootpd's lease for the card of the VM in `workspace` is (its expiry, `0` without one). Taken before a guest is
+/// resumed, so that any request it makes from then on can be told from what bootpd already knew.
+pub fn last_request(workspace: &Path) -> u64 {
+    last_request_in(Path::new(LEASES), workspace)
+}
+
+fn last_request_in(database: &Path, workspace: &Path) -> u64 {
+    card(workspace)
+        .and_then(|m| of_card(&read_from(database), &m).map(|l| l.expires))
+        .unwrap_or(0)
+}
+
+/// Makes the running guest of the VM in `workspace` ask for its address again, and records the answer. `since` is
+/// [`last_request`] from before the guest was resumed: a resumed guest sometimes asks by itself, and then it is left alone.
+/// Does nothing for a card that `fluxctl vz network off` unplugged. Fails only when the card could not be put back.
+pub async fn renew(workspace: &Path, control_socket: &Path, since: u64) -> anyhow::Result<()> {
+    renew_with(
+        Path::new(LEASES),
+        &RENEWAL_WAITS,
+        workspace,
+        control_socket,
+        since,
+    )
+    .await
+}
+
+async fn renew_with(
+    database: &Path,
+    waits: &[Duration],
+    workspace: &Path,
+    control_socket: &Path,
+    since: u64,
+) -> anyhow::Result<()> {
     let link = match netlink::stored(workspace)? {
         Some(l) => l,
         None => netlink::NetworkLink::parse("default", None)?,
@@ -135,39 +177,51 @@ pub async fn renew(workspace: &Path, control_socket: &Path) -> anyhow::Result<()
     if link.mode == "off" {
         return Ok(());
     }
-    let mine = card(workspace);
-    let before = mine
-        .as_deref()
-        .and_then(|m| of_card(&read(), m).map(|l| l.expires))
-        .unwrap_or(0);
+    // Only bootpd's NAT has a database to confirm against; a bridged guest reports its address itself.
+    let Some(mine) = card(workspace).filter(|_| link.mode != "bridge") else {
+        return replug(control_socket, &link).await;
+    };
+    let record = || -> std::io::Result<bool> {
+        let leases = read_from(database);
+        let Some(l) = of_card(&leases, &mine).filter(|l| l.expires > since && l.expires > now())
+        else {
+            return Ok(false);
+        };
+        std::fs::write(runner::ip_file(workspace), format!("{}\n", l.ip))?;
+        Ok(true)
+    };
+    if record()? {
+        return Ok(());
+    }
+    for wait in waits {
+        replug(control_socket, &link).await?;
+        let deadline = Instant::now() + *wait;
+        while Instant::now() < deadline {
+            if record()? {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    tracing::warn!(
+        workspace = %workspace.display(),
+        "the guest did not ask for its address again; another guest may be given the one it uses"
+    );
+    Ok(())
+}
+
+/// Unplugs the card and puts it back as `link` says.
+async fn replug(control_socket: &Path, link: &netlink::NetworkLink) -> anyhow::Result<()> {
     netlink::set(control_socket, &netlink::NetworkLink::parse("off", None)?).await?;
     tokio::time::sleep(UNPLUGGED).await;
     let mut tries = 0;
-    while let Err(e) = netlink::set(control_socket, &link).await {
+    while let Err(e) = netlink::set(control_socket, link).await {
         tries += 1;
         if tries == 5 {
             return Err(e.context("plugging the guest's network card back in"));
         }
         tokio::time::sleep(UNPLUGGED).await;
     }
-    // Only bootpd's NAT has a database to confirm against; a bridged guest reports its address itself.
-    let Some(mine) = mine.filter(|_| link.mode != "bridge") else {
-        return Ok(());
-    };
-    let deadline = Instant::now() + RENEWAL_WAIT;
-    while Instant::now() < deadline {
-        let leases = read();
-        if let Some(l) = of_card(&leases, &mine).filter(|l| l.expires > before && l.expires > now())
-        {
-            std::fs::write(runner::ip_file(workspace), format!("{}\n", l.ip))?;
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    tracing::warn!(
-        workspace = %workspace.display(),
-        "the guest did not ask for its address again; another guest may be given the one it uses"
-    );
     Ok(())
 }
 
@@ -217,5 +271,66 @@ mod tests {
         ));
         std::fs::write(d.path().join(runner::MAC_SHARED_MARKER), "x").unwrap();
         assert!(!uses_dhcp(&nat, d.path()), "a fork child");
+    }
+
+    /// A runner whose guest notices only the `notices`th time its card is put back, and then gets `192.168.64.9`.
+    async fn replugs_until_noticed(notices: usize, since: u64) -> (usize, Option<String>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let d = tempfile::tempdir().unwrap();
+        let database = d.path().join("leases");
+        std::fs::write(d.path().join(runner::MAC_FILE), "02:db:90:41:0a:f8\n").unwrap();
+        let lease = || {
+            format!(
+                "{{\n\tip_address=192.168.64.9\n\thw_address=1,2:db:90:41:a:f8\n\tlease=0x{:x}\n}}\n",
+                now() + 3600
+            )
+        };
+        // `notices == 0`: the resumed guest has asked by itself.
+        if notices == 0 {
+            std::fs::write(&database, lease()).unwrap();
+        }
+        // Unix socket paths are short, and the temp directory of a Mac is not.
+        let socket = std::path::PathBuf::from(format!(
+            "/tmp/fluxvm-lease-{}-{notices}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&socket);
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let plugged = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (seen, leases) = (plugged.clone(), database.clone());
+        let server = tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut line = String::new();
+                BufReader::new(&mut s).read_line(&mut line).await.unwrap();
+                if line.contains("\"default\"")
+                    && seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == notices
+                {
+                    std::fs::write(&leases, lease()).unwrap();
+                }
+                s.write_all(b"{\"ok\":true}\n").await.unwrap();
+            }
+        });
+        let waits = [Duration::from_millis(200); 3];
+        renew_with(&database, &waits, d.path(), &socket, since)
+            .await
+            .unwrap();
+        server.abort();
+        let _ = std::fs::remove_file(&socket);
+        (
+            plugged.load(std::sync::atomic::Ordering::SeqCst),
+            runner::read_guest_ip(d.path()),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_guest_that_missed_the_unplug_is_unplugged_again() {
+        let ip = Some("192.168.64.9".to_owned());
+        assert_eq!(replugs_until_noticed(1, 0).await, (1, ip.clone()));
+        assert_eq!(replugs_until_noticed(2, 0).await, (2, ip.clone()));
+        // It gives up after the last wait, and leaves the recorded address alone.
+        assert_eq!(replugs_until_noticed(9, 0).await, (3, None));
+        // A request made since the resume is enough; an older lease is not.
+        assert_eq!(replugs_until_noticed(0, now()).await, (0, ip));
+        assert_eq!(replugs_until_noticed(0, now() + 7200).await, (3, None));
     }
 }

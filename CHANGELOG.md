@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A restored Mac sandbox really does ask for its address again.** The single unplug of the guest's card after a memory restore often went unnoticed by the just-resumed guest, which then kept an address another running guest could be given. The card is now unplugged again until the NAT's lease database records a request, so such a restore can take several seconds longer.
+
 - **A dropped connection no longer fails an image download.** Built-in images such as `debian-13` are tried three times.
 
 - **A failed snapshot restore on a Mac leaves the VM as it was.** The snapshot's disk used to replace the VM's disk before the saved memory was loaded, and a failure (seen: Kali, "invalid argument"; also a locked screen) left the VM `failed` with that disk. Now the previous disk is put back, the VM stays `stopped` and startable, the snapshot is kept, and the error says so. A warm sandbox slot that will not restore is deleted and rebuilt. Why Kali's saved memory does not load is not yet known.

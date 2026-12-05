@@ -356,6 +356,7 @@ impl VmBackend for AppleBackend {
         {
             let _ = std::fs::remove_file(ip_file(&ctx.workspace));
         }
+        let last_request = lease::last_request(&ctx.workspace);
         let log = runner::open_runner_log(&ctx.workspace)?;
         let mut cmd = tokio::process::Command::new(&runner);
         cmd.args(["run", "--config"]).arg(&conf_path);
@@ -419,7 +420,7 @@ impl VmBackend for AppleBackend {
             .as_deref()
             .is_some_and(|tag| snapshot_has_state(&ctx.workspace, tag))
             && lease::uses_dhcp(req, &ctx.workspace)
-            && let Err(e) = lease::renew(&ctx.workspace, &conf.control_socket).await
+            && let Err(e) = lease::renew(&ctx.workspace, &conf.control_socket, last_request).await
         {
             // The guest runs; without this its address is only unconfirmed, and SSH still checks who answers.
             tracing::warn!(vm = %ctx.id, error = %format!("{e:#}"), "could not renew the resumed guest's address");
@@ -442,11 +443,12 @@ impl VmBackend for AppleBackend {
     }
 
     async fn resume(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
+        let last_request = lease::last_request(&vm.workspace);
         send(vm, "resume").await?;
         if lease::uses_dhcp(&vm.request, &vm.workspace)
             && lease::lease_lapsed(&vm.workspace)
             && let Some(socket) = vm.control_socket.as_deref()
-            && let Err(e) = lease::renew(&vm.workspace, socket).await
+            && let Err(e) = lease::renew(&vm.workspace, socket, last_request).await
         {
             tracing::warn!(vm = %vm.id, error = %format!("{e:#}"), "could not renew the resumed guest's address");
         }
