@@ -13,6 +13,14 @@ Apple M4 mini (macOS 27.2) against earlier 0.4.x packages from the tap; notes be
 historical (for example `/readyz` and Homebrew `opt` paths). A local model path was verified with the
 agent-sandbox demo (`examples/agent-sandbox-demo/local-model.sh`).
 
+## FluxVM for Mac (the app): uninstall
+
+If the app started the daemon, stop it in the app, then quit and delete the app from Applications. Virtual machines and images belong to the FluxVM engine and are not removed with the app, so delete the ones you no longer want first. To remove the app's own files, delete:
+
+- `~/Library/Application Support/FluxVM for Mac/` and `~/Library/Logs/FluxVM for Mac/`
+- `~/Library/Preferences/dev.zyvor.fluxvm-mac.plist`
+- the Keychain items `dev.zyvor.fluxvm-mac.admin-token` and `dev.zyvor.fluxvm.licence`, if you saved a token or licence key
+
 ## Before you start
 
 - Apple silicon, macOS 14 (Sonoma) or newer. Homebrew installs `hivex` for you (guest image inspection).
