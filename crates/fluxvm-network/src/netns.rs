@@ -29,7 +29,16 @@ use anyhow::{Context, Result, bail};
 use fluxvm_core::process::run_checked;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::process::Child;
 use uuid::Uuid;
+
+/// How long dnsmasq gets to report that it finished starting.
+const DNSMASQ_START_TIMEOUT: Duration = Duration::from_secs(10);
+/// The last line of dnsmasq's startup that cannot be followed by a fatal
+/// configuration error: it has bound its sockets, opened the lease file, set
+/// up the resolv.conf watch and dropped privileges.
+const DNSMASQ_STARTED: &str = "dnsmasq: started, version";
 
 pub struct NetnsHandle {
     pub netns: String,
@@ -84,6 +93,100 @@ pub fn leasefile_path(netns: &str) -> PathBuf {
     dhcp_dir(netns).join("leases")
 }
 
+const RESOLV_CONF: &str = "/etc/resolv.conf";
+/// Upstream resolvers every namespace's dnsmasq is given.
+const FALLBACK_DNS: [&str; 2] = ["1.1.1.1", "8.8.8.8"];
+
+/// dnsmasq's command line for one namespace. `--server=` pins
+/// [`FALLBACK_DNS`]; when the host's resolv.conf can be read dnsmasq also
+/// forwards to the resolvers listed there. When it cannot (a dangling
+/// symlink, typically) `--no-resolv` is required: dnsmasq otherwise exits at
+/// startup if the link's target directory is missing, and DHCP does not
+/// depend on that file.
+fn dnsmasq_args(
+    bridge: &str,
+    mac: &str,
+    guest_ip: &str,
+    range_end: &str,
+    leasefile: &Path,
+    use_resolv_conf: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        "--no-daemon".into(),
+        format!("--interface={bridge}"),
+        "--bind-interfaces".into(),
+        "--except-interface=lo".into(),
+        format!("--dhcp-range={guest_ip},{range_end},1h"),
+        // Pins this MAC to guest_ip specifically, rather than "whichever
+        // free address it asks for first" -- makes the address
+        // deterministic and known (see NetnsHandle.guest_ip) from the
+        // moment the namespace exists, not only after the guest actually
+        // completes a DHCP handshake.
+        format!("--dhcp-host={mac},{guest_ip}"),
+        format!("--dhcp-leasefile={}", leasefile.display()),
+    ];
+    args.extend(FALLBACK_DNS.iter().map(|ip| format!("--server={ip}")));
+    if !use_resolv_conf {
+        args.push("--no-resolv".into());
+    }
+    args
+}
+
+/// Waits until the dnsmasq just spawned reports that it is serving. A guest
+/// address must not be handed out on the strength of a successful `spawn`
+/// alone: dnsmasq exits after it when its configuration or environment is
+/// bad. On `Err` the process is no longer running and the message carries
+/// what it wrote to `log`.
+async fn wait_for_dnsmasq(child: &mut Child, log: &Path, timeout: Duration) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let started = fs::read_to_string(log).is_ok_and(|text| text.contains(DNSMASQ_STARTED));
+        if started {
+            // Catch an exit that follows straight on the message.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if let Some(status) = child.try_wait().context("checking on dnsmasq")? {
+            let said = log_tail(log);
+            // `ip netns exec` reports a missing or unrunnable binary this way.
+            let hint = if said.contains("exec of \"dnsmasq\" failed") {
+                " (is dnsmasq installed? e.g. apt install dnsmasq-base)"
+            } else {
+                ""
+            };
+            bail!("dnsmasq DHCP server exited during startup ({status}): {said}{hint}");
+        }
+        if started {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let _ = child.kill().await;
+            bail!(
+                "dnsmasq DHCP server did not finish starting within {timeout:?}: {}",
+                log_tail(log)
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The last few lines of a helper's log, on one line, for an error message
+/// (the log itself is removed when the namespace is torn down).
+fn log_tail(log: &Path) -> String {
+    let text = fs::read_to_string(log).unwrap_or_default();
+    let mut lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .rev()
+        .take(5)
+        .collect();
+    if lines.is_empty() {
+        return "it wrote no output".into();
+    }
+    lines.reverse();
+    lines.join("; ")
+}
+
 /// Creates the namespace, veth pair, internal bridge, and tap device
 /// described in the module doc, and wires up NAT so the VM can reach
 /// outbound. Best-effort torn down (via `cleanup`) if any step fails partway
@@ -111,7 +214,6 @@ pub async fn prepare(state_dir: &Path, id: Uuid, mac: Option<&str>) -> Result<Ne
     let gateway = format!("169.254.{third}.{}", base + 1);
     let guest_ip = format!("169.254.{third}.{}", base + 3);
     let guest_cidr = format!("{guest_ip}/28");
-    let dhcp_range_start = guest_ip.clone();
     let dhcp_range_end = format!("169.254.{third}.{}", base + 14);
     let dhcp_dir = dhcp_dir(&netns);
     let dhcp_leasefile = dhcp_dir.join("leases");
@@ -318,42 +420,57 @@ pub async fn prepare(state_dir: &Path, id: Uuid, mac: Option<&str>) -> Result<Ne
         // dnsmasq DHCP server bound only to this namespace's bridge
         // (--bind-interfaces keeps it off the wildcard :67/:53 sockets, so
         // it can't collide with any other DHCP/DNS server already running
-        // on the host in the default namespace). --server= pins upstream
-        // DNS explicitly since this namespace has no /etc/resolv.conf of
-        // its own to forward against.
+        // on the host in the default namespace). See `dnsmasq_args` for how
+        // upstream DNS is chosen.
         std::fs::create_dir_all(&dhcp_dir).context("creating dnsmasq state dir")?;
         let dnsmasq_log = dhcp_dir.join("dnsmasq.log");
-        let child = fluxvm_core::process::spawn_logged(
+        // A log left behind by an earlier run must not pass for this one's.
+        let _ = std::fs::remove_file(&dnsmasq_log);
+        let use_resolv_conf = match std::fs::read(RESOLV_CONF) {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::warn!(
+                    vm = %id,
+                    error = %e,
+                    "{RESOLV_CONF} cannot be read; the guest's DNS is forwarded to {} only",
+                    FALLBACK_DNS.join(" and ")
+                );
+                false
+            }
+        };
+        let mut args = vec![
+            "netns".into(),
+            "exec".into(),
+            netns.clone(),
+            "dnsmasq".into(),
+        ];
+        args.extend(dnsmasq_args(
+            &bridge,
+            mac,
+            &guest_ip,
+            &dhcp_range_end,
+            &dhcp_leasefile,
+            use_resolv_conf,
+        ));
+        // LC_ALL=C: readiness is read from dnsmasq's own startup message,
+        // which a localized build would otherwise translate.
+        let mut child = fluxvm_core::process::spawn_logged_with_env(
             "ip",
-            &[
-                "netns".into(),
-                "exec".into(),
-                netns.clone(),
-                "dnsmasq".into(),
-                "--no-daemon".into(),
-                format!("--interface={bridge}"),
-                "--bind-interfaces".into(),
-                "--except-interface=lo".into(),
-                format!("--dhcp-range={dhcp_range_start},{dhcp_range_end},1h"),
-                // Pins this MAC to guest_ip specifically, rather than
-                // "whichever free address it asks for first" -- makes the
-                // address deterministic and known (see NetnsHandle.guest_ip)
-                // from the moment the namespace exists, not only after the
-                // guest actually completes a DHCP handshake.
-                format!("--dhcp-host={mac},{guest_ip}"),
-                format!("--dhcp-leasefile={}", dhcp_leasefile.display()),
-                "--server=1.1.1.1".into(),
-                "--server=8.8.8.8".into(),
-            ],
+            &args,
             &dnsmasq_log,
+            &[("LC_ALL", "C")],
         )
         .await
-        .context(
-            "spawning dnsmasq DHCP server (is dnsmasq installed? e.g. apt install dnsmasq-base)",
-        )?;
+        .context("spawning dnsmasq DHCP server")?;
         let dnsmasq_pid = child.id().context("dnsmasq exited immediately")?;
-        std::fs::write(dhcp_dir.join("dnsmasq.pid"), dnsmasq_pid.to_string())
-            .context("recording dnsmasq pid")?;
+        let pidfile = dhcp_dir.join("dnsmasq.pid");
+        std::fs::write(&pidfile, dnsmasq_pid.to_string()).context("recording dnsmasq pid")?;
+        if let Err(e) = wait_for_dnsmasq(&mut child, &dnsmasq_log, DNSMASQ_START_TIMEOUT).await {
+            // The process is gone and reaped, so `cleanup` must not signal
+            // that pid again.
+            let _ = std::fs::remove_file(&pidfile);
+            return Err(e);
+        }
         // spawn_logged detaches the process into its own process group
         // (see its doc comment) — it's meant to outlive this call, so drop
         // the handle without waiting on it, same as every other
@@ -477,4 +594,81 @@ pub fn guest_ip_from_lease(leasefile: &std::path::Path, mac: &str) -> Option<Str
             None
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(use_resolv_conf: bool) -> Vec<String> {
+        dnsmasq_args(
+            "br0",
+            "52:54:00:12:36:01",
+            "169.254.0.3",
+            "169.254.0.14",
+            Path::new("/run/x/leases"),
+            use_resolv_conf,
+        )
+    }
+
+    #[test]
+    fn dnsmasq_ignores_resolv_conf_only_when_it_cannot_be_read() {
+        assert!(!args(true).contains(&"--no-resolv".to_string()));
+        let without = args(false);
+        assert!(without.contains(&"--no-resolv".to_string()));
+        assert!(without.contains(&"--server=1.1.1.1".to_string()));
+        assert!(without.contains(&"--dhcp-range=169.254.0.3,169.254.0.14,1h".to_string()));
+    }
+
+    async fn fake_dnsmasq(script: &str, timeout: Duration) -> (Result<()>, Child) {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("dnsmasq.log");
+        let mut child =
+            fluxvm_core::process::spawn_logged("sh", &["-c".into(), script.into()], &log)
+                .await
+                .unwrap();
+        let result = wait_for_dnsmasq(&mut child, &log, timeout).await;
+        (result, child)
+    }
+
+    #[tokio::test]
+    async fn an_exit_during_startup_reports_what_dnsmasq_said() {
+        let (result, _) = fake_dnsmasq(
+            "echo 'dnsmasq: directory /etc/resolv.conf for resolv-file is missing, cannot poll' >&2; exit 5",
+            Duration::from_secs(10),
+        )
+        .await;
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("exited during startup"), "{message}");
+        assert!(message.contains("resolv-file is missing"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn an_exit_right_after_the_started_message_is_still_a_failure() {
+        let (result, _) = fake_dnsmasq(
+            "echo 'dnsmasq: started, version 2.92 cachesize 150' >&2; exit 3",
+            Duration::from_secs(10),
+        )
+        .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_running_dnsmasq_that_reported_startup_is_accepted() {
+        let (result, mut child) = fake_dnsmasq(
+            "echo 'dnsmasq: started, version 2.92 cachesize 150' >&2; exec sleep 30",
+            Duration::from_secs(10),
+        )
+        .await;
+        result.unwrap();
+        child.kill().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_dnsmasq_that_never_reports_startup_is_killed() {
+        let (result, mut child) = fake_dnsmasq("exec sleep 30", Duration::from_millis(300)).await;
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("did not finish starting"), "{message}");
+        assert!(child.try_wait().unwrap().is_some());
+    }
 }
