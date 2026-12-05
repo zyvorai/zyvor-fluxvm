@@ -54,7 +54,7 @@ with optional attachment. Before restarting an upgraded daemon:
 3. Optionally adopt the deny-by-default GA policy with
    `sudo ./scripts/enable-network-fabric-ga.sh --dry-run`, then `--restart`. This is a separate
    policy decision: the new default keeps `default_allow = true`.
-4. After the restart, `curl -sf http://127.0.0.1:7788/readyz` and `fluxvm dataplane health`
+4. After the restart, `curl -sf http://127.0.0.1:7788/readyz` and `fluxctl dataplane health`
    should report `"ok": true`; start one VM with a TAP/bridge network to confirm attachment.
 
 Neither Cloud Hypervisor nor Firecracker is packaged by `apt`/`dnf`, so this repo ships installer

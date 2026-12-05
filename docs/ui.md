@@ -4,7 +4,7 @@ FluxVM ships a web UI in the binary. It needs no install, no Node at runtime and
 
 | Where | URL | Signs in with |
 |---|---|---|
-| Node daemon (`fluxctl serve`) | `http://127.0.0.1:7788/console/` | an API token from `[[auth.tokens]]` |
+| Node daemon (`fluxctl serve`) | `http://127.0.0.1:7788/console/` | an API token from `[[auth.tokens]]`; none is asked for when no tokens are configured and the daemon listens on loopback |
 | Fleet central (`fluxvm-agent central`) | `https://<central>/console/` | the operator token, a tenant token or key, or SSO |
 | A Kairon node | `https://<node>:<console-port>/studio/console/` | the relay token (see Kairon's `docs/guides/fluxvm-studio.md`) |
 

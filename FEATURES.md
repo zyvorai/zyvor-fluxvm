@@ -58,7 +58,7 @@ Exhaustive checklist. For the pitch, see [README.md](README.md); for who this is
 - TAP + Linux bridge — VM on the host's L2
 - Per-VM network namespace + dnsmasq DHCP (known `guest_ip`)
 - Netns-sandbox `/28` IPAM pool utilization visibility (`GET /v1/network/ipam`,
-  `fluxvm dataplane ipam-status`) — capacity/allocated/free/utilization and a
+  `fluxctl dataplane ipam-status`) — capacity/allocated/free/utilization and a
   `near_exhaustion` flag (≤5% free), ahead of a failed VM create discovering
   pool exhaustion the hard way
 - macvtap — VM's own MAC directly on a parent link
@@ -192,7 +192,7 @@ Exhaustive checklist. For the pitch, see [README.md](README.md); for who this is
 - `fluxctl kube agent install|uninstall|status` runs `kube supervise` (k3s in a Virtualization.framework VM) as a per-user LaunchAgent; `docker agent` does the same for the Docker engine VM
 - Plist uses the Homebrew `opt/` path (survives `brew upgrade`), `ProcessType=Interactive`, and `--restart`/`--throttle-secs`; install is refused beside a supervisor that launchd does not own
 - `kube supervise` holds a sleeping cluster asleep while the Mac is locked or logged out, then restores it once unlocked
-- `fluxctl doctor` reports stale binary paths and unloaded agents across all `dev.zyvor.fluxvm*` LaunchAgents, including the vmnetd/usbd helpers
+- `fluxctl doctor --classic` reports stale binary paths and unloaded agents across all `dev.zyvor.fluxvm*` LaunchAgents, including the vmnetd/usbd helpers
 - VZ restores saved state only in an unlocked login session, so these are LaunchAgents, not LaunchDaemons ([deploy/launchd-notes.md](deploy/launchd-notes.md)); unit-tested, not yet verified on a live cluster
 
 ### macOS image store (`fluxctl mac`)

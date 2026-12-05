@@ -113,7 +113,7 @@ On a fresh host the default already selects eBPF. Confirm the host is ready:
 ```bash
 ./scripts/network-fabric-preflight.sh --require-bpf   # kernel, bpffs, loader tools, BPF permissions
 curl -sf http://127.0.0.1:7788/readyz
-fluxvm dataplane health                              # must report "ok": true
+fluxctl dataplane health                              # must report "ok": true
 ```
 
 To also adopt the **deny-by-default** production policy (the new default keeps `default_allow = true`):

@@ -84,13 +84,12 @@ kubectl apply -f deploy/k8s/microvm/crd.yaml
 `127.0.0.1:7788` on capable nodes:
 
 ```bash
-kubectl apply -f deploy/k8s/namespace.yaml
-kubectl apply -f deploy/k8s/crd.yaml
-kubectl apply -f deploy/k8s/rbac.yaml
-kubectl apply -f deploy/k8s/configmap.yaml
-kubectl label node <node> ragnarok.io/fluxvm-capable=true
-kubectl apply -f deploy/k8s/daemonset.yaml
+kubectl label node <node-name> ragnarok.io/fluxvm-capable=true
+kubectl apply -k deploy/k8s/gitops     # DaemonSet, CRDs, RBAC and the MicroVM stack, with a pinned image
 ```
+
+The other files under `deploy/k8s` carry image placeholders and cannot be applied as they are
+([which manifests to apply](container-image.md#gitops)).
 
 See [deploy/k8s/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/README.md) and
 [user/kubernetes-deployment.md](user/kubernetes-deployment.md).
@@ -98,9 +97,8 @@ See [deploy/k8s/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/dep
 **2. Then MicroVM controllers:**
 
 ```bash
-kubectl apply -f deploy/k8s/microvm/
-# crd.yaml → rbac.yaml → controller.yaml → node-agent.yaml
-# Create Secret fluxvm-microvm-token (key: token) before node-agent when auth is on.
+# Already applied by deploy/k8s/gitops above. With auth on, create the token Secret:
+kubectl -n fluxvm-system create secret generic fluxvm-microvm-token --from-literal=token="$FLUXVM_TOKEN"
 ```
 
 The controller Deployment runs `fluxvm-microvm controller` **without**

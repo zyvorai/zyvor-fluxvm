@@ -121,11 +121,11 @@ All mutation/export operations use the existing admin-role enforcement. Drop rea
 
 ```bash
 fluxctl diagnose <uuid>
-fluxvm dataplane migration-state <uuid>
-fluxvm dataplane migration-quiesce <uuid>
-fluxvm dataplane migration-export <uuid> --output /tmp/vm-net.json
-fluxvm dataplane migration-restore <uuid> --input /tmp/vm-net.json
-fluxvm dataplane migration-resume <uuid>
+fluxctl dataplane migration-state <uuid>
+fluxctl dataplane migration-quiesce <uuid>
+fluxctl dataplane migration-export <uuid> --output /tmp/vm-net.json
+fluxctl dataplane migration-restore <uuid> --input /tmp/vm-net.json
+fluxctl dataplane migration-resume <uuid>
 ```
 
 `fluxctl diagnose` automatically prefers schema-v6 kernel reasons and falls back to Set-2 policy inference when running against an older node.
