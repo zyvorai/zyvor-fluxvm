@@ -1,27 +1,23 @@
-# FluxVM — User Documentation
+# FluxVM user documentation
 
-**Run real VMs with a real API. Start here.**
-
-A standalone, minimal-dependency VM control plane — QEMU/KVM, Cloud Hypervisor, and Firecracker behind one API. Optional TTL/CoW for disposable workloads.
+Task-oriented guides. FluxVM is a VM control plane with one REST API and CLI over QEMU/KVM, Cloud Hypervisor, Firecracker
+and the in-tree hypervisor on Linux, and Virtualization.framework (`vz`) on a Mac. There is no Linux release or prebuilt
+engine package today: start from the [source quickstart](https://github.com/zyvorai/zyvor-fluxvm#quickstart).
 
 | You want to… | Open |
 |--------------|------|
-| Install and boot your first VM | [Getting Started](getting-started.md) |
-| Day-to-day recipes | [Workflows](workflows.md) |
-| Production readiness (`/readyz`, tenant) | [PRODUCTION.md](../PRODUCTION.md) · [tutorials](../tutorials/production/README.md) |
+| Boot your first VM | [Getting started](getting-started.md) |
+| Day-to-day recipes | [Workflows](workflows.md) · [Using the CLI and API](using-the-dashboard.md) |
 | Configure backends, storage, auth | [Configuration](configuration.md) |
-| Deploy, systemd, ports | [Admin basics](admin-basics.md) |
-| CLI & REST map | [Using the CLI & API](using-the-dashboard.md) |
+| Deploy: systemd, ports, host prep | [Admin basics](admin-basics.md) |
+| Get ready for production | [PRODUCTION.md](../PRODUCTION.md) · [tutorials](../tutorials/production/README.md) |
 | Run as a Kubernetes DaemonSet | [Kubernetes deployment](kubernetes-deployment.md) |
-| Use with Ragnarok (UI + SSO) | [Ragnarok integration](ragnarok-integration.md) |
-| Build a custom OS image | [Building custom OS images](build-image-tutorial.md) · [Windows Kryton goldens](../windows-golden.md) |
-| Network Fabric policy labs | [network-policy tutorials](../tutorials/network-policy/README.md) |
-| Service Fabric Maglev VIP | [service-fabric tutorial](../tutorials/service-fabric/README.md) · [operator](../service-fabric.md) |
-| MicroVM CRDs | [microvm tutorials](../tutorials/microvm/README.md) |
-| Secure Containers (containerd RuntimeClass, GA; Set 5) | [secure-containers.md](../secure-containers.md) · [Set 3](../secure-containers-set3.md) · [Set 4](../secure-containers-set4.md) · [Set 5](../secure-containers-set5.md) |
-| See what it's actually used for | [Use cases](use-cases.md) |
-| Full topic index | [PAGE_INDEX.md](PAGE_INDEX.md) |
+| Use with Ragnarok (UI and SSO) | [Ragnarok integration](ragnarok-integration.md) |
+| Build a custom OS image | [Building custom OS images](build-image-tutorial.md) · [Windows golden images](../windows-golden.md) |
+| Network and service policy | [network-policy tutorials](../tutorials/network-policy/README.md) · [Service Fabric tutorial](../tutorials/service-fabric/README.md) |
+| MicroVMs on Kubernetes | [MicroVM tutorials](../tutorials/microvm/README.md) |
+| Secure Containers (containerd RuntimeClass) | [secure-containers.md](../secure-containers.md) |
+| See what it is used for | [Use cases](use-cases.md) |
+| Find a topic | [Page index](PAGE_INDEX.md) · [page guides](pages/README.md) |
 
-Also available: [using the CLI & API](using-the-dashboard.md).
-
-**→ Product page:** https://zyvor.dev/fluxvm · **GitHub:** https://github.com/zyvorai/fluxvm
+[Product page](https://zyvor.dev/fluxvm) · [GitHub](https://github.com/zyvorai/zyvor-fluxvm)

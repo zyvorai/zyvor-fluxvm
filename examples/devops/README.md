@@ -1,8 +1,9 @@
-# DevOps examples (FluxVM)
+# DevOps examples
 
-FluxVM is the VM engine Fabric drives at `127.0.0.1:7788`. DevOps jobs should gate on `/healthz` and `/readyz`, never on “process exists”.
+Jobs that drive FluxVM should gate on `/healthz` and `/readyz`, never on "the process exists". The contract Fabric relies
+on: [fabric-fluxvm-readyz.json](../../docs/contracts/fabric-fluxvm-readyz.json). Commands run from the repository root.
 
-## Unit (no KVM)
+## Unit tests (no KVM)
 
 ```bash
 python3 -m unittest examples.devops.test_contract examples.devops.test_examples
@@ -10,36 +11,32 @@ bash scripts/test-devops-gate.sh
 bash scripts/test-upgrade-snapshot.sh
 ```
 
-## Live node
+## Against a live node
 
 ```bash
-sudo ./scripts/bootstrap-host.sh
-# fluxctl serve --config /etc/fluxvm.toml
+sudo ./scripts/bootstrap-host.sh                  # then build, install and start `fluxctl serve` (see the README)
 export FLUXVM_URL=http://127.0.0.1:7788
-unset FABRIC_URL   # auto-picks https://127.0.0.1:9095 then http (curl -k)
+unset FABRIC_URL                                  # picks https://127.0.0.1:9095, then http
 ZYVOR_CHECK_FLUXVM=1 bash scripts/devops-gate.sh
-
-# Full post-deploy pack (four-tracks + regression + devops + upgrade-snapshot):
-#   sudo -E ./scripts/test-lab-verify.sh
+sudo -E ./scripts/test-lab-verify.sh              # optional: the full post-deploy pack
 ```
 
-Create a guest from the production spec:
+A guest from the production spec (edit the image and key first):
 
 ```bash
 fluxctl --config /etc/fluxvm.toml create --spec examples/create-vm-prod.json
 ```
 
-## GitOps packaging
-
-`deploy/k8s/gitops` is a kustomize wrapper around `deploy/k8s` DaemonSet. It does not replace Fabric’s operator — it only runs FluxVM on capable nodes.
-
-## Upgrade pairing with Fabric
+## Upgrading next to Fabric
 
 ```bash
 sudo ./scripts/upgrade-snapshot.sh snapshot --tag before-fabric-0.3
-# install new fluxvm
+# install the new fluxvm
 ./scripts/upgrade-snapshot.sh verify
-# then Fabric upgrade-rollback.sh snapshot/verify
+# then run Fabric's upgrade-rollback.sh snapshot/verify
 ```
 
-Contract: [docs/contracts/fabric-fluxvm-readyz.json](../../docs/contracts/fabric-fluxvm-readyz.json).
+## GitOps
+
+`deploy/k8s/gitops` renders FluxVM's own Kubernetes workloads from a pinned image ([details](../../docs/container-image.md#gitops)).
+It does not replace Fabric's operator.

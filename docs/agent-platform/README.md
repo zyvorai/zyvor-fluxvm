@@ -30,24 +30,17 @@ vz · KVM · Firecracker · Cloud Hypervisor · QEMU
 
 ## Install
 
-Linux (x86_64). On a Mac there is no prebuilt package since 0.4.21: build from source ([install.md](../install.md)).
+There is no published engine package today, so build from source on
+[Linux](https://github.com/zyvorai/zyvor-fluxvm#quickstart) or a
+[Mac](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac), then start the daemon:
 
 ```bash
-curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash                      # download, verify, install
-curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --service --client claude-code
-fluxctl --version && curl -s http://127.0.0.1:7788/healthz       # {"ok":true} once the daemon runs
+fluxctl serve                                                # or `fluxctl service install` on a Mac
+curl -s http://127.0.0.1:7788/healthz                        # {"ok":true}
 ```
 
-The installer needs no sudo, verifies the package's SHA-256, and is reversible (`--uninstall`); the options and
-what it changes are in [install.md](../install.md).
-
-**Sessions ship in 0.4.8+; current is 0.4.21.** `fluxctl agent --help` should list verbs. On a Mac, add `--host-gpu`
-(or `runtime.host_gpu`) so an offline guest can call the host Metal/MLX OpenAI endpoint ([host-inference.md](../host-inference.md)).
-If `agent` is missing, upgrade (`curl … \| bash`) or build from source
-([install.md](../install.md)).
-
-Linux hosts use the same installer when the release has a `linux-x86_64` asset (check the release page: the package is
-built in `ubuntu:22.04`, and not every release has had one attached); otherwise `cargo build --release -p fluxctl`. Full macOS notes: [install-macos.md](../install-macos.md).
+Sessions are in 0.4.8 and later (`fluxctl agent --help` lists the verbs). The one-line installer described in
+[install.md](../install.md) works only once a release exists.
 
 ## 60 seconds
 
@@ -70,7 +63,7 @@ running children 2.5 s. Details and caveats: [benchmarks/agent-session.md](../be
 ## Wire it to your agent (MCP)
 
 ```bash
-fluxctl mcp install claude-code --allow-write      # also: codex, gemini, cursor, vscode, ... see `fluxctl mcp --help`
+fluxctl mcp install claude-code --allow-write      # also: codex, gemini, cursor, vscode, claude-desktop, windsurf
 fluxctl mcp status
 ```
 

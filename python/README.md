@@ -10,7 +10,7 @@ pip install ./python        # or add python/ to PYTHONPATH
 ```python
 from fluxvm import FluxVM
 
-fx = FluxVM("http://127.0.0.1:8080", token="…")   # token omitted only on an unauthenticated loopback server
+fx = FluxVM("http://127.0.0.1:7788", token="…")   # token omitted only on an unauthenticated loopback server
 
 with fx.create_sandbox(name="demo", ttl_seconds=600, memory_mib=512) as sb:
     r = sb.run("echo hello", timeout=10)

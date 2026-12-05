@@ -72,7 +72,8 @@ cosign verify ghcr.io/zyvorai/fluxvm@sha256:<digest> \
 
 The manifests under `deploy/k8s` name their image as
 `ghcr.io/zyvorai/fluxvm:__VERSION__@sha256:__DIGEST__`. The placeholders are deliberate: the checked-in files cannot be
-applied by mistake. Use the release asset, which has real values:
+applied by mistake. A release attaches an asset with real values (no GitHub release carries one today; use
+[the GitOps directory](#gitops) or render your own):
 
 ```sh
 kubectl apply -f fluxvm-k8s-0.4.8.yaml

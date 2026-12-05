@@ -1,23 +1,26 @@
 # FluxVM docs site
 
-Built with [Docusaurus](https://docusaurus.io/). Serves the live docs at https://zyvorai.github.io/zyvor-fluxvm/.
+The [Docusaurus](https://docusaurus.io/) site at https://zyvorai.github.io/zyvor-fluxvm/.
 
-This points directly at the repo's existing `docs/` folder (`docusaurus.config.ts`'s `docs.path: '../docs'`) rather than a hand-curated copy — every doc in `docs/` becomes a page automatically, sidebar auto-generated from the folder structure. Add/edit docs in `../docs/` as usual.
+| Content | Where |
+|---|---|
+| Documentation pages | the repository's [`docs/`](../docs) folder (`docs.path: '../docs'`); every file becomes a page |
+| Landing pages | `src/pages/` |
+| Static files, including `install.sh` | `static/`; `install.sh` must stay identical to `scripts/install.sh` |
 
-## Local development
-
-```bash
-npm install
-npm start
-```
-
-## Build
+## Develop and check
 
 ```bash
-npm run build
-npm run serve   # preview the production build locally
+npm ci
+npm start                       # local preview with reload
+npm run typecheck && npm run build
+npm run serve                   # preview the production build
 ```
 
-## Deployment
+`.github/workflows/site-check.yml` runs the typecheck, the build and the installer tests on pull requests.
+`scripts/check-doc-links.py` (from the repository root) checks relative links and anchors.
 
-Deployment is automatic: `.github/workflows/pages.yml` builds and publishes this site to GitHub Pages on every push to `main` that touches `website/`, `docs/`, or the workflow file itself. There is no manual `npm run deploy` step — don't use Docusaurus's built-in `deploy` script, it targets a `gh-pages` branch this repo doesn't use.
+## Deploy
+
+`.github/workflows/pages.yml` publishes to GitHub Pages on every push to `main` that touches `website/`, `docs/` or the
+workflow. Do not use Docusaurus's `deploy` script: it targets a `gh-pages` branch this repository does not use.

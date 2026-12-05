@@ -133,7 +133,7 @@ serve`.
   faster MicroVM wall time as “QEMU beats Firecracker density.”
 - MicroVM time includes kube-apiserver + shadow Pod bind + agent `POST /v1/vms`.
 - Do **not** treat kvm create latency as a density win over Firecracker warm
-  pools / snapshots — see [ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+  pools / snapshots — see [ROADMAP-DENSITY.md](../ROADMAP-DENSITY.md).
 
 ## Earlier lab results (2026-09-07)
 

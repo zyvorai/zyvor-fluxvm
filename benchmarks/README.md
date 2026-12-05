@@ -1,11 +1,10 @@
 # FluxVM Sentinel GA benchmark contract
 
-`sentinel-ga-budgets.json` is the versioned release contract consumed by
-`tools/fluxvm-sentinel-certify.py`.  Measurements are intentionally produced by
-separate workload-specific harnesses so the certification evaluator does not
-hide how a number was obtained.
+`sentinel-ga-budgets.json` is the versioned release budget read by `tools/fluxvm-sentinel-certify.py`. Measurements come
+from separate workload-specific harnesses, so the evaluator does not hide how a number was obtained. Sandbox and
+MicroVM benchmarks are in [docs/benchmarks](../docs/benchmarks/README.md).
 
-A measurement file is JSON:
+## Measurement file
 
 ```json
 {
@@ -24,6 +23,5 @@ A measurement file is JSON:
 }
 ```
 
-Missing metrics are **not silently passed**. The evaluator reports them as
-`missing`; use `--require-all-metrics` for a hard failure. This lets a developer
-run a partial benchmark while the release gate remains strict.
+A missing metric is **not silently passed**: it is reported as `missing`. Use `--require-all-metrics` to fail on it, so a
+partial run is possible while the release gate stays strict.

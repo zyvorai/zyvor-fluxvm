@@ -846,7 +846,7 @@ expired TTLs. `on-failure:N` is accepted, the count is not enforced. A transient
 daemon you install it with ([what an installed agent is told](apple-k3s.md#what-an-installed-agent-is-told)). With no `--server`, no `--context` and no current context it is given this Mac's daemon
 (`listen` in the config or `--listen`, normally `http://127.0.0.1:7788`), and the loop run by hand uses that one too; `mac schedule install`, `tick` and `run-now`
 behave the same. The install is refused if that daemon requires a token (save it in a context and install through it), and `--state-dir` without `--listen`,
-`--config` or `--server` is refused, since it does not say which daemon serves that folder. The daemon itself must be running (`brew services start zyvorai/tap/fluxvm`).
+`--config` or `--server` is refused, since it does not say which daemon serves that folder. The daemon itself must be running (`fluxctl service install`).
 
 ### TTL and ownership: `mac run --ttl`, `mac reap`, `mac ttl`
 
