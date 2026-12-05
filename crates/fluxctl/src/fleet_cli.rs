@@ -2029,20 +2029,16 @@ async fn exec(
         Some(json!({"command": command, "timeout_seconds": timeout})),
     )
     .await?;
+    crate::guest_exit::set(crate::guest_exit::of_json(&v));
     if !out.human {
         return out.json(&v);
     }
     print!("{}", s(&v, "stdout"));
     eprint!("{}", s(&v, "stderr"));
-    std::io::stdout().flush()?;
-    let code = v
-        .get("exit_code")
-        .or_else(|| v.get("exit_status"))
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    if code != 0 {
-        std::process::exit(i32::try_from(code).unwrap_or(1));
+    if v["result"] == "error" {
+        eprintln!("error: {}", s(&v, "message"));
     }
+    std::io::stdout().flush()?;
     Ok(())
 }
 

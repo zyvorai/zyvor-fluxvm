@@ -59,6 +59,7 @@ mod fleet_client;
 mod gateway;
 mod guard_cmd;
 mod guest_cmd;
+mod guest_exit;
 mod helper_agent;
 mod host_plan;
 mod image_mgmt;
@@ -1936,7 +1937,8 @@ enum Command {
         #[arg(long, default_value_t = false)]
         follow: bool,
     },
-    /// Run a command inside the guest over vsock (requires agent.enabled in the VM spec).
+    /// Run a command inside the guest over vsock (requires agent.enabled in the VM spec). Prints the result as JSON and
+    /// exits with the guest command's status: 124 if it timed out, 255 if a signal killed it, 1 if it was not run.
     Exec {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -2657,7 +2659,8 @@ enum FleetCommand {
     },
     /// Reconcile the VM ledger against every node and end expired leases now. REST: `POST /fleet/reconcile`.
     Reconcile,
-    /// Run a command in a VM through its node's guest agent. REST: `POST /fleet/vms/{node}/{id}/exec`.
+    /// Run a command in a VM through its node's guest agent, and exit with its status. REST:
+    /// `POST /fleet/vms/{node}/{id}/exec`.
     Exec {
         node: String,
         id: String,
@@ -3178,7 +3181,7 @@ enum QgaCommand {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
     },
-    /// Run PowerShell (-Command) inside the guest via QGA guest-exec.
+    /// Run PowerShell (-Command) inside the guest via QGA guest-exec. Exits with PowerShell's status.
     Powershell {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -3187,7 +3190,7 @@ enum QgaCommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },
-    /// Raw guest-exec (path + args).
+    /// Raw guest-exec (path + args). Exits with the program's status.
     Exec {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -6530,7 +6533,7 @@ fn main() -> Result<()> {
         .filter(|_| remote::from_argv_env().is_none())
         .and_then(|_| load_cfg(&cli).ok())
         .map(|c| c.state_dir);
-    tokio::runtime::Builder::new_multi_thread()
+    let result = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         // The daemon nests large futures (an agent session create overflowed the 2 MiB default and aborted it).
         .thread_stack_size(WORKER_STACK_BYTES)
@@ -6545,7 +6548,14 @@ fn main() -> Result<()> {
                 audit_cmd::record_cli(dir, a, &result);
             }
             result
-        })
+        });
+    // A command run in a guest failed: fluxctl itself did its job, but exits with the guest's status.
+    if result.is_ok()
+        && let Some(status) = guest_exit::failed()
+    {
+        std::process::exit(status);
+    }
+    result
 }
 
 async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
@@ -8456,6 +8466,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 )
                 .await?;
             println!("{}", serde_json::to_string_pretty(&response)?);
+            guest_exit::set(guest_exit::of_response(&response));
         }
         Command::Ping { id } => {
             m.agent_ping(id).await?;
@@ -8722,6 +8733,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     .qga_powershell(id, command.join(" "), timeout_seconds)
                     .await?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::Exec {
                 id,
@@ -8731,6 +8743,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             } => {
                 let result = m.qga_exec(id, path, args, timeout_seconds).await?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::FirewallOpen {
                 id,
@@ -8743,6 +8756,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     .qga_firewall_open(id, name, port, protocol, timeout_seconds)
                     .await?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::FirewallClose {
                 id,
@@ -8751,6 +8765,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             } => {
                 let result = m.qga_firewall_close(id, name, timeout_seconds).await?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
         },
         Command::Delete { target } => run_bulk(&m, target, BulkOp::Delete).await?,

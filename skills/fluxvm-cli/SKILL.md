@@ -10,7 +10,7 @@ Reference: `README.md` (quick start), `docs/api.md`, `docs/getting-started.md`.
 ```bash
 sudo fluxctl create --spec examples/qemu.json   # boot a VM from a JSON spec
 fluxctl list                                    # every VM, every backend
-fluxctl exec <id> -- hostname                   # run a command over vsock, no SSH
+fluxctl exec <id> -- hostname                   # run a command over vsock, no SSH; exits with its status
 fluxctl pause <id> && fluxctl resume <id>
 fluxctl delete <id>                             # or set ttl_seconds in the spec
 ```
