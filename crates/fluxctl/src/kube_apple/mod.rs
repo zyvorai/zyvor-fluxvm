@@ -36,6 +36,20 @@ pub(crate) mod up_glue;
 mod tests_backend {
     use super::*;
 
+    #[test]
+    fn the_forwarder_is_told_where_the_vms_are() {
+        assert!(vm_source_env(None, None, None, None, None).is_empty());
+        let env = vm_source_env(
+            Some(Path::new("/tmp/f.toml")),
+            None,
+            Some("http://h:1"),
+            None,
+            Some("lab"),
+        );
+        let names: Vec<_> = env.iter().map(|(k, _)| *k).collect();
+        assert_eq!(names, ["FLUXVM_CONFIG", "FLUXVM_URL", "FLUXCTL_CONTEXT"]);
+    }
+
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
     }
@@ -66,7 +80,9 @@ use lifecycle::Install;
 use model::*;
 pub use platform::PlatformArgs;
 pub use platform_cmd::PlatformCommand;
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 #[derive(Args, Debug, Clone)]
 pub struct BinaryArgs {
@@ -616,6 +632,37 @@ pub(crate) async fn create_value<H: host::Host>(
     applied["choices"] = serde_json::json!([note]);
     v["platform"] = applied;
     Ok(v)
+}
+
+/// The global flags that say where a cluster's VMs are, as the environment variables that mean the same.
+static VM_SOURCE: OnceLock<Vec<(&'static str, OsString)>> = OnceLock::new();
+
+pub fn vm_source_env(
+    config: Option<&Path>,
+    state_dir: Option<&Path>,
+    server: Option<&str>,
+    token: Option<&str>,
+    context: Option<&str>,
+) -> Vec<(&'static str, OsString)> {
+    [
+        ("FLUXVM_CONFIG", config.map(OsString::from)),
+        ("FLUXVM_STATE_DIR", state_dir.map(OsString::from)),
+        ("FLUXVM_URL", server.map(OsString::from)),
+        ("FLUXVM_TOKEN", token.map(OsString::from)),
+        ("FLUXCTL_CONTEXT", context.map(OsString::from)),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name, value?)))
+    .collect()
+}
+
+pub fn set_vm_source(env: Vec<(&'static str, OsString)>) {
+    let _ = VM_SOURCE.set(env);
+}
+
+/// For the forwarder, which is a new process: without these it looks for the servers in the default state directory.
+pub(crate) fn vm_source() -> impl Iterator<Item = (&'static str, &'static OsString)> {
+    VM_SOURCE.get().into_iter().flatten().map(|(k, v)| (*k, v))
 }
 
 pub async fn run<A: VmApi>(api: &A, command: AppleCommand) -> Result<()> {

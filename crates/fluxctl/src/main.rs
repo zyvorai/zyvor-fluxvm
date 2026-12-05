@@ -6558,6 +6558,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             ..cli
         }
     };
+    kube_apple::set_vm_source(kube_apple::vm_source_env(
+        cli.config.as_deref(),
+        cli.state_dir.as_deref(),
+        cli.server.as_deref(),
+        cli.server_token.as_deref(),
+        cli.context.as_deref(),
+    ));
     if !matches!(
         &cli.command,
         Command::Completion { .. }

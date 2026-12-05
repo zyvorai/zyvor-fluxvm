@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A multi-server k3s cluster works with `--config`, `--server` and `--context`.** The forwarder in front of the API servers is started as its own process and did not get those flags, so it looked for the servers in the default state directory and every `kubectl` connection was reset. A forwarder installed with `tunnel NAME --install-agent` is still not given them.
+
 - Docs: how to uninstall FluxVM for Mac and which files it leaves behind ([docs/install-macos.md](docs/install-macos.md)).
 
 - **More than 50 commands in 30 seconds no longer fail on a Mac sandbox.** Commands go to a newer guest's sshd over vsock, where systemd's socket accepts 50 connections per 30 s; the rest failed with `Connection timed out during banner exchange`. FluxVM now lifts that limit early in the guest's boot. VMs created earlier keep the old seed: recreate them.
