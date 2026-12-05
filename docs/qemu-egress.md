@@ -28,6 +28,10 @@ network can carry at most four distinct `(proto, port)` pairs once the ports of 
 A running VM takes a change at once; a stopped one at its next start. The node default reaches running VMs only with
 `?apply_running=true`. A VM that started before this feature has no policy maps and must be restarted.
 
+If the host kernel will not load or attach the egress program, the VM still starts and keeps the device-cgroup allowlist,
+but its QEMU process has **no egress filter**. The daemon logs `Set 7S QEMU cgroup hardening attach failed` with
+`QEMU egress filter not attached`.
+
 ## Observe, suggest, apply
 
 ```

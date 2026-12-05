@@ -2,7 +2,7 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
-# Verifier-complexity guard for the shipped TC objects. Linux root + bpftool.
+# Verifier-complexity guard for the shipped TC, XDP and cgroup_skb objects. Linux root + bpftool.
 #
 # Why this exists: on Linux 7.0.0-31 the VM-edge program (fluxvm_tc.bpf.o) was
 # rejected outright -- "processed 1000001 insns (limit 1000000)" -- because its
@@ -12,6 +12,10 @@
 # from the prefix compare. Verifier complexity is kernel- and compiler-dependent,
 # so this loads each object and fails when it uses more than a budget of the
 # 1,000,000-insn limit, catching a regression long before a kernel rejects it.
+#
+# The QEMU egress filter hit the same limit with clang 21, and the XDP service program went over the 512-byte
+# stack, so both are loaded here too. For the XDP objects the stack of each call chain is also added up the way
+# older kernels (5.15) do it, in 32-byte steps, which is stricter than newer ones.
 #
 #   sudo ./scripts/test-verifier-budget.sh
 #   FLUXVM_VERIFIER_BUDGET=400000 FLUXVM_BPF_DIR=dist/bpf sudo ./scripts/test-verifier-budget.sh
@@ -46,11 +50,25 @@ fi
 
 echo "== verifier budget: <= ${BUDGET} of ${LIMIT} processed insns per object =="
 echo "   kernel: $(uname -r)"
-for obj in fluxvm_tc fluxvm_pod_ingress fluxvm_direct; do
+# stack_bytes LOG: bytes the verifier counts for the deepest main -> subprogram chain, each frame rounded up to 32.
+# The XDP service program calls its subprograms from the main program only.
+stack_bytes() {
+  grep -E '^stack depth [0-9]' "$1" | tail -1 | awk '{
+    n = split($3, d, "+")
+    for (i = 1; i <= n; i++) { r = int(((d[i] > 0 ? d[i] : 1) + 31) / 32) * 32; if (i == 1) main = r; else if (r > sub_) sub_ = r }
+    print main + sub_
+  }'
+}
+
+for entry in fluxvm_tc:classifier fluxvm_pod_ingress:classifier fluxvm_direct:classifier \
+  fluxvm_qemu_egress:cgroup_skb/egress fluxvm_service_xdp:xdp \
+  fluxvm_service_xdp_tier_S:xdp fluxvm_service_xdp_tier_M:xdp fluxvm_service_xdp_tier_L:xdp; do
+  obj="${entry%%:*}"
+  type="${entry#*:}"
   f="$BPF/${obj}.bpf.o"
   [[ -f "$f" ]] || { echo "  ❌ $obj: object missing at $f" >&2; FAILS=$((FAILS + 1)); continue; }
   rm -rf "$PIN"; mkdir -p "$PIN/maps"
-  if bpftool -d prog load "$f" "$PIN/prog" type classifier pinmaps "$PIN/maps" >"$WORK/$obj.log" 2>&1; then
+  if bpftool -d prog load "$f" "$PIN/prog" type "$type" pinmaps "$PIN/maps" >"$WORK/$obj.log" 2>&1; then
     n=$(grep -oE '^processed [0-9]+ insns' "$WORK/$obj.log" | tail -1 | awk '{print $2}')
     if [[ -z "$n" ]]; then
       echo "  ❌ $obj loads but the verifier log has no 'processed N insns' line; cannot check the budget" >&2
@@ -60,6 +78,18 @@ for obj in fluxvm_tc fluxvm_pod_ingress fluxvm_direct; do
     else
       echo "  ❌ $obj: $n insns exceeds the ${BUDGET} budget ($((n * 100 / LIMIT))% of the limit)" >&2
       FAILS=$((FAILS + 1))
+    fi
+    if [[ "$type" == xdp ]]; then
+      s=$(stack_bytes "$WORK/$obj.log")
+      if [[ -z "$s" ]]; then
+        echo "  ❌ $obj: the verifier log has no 'stack depth' line; cannot check the stack" >&2
+        FAILS=$((FAILS + 1))
+      elif [[ "$s" -le 512 ]]; then
+        echo "  ✅ $obj: $s of 512 stack bytes"
+      else
+        echo "  ❌ $obj: $s stack bytes over the 512 that kernels rounding to 32 bytes allow" >&2
+        FAILS=$((FAILS + 1))
+      fi
     fi
   else
     why=$(grep -oE 'processed [0-9]+ insns \(limit [0-9]+\)|too large|invalid[^:]*' "$WORK/$obj.log" | tail -1)
