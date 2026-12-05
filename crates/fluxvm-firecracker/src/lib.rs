@@ -3,6 +3,7 @@
 
 mod http;
 pub mod snapshot;
+mod startup;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
@@ -359,10 +360,19 @@ async fn launch_direct(
         &cfg.firecracker_binary,
         &args,
     );
-    let child = spawn_logged(&program, &args, &ctx.log_path).await?;
+    let log_start = startup::log_len(&ctx.log_path);
+    let mut child = spawn_logged(&program, &args, &ctx.log_path).await?;
     let pid = child
         .id()
         .context("Firecracker exited before PID was available")?;
+    startup::wait_for_microvm(
+        &mut child,
+        &api,
+        &ctx.log_path,
+        log_start,
+        startup::STARTUP_TIMEOUT,
+    )
+    .await?;
     Ok(LaunchResult {
         pid,
         control_socket: Some(api),
@@ -410,12 +420,15 @@ async fn launch_jailed(
         .context("firecracker_binary has no file name component")?;
 
     // jailer's own convention: <chroot_base_dir>/<exec-file basename>/<id>/root/
-    let chroot_root = cfg
+    let jail_dir = cfg
         .jailer
         .chroot_base_dir
         .join(exec_file_name)
-        .join(ctx.id.to_string())
-        .join("root");
+        .join(ctx.id.to_string());
+    let chroot_root = jail_dir.join("root");
+    // A jail made by this launch is removed again if Firecracker does not
+    // come up: no VM record names it yet, so `delete` would not.
+    let new_jail = !jail_dir.exists();
     fs::create_dir_all(&chroot_root)
         .with_context(|| format!("creating jail chroot dir {}", chroot_root.display()))?;
 
@@ -495,17 +508,33 @@ async fn launch_jailed(
         &cfg.jailer.jailer_binary,
         &jailer_args,
     );
-    let child = spawn_logged(&program, &jailer_args, &ctx.log_path).await?;
+    let api = chroot_root.join("run/firecracker.socket");
+    let log_start = startup::log_len(&ctx.log_path);
+    let mut child = spawn_logged(&program, &jailer_args, &ctx.log_path).await?;
     let pid = child
         .id()
         .context("jailer exited before PID was available")?;
+    if let Err(e) = startup::wait_for_microvm(
+        &mut child,
+        &api,
+        &ctx.log_path,
+        log_start,
+        startup::STARTUP_TIMEOUT,
+    )
+    .await
+    {
+        if new_jail {
+            let _ = fs::remove_dir_all(&jail_dir);
+        }
+        return Err(e);
+    }
 
     let vsock_socket_host = vsock_in_jail
         .as_ref()
         .map(|_| chroot_root.join("vsock.sock"));
     Ok(LaunchResult {
         pid,
-        control_socket: Some(chroot_root.join("run/firecracker.socket")),
+        control_socket: Some(api),
         vsock_socket: vsock_socket_host,
         jail_path: Some(chroot_root),
         virtiofsd_pids: Vec::new(),
@@ -592,6 +621,26 @@ mod tests {
             nbd_export: None,
             machine_type: None,
         }
+    }
+
+    /// `false` stands in for a Firecracker that dies while building the VM.
+    #[tokio::test]
+    async fn launch_fails_when_firecracker_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            firecracker_binary: "false".into(),
+            ..Config::default()
+        };
+        let mut req = bare_req();
+        req.kernel = Some("/nonexistent/vmlinux".into());
+        let mut ctx = bare_ctx();
+        ctx.workspace = dir.path().to_path_buf();
+        ctx.log_path = dir.path().join("vm.log");
+        let err = match FirecrackerBackend.launch(&cfg, &req, &ctx).await {
+            Ok(launched) => panic!("reported as launched, pid {}", launched.pid),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("exited during startup"), "{err}");
     }
 
     #[test]
