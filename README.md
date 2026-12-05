@@ -185,7 +185,7 @@ fluxctl pause <id> && fluxctl resume <id>
 fluxctl delete <id>                               # or set ttl_seconds and walk away
 ```
 
-`fluxctl exec` prints JSON and **exits with the guest command's status**: 124 if it timed out, 255 if a signal killed it, 1 if it was not run. Against another host, `fluxctl context add lab --server http://HOST:7788 --token TOKEN`, then `fluxctl context use lab`; the core VM verbs go over REST ([API](docs/api.md)).
+`fluxctl exec` prints JSON and **exits with the guest command's status**: 124 if it timed out, 128 plus the signal number if a signal killed it (255 with an older guest agent), 1 if it was not run. Against another host, `fluxctl context add lab --server http://HOST:7788 --token TOKEN`, then `fluxctl context use lab`; the core VM verbs go over REST ([API](docs/api.md)).
 
 ### Let a user-mode guest reach the network (Linux)
 
