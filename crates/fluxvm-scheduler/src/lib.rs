@@ -64,6 +64,7 @@ mod sandbox;
 pub mod sandbox_density;
 mod sandbox_pool;
 pub mod shared_disk;
+mod snapshot_disk;
 pub mod speculate;
 pub mod storage_report;
 pub mod supervisor;
@@ -3754,7 +3755,20 @@ impl VmManager {
             );
         }
 
-        let network = fluxvm_network::prepare(&self.cfg, id, &vm.request.network).await?;
+        // The disk is about to be replaced, so a shared one must be this VM's.
+        let shared = vm.request.storage == StorageBackend::Shared;
+        if shared {
+            self.claim_shared_disk(&vm.disk, id, &[]).await?;
+        }
+        let network = match fluxvm_network::prepare(&self.cfg, id, &vm.request.network).await {
+            Ok(network) => network,
+            Err(e) => {
+                if shared {
+                    self.release_shared_disk(&vm.disk, id);
+                }
+                return Err(e);
+            }
+        };
         vm.tap_name = network.tap_name.clone();
         vm.netns = network.netns.clone();
         vm.dhcp_leasefile = network.dhcp_leasefile.clone();
@@ -3762,9 +3776,24 @@ impl VmManager {
 
         let api = vm.workspace.join("fluxvm.sock");
         let log_path = vm.workspace.join("vm.log");
+        let mut disk = None;
         let restored: Result<()> = async {
+            // A crash mid-copy leaves only this file, which `reconcile()` removes.
+            let op = journal::OpGuard::begin(
+                &self.cfg.state_dir,
+                journal::OpKind::Restore,
+                Uuid::new_v4(),
+                id,
+                vec![journal::Resource::TempFile {
+                    path: vm.disk.with_extension("restore.tmp"),
+                }],
+            )
+            .context("journaling restore intent")?;
+            let placed = snapshot_disk::SnapshotDisk::put_in_place(&meta, &vm.disk).await;
+            op.finish();
+            let metadata = disk.insert(placed?).metadata().to_path_buf();
             let mut child = self
-                .restore_in_new_hypervisor(network.netns.as_deref(), &api, &log_path, meta)
+                .restore_in_new_hypervisor(network.netns.as_deref(), &api, &log_path, metadata)
                 .await?;
             let pid = child
                 .id()
@@ -3783,7 +3812,14 @@ impl VmManager {
         }
         .await;
 
-        if let Err(e) = restored {
+        if let Err(mut e) = restored {
+            // The hypervisor is gone by now, so nothing runs on the new disk.
+            if let Some(Err(undo)) = disk.take().map(snapshot_disk::SnapshotDisk::undo) {
+                e = e.context(format!("{undo:#}"));
+            }
+            if shared {
+                self.release_shared_disk(&vm.disk, id);
+            }
             if let Some(cgroup_path) = vm.cgroup_path.take() {
                 let _ = fluxvm_network::qemu_cgroup::detach(
                     &self.cfg.sandbox.dataplane,
@@ -3813,6 +3849,9 @@ impl VmManager {
             vm.error = Some(format!("{e:#}"));
             self.store.update(vm.clone()).await?;
             return Err(e);
+        }
+        if let Some(disk) = disk {
+            disk.keep();
         }
         metrics::record_vm_start(started.elapsed().as_millis() as u64);
         Ok(vm)
@@ -7946,7 +7985,11 @@ mod fluxvm_snapshot_start_tests {
         let dir = std::env::temp_dir().join(format!("fxsnap-{}", &id.simple().to_string()[..8]));
         let workspace = dir.join("ws");
         std::fs::create_dir_all(workspace.join("snapshots/t")).unwrap();
-        std::fs::write(workspace.join("snapshots/t/snap"), "{}").unwrap();
+        let snap_disk = workspace.join("snapshots/t/snap.rootfs");
+        std::fs::write(&snap_disk, "snapshot").unwrap();
+        std::fs::write(workspace.join("root.raw"), "current").unwrap();
+        let metadata = serde_json::json!({"disk_path": snap_disk, "boot": {"rootfs": snap_disk}});
+        std::fs::write(workspace.join("snapshots/t/snap"), metadata.to_string()).unwrap();
         let binary = dir.join("hypervisor");
         // Written by another process: executing a file this one still has open for writing fails with ETXTBSY.
         let wrote = std::process::Command::new("sh")
@@ -8016,37 +8059,12 @@ mod fluxvm_snapshot_start_tests {
     async fn a_refused_restore_leaves_no_process() {
         let (manager, id, dir) =
             setup("sleep 60 &\necho $! > DIR/grandchild\necho $$ > DIR/pid\nexec sleep 60").await;
-        // Stands in for the hypervisor's API once it is up: it answers the ping and refuses the restore.
-        let api = dir.join("ws/fluxvm.sock");
-        let started = dir.join("pid");
-        tokio::spawn(async move {
-            while std::fs::read_to_string(&started).map_or(true, |s| s.is_empty()) {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-            let listener = tokio::net::UnixListener::bind(api).unwrap();
-            loop {
-                let (stream, _) = listener.accept().await.unwrap();
-                let (read, mut write) = stream.into_split();
-                let line = BufReader::new(read)
-                    .lines()
-                    .next_line()
-                    .await
-                    .unwrap()
-                    .unwrap();
-                let reply = if line.contains("ping") {
-                    fluxvm_hypervisor::ApiResponse::Ok {
-                        message: "pong".into(),
-                    }
-                } else {
-                    fluxvm_hypervisor::ApiResponse::Error {
-                        message: "restore refused".into(),
-                    }
-                };
-                let mut reply = serde_json::to_vec(&reply).unwrap();
-                reply.push(b'\n');
-                write.write_all(&reply).await.unwrap();
-            }
-        });
+        serve(
+            &dir,
+            fluxvm_hypervisor::ApiResponse::Error {
+                message: "restore refused".into(),
+            },
+        );
 
         let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
         assert!(format!("{err:#}").contains("restore refused"), "{err:#}");
@@ -8056,7 +8074,87 @@ mod fluxvm_snapshot_start_tests {
         }
         assert!(!Path::new(&dir.join("ws/fluxvm.sock")).exists());
         assert_failed(&manager, id, "restore refused").await;
+        assert_eq!(read(&dir, "ws/root.raw"), "current");
+        assert_eq!(read(&dir, "ws/disk-at-restore"), "snapshot");
+        assert_no_spare_disk(&dir);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_restored_vm_runs_on_its_own_disk() {
+        let (manager, id, dir) = setup("echo $$ > DIR/pid\nexec sleep 60").await;
+        serve(
+            &dir,
+            fluxvm_hypervisor::ApiResponse::Ok {
+                message: "restored".into(),
+            },
+        );
+        let vm = manager.start_from_snapshot(id, "t").await.unwrap();
+        assert_eq!(vm.status, VmStatus::Running);
+        assert_eq!(read(&dir, "ws/disk-at-restore"), "snapshot");
+        std::fs::write(dir.join("ws/root.raw"), "guest write").unwrap();
+        assert_eq!(read(&dir, "ws/snapshots/t/snap.rootfs"), "snapshot");
+        assert_no_spare_disk(&dir);
+        let pid = vm.pid.unwrap();
+        // SAFETY: plain kill(2) on the stand-in this test started.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn read(dir: &Path, file: &str) -> String {
+        std::fs::read_to_string(dir.join(file)).unwrap()
+    }
+
+    fn assert_no_spare_disk(dir: &Path) {
+        for entry in std::fs::read_dir(dir.join("ws")).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(
+                !name.contains("before-restore") && !name.contains("restore.tmp"),
+                "{name} left behind"
+            );
+        }
+    }
+
+    /// Stands in for the hypervisor's API once it is up: it answers the ping, and the restore with `restore`
+    /// after noting what the VM's disk holds and which disk the metadata it was given boots from.
+    fn serve(dir: &Path, restore: fluxvm_hypervisor::ApiResponse) {
+        let dir = dir.to_path_buf();
+        tokio::spawn(async move {
+            let started = dir.join("pid");
+            while std::fs::read_to_string(&started).map_or(true, |s| s.is_empty()) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let listener = tokio::net::UnixListener::bind(dir.join("ws/fluxvm.sock")).unwrap();
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (reader, mut write) = stream.into_split();
+                let line = BufReader::new(reader)
+                    .lines()
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let reply = if request["action"] == "ping" {
+                    fluxvm_hypervisor::ApiResponse::Ok {
+                        message: "pong".into(),
+                    }
+                } else {
+                    let metadata = read(Path::new(""), request["path"].as_str().unwrap());
+                    let spec: serde_json::Value = serde_json::from_str(&metadata).unwrap();
+                    let disk = read(Path::new(""), spec["boot"]["rootfs"].as_str().unwrap());
+                    assert_eq!(
+                        spec["boot"]["rootfs"],
+                        serde_json::json!(dir.join("ws/root.raw"))
+                    );
+                    std::fs::write(dir.join("ws/disk-at-restore"), disk).unwrap();
+                    restore.clone()
+                };
+                let mut reply = serde_json::to_vec(&reply).unwrap();
+                reply.push(b'\n');
+                write.write_all(&reply).await.unwrap();
+            }
+        });
     }
 
     #[tokio::test]

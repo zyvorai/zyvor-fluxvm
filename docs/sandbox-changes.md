@@ -116,6 +116,9 @@ worked. A command that fails or times out still gets the guest restored.
 - Restore waits for the guest agent to answer again (a restored or just-paused
   guest refuses vsock for a moment), up to 60 s.
 
+A *stopped* flux-vm VM started from a snapshot gets the same treatment: its
+disk is replaced by a copy of `snap.rootfs`, and put back if the start fails.
+
 ### Backend coverage
 
 `create_sandbox` always forces flux-vm for a client-supplied `spec`; only an
