@@ -78,7 +78,8 @@ pub enum SchedCmd {
     Enable { name: String },
     /// Stop a schedule from firing without deleting it.
     Disable { name: String },
-    /// Run a schedule once now and wait for it, whatever the cron says. Needs the daemon.
+    /// Run a schedule once now and wait for it, whatever the cron says. Needs the daemon: this Mac's unless --server or a
+    /// context names another.
     RunNow { name: String },
     /// Start every schedule that is due. `--loop` keeps checking (this is what the LaunchAgent runs); without it, call it from cron.
     Tick {
@@ -92,10 +93,13 @@ pub enum SchedCmd {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Write and load a LaunchAgent (no sudo) that runs `tick --loop` at login. Carries --server/--context, never a token.
+    /// Write and load a LaunchAgent (no sudo) that runs `tick --loop` at login. Carries --server/--context, never a token;
+    /// with neither (and no current context) it is given this Mac's daemon.
     Install {
+        /// The daemon URL to write into the agent's arguments.
         #[arg(long = "daemon", value_name = "URL")]
         daemon: Option<String>,
+        /// The context to write into the agent's arguments.
         #[arg(long = "daemon-context", value_name = "NAME")]
         daemon_context: Option<String>,
     },

@@ -241,6 +241,39 @@ pub enum MacCommand {
 }
 
 impl MacCommand {
+    /// `mac supervise` and the daemon side of `mac schedule`: with no daemon named they use this Mac's
+    /// ([`crate::mac_local`]).
+    pub(crate) fn uses_local_daemon(&self) -> bool {
+        use crate::{mac_ops::MacOps, mac_sched::MacSched};
+        !self.is_client_side()
+            && matches!(
+                self,
+                Self::Ops(MacOps::Supervise(_)) | Self::Sched(MacSched::Schedule { .. })
+            )
+    }
+
+    /// For `mac supervise --install` and `mac schedule install`: the `--daemon` to write into the LaunchAgent, and the
+    /// `--daemon-context` given.
+    pub(crate) fn agent_install(&mut self) -> Option<(&mut Option<String>, Option<&str>)> {
+        use crate::{
+            mac_ops::MacOps,
+            mac_sched::{MacSched, SchedCmd},
+        };
+        match self {
+            Self::Ops(MacOps::Supervise(a)) if a.install => {
+                Some((&mut a.daemon, a.daemon_context.as_deref()))
+            }
+            Self::Sched(MacSched::Schedule {
+                command:
+                    SchedCmd::Install {
+                        daemon,
+                        daemon_context,
+                    },
+            }) => Some((daemon, daemon_context.as_deref())),
+            _ => None,
+        }
+    }
+
     /// Image subcommands never contact the daemon; the instance ones do.
     pub fn is_client_side(&self) -> bool {
         match self {
