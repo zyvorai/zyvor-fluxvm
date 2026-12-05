@@ -114,6 +114,20 @@ fn with_host_key(user_data: &str, key: &HostKey) -> String {
     format!("{}{}", &user_data[..end], key.user_data())
 }
 
+/// Left in the guest once FluxVM has enabled netplan's boot unit, so someone who disables it later keeps it that way.
+const NETPLAN_MARKER: &str = "/var/lib/cloud/fluxvm-netplan-enabled";
+
+/// netplan 1.2 writes the network backend's configuration (under `/run`, so anew in every boot) from
+/// `netplan-configure.service`. Kali's cloud image ships that unit disabled (its presets disable every service not listed),
+/// so the guest has a network on its first boot, which cloud-init configures itself, and none after any stop and start.
+/// Only a unit that exists and is `disabled` is enabled: guests without it (older netplan, no netplan), with it already
+/// enabled, or with it masked are left alone.
+fn netplan_boot_script() -> String {
+    format!(
+        "m={NETPLAN_MARKER}; [ -e $m ] && exit 0; [ \"$(systemctl is-enabled netplan-configure.service 2>/dev/null)\" = disabled ] || exit 0; systemctl enable netplan-configure.service && : > $m"
+    )
+}
+
 /// `static_net`, when `ci.static_network` is set, is `(guest_cidr, gateway)`
 /// -- e.g. `("169.254.12.35/28", "169.254.12.33")` -- from
 /// `fluxvm_network::netns::NetnsHandle`/`PreparedNetwork`. Callers must
@@ -151,11 +165,10 @@ fn write_seed_files(
             body.push_str(&format!("  - {}\n", yaml_quote(p)));
         }
     }
-    if !ci.bootcmd.is_empty() {
-        body.push_str("bootcmd:\n");
-        for cmd in &ci.bootcmd {
-            body.push_str(&format!("  - [ sh, -c, {} ]\n", yaml_quote(cmd)));
-        }
+    // bootcmd, not runcmd: it runs early, so a first boot that is cut short has still done it.
+    body.push_str("bootcmd:\n");
+    for cmd in ci.bootcmd.iter().chain([&netplan_boot_script()]) {
+        body.push_str(&format!("  - [ sh, -c, {} ]\n", yaml_quote(cmd)));
     }
     if !ci.runcmd.is_empty() {
         body.push_str("runcmd:\n");
@@ -398,6 +411,8 @@ mod native_tests {
 mod tests {
     use super::*;
     use fluxvm_core::model::CloudInitNic;
+    #[cfg(unix)]
+    use std::process::Command;
 
     fn spec(nics: Vec<CloudInitNic>) -> CloudInitSpec {
         CloudInitSpec {
@@ -466,9 +481,74 @@ mod tests {
         let (user, _, _) = write_seed_files(d.path(), &ci, None).unwrap();
         let body = fs::read_to_string(user).unwrap();
         assert!(
-            body.contains("bootcmd:\n  - [ sh, -c, 'printf ''x\\n'' > /f' ]\n"),
+            body.contains("bootcmd:\n  - [ sh, -c, 'printf ''x\\n'' > /f' ]\n  - [ sh, -c,"),
             "{body}"
         );
+    }
+
+    #[test]
+    fn every_seed_makes_sure_netplan_runs_at_boot() {
+        let d = tempfile::tempdir().unwrap();
+        let (user, _, _) = write_seed_files(d.path(), &CloudInitSpec::default(), None).unwrap();
+        let body = fs::read_to_string(user).unwrap();
+        let line = format!("  - [ sh, -c, {} ]\n", yaml_quote(&netplan_boot_script()));
+        assert!(body.contains(&format!("bootcmd:\n{line}")), "{body}");
+    }
+
+    /// The boot script, run by a real `sh` with a stand-in `systemctl` that reports `state` and records `enable`.
+    #[cfg(unix)]
+    #[test]
+    fn netplan_boot_unit_is_enabled_only_where_it_is_disabled() {
+        use std::os::unix::fs::PermissionsExt;
+        // (what `is-enabled` prints, its exit status, whether the unit must be enabled)
+        for (state, status, enables) in [
+            ("disabled", 1, true),
+            ("enabled", 0, false),
+            ("enabled-runtime", 0, false),
+            ("static", 0, false),
+            ("masked", 1, false),
+            ("not-found", 4, false),
+            ("", 1, false),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let calls = d.path().join("calls");
+            let marker = d.path().join("marker");
+            let fake = d.path().join("systemctl");
+            fs::write(
+                &fake,
+                format!(
+                    "#!/bin/sh\nif [ \"$1\" = is-enabled ]; then echo '{state}'; exit {status}; fi\necho \"$@\" >> '{}'\n",
+                    calls.display()
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+            let script =
+                netplan_boot_script().replace(NETPLAN_MARKER, &marker.display().to_string());
+            let run = || {
+                let path = format!("{}:/usr/bin:/bin", d.path().display());
+                let status = Command::new("/bin/sh")
+                    .args(["-c", &script])
+                    .env("PATH", path)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "{state}");
+            };
+            run();
+            let enabled = "enable netplan-configure.service\n";
+            assert_eq!(
+                fs::read_to_string(&calls).unwrap_or_default(),
+                if enables { enabled } else { "" },
+                "{state}"
+            );
+            // Later boots leave the unit alone, even if someone has disabled it again.
+            run();
+            assert_eq!(
+                fs::read_to_string(&calls).unwrap_or_default(),
+                if enables { enabled } else { "" },
+                "{state}"
+            );
+        }
     }
 
     #[test]
