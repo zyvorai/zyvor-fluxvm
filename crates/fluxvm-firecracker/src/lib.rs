@@ -438,7 +438,6 @@ async fn launch_jailed(
 
     jail::clear_previous_run(&chroot_root, Path::new(exec_file_name)).await?;
 
-    link_or_copy(kernel, &chroot_root.join("vmlinux")).context("placing kernel in jail")?;
     jail::place_root_disk(&ctx.disk, &chroot_root).context("placing rootfs in jail")?;
     let seed_in_jail = match &ctx.seed_disk {
         Some(seed) => {
@@ -491,6 +490,9 @@ async fn launch_jailed(
     )
     .await
     .context("chowning jail contents to the jailer uid/gid")?;
+    // Last, so that the chown above does not reach a hard-linked kernel.
+    jail::place_kernel(kernel, &chroot_root, jail_uid, jail_gid)
+        .context("placing kernel in jail")?;
 
     let jailer_args = vec![
         "--id".into(),
