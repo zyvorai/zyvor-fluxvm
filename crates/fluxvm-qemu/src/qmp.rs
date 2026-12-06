@@ -44,6 +44,10 @@ pub async fn execute(
 /// device model is still initializing (`ConnectionReset`/`BrokenPipe`/a
 /// clean EOF where a response line was expected). Both cases mean "ask
 /// again shortly," not "QEMU rejected this."
+///
+/// `WouldBlock` is a busy QEMU later in life: while it does not accept
+/// (writing a snapshot, say), the connections already given up on fill the
+/// listen backlog, and Linux answers `connect` with `EAGAIN`.
 fn is_transient_startup_error(kind: ErrorKind) -> bool {
     matches!(
         kind,
@@ -52,6 +56,7 @@ fn is_transient_startup_error(kind: ErrorKind) -> bool {
             | ErrorKind::ConnectionReset
             | ErrorKind::BrokenPipe
             | ErrorKind::UnexpectedEof
+            | ErrorKind::WouldBlock
     )
 }
 
@@ -1329,6 +1334,30 @@ mod tests {
         // a closed socket; then just let it drop.
         let mut buf = [0u8; 1];
         let _ = tokio::time::timeout(Duration::from_millis(50), reader.read(&mut buf)).await;
+    }
+
+    /// Linux answers a `connect` to a full backlog with `EAGAIN`; elsewhere it
+    /// is refused, which was always retried.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn waits_out_a_full_listen_backlog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("qmp.sock");
+        let socket = tokio::net::UnixSocket::new_stream().unwrap();
+        socket.bind(&path).unwrap();
+        let listener = socket.listen(0).unwrap();
+        // The one pending connection a backlog of 0 holds.
+        let abandoned = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let server = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            drop(listener.accept().await.unwrap());
+            drop(abandoned);
+            serve_one_command(listener, "cont").await;
+        });
+        execute(&path, "cont", None, Duration::from_secs(5))
+            .await
+            .unwrap();
+        server.await.unwrap();
     }
 
     #[tokio::test]
