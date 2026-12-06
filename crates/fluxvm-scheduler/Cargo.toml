@@ -41,6 +41,8 @@ tracing = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+# Paused time for the pool boot watcher.
+tokio = { version = "1", features = ["test-util"] }
 # The direct-hotplug test inspects the descriptors a mock QEMU receives.
 libc = "0.2"
 tempfile = "3"

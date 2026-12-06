@@ -409,6 +409,29 @@ impl VmManager {
         }
     }
 
+    /// Rolls back the creates of `pool`'s members that nobody is working on any more. `delete_pool` calls this: such a
+    /// VM is in no pool's member list, and otherwise stays in `creating` until a daemon starts.
+    pub(crate) async fn roll_back_abandoned_pool_members(&self, pool: &str) {
+        let state_dir = &self.cfg.state_dir;
+        for intent in journal::pending_ops(state_dir) {
+            if intent.op != OpKind::Create
+                || journal::owner_alive(intent.owner_pid, intent.owner_start)
+            {
+                continue;
+            }
+            let Some(vm) = self.store.get(intent.vm_id).await else {
+                continue;
+            };
+            if vm.status != VmStatus::Creating || !is_pool_member_name(pool, &vm.name) {
+                continue;
+            }
+            tracing::warn!(%pool, vm = %vm.id, "removing a pool member whose creation was interrupted");
+            if self.rollback_create(&intent).await {
+                let _ = journal::finish_op(state_dir, intent.op, intent.op_id);
+            }
+        }
+    }
+
     /// Returns true when nothing is left to retry.
     async fn rollback_create(&self, intent: &OpIntent) -> bool {
         let state_dir = &self.cfg.state_dir;
@@ -662,6 +685,13 @@ impl VmManager {
             tracing::info!(purged, "expired idempotency records removed");
         }
     }
+}
+
+/// True for the names `backfill_pool` gives members of `pool`: `<pool>-pool-<uuid>`.
+fn is_pool_member_name(pool: &str, vm: &str) -> bool {
+    vm.strip_prefix(pool)
+        .and_then(|s| s.strip_prefix("-pool-"))
+        .is_some_and(|s| Uuid::parse_str(s).is_ok())
 }
 
 #[cfg(test)]
@@ -982,6 +1012,43 @@ mod tests {
         assert!(!ws.exists());
         assert!(m.store.get(id).await.is_none());
         assert!(journal::pending_ops(&sd).is_empty());
+    }
+
+    #[tokio::test]
+    async fn deleting_a_pool_removes_the_member_its_dead_creator_left() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        m.pools
+            .insert(fluxvm_core::model::PoolRecord {
+                name: "web".into(),
+                size: 1,
+                template: req(serde_json::json!({"mode": "none"}), "default", "/img"),
+                members: vec![],
+                claimed_total: 1,
+            })
+            .await
+            .unwrap();
+        // The orphan, and one of another pool whose name starts the same way.
+        let mut ids = Vec::new();
+        for (cid, name) in [
+            (3, format!("web-pool-{}", Uuid::new_v4())),
+            (4, format!("web-pool-2-pool-{}", Uuid::new_v4())),
+        ] {
+            let id = Uuid::new_v4();
+            let ws = sd.join("instances").join(id.to_string());
+            fs::create_dir_all(&ws).unwrap();
+            let mut rec = creating_record(id, &ws, 1);
+            rec.name = name;
+            m.store.insert_with_cid(rec, false, cid).await.unwrap();
+            let resources = vec![Resource::Workspace { path: ws }];
+            drop(journal::OpGuard::begin(&sd, OpKind::Create, id, id, resources).unwrap());
+            ids.push(id);
+        }
+        m.delete_pool("web").await.unwrap();
+        assert!(m.store.get(ids[0]).await.is_none());
+        assert!(m.store.get(ids[1]).await.is_some());
+        assert_eq!(journal::pending_ops(&sd).len(), 1);
     }
 
     #[tokio::test]

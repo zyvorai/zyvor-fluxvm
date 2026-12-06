@@ -4677,13 +4677,10 @@ enum PoolCommand {
     Get {
         name: String,
     },
-    /// Claim one ready VM from the pool. Replenishment is fired off as a
-    /// background task so this command stays fast, which means it only
-    /// reliably completes if `fluxctl serve` is already running against
-    /// the same state_dir — this one-shot process exits right after
-    /// printing the claimed VM, taking any still-in-flight replenishment
-    /// down with it. Prefer `POST /v1/pools/{name}/claim` against a running
-    /// `serve` daemon for guaranteed backfill.
+    /// Claim one ready VM from the pool. The claimed VM is printed at once;
+    /// the command then stays to boot its replacement and exits when the
+    /// pool is full again. `POST /v1/pools/{name}/claim` against a running
+    /// daemon returns without waiting.
     Claim {
         name: String,
         #[arg(long)]
@@ -8880,13 +8877,18 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     ttl_seconds,
                     pod_uid: None,
                 };
-                println!(
-                    "{}",
-                    // No token/tenant concept for this local CLI -- same
-                    // untenanted-admin posture every other m.<mutate>()
-                    // call in this file already has.
-                    output::json_pretty(&m.claim_from_pool(&name, overrides, None).await?)?
-                );
+                // No token/tenant concept for this local CLI -- same
+                // untenanted-admin posture every other m.<mutate>()
+                // call in this file already has.
+                let vm = m.claim_from_pool(&name, overrides, None).await?;
+                println!("{}", output::json_pretty(&vm)?);
+                // The claim's own background refill would die with this process and leave a half-made VM behind.
+                eprintln!("refilling pool {name}...");
+                if let Err(e) = m.backfill_pool_sync(&name).await {
+                    eprintln!(
+                        "warning: the claim succeeded, but pool {name} could not be refilled: {e:#}"
+                    );
+                }
             }
             PoolCommand::Resize { name, size } => {
                 let before = m.get_pool(&name).await?.size;
