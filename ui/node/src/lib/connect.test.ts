@@ -2,10 +2,17 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { describe, expect, it } from 'vitest';
-import { type ConnectVm, connectRoutes, displayKind, forwardsOf, hasDisplayTab, loginOf, shq, webUrl } from './connect';
+import { type ConnectVm, connectRoutes, displayKind, forwardsOf, hasDisplayTab, hasMigrationStatus, hasMigrationTab, loginOf, shq, webUrl } from './connect';
 
 const vm = (over: Partial<ConnectVm> = {}): ConnectVm => ({ id: '5be2b2f0-aaaa', name: 'web-1', status: 'running', backend: 'qemu', guest_ip: '192.168.64.10', request: { cloud_init: { user: 'ubuntu' } }, ...over });
 const by = (r: ReturnType<typeof connectRoutes>, key: string) => r.find((x) => x.key === key)!;
+
+describe('migration tab', () => {
+  it('is offered only where migration exists and polls only where progress is reported', () => {
+    expect(['qemu', 'cloud-hypervisor', 'vz', 'firecracker', 'flux-vm'].filter((backend) => hasMigrationTab({ backend }))).toEqual(['qemu', 'cloud-hypervisor']);
+    expect(['qemu', 'cloud-hypervisor', 'vz'].filter(hasMigrationStatus)).toEqual(['qemu']);
+  });
+});
 
 describe('shq', () => {
   it('leaves plain words alone and quotes the rest', () => {

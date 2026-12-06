@@ -237,7 +237,15 @@ pub async fn gather_local(env: &Env) -> NodeFacts {
         mem_total_mib: None,
         disk_free_gib: health::free_gib(&env.state_dir),
         backups_known: true,
-        last_backup_epoch: health::newest_mtime(&env.state_dir.join("backups")),
+        last_backup_epoch: health::last_backup_epoch(
+            &env.state_dir,
+            fluxvm_core::mac_backup::default_root()
+                .filter(|_| cfg!(target_os = "macos"))
+                .as_deref(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+        ),
         ..Default::default()
     };
     let doctor = crate::doctor::gather(&env.listen, &env.state_dir, false).await;
