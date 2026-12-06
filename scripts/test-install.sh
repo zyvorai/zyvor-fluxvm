@@ -256,7 +256,9 @@ cat > "$FB/apt-get" <<'EOS'
 #!/bin/sh
 echo "apt-get $*" >> "$FB_LOG/apt.log"
 case " $* " in
-  *" -s "*) if [ -n "$FAKE_APT_REMOVE" ]; then echo "Remv libold [1.0]"; else echo "Inst qemu-utils (1.0 Debian)"; fi; exit 0 ;;
+  *" update "*) : > "$FB_DIR/lists"; exit 0 ;;
+  *" -s "*) if [ -n "$FAKE_APT_NOLISTS" ] && [ ! -e "$FB_DIR/lists" ]; then echo "E: Unable to locate package qemu-system-x86"; exit 100; fi
+    if [ -n "$FAKE_APT_REMOVE" ]; then echo "Remv libold [1.0]"; else echo "Inst qemu-utils (1.0 Debian)"; fi; exit 0 ;;
 esac
 for b in qemu-system-x86_64 qemu-img cloud-localds; do printf '#!/bin/sh\n' > "$FB_DIR/$b"; chmod +x "$FB_DIR/$b"; done
 exit 0
@@ -287,6 +289,7 @@ cat > "$FB/curl" <<EOS
 echo "curl \$*" >> "\$FB_LOG/curl.log"
 for a; do last="\$a"; done
 case "\$last" in
+  */healthz) [ -z "\$FAKE_DAEMON_DOWN" ] || exit 7; exit 0 ;;
   */fleet/ha) echo '{"me":null}'; exit 0 ;;
   */fleet/enroll/tokens) printf '{"id":"abc","token":"fvjt_abc.SHORTLIVEDSECRET","shown_once":true}'; exit 0 ;;
   */fleet/nodes/*/overlays) printf '%s' "\${FAKE_OVERLAY:-200}"; exit 0 ;;
@@ -368,9 +371,10 @@ check "server: no node agent on the server" test ! -e "$CR/root/etc/systemd/syst
 check "server: the join token file is 0600" test "$(stat -c '%a' "$CR/xdg/config/fluxvm/join.token" 2>/dev/null || stat -f '%Lp' "$CR/xdg/config/fluxvm/join.token")" = 600
 check "server: the join token file holds the token" grep -q "^fvjt_abc.SHORTLIVEDSECRET" "$CR/xdg/config/fluxvm/join.token"
 check "server: prints Ready" grep -q "FluxVM server is Ready" <<<"$out"
+check "server: the join command does not read a file the other machine lacks" bash -c '! grep -q "cat join.token" <<<"$0"' "$out"
 check "server: prints the dashboard URL" grep -q "http://127.0.0.1:7799/console/" <<<"$out"
 check "server: says how to reach it over ssh -L" grep -q "ssh -L 7799:127.0.0.1:7799" <<<"$out"
-check "server: prints the one join command with the URL" grep -q -- "bash -s -- --join http://10.1.2.3:7799" <<<"$out"
+check "server: the one join command pins this release and names the URL" grep -q -- "bash -s -- --version 7.7.7 --join http://10.1.2.3:7799" <<<"$out"
 check "server: off a terminal the token is not printed" bash -c '! grep -q SHORTLIVEDSECRET <<<"$0"' "$out"
 check "server: the operator token is never printed" bash -c '! grep -q OPERATORSECRET <<<"$0"' "$out"
 check "server: neither token is in any curl or sudo argument" bash -c '! grep -Eq "SHORTLIVEDSECRET|OPERATORSECRET" "$0/curl.log" "$0/sudo.log"' "$CR/log"
@@ -533,6 +537,17 @@ check "macOS --join runs fluxctl cluster join with the URL, name and label" grep
 check "macOS --join passes --token-stdin, not the token" grep -q -- "--token-stdin" "$CR/log/args.log" && bash -c '! grep -q SHORTLIVEDSECRET "$0"' "$CR/log/args.log"
 check "a bare --central is the server alias" grep -q "cluster init" <<<"$(cmac --central --dry-run 2>&1)"
 check "--central URL still names the registry for --agent" bash -c 'FLUXVM_INSTALL_SOURCE_ONLY=1 true'
+
+# --- a daemon that does not answer is never reported Ready
+cnew 40
+rc=0; out="$(cl env FAKE_DAEMON_DOWN=1 FLUXVM_DAEMON_TRIES=1 bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --server --no-selftest 2>&1)" || rc=$?
+check "server: a dead daemon fails the install" test "$rc" -ne 0
+check "server: a dead daemon is not reported Ready" bash -c '! grep -q "server is Ready" <<<"$0" && grep -q "journalctl -u fluxvm" <<<"$0"' "$out"
+
+# --- a fresh cloud image with no apt lists: they are fetched, then the additive check runs again
+cnew 41
+rc=0; out="$(cl env FAKE_APT_NOLISTS=1 bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --server --no-selftest 2>&1)" || rc=$?
+check "no package lists: apt-get update runs and the install succeeds" bash -c 'test "$1" = 0 && grep -q "^apt-get update" "$0/apt.log" && test "$(grep -c "^apt-get install -s" "$0/apt.log")" = 2' "$CR/log" "$rc"
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS failed"; exit 1; fi
 echo "all passed"
