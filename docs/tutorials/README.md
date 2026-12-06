@@ -9,6 +9,8 @@ Hands-on, step by step, with copyable commands and real output. Pick your host:
 
 Steps that could not be run while the chapters were written are marked **Not run while writing this**.
 
+Building a cluster on several machines? Read the [Cluster guide](../cluster-guide.md): layouts for 1, 4 and 10 Mac minis, and what has been tested.
+
 ## Focused series
 
 - [MicroVMs on Kubernetes](microvm/README.md)
