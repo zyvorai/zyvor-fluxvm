@@ -9,8 +9,8 @@
   "network": {
     "mode": "user",
     "forwards": [
-      { "host_port": 3389, "guest_port": 3389 },
-      { "host_port": 8080, "guest_port": 8080 }
+      { "host_port": 3389, "host_addr": "127.0.0.1", "guest_port": 3389 },
+      { "host_port": 8080, "host_addr": "127.0.0.1", "guest_port": 8080 }
     ]
   },
   "qga": { "enabled": true },

@@ -424,6 +424,26 @@ pub fn service_spec(
     default_user: &str,
     pubkey: &str,
 ) -> Result<Value> {
+    service_spec_on(
+        cfg!(target_os = "macos"),
+        f,
+        name,
+        dir,
+        home,
+        default_user,
+        pubkey,
+    )
+}
+
+fn service_spec_on(
+    mac: bool,
+    f: &StackFile,
+    name: &str,
+    dir: &Path,
+    home: &Path,
+    default_user: &str,
+    pubkey: &str,
+) -> Result<Value> {
     let svc = &f.service[name];
     let mut forwards = svc
         .ports
@@ -435,9 +455,15 @@ pub fn service_spec(
             .iter()
             .map(|p| json!({"host_port": p, "guest_port": p, "guests": true})),
     );
+    // QEMU listens on every interface unless a forward names an address; the Mac's runner is loopback-only already,
+    // and its specs stay as they were. Other services reach an exposed port through QEMU's gateway, which is the
+    // host's loopback.
+    if !mac {
+        run::publish_on_loopback(&mut forwards);
+    }
     // Only the Mac's own hypervisor hands guests an address; everywhere else (QEMU user networking) the control
     // path is an SSH forward that listens on the host's loopback only.
-    if !cfg!(target_os = "macos") && f.private.is_none() {
+    if !mac && f.private.is_none() {
         forwards.push(json!({
             "host_port": ssh_forward_port(&vm_name(&f.name, name)),
             "guest_port": 22,
@@ -1123,6 +1149,34 @@ packages = ["curl"]
         g.service.get_mut("db").unwrap().memory_mib = Some(4096);
         let changed = service_spec(&g, "db", dir.path(), home, "dev", "ssh-ed25519 AAA").unwrap();
         assert_ne!(spec_hash(&db), spec_hash(&changed));
+    }
+
+    #[test]
+    fn on_linux_published_and_exposed_ports_stay_on_loopback() {
+        let f = parse(
+            "name = \"s\"\n[service.web]\nports = [\"8080:80\", \"0.0.0.0:8443:443\"]\nexpose = [5432]\n",
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let spec = |mac| {
+            service_spec_on(
+                mac,
+                &f,
+                "web",
+                dir.path(),
+                dir.path(),
+                "dev",
+                "ssh-ed25519 AAA",
+            )
+            .unwrap()["network"]["forwards"]
+                .clone()
+        };
+        let linux = spec(false);
+        assert_eq!(linux[0]["host_addr"], "127.0.0.1");
+        assert_eq!(linux[1]["host_addr"], "0.0.0.0");
+        assert_eq!(linux[2]["host_addr"], "127.0.0.1", "exposed");
+        // The Mac's definitions do not change, so `up` does not recreate its VMs.
+        assert!(spec(true)[0].get("host_addr").is_none());
     }
 
     #[test]

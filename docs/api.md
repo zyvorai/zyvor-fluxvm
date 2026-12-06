@@ -410,7 +410,7 @@ always shows the resolved concrete backend, never `"auto"`).
   "network": {
     "mode": "user",
     "forwards": [
-      {"host_port": 2222, "guest_port": 22, "protocol": "tcp"}
+      {"host_addr": "127.0.0.1", "host_port": 2222, "guest_port": 22, "protocol": "tcp"}
     ]
   },
   "cloud_init": {
@@ -536,9 +536,11 @@ QEMU user networking:
 ```json
 {
   "mode":"user",
-  "forwards":[{"host_port":2222,"guest_port":22,"protocol":"tcp"}]
+  "forwards":[{"host_addr":"127.0.0.1","host_port":2222,"guest_port":22,"protocol":"tcp"}]
 }
 ```
+
+On the QEMU backend a forward without `host_addr` listens on `0.0.0.0`, reachable from other machines.
 
 TAP/bridge (all VMMs):
 

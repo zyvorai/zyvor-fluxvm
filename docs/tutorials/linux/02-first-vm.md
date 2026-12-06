@@ -168,8 +168,9 @@ deleting tut-run…
 (The run shown also passed `--name tut-run`.) The repeated connection messages are normal while the guest boots.
 
 > **On Linux you must pass `-p 127.0.0.1:<port>:22`.** Without it `run` prints `still waiting for the guest's address`
-> until it gives up, because a user-NAT guest has no address of its own. Write the `127.0.0.1:` part: `run` only uses a
-> loopback forward for SSH, and a `-p HOST:GUEST` without an address listens on all interfaces.
+> until it gives up, because a user-NAT guest has no address of its own. `-p HOST:GUEST` listens on 127.0.0.1; name an
+> address (`-p 0.0.0.0:8080:80`) to let other machines in. Up to 0.4.26-rc.2 a `-p` without an address listened on all
+> interfaces, so write `127.0.0.1:` there.
 
 `--keep` retains the VM. See `fluxctl run --help` for `--cpus`, `--user` and `-v HOST:GUEST[:ro]`.
 

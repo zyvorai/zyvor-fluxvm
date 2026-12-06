@@ -1845,8 +1845,9 @@ enum Command {
         cpus: u8,
         #[arg(long, default_value_t = 2048)]
         memory_mib: u64,
-        /// Forward 127.0.0.1:HOST to guest port GUEST (TCP). Repeatable.
-        #[arg(short = 'p', long = "publish", value_name = "HOST:GUEST")]
+        /// Forward 127.0.0.1:HOST to guest port GUEST (TCP). Repeatable. Name ADDR to listen elsewhere, for example
+        /// `0.0.0.0:8080:80` to let other machines in (Linux hosts; a Mac always listens on 127.0.0.1).
+        #[arg(short = 'p', long = "publish", value_name = "[ADDR:]HOST:GUEST")]
         ports: Vec<String>,
         /// Share a host directory into the guest: HOST:GUEST[:ro]. Repeatable.
         #[arg(short = 'v', long = "volume", value_name = "HOST:GUEST[:ro]")]

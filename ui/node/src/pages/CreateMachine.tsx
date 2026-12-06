@@ -41,6 +41,8 @@ export interface Draft {
   disk: number;
   net: NetMode;
   forwards: Fwd[];
+  /** Linux hosts: let other machines reach the forwards, which otherwise listen on 127.0.0.1. */
+  openForwards: boolean;
   bridge: string;
   hostname: string;
   user: string;
@@ -79,7 +81,7 @@ const MAC_CHOICES: { key: keyof MacOptions; label: string; hint: string; offered
 /** The choices this Mac can actually honour. */
 export const macChoices = (host: MacHost) => MAC_CHOICES.filter((c) => c.offered(host));
 
-export const emptyDraft = (): Draft => ({ name: '', image: '', size: 'medium', vcpus: 2, memory_mib: 4096, disk: 20, net: 'user', forwards: [], bridge: '', hostname: '', user: '', ssh: '', mac: noMacOptions() });
+export const emptyDraft = (): Draft => ({ name: '', image: '', size: 'medium', vcpus: 2, memory_mib: 4096, disk: 20, net: 'user', forwards: [], openForwards: false, bridge: '', hostname: '', user: '', ssh: '', mac: noMacOptions() });
 
 /** Maps the wizard state to the `POST /v1/vms` body. Pure so it can be unit-tested. */
 export function buildRequest(d: Draft): Record<string, unknown> {
@@ -89,7 +91,7 @@ export function buildRequest(d: Draft): Record<string, unknown> {
   else
     req.network = {
       mode: 'user',
-      forwards: d.forwards.filter((f) => f.host_port && f.guest_port).map((f) => ({ host_port: Number(f.host_port), guest_port: Number(f.guest_port), protocol: 'tcp' })),
+      forwards: d.forwards.filter((f) => f.host_port && f.guest_port).map((f) => ({ host_port: Number(f.host_port), guest_port: Number(f.guest_port), protocol: 'tcp', host_addr: d.openForwards ? '0.0.0.0' : '127.0.0.1' })),
     };
   const keys = d.ssh.split('\n').map((k) => k.trim()).filter(Boolean);
   if (d.hostname.trim() || d.user.trim() || keys.length) {
@@ -235,7 +237,7 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
             )}
           </Field>
           {d.net === 'user' && (
-            <Field label="Port forwards" hint="Expose guest ports on the host. Outbound access is governed by the egress policy.">
+            <Field label="Port forwards" hint="Publish guest ports on the host, on 127.0.0.1 only unless you open them below. Outbound access is governed by the egress policy.">
               {() => (
                 <div style={{ display: 'grid', gap: 8 }}>
                   {d.forwards.map((f, i) => (
@@ -246,6 +248,12 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
                     </div>
                   ))}
                   <div><Button size="sm" onClick={() => set('forwards', [...d.forwards, { host_port: '', guest_port: '' }])}><Plus size={14} />Add forward</Button></div>
+                  {!host && d.forwards.length > 0 && (
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                      <input type="checkbox" checked={d.openForwards} onChange={(e) => set('openForwards', e.target.checked)} />
+                      <span>Let other machines reach these ports<br /><small className="fx-muted">Listens on every interface (0.0.0.0). The guest's egress policy can still keep callers out.</small></span>
+                    </label>
+                  )}
                 </div>
               )}
             </Field>
