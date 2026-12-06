@@ -8,7 +8,7 @@ At the time of writing, `gh release list -R zyvorai/zyvor-fluxvm` showed two rel
 
 | Release | What is in it | Use it on a Mac? |
 |---|---|---|
-| [`mac-v0.1.0`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) | `FluxVM-Mac-0.1.0.dmg` and its `.sha256` | Yes: [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm#fluxvm-for-mac), a separate, proprietary menu-bar app with a 30-day trial. It bundles engine 0.4.21 |
+| [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) | `FluxVM-Mac-0.1.1.dmg` and its `.sha256` | Yes: [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm#fluxvm-for-mac), a separate, proprietary menu-bar app with a 30-day trial. It bundles engine 0.4.21 |
 | `v0.4.26-rc.2` (pre-release) | Linux `x86_64` and `aarch64` tarballs and a Kubernetes manifest | No, Linux only |
 
 There is **no prebuilt macOS engine package**, and the Homebrew formula was withdrawn after 0.4.21. The

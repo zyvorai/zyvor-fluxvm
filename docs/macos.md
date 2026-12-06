@@ -39,7 +39,7 @@ have not all been green; see the pull requests for their state.
 ## Quick start
 
 **Build from source** (Apple silicon, macOS 14 or later). Prebuilt tarballs and the Homebrew formula were withdrawn after
-0.4.21; [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) is the packaged alternative.
+0.4.21; [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is the packaged alternative.
 
 ```bash
 xcode-select --install          # compiler for the Swift runner
