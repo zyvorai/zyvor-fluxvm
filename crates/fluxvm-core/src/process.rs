@@ -12,6 +12,93 @@ use tokio::process::{Child, Command};
 /// `fluxvm-qemu`'s `virtiofsd` spawn loop) to appear before giving up.
 const SIDECAR_SOCKET_TIMEOUT: Duration = Duration::from_secs(15);
 
+const LOG_TAIL: u64 = 2048;
+
+/// Length of `log` now, so that an error can quote what this launch wrote.
+pub fn log_len(log: &Path) -> u64 {
+    std::fs::metadata(log).map(|m| m.len()).unwrap_or(0)
+}
+
+/// The last lines written to `log` after `start`, as a suffix for an error.
+pub fn log_tail(log: &Path, start: u64) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let read = || -> std::io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(log)?;
+        let end = file.metadata()?.len();
+        file.seek(SeekFrom::Start(start.max(end.saturating_sub(LOG_TAIL))))?;
+        let mut bytes = Vec::new();
+        file.take(LOG_TAIL).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    let bytes = read().unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(":\n{}", lines[lines.len().saturating_sub(6)..].join("\n"))
+}
+
+/// Waits for a just-spawned VMM to report itself started (`ready`) while
+/// watching the process. A pid alone says nothing: a VMM that cannot set up a
+/// device or a port forward exits after it was spawned. On `Err` the process is
+/// gone and the message quotes what this launch wrote to `log` after
+/// `log_start`.
+pub async fn wait_for_vmm(
+    child: &mut Child,
+    what: &str,
+    ready: impl std::future::Future<Output = Result<()>>,
+    log: &Path,
+    log_start: u64,
+    timeout: Duration,
+) -> Result<()> {
+    // How long a process that broke off the conversation gets to finish exiting.
+    const EXIT_GRACE: Duration = Duration::from_secs(2);
+    let ready = tokio::time::timeout(timeout, ready);
+    let answer = tokio::select! {
+        biased;
+        status = child.wait() => Err(status),
+        answer = ready => Ok(answer),
+    };
+    let (exited, failure) = match answer {
+        Err(status) => (Some(status?), None),
+        Ok(Ok(Ok(()))) => (child.try_wait()?, None),
+        Ok(Ok(Err(e))) => (
+            tokio::time::timeout(EXIT_GRACE, child.wait())
+                .await
+                .ok()
+                .transpose()?,
+            Some(e),
+        ),
+        Ok(Err(_)) => (
+            child.try_wait()?,
+            Some(anyhow::anyhow!("no answer within {timeout:?}")),
+        ),
+    };
+    let tail = || log_tail(log, log_start);
+    if let Some(status) = exited {
+        bail!(
+            "{what} exited during startup ({status}); see {}{}",
+            log.display(),
+            tail()
+        );
+    }
+    if let Some(e) = failure {
+        let _ = child.kill().await;
+        bail!(
+            "{what} did not start and was killed: {e:#}; see {}{}",
+            log.display(),
+            tail()
+        );
+    }
+    Ok(())
+}
+
+/// `tokio::time::sleep` for crates that don't depend on tokio themselves.
+pub async fn delay(duration: Duration) {
+    tokio::time::sleep(duration).await;
+}
+
 /// `Command::output` with a short retry on Linux ETXTBSY (os error 26).
 /// Freshly written shell-script fixtures on GitHub-hosted runners can race
 /// the first exec against a still-busy text inode; one or two retries clear it.
@@ -503,6 +590,22 @@ pub async fn process_alive(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_tail_quotes_only_what_this_launch_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("vm.log");
+        std::fs::write(&log, "from an earlier boot\n").unwrap();
+        let start = log_len(&log);
+        assert_eq!(log_tail(&log, start), "");
+        let mut text = std::fs::read_to_string(&log).unwrap();
+        text.push_str("could not set up host forwarding rule\n\n");
+        std::fs::write(&log, text).unwrap();
+        assert_eq!(
+            log_tail(&log, start),
+            ":\ncould not set up host forwarding rule"
+        );
+    }
 
     #[cfg(unix)]
     #[tokio::test]

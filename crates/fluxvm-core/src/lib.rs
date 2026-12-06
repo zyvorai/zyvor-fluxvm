@@ -49,4 +49,5 @@ pub mod topology;
 pub mod up;
 pub mod usage;
 pub mod virtiofs;
+pub mod vmm_http;
 pub mod vmm_seccomp;

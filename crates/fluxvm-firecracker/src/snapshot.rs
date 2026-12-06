@@ -4,15 +4,13 @@
 //! Pause → Firecracker `/snapshot/create` → resume (and restore via `/snapshot/load`).
 
 use anyhow::{Context, Result, bail};
-use fluxvm_core::{config::Config, model::VmRecord, process::spawn_logged};
+use fluxvm_core::{config::Config, model::VmRecord, process::spawn_logged, vmm_http as http};
 use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
     time::Duration,
 };
-
-use crate::http;
 
 const API_TIMEOUT: Duration = Duration::from_secs(30);
 

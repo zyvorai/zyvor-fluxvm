@@ -109,7 +109,7 @@ fluxctl get tut-copy
 The clone booted with hostname `tut-copy`, a copy of the disk and a new MAC address, with the same labels.
 
 > The clone also keeps the source's **host port forward** (`127.0.0.1:47722`). While the clone runs, starting `tut-web`
-> fails inside QEMU, even though `start` may report `running`. Delete the clone, or stop it, before starting the source.
+> fails with QEMU's `Could not set up host forwarding rule`. Delete the clone, or stop it, before starting the source.
 
 ```bash
 fluxctl delete tut-copy
