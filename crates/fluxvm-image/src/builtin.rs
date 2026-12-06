@@ -158,6 +158,27 @@ pub fn lacks_usb_drivers(cfg: &Config, image: &Path) -> bool {
         })
 }
 
+/// Whether `image` is the downloaded copy of a built-in image (`<state_dir>/images/<name>-<sum>.raw`).
+pub fn is_copy(cfg: &Config, image: &Path) -> bool {
+    let Some(file) = image.file_name().and_then(|f| f.to_str()) else {
+        return false;
+    };
+    image.parent() == Some(cfg.state_dir.join("images").as_path())
+        && file.ends_with(".raw")
+        && BUILTIN_IMAGES.iter().any(|i| {
+            file.strip_prefix(i.name)
+                .is_some_and(|rest| rest.starts_with('-'))
+        })
+}
+
+/// The names a create request can give as its image on this host; none when only catalog names are allowed.
+pub fn offered_names(cfg: &Config) -> Vec<String> {
+    if cfg.policy.require_catalog_names {
+        return Vec::new();
+    }
+    BUILTIN_IMAGES.iter().map(|i| i.name.to_owned()).collect()
+}
+
 pub fn find(name: &str) -> Option<&'static BuiltinImage> {
     BUILTIN_IMAGES.iter().find(|i| i.name == name)
 }

@@ -850,6 +850,43 @@ fn default_usb_input(cfg: &Config, req: &mut CreateVmRequest) {
     }
 }
 
+/// A built-in image is a stock cloud image: without a seed it boots as "localhost", and on `vz` never reports its
+/// address. A request that gave no `cloud_init` gets one naming the guest after the VM. It adds no user or key.
+fn default_builtin_cloud_init(cfg: &Config, req: &mut CreateVmRequest) {
+    if req.cloud_init.is_some()
+        || !matches!(req.backend, BackendKind::Vz | BackendKind::Qemu)
+        || !fluxvm_image::builtin::is_copy(cfg, &req.image)
+        || req.apple.as_ref().is_some_and(|a| {
+            a.guest_os != fluxvm_core::model::AppleGuest::Linux || a.init_config.is_some()
+        })
+    {
+        return;
+    }
+    req.cloud_init = Some(CloudInitSpec {
+        hostname: Some(guest_hostname(&req.name)),
+        ..Default::default()
+    });
+}
+
+/// A VM name as a DNS label.
+fn guest_hostname(name: &str) -> String {
+    let label: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .take(63)
+        .collect();
+    match label.trim_matches('-') {
+        "" => "fluxvm".to_owned(),
+        l => l.to_owned(),
+    }
+}
+
 fn validate_policy(req: &CreateVmRequest, cfg: &Config) -> Result<()> {
     let p = &cfg.policy;
     if let Some(max) = p.max_vcpus {
@@ -2811,6 +2848,7 @@ impl VmManager {
         let signed_by = resolved.signed_by.clone().unwrap_or_default();
         req.image = resolved.path;
         default_usb_input(&self.cfg, &mut req);
+        default_builtin_cloud_init(&self.cfg, &mut req);
         validate_policy(&req, &self.cfg)?;
         validate_native_kvm_profile(&req, &self.cfg)?;
         validate_netns_extras(&req)?;
@@ -8829,6 +8867,44 @@ mod dataplane_edge_tests {
         let user = NetworkSpec::User { forwards: vec![] };
         assert!(!has_dataplane_edge(&user, false));
         assert!(has_dataplane_edge(&user, true));
+    }
+}
+
+#[cfg(test)]
+mod builtin_cloud_init_tests {
+    use super::*;
+
+    fn defaulted(
+        cfg: &Config,
+        image: &std::path::Path,
+        extra: serde_json::Value,
+    ) -> Option<CloudInitSpec> {
+        let mut body = serde_json::json!({
+            "name": "Web_1.test", "backend": "vz", "image": image, "vcpus": 1, "memory_mib": 512,
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap_or_default());
+        let mut req: CreateVmRequest = serde_json::from_value(body).unwrap();
+        default_builtin_cloud_init(cfg, &mut req);
+        req.cloud_init
+    }
+
+    #[test]
+    fn a_builtin_image_without_cloud_init_is_named_after_the_vm() {
+        let cfg = Config::default();
+        let builtin = cfg.state_dir.join("images/debian-13-0123456789ab.raw");
+        let none = serde_json::json!({});
+        let ci = defaulted(&cfg, &builtin, none.clone()).unwrap();
+        assert_eq!(ci.hostname.as_deref(), Some("web-1-test"));
+        assert!(ci.user.is_none() && ci.ssh_authorized_keys.is_empty());
+        // The request's own cloud_init wins, and nothing is added to a disk we know nothing about.
+        let own = serde_json::json!({"cloud_init": {"user": "me"}});
+        assert_eq!(defaulted(&cfg, &builtin, own).unwrap().hostname, None);
+        assert!(defaulted(&cfg, std::path::Path::new("/img/disk.raw"), none).is_none());
+        let mac = serde_json::json!({"apple": {"guest_os": "macos"}});
+        assert!(defaulted(&cfg, &builtin, mac).is_none());
+        assert_eq!(guest_hostname("__"), "fluxvm");
     }
 }
 

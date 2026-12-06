@@ -422,7 +422,9 @@ fluxctl create --name mac --image ~/ipsw/UniversalMac.ipsw --guest macos --insta
 fluxctl create --name dev --image debian-13 --rosetta --clipboard --mute --vcpus 4
 ```
 
-`--spec FILE` can be combined with these flags; a flag overrides the file's field. `--provision-full-name`,
+`--spec FILE` can be combined with these flags; a flag overrides the file's field. Without a spec file, a built-in Linux image
+gets your user name, your first `~/.ssh` public key (one is generated if you have none) and the VM name as hostname;
+`--user`, `--ssh-key FILE` (repeatable) and `--hostname` replace them. `--provision-full-name`,
 `--provision-username` and `--provision-password-file` set the macOS 27 first-boot account.
 
 - **Display:** `display_width` 800 to 5120 (default 2560), `display_height` 600 to 2880 (default 1600), `display_ppi` 72 to 300 (default 220).

@@ -154,7 +154,8 @@ fluxctl exec micro -- uname -m
 output anywhere. When you are done: `fluxctl delete micro`.
 
 Without a spec file, `fluxctl create --name web --image debian-13 --vcpus 2 --memory-mib 2048` builds a `vz` request
-from flags (not run while writing this). All fields: [API](../../api.md).
+from flags (not run while writing this). With a built-in image it adds your user name and your first `~/.ssh` public key, so
+`fluxctl ssh web` works; `--user`, `--ssh-key FILE` and `--hostname` change that. All fields: [API](../../api.md).
 
 ## What can go wrong
 
