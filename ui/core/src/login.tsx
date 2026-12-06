@@ -6,7 +6,7 @@ import { ApiError, api, setToken } from './api';
 import { Button } from './components';
 
 /** Netra-style single-card sign-in: a bearer token, verified against the API before it is kept. */
-export function LoginCard({ logo, product, blurb, onSignedIn, anonymousOk, probe = '/v1/vms', sso }: { logo: ReactNode; product: string; blurb: string; onSignedIn: () => void; anonymousOk?: boolean; probe?: string; sso?: { label: string; href: string } }) {
+export function LoginCard({ logo, product, blurb, onSignedIn, anonymousOk, probe = '/v1/vms', sso, help }: { logo: ReactNode; product: string; blurb: string; onSignedIn: () => void; anonymousOk?: boolean; probe?: string; sso?: { label: string; href: string }; help?: ReactNode }) {
   const [token, setTok] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,6 +48,7 @@ export function LoginCard({ logo, product, blurb, onSignedIn, anonymousOk, probe
             {sso.label}
           </a>
         ) : null}
+        {help ? <details className="fx-login-help"><summary>Where do I get this token?</summary>{help}</details> : null}
         <small>The token stays in this tab’s session storage and is sent only to this daemon.</small>
       </form>
     </main>

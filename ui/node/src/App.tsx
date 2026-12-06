@@ -78,6 +78,7 @@ export function App() {
         logo={<span className="fx-logo lg" />}
         product="FluxVM Studio"
         blurb="Every machine, sandbox and agent on this node — in one calm place."
+        help={<div className="fx-login-help-body"><p>It is a bearer token from the daemon's config: an <code>[[auth.tokens]]</code> entry (its <code>token</code> value). Read it on the machine running the daemon:</p><pre>grep -A3 'auth.tokens' /etc/fluxvm.toml</pre><p>No <code>[[auth.tokens]]</code> at all? Then the daemon is open on loopback, so leave the field empty if Continue is enabled, or add an entry and restart the daemon.</p></div>}
         onSignedIn={() => (setAuth('in'), navigate('/'))}
       />
     );

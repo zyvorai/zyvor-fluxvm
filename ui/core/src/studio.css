@@ -299,3 +299,7 @@ textarea.fx-input { min-height: 84px; resize: vertical; font-family: var(--font-
 .vnc-screen:fullscreen { height: 100vh; border-radius: 0; border: 0; }
 .vnc-paste { display: flex; gap: 8px; }
 .vnc-paste .fx-input { flex: 1; }
+.fx-login-help { font-size: 13px; color: var(--text-secondary); }
+.fx-login-help summary { cursor: pointer; color: var(--apple-blue); }
+.fx-login-help-body p { margin: 8px 0; }
+.fx-login-help-body pre { margin: 6px 0; padding: 8px 10px; border-radius: var(--radius-md); background: var(--bg-elevated-2); overflow-x: auto; font-size: 12px; }
