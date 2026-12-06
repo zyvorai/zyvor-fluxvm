@@ -6754,7 +6754,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         return docker_builds_cmd::run(a.clone());
     }
     if let Command::VmSpec { command } = &cli.command {
-        std::process::exit(vm_spec::run(command)?);
+        std::process::exit(vm_spec::run(command, cli.config.as_deref())?);
     }
     if let Command::HostCompat { command } = &cli.command {
         std::process::exit(host_plan::run_host_compat(command)?);

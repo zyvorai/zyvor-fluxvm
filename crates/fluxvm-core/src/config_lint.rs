@@ -805,10 +805,14 @@ fn catalog(cfg: &Config, env: &LintEnv<'_>, o: &mut Out) {
     if let Some(p) = &c.path
         && env.missing(p)
     {
-        o.err(
+        // Not an error: the daemon treats it as an empty catalog, and `catalog add` creates the file.
+        o.warn(
             "catalog.path",
-            format!("{} does not exist", p.display()),
-            "fix the path",
+            format!(
+                "{} does not exist: the catalog is empty until it does",
+                p.display()
+            ),
+            "add an entry with `fluxctl catalog add`, or fix the path",
         );
     }
     let mut names = BTreeSet::new();
@@ -1633,5 +1637,19 @@ mod tests {
         assert_eq!(edit_distance("kitten", "sitting"), 3);
         assert_eq!(edit_distance("", "ab"), 2);
         assert_eq!(edit_distance("same", "same"), 0);
+    }
+
+    #[test]
+    fn a_catalog_that_is_not_there_yet_is_a_warning() {
+        let none = |_: &Path| false;
+        let f = lint_str(
+            "[catalog]\npath = \"/nosuch/catalog.json\"\n",
+            &LintEnv {
+                exists: Some(&none),
+            },
+        );
+        let found: Vec<_> = f.iter().filter(|f| f.key == "catalog.path").collect();
+        assert_eq!(found.len(), 1, "{f:?}");
+        assert_eq!(found[0].severity, Severity::Warning, "{f:?}");
     }
 }
