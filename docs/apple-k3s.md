@@ -139,6 +139,39 @@ The other Mac's FluxVM creates a VM and joins it; `remote` is only a local recor
 (see [cross-mac-networks](cross-mac-networks.md)); `kube cluster` does not provision a load balancer and does not test the route. Three
 servers on three Macs are needed to survive one Mac failing with embedded etcd. Test failover before relying on it.
 
+## Kubeza instead of plain k3s (opt-in)
+
+`kube cluster create --distro kubeza` installs [Zyvor Kubeza](https://github.com/zyvorai/zyvor-kubeza) 1.0.0 (pinned
+K3s `v1.36.6+k3s1` plus the Setura Gateway API controller) with its own installer, `zkube`. **k3s stays the default.**
+
+You need the unpacked release bundle for the guests' architecture on this machine. FluxVM checks `zkube` against a pinned
+SHA-256 here and again in the guest, copies the bundle in over ssh, and `zkube` installs offline from it:
+
+```sh
+tar -xzf zyvor-kubeza-bundle-1.0.0-linux-arm64.tar.gz       # after checking the release's checksum
+fluxctl kube cluster create dev --distro kubeza --kubeza-bundle ./zyvor-kubeza-1.0.0-linux-arm64
+fluxctl kube cluster create prod --distro kubeza --kubeza-bundle ./zyvor-kubeza-1.0.0-linux-arm64 --servers 3
+fluxctl kube cluster join dev --kubeza-bundle ./zyvor-kubeza-1.0.0-linux-arm64      # an agent
+```
+
+The release is published in the `zyvorai/zyvor-kubeza` repository, which needs access to it; there is no anonymous
+download of 1.0.0. `--zkube-sha256` names the digest of a different `zkube`.
+
+The systemd units are `zkube-server` and `zkube-agent`. `zkube` owns `/etc/rancher/k3s/config.yaml`; FluxVM adds its
+settings in `config.yaml.d/50-fluxvm.yaml`.
+
+**Refused for a Kubeza cluster, with nothing changed:** `upgrade`, `token rotate`, `platform` changes,
+`snapshot restore --rejoin-servers`, joining from another Mac (`join --url`), and the create flags `--cluster-cidr`,
+`--service-cidr`, `--cluster-dns`, `--cluster-domain`, `--disable`, `--secrets-encryption`, `--gateway`, the platform
+options and `--endpoint kube-vip`. `kube up` has no `--distro`. `rebuild` of a lost journal does not know the distro and
+records k3s: do not use it on a Kubeza cluster.
+
+Verified in December 2026 on one Apple-silicon Mac, with Debian 13 guests that had no registry access: a single server
+(SQLite: backup and restore; `--embedded-etcd`: snapshot save and restore) and three servers (create, a spread
+deployment, first server stopped and started, snapshot, backup, remove a server, join an agent, `persist cycle`,
+delete). **Not verified:** the Setura gateway serving traffic (its image could not be pulled), an install with registry
+access, Linux (QEMU) hosts, and anything on more than one physical machine.
+
 ## The kubeconfig and the tunnel
 
 ```sh

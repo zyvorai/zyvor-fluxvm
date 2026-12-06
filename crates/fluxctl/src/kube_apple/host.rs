@@ -325,7 +325,8 @@ impl<A: VmApi> Host for RealHost<'_, A> {
     ) -> Result<Vec<u8>> {
         let ep = self.endpoint(st, node).await?;
         let mut cmd = std::process::Command::new("ssh");
-        cmd.args(self.base_args(st, node, &ep)).arg(script);
+        cmd.args(self.base_args(st, node, &ep))
+            .arg(st.distro.adapt_units(script).as_ref());
         cmd.stdin(if stdin.is_some() {
             Stdio::piped()
         } else {

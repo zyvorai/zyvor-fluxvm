@@ -243,6 +243,8 @@ fn json<T: serde::Serialize>(v: &T) -> Result<()> {
 }
 
 fn local(st: &State) -> Result<()> {
+    st.distro
+        .require_k3s("changing the platform of a cluster")?;
     if st.external_url.is_some() {
         bail!("this cluster is owned by another Mac; run platform commands there");
     }
@@ -526,6 +528,7 @@ pub async fn upgrade_channel<H: Host>(
     drain: bool,
 ) -> Result<()> {
     let st = store.require(name)?;
+    st.distro.require_k3s("upgrade")?;
     let _lock = store.lock(name)?;
     json(
         &suc::upgrade_channel(
@@ -551,6 +554,8 @@ pub async fn restore_rejoin<H: Host>(
     yes: bool,
 ) -> Result<()> {
     let st = store.require(name)?;
+    st.distro
+        .require_k3s("restoring a snapshot across several servers")?;
     local(&st)?;
     let _lock = store.lock(name)?;
     json(

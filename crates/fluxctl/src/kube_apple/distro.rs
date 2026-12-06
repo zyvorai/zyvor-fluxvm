@@ -4,21 +4,19 @@
 //! Which Kubernetes distribution a `fluxctl kube cluster` runs: plain k3s (FluxVM writes the systemd unit itself) or
 //! Zyvor Kubeza (a pinned upstream K3s installed by its `zkube` binary, which owns the `zkube-*` units).
 //!
-//! Pure functions only. No script here takes the cluster token as an argument: it travels on stdin into a 0600 temporary
-//! file that `zkube` is pointed at with `--token-file`. `zkube` refuses to install over an existing
+//! Pure functions only (the guest steps are in `kubeza.rs`). No script here takes the cluster token as an argument: it
+//! travels on stdin into a 0600 temporary file that `zkube` is pointed at with `--token-file`. `zkube` refuses to install over an existing
 //! `/etc/rancher/k3s/config.yaml` (unless `--adopt`), so FluxVM must only ever use `config.yaml.d` drop-ins with Kubeza,
 //! and must not pre-write `/etc/rancher/k3s/token` (`zkube` stores its own copy at `/etc/rancher/k3s/zkube-token`).
 
 use super::model::Role;
 use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::str::FromStr;
 
-/// Where the k3s binary lives under both distributions.
-pub const BIN_PATH: &str = "/usr/local/bin/k3s";
-/// Kubeza's own token copy (referenced by `token-file:` in its `config.yaml`).
-pub const ZKUBE_TOKEN_PATH: &str = "/etc/rancher/k3s/zkube-token";
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Distro {
     #[default]
     K3s,
@@ -36,23 +34,16 @@ impl FromStr for Distro {
     }
 }
 
-/// What a Kubeza install needs to know about one node. Every text field is validated by [`Opts::validate`].
+/// What a Kubeza install needs to know about one node. Every text field is validated by [`Opts::validate`]. The node's
+/// address is the shell variable `$PRIV`, which the caller's prologue sets.
 #[derive(Clone, Debug, Default)]
 pub struct Opts {
     pub node_name: String,
     pub tls_sans: Vec<String>,
     /// API URL to join (agents, and extra servers).
     pub join_url: Option<String>,
-    /// The cluster token arrives on stdin (always true for joins; for the first server it pins a chosen token).
-    pub token_on_stdin: bool,
-    /// Pin flannel instead of Kubeza's default CNI.
-    pub flannel: bool,
-    /// Directory of airgap images in the guest (first server), installed with `--offline`.
-    pub airgap_dir: Option<String>,
-    /// Ports 80/443 are taken: let `zkube` disable servicelb.
-    pub disable_servicelb: bool,
-    /// An extra server: `install server --for-join` then `node join`.
-    pub for_join: bool,
+    /// Guest directory of the unpacked bundle, installed with `--offline`.
+    pub airgap_dir: String,
     /// Guest path of the admin kubeconfig `node join` reads (extra servers).
     pub admin_kubeconfig: Option<String>,
 }
@@ -66,10 +57,9 @@ fn plain(s: &str) -> bool {
 
 impl Opts {
     pub fn validate(&self) -> Result<()> {
-        let mut all: Vec<&str> = vec![&self.node_name];
+        let mut all: Vec<&str> = vec![&self.node_name, &self.airgap_dir];
         all.extend(self.tls_sans.iter().map(String::as_str));
         all.extend(self.join_url.as_deref());
-        all.extend(self.airgap_dir.as_deref());
         all.extend(self.admin_kubeconfig.as_deref());
         for v in all {
             if !plain(v) {
@@ -80,13 +70,17 @@ impl Opts {
     }
 }
 
-fn op(name: &str, body: &str) -> String {
-    format!(": fluxvm-op {name}; {body}")
-}
-
-/// Shell prologue: token from stdin into a 0600 temp file `$t`, removed on exit.
+/// Shell prologue: token from stdin into a 0600 temp file `$t`.
 const TOKEN_STAGE: &str = "t=$(mktemp); trap 'rm -f \"$t\"' EXIT; chmod 600 \"$t\"; cat > \"$t\"; test -s \"$t\" || { echo 'empty token on stdin' >&2; exit 26; }; ";
-const ZKUBE: &str = "sudo -n \"$(command -v zkube)\"";
+const ZKUBE: &str = "sudo -n /usr/local/bin/zkube";
+
+/// Runs one `zkube` command, keeping its output (it reports failures on stdout) for the error. `also_ok` is a second
+/// exit code that is not a failure: `node join` exits 2 for a warning such as an even number of servers.
+fn zkube(args: &str, also_ok: u8) -> String {
+    format!(
+        "rc=0; out=$({ZKUBE} {args} 2>&1) || rc=$?; if [ $rc -ne 0 ] && [ $rc -ne {also_ok} ]; then printf '%s' \"$out\" | tail -c 1500 >&2; exit 27; fi; "
+    )
+}
 
 impl Distro {
     pub fn as_str(self) -> &'static str {
@@ -94,6 +88,10 @@ impl Distro {
             Distro::K3s => "k3s",
             Distro::Kubeza => "kubeza",
         }
+    }
+
+    pub fn is_k3s(&self) -> bool {
+        *self == Distro::K3s
     }
 
     /// The systemd unit (without `.service`) this distribution runs a role as.
@@ -106,145 +104,88 @@ impl Distro {
         }
     }
 
-    pub fn unit_service(self, role: Role) -> String {
-        format!("{}.service", self.unit(role))
+    /// Guest scripts are written for k3s's unit names; this renames them for the distribution the cluster runs. Applied
+    /// at the one place scripts are sent to a guest, so no lifecycle step can forget it.
+    pub fn adapt_units(self, script: &str) -> Cow<'_, str> {
+        if self.is_k3s() {
+            return Cow::Borrowed(script);
+        }
+        let mut s = script.to_owned();
+        for role in [Role::Agent, Role::Server] {
+            s = s.replace(
+                &format!("{}.service", Distro::K3s.unit(role)),
+                &format!("{}.service", self.unit(role)),
+            );
+        }
+        Cow::Owned(s)
     }
 
-    /// Every unit name either distribution may have left on a node (for stop, disable and cleanup).
-    pub fn all_units() -> [&'static str; 4] {
-        ["k3s", "k3s-agent", "zkube-server", "zkube-agent"]
-    }
-
-    pub fn bin_path(self) -> &'static str {
-        BIN_PATH
-    }
-
-    /// Kubeza installs and starts its own unit; FluxVM must not write one (`install_unit_script`).
-    pub fn uses_own_unit_install(self) -> bool {
-        self == Distro::Kubeza
-    }
-
-    /// Guest script for a first or extra server. Reads the token from stdin when `token_on_stdin` or `for_join`.
-    /// Panics on an unvalidated [`Opts`] (callers validate first).
-    pub fn install_server_script(self, o: &Opts) -> String {
-        assert!(self == Distro::Kubeza, "only Kubeza installs through zkube");
-        o.validate().expect("validated by the caller");
-        let tok = o.token_on_stdin || o.for_join;
-        let mut a = String::from("install server --yes");
-        if o.for_join {
-            a.push_str(" --for-join");
-        } else {
-            a.push_str(" --json");
+    /// Fails for a lifecycle step that has not been built for (or tried with) this distribution.
+    pub fn require_k3s(self, what: &str) -> Result<()> {
+        if self.is_k3s() {
+            return Ok(());
         }
-        a.push_str(&format!(" --node-name {}", o.node_name));
-        for s in &o.tls_sans {
-            a.push_str(&format!(" --tls-san {s}"));
-        }
-        if tok {
-            a.push_str(" --token-file \"$t\"");
-        }
-        if o.flannel {
-            a.push_str(" --cni flannel");
-        }
-        if let Some(d) = &o.airgap_dir {
-            a.push_str(&format!(" --airgap-dir {d} --offline"));
-        }
-        if o.disable_servicelb {
-            a.push_str(" --disable-servicelb");
-        }
-        let mut body = format!("set -eu; {}", if tok { TOKEN_STAGE } else { "" });
-        body.push_str(&format!("{ZKUBE} {a}"));
-        if o.for_join {
-            let url = o.join_url.as_deref().expect("for_join needs join_url");
-            let kc = o
-                .admin_kubeconfig
-                .as_deref()
-                .expect("for_join needs admin_kubeconfig");
-            body.push_str(&format!(
-                "; {ZKUBE} node join --role server --server {url} --token-file \"$t\" --kubeconfig {kc} --json"
-            ));
-        }
-        op("kubeza-install-server", &body)
-    }
-
-    /// Guest script for an agent. The token always arrives on stdin.
-    pub fn install_agent_script(self, o: &Opts) -> String {
-        assert!(self == Distro::Kubeza, "only Kubeza installs through zkube");
-        o.validate().expect("validated by the caller");
-        let url = o.join_url.as_deref().expect("an agent needs join_url");
-        let mut a = format!("install agent --server {url} --token-file \"$t\" --yes");
-        if o.flannel {
-            a.push_str(" --cni flannel");
-        }
-        op(
-            "kubeza-install-agent",
-            &format!("set -eu; {TOKEN_STAGE}{ZKUBE} {a}"),
+        bail!(
+            "{what} is not supported for a Kubeza cluster yet; nothing was changed. Use `zkube` inside the guest (docs/apple-k3s.md), or a k3s cluster"
         )
     }
 }
 
-/// Parses `zkube install --json` output (`{"ok":true}` or `{"ok":false,"error":"..."}`; log lines before it are
-/// tolerated). The error text is scrubbed of anything token-shaped.
-pub fn parse_install_json(out: &str) -> Result<()> {
-    let parsed = std::iter::once(out.trim())
-        .chain(out.lines().rev().map(str::trim))
-        .filter(|l| l.starts_with('{'))
-        .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
-    match parsed
-        .as_ref()
-        .and_then(|v| v.get("ok"))
-        .and_then(|v| v.as_bool())
-    {
-        Some(true) => Ok(()),
-        Some(false) => {
-            let e = parsed
-                .as_ref()
-                .and_then(|v| v.get("error"))
-                .and_then(|v| v.as_str());
-            bail!(
-                "zkube install failed: {}",
-                scrub(e.unwrap_or("no error given"))
-            )
-        }
-        None => bail!("zkube install gave no usable JSON: {}", scrub(out)),
+/// Guest script for a server. Without `join_url` it installs and starts the first server. With it, the token arrives on
+/// stdin, the server is prepared with `--for-join` and then joined with `zkube node join`.
+/// Panics on an unvalidated [`Opts`] (callers validate first).
+pub fn install_server_script(o: &Opts) -> String {
+    o.validate().expect("validated by the caller");
+    let mut a = format!(
+        "install server --yes --node-name {} --node-ip \"$PRIV\" --airgap-dir {} --offline",
+        o.node_name, o.airgap_dir
+    );
+    for s in &o.tls_sans {
+        a.push_str(&format!(" --tls-san {s}"));
     }
+    let Some(url) = &o.join_url else {
+        a.push_str(" --json");
+        return zkube(&a, 0);
+    };
+    let kc = o
+        .admin_kubeconfig
+        .as_deref()
+        .expect("a joining server needs admin_kubeconfig");
+    a.push_str(" --for-join --token-file \"$t\"");
+    let join = format!(
+        "node join --role server --server {url} --token-file \"$t\" --kubeconfig {kc} --hostname {} --json",
+        o.node_name
+    );
+    // The admin kubeconfig is only for the join: it goes whatever happens.
+    format!(
+        "{TOKEN_STAGE}trap 'rm -f \"$t\"; sudo -n rm -f {kc}' EXIT; {}{}",
+        zkube(&a, 0),
+        zkube(&join, 2)
+    )
 }
 
-/// Replaces token-shaped words (k3s `K10…` tokens, long opaque runs, `token=…` values) and truncates.
-fn scrub(s: &str) -> String {
-    let mut out: Vec<String> = vec![];
-    let mut redact_next = false;
-    for w in s.split_whitespace() {
-        let lw = w.to_ascii_lowercase();
-        let opaque = w.len() >= 24
-            && w.bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"+/=_:.-".contains(&c));
-        if redact_next || opaque || w.starts_with("K10") {
-            out.push("[redacted]".into());
-            redact_next = false;
-        } else if let Some((k, _)) = w.split_once(['=', ':'])
-            && k.to_ascii_lowercase().contains("token")
-            && w.len() > k.len() + 1
-        {
-            out.push(format!("{k}=[redacted]"));
-        } else {
-            out.push(w.to_owned());
-            redact_next = lw.ends_with("token") || lw.ends_with("token:") || lw.ends_with("token=");
-        }
-    }
-    out.join(" ").chars().take(300).collect()
+/// Guest script for an agent. The token always arrives on stdin.
+pub fn install_agent_script(o: &Opts) -> String {
+    o.validate().expect("validated by the caller");
+    let url = o.join_url.as_deref().expect("an agent needs join_url");
+    let a = format!(
+        "install agent --server {url} --token-file \"$t\" --node-name {} --node-ip \"$PRIV\" --airgap-dir {} --offline --yes --json",
+        o.node_name, o.airgap_dir
+    );
+    format!("{TOKEN_STAGE}{}", zkube(&a, 0))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kube_apple::model::Datastore;
+    use crate::kube_apple::script;
 
     fn o() -> Opts {
         Opts {
             node_name: "cp1".into(),
-            tls_sans: vec!["10.0.0.5".into()],
-            join_url: Some("https://10.0.0.5:6443".into()),
-            token_on_stdin: true,
+            tls_sans: vec!["127.0.0.1".into()],
+            airgap_dir: "/var/lib/fluxvm-kubeza".into(),
             ..Default::default()
         }
     }
@@ -255,65 +196,90 @@ mod tests {
         assert_eq!("kubeza".parse::<Distro>().unwrap(), Distro::Kubeza);
         assert!("x".parse::<Distro>().is_err());
         assert_eq!(Distro::Kubeza.as_str(), "kubeza");
-        assert_eq!(Distro::K3s.unit(Role::Server), "k3s");
         assert_eq!(Distro::K3s.unit(Role::Agent), "k3s-agent");
         assert_eq!(Distro::Kubeza.unit(Role::Server), "zkube-server");
         assert_eq!(
-            Distro::Kubeza.unit_service(Role::Agent),
-            "zkube-agent.service"
+            serde_json::to_string(&Distro::Kubeza).unwrap(),
+            "\"kubeza\""
         );
-        assert_eq!(Distro::all_units().len(), 4);
-        assert_eq!(Distro::Kubeza.bin_path(), "/usr/local/bin/k3s");
-        assert!(Distro::Kubeza.uses_own_unit_install() && !Distro::K3s.uses_own_unit_install());
+        assert!(Distro::K3s.require_k3s("x").is_ok());
+        assert!(Distro::Kubeza.require_k3s("upgrade").is_err());
     }
 
     #[test]
-    fn server_script() {
-        let s = Distro::Kubeza.install_server_script(&o());
-        assert!(s.starts_with(": fluxvm-op kubeza-install-server;"));
-        assert!(s.contains("--yes") && s.contains("--json"));
-        assert!(s.contains("sudo -n"));
+    fn journals_without_a_distro_are_k3s() {
+        let old = serde_json::to_value(crate::kube_apple::model::sample_state("c")).unwrap();
         assert!(
-            s.contains("--token-file \"$t\"")
-                && s.contains("cat > \"$t\"")
-                && s.contains("chmod 600")
+            old.get("distro").is_none(),
+            "a k3s journal is written as before"
         );
-        assert!(s.contains("--node-name cp1") && s.contains("--tls-san 10.0.0.5"));
-        assert!(!s.contains("/etc/rancher/k3s/token"));
-        assert!(!s.contains("config.yaml "));
+        let mut new = old.clone();
+        let st: crate::kube_apple::model::State = serde_json::from_value(old).unwrap();
+        assert!(st.distro.is_k3s());
+        new["distro"] = "kubeza".into();
+        let st: crate::kube_apple::model::State = serde_json::from_value(new).unwrap();
+        assert_eq!(st.distro, Distro::Kubeza);
     }
 
     #[test]
-    fn first_server_without_token_and_flags() {
-        let mut x = o();
-        x.token_on_stdin = false;
-        x.flannel = true;
-        x.airgap_dir = Some("/var/lib/airgap".into());
-        let s = Distro::Kubeza.install_server_script(&x);
-        assert!(!s.contains("--token-file") && !s.contains("cat >"));
+    fn lifecycle_scripts_use_the_distribution_units() {
+        let all = [
+            script::is_active_script(Role::Server),
+            script::is_active_script(Role::Agent),
+            script::backup_script(Datastore::Sqlite, "1"),
+            script::restore_script(Datastore::Etcd, "1"),
+            script::snapshot_restore_script("a"),
+        ];
+        for s in &all {
+            assert_eq!(Distro::K3s.adapt_units(s), s.as_str());
+            let k = Distro::Kubeza.adapt_units(s);
+            assert!(
+                !k.contains("k3s.service") && !k.contains("k3s-agent.service"),
+                "{k}"
+            );
+            assert!(k.contains("zkube-"), "{k}");
+            // the binary keeps its path under both
+            assert!(!k.contains("/usr/local/bin/zkube-"), "{k}");
+        }
+    }
+
+    #[test]
+    fn first_server_script() {
+        let s = install_server_script(&o());
         assert!(
-            s.contains("--cni flannel") && s.contains("--airgap-dir /var/lib/airgap --offline")
+            s.contains("install server --yes --node-name cp1 --node-ip \"$PRIV\""),
+            "{s}"
         );
+        assert!(
+            s.contains("--airgap-dir /var/lib/fluxvm-kubeza --offline --tls-san 127.0.0.1 --json")
+        );
+        assert!(!s.contains("--token-file") && !s.contains("--for-join"));
     }
 
     #[test]
     fn join_server_script() {
         let mut x = o();
-        x.for_join = true;
-        x.admin_kubeconfig = Some("/tmp/admin.yaml".into());
-        let s = Distro::Kubeza.install_server_script(&x);
-        assert!(s.contains("--for-join") && s.contains("--yes"));
-        assert!(s.contains("node join --role server --server https://10.0.0.5:6443 --token-file \"$t\" --kubeconfig /tmp/admin.yaml --json"));
+        x.join_url = Some("https://10.89.0.2:6443".into());
+        x.admin_kubeconfig = Some("/root/join.kubeconfig".into());
+        let s = install_server_script(&x);
+        assert!(s.contains("--for-join --token-file \"$t\"") && s.contains("cat > \"$t\""));
+        assert!(s.contains("node join --role server --server https://10.89.0.2:6443 --token-file \"$t\" --kubeconfig /root/join.kubeconfig --hostname cp1 --json"));
+        assert!(
+            s.contains("[ $rc -ne 2 ]"),
+            "an even server count is a warning"
+        );
+        assert!(s.contains("sudo -n rm -f /root/join.kubeconfig"));
     }
 
     #[test]
     fn agent_script() {
-        let s = Distro::Kubeza.install_agent_script(&o());
-        assert!(
-            s.contains("install agent --server https://10.0.0.5:6443 --token-file \"$t\" --yes")
-        );
+        let mut x = o();
+        x.join_url = Some("https://10.89.0.2:6443".into());
+        let s = install_agent_script(&x);
+        assert!(s.contains(
+            "install agent --server https://10.89.0.2:6443 --token-file \"$t\" --node-name cp1"
+        ));
         assert!(s.contains("sudo -n") && !s.contains("/etc/rancher/k3s/token"));
-        assert!(!s.contains("agent-token"));
     }
 
     #[test]
@@ -321,25 +287,5 @@ mod tests {
         let mut x = o();
         x.node_name = "a; rm -rf /".into();
         assert!(x.validate().is_err());
-    }
-
-    #[test]
-    fn json() {
-        assert!(parse_install_json("{\"ok\":true}").is_ok());
-        assert!(parse_install_json("log line\n{\"ok\":true}\n").is_ok());
-        let e = parse_install_json(
-            "{\"ok\":false,\"error\":\"port 80 busy, token K10abc::server:deadbeef token=hunter2 AbCdEfGhIjKlMnOpQrStUvWxYz0123\"}",
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(e.contains("port 80 busy"));
-        for bad in ["K10abc", "deadbeef", "hunter2", "AbCdEfGhIjKl"] {
-            assert!(!e.contains(bad), "{e}");
-        }
-        let g = parse_install_json("not json K10abcdefabcdefabcdefabcdef")
-            .unwrap_err()
-            .to_string();
-        assert!(g.contains("no usable JSON") && !g.contains("K10abc"));
-        assert!(parse_install_json("{\"x\":1}").is_err());
     }
 }

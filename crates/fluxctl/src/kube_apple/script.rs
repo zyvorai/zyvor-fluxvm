@@ -202,12 +202,9 @@ pub fn exec_args(o: &UnitOpts) -> String {
     a.join(" ")
 }
 
-/// Writes `/etc/systemd/system/<unit>.service` and starts it. The private-network address and card are looked up in the
-/// guest (they are assigned by the host's switch), the rest is validated text.
-pub fn install_unit_script(o: &UnitOpts) -> String {
-    let unit = o.role.unit();
-    let exec = exec_args(o);
-    let find_addr = if o.private_net {
+/// Shell that sets `$PRIV` (the node's address) and `$IFACE` (the card it is on).
+pub fn find_addr_script(private_net: bool) -> &'static str {
+    if private_net {
         "PRIV=''; for i in $(seq 1 90); do PRIV=$(ip -4 -o addr show | grep -o '10\\.89\\.[0-9]*\\.[0-9]*' | head -1 || true); [ -n \"$PRIV\" ] && break; sleep 2; done; \
          [ -n \"$PRIV\" ] || { echo 'no address on the private network card' >&2; exit 25; }; \
          IFACE=$(ip -o -4 addr show | grep -F \"$PRIV/\" | cut -d' ' -f2);"
@@ -216,7 +213,15 @@ pub fn install_unit_script(o: &UnitOpts) -> String {
         "PRIV=''; for i in $(seq 1 90); do PRIV=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -o 'src [0-9.]*' | cut -d' ' -f2 | head -1 || true); [ -n \"$PRIV\" ] && break; sleep 2; done; \
          [ -n \"$PRIV\" ] || { echo 'no default-route address in the guest' >&2; exit 25; }; \
          IFACE=$(ip -4 route get 1.1.1.1 | grep -o 'dev [^ ]*' | cut -d' ' -f2 | head -1);"
-    };
+    }
+}
+
+/// Writes `/etc/systemd/system/<unit>.service` and starts it. The private-network address and card are looked up in the
+/// guest (they are assigned by the host's switch), the rest is validated text.
+pub fn install_unit_script(o: &UnitOpts) -> String {
+    let unit = o.role.unit();
+    let exec = exec_args(o);
+    let find_addr = find_addr_script(o.private_net);
     format!(
         "set -eu; {find_addr} \
          sudo -n modprobe br_netfilter overlay 2>/dev/null || true; \

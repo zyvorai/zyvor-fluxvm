@@ -872,6 +872,7 @@ mod tests {
             snapshots: None,
             agent_secret_rotated: None,
             server_secret_rotated: None,
+            distro: Default::default(),
         };
         let v = kube_list_json(&[st]);
         assert_eq!(v[0]["phase"], "ready");

@@ -7,6 +7,7 @@
 //! "ask the daemon for a VM" and "remember its id" can be repaired from the ownership labels (see `recover`).
 //! It never holds the cluster token.
 
+pub use super::distro::Distro;
 pub use super::ha_model::*;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -103,6 +104,9 @@ pub struct State {
     pub user: String,
     pub api_port: u16,
     pub datastore: Datastore,
+    /// Which distribution the guests run. Journals written before this existed are k3s.
+    #[serde(default, skip_serializing_if = "Distro::is_k3s")]
+    pub distro: Distro,
     /// For a record of nodes that join a cluster owned by another Mac: its API URL. There is no local server then.
     #[serde(default)]
     pub external_url: Option<String>,
@@ -545,6 +549,7 @@ pub(crate) fn sample_state(name: &str) -> State {
         snapshots: None,
         agent_secret_rotated: None,
         server_secret_rotated: None,
+        distro: Default::default(),
     }
 }
 

@@ -83,6 +83,8 @@ pub async fn restore_all<R: Remote>(
             "snapshots need embedded etcd (create --embedded-etcd); a SQLite cluster uses `restore`"
         );
     }
+    st.distro
+        .require_k3s("restoring a snapshot across several servers")?;
     if !script::snapshot_name_ok(&req.snapshot) {
         bail!(
             "{:?} is not a snapshot name (letters, digits and - _ . only)",

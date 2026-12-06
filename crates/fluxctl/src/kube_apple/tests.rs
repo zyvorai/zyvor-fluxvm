@@ -772,6 +772,7 @@ async fn crash_after_vm_creation_is_adopted_by_owner_label_on_rerun() {
         snapshots: None,
         agent_secret_rotated: None,
         server_secret_rotated: None,
+        distro: Default::default(),
     };
     st.nodes.push(Node {
         name: "dev".into(),
