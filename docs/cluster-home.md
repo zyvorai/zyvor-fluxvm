@@ -30,7 +30,8 @@ You get a light for the cluster and for each machine, in words:
   newer FluxVM being available never turns a light yellow; it is shown next to the version.
 * **Room.** "Room for N more VMs" is how many more small VMs (2 vCPUs, 4 GiB) fit by free CPU and free memory. macOS
   guests are counted separately: Apple's licence allows 2 at a time per Mac. A new macOS VM also needs about 60 GiB of disk.
-* **Backups.** The age of the newest backup under the daemon's `backups` folder. A machine with VMs and no backup, or a
+* **Backups.** The age of the newest backup under the daemon's `backups` folder or, on a Mac, of the newest complete
+  `fluxctl mac backup` (`FLUXVM_MAC_BACKUPS`, default `~/.fluxvm/mac-backups`). A machine with VMs and no backup, or a
   backup older than 7 days, is yellow. For a Mac of a fleet the backup age is "not reported": the ssh probe does not read it.
 * **Next.** The one thing to do now: the worst problem first, and among equals one `fluxctl fix` can do for you.
 * Exit status: 1 when the cluster is red, else 0.

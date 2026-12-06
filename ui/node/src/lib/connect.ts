@@ -92,6 +92,11 @@ export const displayKind = (vm: Pick<ConnectVm, 'backend' | 'status'>): DisplayK
 /** Whether a Display tab is worth showing at all for this backend (it explains itself when the machine is stopped). */
 export const hasDisplayTab = (vm: Pick<ConnectVm, 'backend'>): boolean => vm.backend === 'vz' || vm.backend === 'qemu';
 
+/** Only these backends have live migration; the daemon answers 400 for the others. */
+export const hasMigrationTab = (vm: Pick<ConnectVm, 'backend'>): boolean => vm.backend === 'qemu' || vm.backend === 'cloud-hypervisor';
+/** Only QEMU reports progress (Cloud Hypervisor's send-migration is fire-and-forget). */
+export const hasMigrationStatus = (backend?: string): boolean => backend === 'qemu';
+
 /** `http://host:port` for a published port that is plausibly a web server, so the table can offer a link. */
 export const WEB_PORTS = [80, 443, 3000, 5000, 8000, 8080, 8443, 8888, 9000];
 export const webUrl = (f: Forward, host: string): string | null =>

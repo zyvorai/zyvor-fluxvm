@@ -1959,6 +1959,17 @@ pub fn newest_mtime(dir: &std::path::Path) -> Option<u64> {
         .max()
 }
 
+/// The newest backup on this machine: the daemon's `backups` folder, or on a Mac also the newest complete
+/// `fluxctl mac backup` in `mac_root`.
+pub fn last_backup_epoch(
+    state_dir: &std::path::Path,
+    mac_root: Option<&std::path::Path>,
+    now: u64,
+) -> Option<u64> {
+    newest_mtime(&state_dir.join("backups"))
+        .max(mac_root.and_then(|r| crate::mac_backup::newest_ok(r, now)))
+}
+
 /// Free space, in whole GiB, on the filesystem holding `path` (or its nearest existing parent). Read-only.
 pub fn free_gib(path: &std::path::Path) -> Option<u64> {
     let mut p = path;

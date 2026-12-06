@@ -359,6 +359,16 @@ pub fn default_root() -> Option<PathBuf> {
     )
 }
 
+/// When the newest complete Mac backup in `root` was taken.
+pub fn newest_ok(root: &Path, now: u64) -> Option<u64> {
+    list(root, now)
+        .iter()
+        .filter(|e| e.state == State::Ok)
+        .filter_map(|e| e.manifest.as_ref())
+        .map(|m| m.created_unix)
+        .max()
+}
+
 pub fn free_bytes(path: &Path) -> Option<u64> {
     crate::k3s_backups::free_bytes(path)
 }
@@ -1197,6 +1207,23 @@ mod tests {
         let e = verify(&root, &c.manifest).unwrap_err();
         assert_eq!(e.code, "MAC_BACKUP_CHECKSUM");
         assert!(e.message.contains("nothing was restored"), "{e}");
+    }
+
+    #[test]
+    fn a_mac_backup_counts_as_the_last_backup() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("b");
+        let state = d.path().join("state");
+        assert_eq!(
+            crate::health::last_backup_epoch(&state, Some(&root), 9000),
+            None
+        );
+        make(&root, &instance_vm(d.path(), "stopped"), 7, 100);
+        assert_eq!(
+            crate::health::last_backup_epoch(&state, Some(&root), 9000),
+            Some(100)
+        );
+        assert_eq!(crate::health::last_backup_epoch(&state, None, 9000), None);
     }
 
     #[test]
