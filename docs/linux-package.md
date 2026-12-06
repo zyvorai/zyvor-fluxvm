@@ -1,6 +1,6 @@
 # The Linux package
 
-> **Only a pre-release carries this package:** [v0.4.26-rc.2](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.26-rc.2).
+> **Release carrying this package:** [v0.4.27](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.27).
 > Use that version in the commands below (the `0.4.21` examples show the older layout). Or [build from source](install.md#alternatives-homebrew-source).
 
 A release builds one tarball per architecture, `fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz` with a `.sha256`, in the
