@@ -14,7 +14,7 @@ describe('actionsFor', () => {
   });
 });
 
-import { buildRequest, emptyDraft, macChoices, noMacOptions, validate } from './CreateMachine';
+import { buildRequest, emptyDraft, imageChoices, loginGaps, macChoices, noMacOptions, validate } from './CreateMachine';
 import { pushPoint } from './MachineDetail';
 
 describe('create wizard', () => {
@@ -97,5 +97,20 @@ describe('Mac options', () => {
   it('offers only what the host reports', () => {
     expect(macChoices({}).map((c) => c.key)).toEqual(['microphone']);
     expect(macChoices({ rosetta: 'installed', efiSecureBoot: true }).map((c) => c.key)).toContain('secureBoot');
+  });
+});
+
+describe('built-in images', () => {
+  const d = { ...emptyDraft(), name: 'web', image: 'debian-13' };
+  it('are offered when the catalog is empty', () => {
+    expect(imageChoices([], ['debian-13']).map((c) => c.name)).toEqual(['debian-13']);
+    expect(imageChoices([{ name: 'debian-13' }], ['debian-13', 'kali']).map((c) => c.name)).toEqual(['debian-13', 'kali']);
+  });
+  it('say what is missing before you create a machine you cannot log in to', () => {
+    expect(loginGaps(d, ['debian-13'], true).join()).toMatch(/SSH public key/);
+    expect(loginGaps({ ...d, ssh: 'ssh-ed25519 AAAA' }, ['debian-13'], true)).toEqual([]);
+    expect(loginGaps({ ...d, ssh: 'ssh-ed25519 AAAA' }, ['debian-13'], false).join()).toMatch(/port 22/);
+    expect(loginGaps({ ...d, ssh: 'k', forwards: [{ host_port: '2222', guest_port: '22' }] }, ['debian-13'], false)).toEqual([]);
+    expect(loginGaps({ ...d, image: '/img/a.raw' }, ['debian-13'], true)).toEqual([]);
   });
 });

@@ -96,10 +96,11 @@ async fn host_capabilities() -> ApiResult<Json<Value>> {
 /// `fluxvm-agent central` can prefer a Mac that will not have to download the image.
 async fn host_images(State(m): State<Arc<VmManager>>) -> Json<Value> {
     let cfg = m.cfg.clone();
+    let offered = fluxvm_image::builtin::offered_names(&cfg);
     let cached = tokio::task::spawn_blocking(move || fluxvm_image::builtin::cached_names(&cfg))
         .await
         .unwrap_or_default();
-    Json(json!({ "builtin_cached": cached }))
+    Json(json!({ "builtin": offered, "builtin_cached": cached }))
 }
 
 /// Everything a dashboard needs in one cheap call: daemon, host, VM counts, per-VM usage rows and helper availability.

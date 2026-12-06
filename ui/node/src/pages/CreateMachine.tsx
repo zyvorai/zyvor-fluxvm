@@ -17,6 +17,12 @@ interface Fwd {
   guest_port: string;
 }
 
+/** Catalog entries first, then the built-in images whose names the catalog does not take. */
+export const imageChoices = (catalog: CatalogEntry[], builtins: string[]): { name: string; label: string }[] => [
+  ...catalog.map((c) => ({ name: c.name, label: c.distro ? `${c.name} — ${c.distro}${c.version ? ' ' + c.version : ''}` : c.name })),
+  ...builtins.filter((b) => !catalog.some((c) => c.name === b)).map((b) => ({ name: b, label: `${b} — built-in` })),
+];
+
 export const SIZES = [
   { id: 'small', label: 'Small', vcpus: 1, memory_mib: 1024, disk: 10 },
   { id: 'medium', label: 'Medium', vcpus: 2, memory_mib: 4096, disk: 20 },
@@ -105,6 +111,15 @@ export function buildRequest(d: Draft): Record<string, unknown> {
   return req;
 }
 
+/** What a stock built-in image still lacks for you to log in; empty when nothing, or for any other image. */
+export function loginGaps(d: Draft, builtins: string[], mac: boolean): string[] {
+  if (!builtins.includes(d.image.trim())) return [];
+  const gaps: string[] = [];
+  if (!d.ssh.trim()) gaps.push('Without an SSH public key you cannot log in: this image has no password. Add one under Network (the contents of ~/.ssh/id_ed25519.pub).');
+  if (!mac && d.net === 'user' && !d.forwards.some((f) => Number(f.guest_port) === 22 && f.host_port)) gaps.push('To reach SSH over NAT on this host, add a port forward to guest port 22.');
+  return gaps;
+}
+
 export function validate(d: Draft, step: number): string {
   if (step === 0) {
     if (!NAME_RE.test(d.name.trim())) return 'Name: letters, digits, dot, dash or underscore (up to 63).';
@@ -127,6 +142,7 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
   const [d, setD] = useState<Draft>(emptyDraft);
   const [step, setStep] = useState(0);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const [builtins, setBuiltins] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [host, setHost] = useState<MacHost | null>(null);
@@ -137,10 +153,14 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
     setErr('');
     api.get<MacHost>('/v1/host/apple').then(setHost).catch(() => setHost(null));
     api.get<{ items: CatalogEntry[] }>('/v1/images/catalog').then((r) => setCatalog(r.items ?? [])).catch(() => setCatalog([]));
+    api.get<{ builtin?: string[] }>('/v1/host/images').then((r) => setBuiltins(r.builtin ?? [])).catch(() => setBuiltins([]));
   }, [open]);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const body = useMemo(() => buildRequest(d), [d]);
   const problem = validate(d, step);
+  const choices = useMemo(() => imageChoices(catalog, builtins), [catalog, builtins]);
+  const gaps = loginGaps(d, builtins, !!host);
+  const gapNote = gaps.map((g) => <p key={g} className="fx-error" role="status" style={{ marginTop: 12 }}>{g}</p>);
   // Don't greet an untouched form with an error: show it once the user has started filling it in.
   const showProblem = !!problem && (step > 0 || !!d.name || !!d.image);
 
@@ -165,17 +185,17 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
       <Steps steps={STEPS} index={step} />
       {step === 0 && (
         <>
-          <Field label="Name" hint="Used for the VM and its hostname by default.">{(id) => <input id={id} className="fx-input" autoFocus value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="web-01" />}</Field>
-          <Field label="Image" hint={catalog.length ? 'From the image catalog, or type a path / URL alias.' : 'No catalog entries found — enter an image path or alias.'}>
+          <Field label="Name" hint="Used for the VM, and as the hostname of a built-in image.">{(id) => <input id={id} className="fx-input" autoFocus value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="web-01" />}</Field>
+          <Field label="Image" hint={choices.length ? 'Pick a built-in or catalog image, or type a path. A built-in image is downloaded on first use.' : 'No catalog entries found — enter an image path or alias.'}>
             {(id) => (
               <>
-                {catalog.length ? (
-                  <select id={id} className="fx-input" value={catalog.some((c) => c.name === d.image) ? d.image : ''} onChange={(e) => set('image', e.target.value)}>
-                    <option value="">Choose from catalog…</option>
-                    {catalog.map((c) => <option key={c.name} value={c.name}>{c.name}{c.distro ? ` — ${c.distro}${c.version ? ' ' + c.version : ''}` : ''}</option>)}
+                {choices.length ? (
+                  <select id={id} className="fx-input" value={choices.some((c) => c.name === d.image) ? d.image : ''} onChange={(e) => set('image', e.target.value)}>
+                    <option value="">Choose an image…</option>
+                    {choices.map((c) => <option key={c.name} value={c.name}>{c.label}</option>)}
                   </select>
                 ) : null}
-                <input className="fx-input" style={{ marginTop: catalog.length ? 8 : 0 }} value={d.image} onChange={(e) => set('image', e.target.value)} placeholder="ubuntu-24.04 or /var/lib/fluxvm/images/base.qcow2" />
+                <input className="fx-input" style={{ marginTop: choices.length ? 8 : 0 }} value={d.image} onChange={(e) => set('image', e.target.value)} placeholder={host ? 'debian-13 or /Users/you/images/disk.raw' : 'ubuntu-24.04 or /var/lib/fluxvm/images/base.qcow2'} />
               </>
             )}
           </Field>
@@ -234,12 +254,14 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
           <Field label="Hostname" hint="Optional cloud-init.">{(id) => <input id={id} className="fx-input" value={d.hostname} onChange={(e) => set('hostname', e.target.value)} />}</Field>
           <Field label="User">{(id) => <input id={id} className="fx-input" value={d.user} onChange={(e) => set('user', e.target.value)} placeholder="ubuntu" />}</Field>
           <Field label="SSH public keys" hint="One per line.">{(id) => <textarea id={id} className="fx-input" value={d.ssh} onChange={(e) => set('ssh', e.target.value)} />}</Field>
+          {gapNote}
         </>
       )}
       {step === 3 && (
         <>
           <p className="fx-muted">This is exactly what will be sent to <code>POST /v1/vms</code>.</p>
           <pre className="fx-code">{JSON.stringify(body, null, 2)}</pre>
+          {gapNote}
         </>
       )}
       {(showProblem && step < 3) || err ? <div className="fx-error" role="alert" style={{ marginTop: 12 }}>{err || problem}</div> : null}
