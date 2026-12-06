@@ -152,7 +152,7 @@ With a root daemon and an image that has the agent, the commands are:
 fluxctl ping my-vm
 fluxctl exec my-vm --timeout-seconds 30 -- uname -a    # JSON result; exits with the guest command's status
 fluxctl console my-vm                                  # interactive shell over vsock
-fluxctl copy-to my-vm ./local.conf /etc/app.conf --mode 600
+fluxctl copy-to my-vm ./local.conf /etc/app.conf --mode 600   # octal; builds up to 0.4.26-rc.2 read it as decimal
 fluxctl copy-from my-vm /var/log/app.log ./app.log
 ```
 

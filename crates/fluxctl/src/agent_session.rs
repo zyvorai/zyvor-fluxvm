@@ -922,7 +922,7 @@ async fn decide_approval(
     )
 }
 
-fn parse_octal(s: &str) -> Result<u32, String> {
+pub(crate) fn parse_octal(s: &str) -> Result<u32, String> {
     u32::from_str_radix(s.trim_start_matches("0o"), 8)
         .ok()
         .filter(|m| *m <= 0o7777)
