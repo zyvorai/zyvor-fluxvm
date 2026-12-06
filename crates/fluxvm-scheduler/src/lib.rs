@@ -4521,9 +4521,17 @@ impl VmManager {
             BackendKind::Qemu => fluxvm_qemu::snapshot_save(&self.cfg, &vm, tag).await,
             BackendKind::Vz => fluxvm_apple::snapshot_save(&vm, tag).await,
             BackendKind::CloudHypervisor => {
+                // Refuse before a snapshot directory exists: a directory left by a
+                // failed snapshot is listed as a snapshot of size 0.
+                fluxvm_cloud_hypervisor::check_ch_remote(&self.cfg)?;
                 let dest = vm.workspace.join("snapshots").join(tag);
+                let created = !dest.exists();
                 tokio::fs::create_dir_all(&dest).await?;
-                fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest).await
+                let result = fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest).await;
+                if result.is_err() && created {
+                    let _ = tokio::fs::remove_dir_all(&dest).await;
+                }
+                result
             }
             BackendKind::Firecracker => {
                 let dest = vm.workspace.join("snapshots").join(tag);
