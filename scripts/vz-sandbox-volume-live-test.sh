@@ -31,7 +31,7 @@ run() { curl -sS -X POST "$S/$1/process" -H 'Content-Type: application/json' -d 
 del() { curl -fsS -X DELETE "http://127.0.0.1:$PORT/v1/vms/$1" >/dev/null || true; }
 
 # --- single RW volume: write, survive delete, reattach ---
-BODY='{"ttl_seconds":600,"backend":"vz","volumes":[{"name":"data","guest_path":"/mnt/data"}]}'
+BODY='{"ttl_seconds":600,"volumes":[{"name":"data","guest_path":"/mnt/data"}]}'
 R="$(curl -sS -X POST "$S" -H 'Content-Type: application/json' -d "$BODY")"
 ID="$(jid <<<"$R" 2>/dev/null)" || bad "create: $R"
 ok "sandbox $ID created with a volume"
@@ -50,7 +50,7 @@ del "$ID2"
 
 # --- two volumes at once ---
 # Release `data` first so a multi-volume create that also names it is not refused as "one owner".
-BODY2='{"ttl_seconds":600,"backend":"vz","volumes":[{"name":"data","guest_path":"/mnt/data"},{"name":"cache","guest_path":"/mnt/cache"}]}'
+BODY2='{"ttl_seconds":600,"volumes":[{"name":"data","guest_path":"/mnt/data"},{"name":"cache","guest_path":"/mnt/cache"}]}'
 R="$(curl -sS -X POST "$S" -H 'Content-Type: application/json' -d "$BODY2")"
 ID3="$(jid <<<"$R" 2>/dev/null)" || bad "two-volume create: $R"
 ok "sandbox $ID3 created with two volumes"
@@ -65,7 +65,7 @@ del "$ID3"
 # --- read_only: seed on host, guest reads, write fails, host file unchanged ---
 mkdir -p "$T/state/volumes/_shared/ro"
 echo seed > "$T/state/volumes/_shared/ro/seed.txt"
-BODYRO='{"ttl_seconds":600,"backend":"vz","volumes":[{"name":"ro","guest_path":"/mnt/ro","read_only":true}]}'
+BODYRO='{"ttl_seconds":600,"volumes":[{"name":"ro","guest_path":"/mnt/ro","read_only":true}]}'
 R="$(curl -sS -X POST "$S" -H 'Content-Type: application/json' -d "$BODYRO")"
 ID4="$(jid <<<"$R" 2>/dev/null)" || bad "read_only create: $R"
 ok "sandbox $ID4 created with a read_only volume"

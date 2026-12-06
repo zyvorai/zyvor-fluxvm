@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use crate::VmManager;
 
+/// An unknown field is an error: a misspelled `ttl_seconds` or `offline` must not give a sandbox without them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SandboxCreateRequest {
     /// Optional human name (defaults to sandbox-<uuid>).
     #[serde(default)]
@@ -142,6 +144,7 @@ fn apply_resources(
 
 /// A persistent host directory shared into a sandbox over virtiofs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SandboxVolume {
     /// Lowercase `[a-z0-9._-]`, at most 63 characters, starting with a letter or digit.
     pub name: String,
@@ -1240,6 +1243,32 @@ mod gpu_tests {
             "name": "x", "backend": "flux-vm", "image": "/x", "vcpus": 1,
             "memory_mib": 128, "network": {"mode": "none"}
         })
+    }
+
+    #[test]
+    fn a_misspelled_field_is_refused_not_ignored() {
+        for (body, field) in [
+            (serde_json::json!({"ttl_second": 60}), "ttl_second"),
+            (serde_json::json!({"offlin": true}), "offlin"),
+            (
+                serde_json::json!({"volumes": [{"name": "d", "guest_path": "/mnt/d", "readonly": true}]}),
+                "readonly",
+            ),
+            (
+                serde_json::json!({"procbox": {"max_memory_mb": 64}}),
+                "max_memory_mb",
+            ),
+            (
+                serde_json::json!({"oci": {"image": "alpine", "port": []}}),
+                "port",
+            ),
+            (serde_json::json!({"container": {"pid": 5}}), "pid"),
+        ] {
+            let err = serde_json::from_value::<SandboxCreateRequest>(body)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(&format!("unknown field `{field}`")), "{err}");
+        }
     }
 
     fn req(v: serde_json::Value) -> SandboxCreateRequest {

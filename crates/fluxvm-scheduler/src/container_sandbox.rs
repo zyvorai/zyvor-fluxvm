@@ -36,7 +36,7 @@ pub const RUNTIME_LABEL: &str = "fluxvm.runtime";
 
 /// Extra settings only the native runtime has (`SandboxCreateRequest.container`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ContainerOptions {
     /// Percent of one CPU (100 = one core). Default: `vcpus` x 100 when `vcpus` is set, else unlimited.
     pub cpu_percent: Option<u32>,
