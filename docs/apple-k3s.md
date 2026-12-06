@@ -25,7 +25,7 @@ For registries and mirrors, CIS hardening, add-on profiles, Cilium, GitOps (Flux
 > failover forwarder is tested over real loopback sockets. **Run on real hardware** (Apple M6, macOS 27.3, 2026-12-02): agent token rotation
 > (`token rotate --agent`) passed. The shell scripts that run inside the guests, the Apple Virtualization
 > networking, `etcd-snapshot`/`cluster-reset`, the real `ssh` tunnels, multi-server etcd, kube-vip, **server**-token rotation (rewritten, unit-tested only), scheduled snapshots and S3,
-> node removal, the tunnel LaunchAgent, `rebuild` and `snapshot restore --rejoin-servers` were **not run against real hardware**. Treat the first cluster as an acceptance test: see [What to verify on a Mac](#what-to-verify-on-a-mac).
+> node removal, the tunnel LaunchAgent and `rebuild` were **not run against real hardware** at that date (`snapshot restore --rejoin-servers` has since passed on one Mac, 2026-12-06). Treat the first cluster as an acceptance test: see [What to verify on a Mac](#what-to-verify-on-a-mac).
 
 ## Prerequisites
 
