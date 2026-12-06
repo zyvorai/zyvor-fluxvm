@@ -145,12 +145,12 @@ fluxctl pool resize tut-pool --size 1
 fluxctl pool delete tut-pool
 ```
 
-(`--ttl-seconds` on the CLI claim was not used in the captured run.) Without a daemon, a CLI `claim` exits before the
-replacement VM is finished. While writing this it left an extra VM in `creating`, which `pool delete` did not remove;
-starting `fluxctl serve` rolled it back.
+(`--ttl-seconds` on the CLI claim was not used in the captured run.) A CLI `claim` prints the claimed VM and then stays
+until its replacement is booted and paused; the REST claim returns at once and the daemon refills the pool.
 
-**How warm is warm?** Without the guest agent in the template, members are paused as soon as QEMU starts, so a claimed VM
-still has to finish booting. With `"agent": {"enabled": true}` the pool waits for the agent before pausing (this needs the
+**How warm is warm?** Without the guest agent in the template, FluxVM watches the serial console and pauses a member
+after a login prompt and 10 s of quiet (45 s of quiet without a prompt, 180 s at most), so filling a pool takes at
+least as long as a boot. With `"agent": {"enabled": true}` the pool waits for the agent before pausing (this needs the
 setup in chapter 04 and was **not run while writing this**). See [warm pools](../../warm-pools.md).
 
 ## What can go wrong

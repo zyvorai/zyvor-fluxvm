@@ -839,13 +839,11 @@ curl -sS -X POST http://127.0.0.1:7788/v1/pools/my-pool/claim \
   -d '{"name": "job-123", "ttl_seconds": 900}' | jq
 ```
 
-`fluxctl pool claim <name>` also exists on the CLI, but as a **one-shot process** it exits right
-after printing the claimed VM — which can take its own backfill-replenishment task down with it
-mid-flight before the process exits. `fluxctl pool create` avoids this by blocking until the pool is
-genuinely full before its own process exits; `pool claim` deliberately doesn't, to keep a claim fast.
-A separately-running `fluxctl serve` daemon's reaper independently tops up every pool on its own
-schedule regardless of which process's claim under-filled it, so pool health converges either way —
-but for a claim's *own* immediate replenishment to be reliable, use REST against a running daemon.
+`fluxctl pool claim <name>` prints the claimed VM at once and then stays until the replacement
+member is booted and paused (progress goes to stderr, so stdout is still just the VM). A script that
+must not wait should use the REST claim above. A refill that fails is a warning: the claim has
+already succeeded, and a running daemon's reaper retries. `pool delete` also removes a member that a
+killed `fluxctl` left half-made.
 
 Resize a pool after the fact instead of deleting and recreating it from the same spec just to change
 one number:
@@ -860,7 +858,7 @@ Growing behaves exactly like `pool create`'s own initial fill — the target siz
 immediately and a background backfill (same code path, same reaper backstop) brings membership up
 to it. Shrinking is synchronous: excess ready members are popped and deleted right away, not left
 for the reaper. `fluxctl pool resize <name> --size N` exists on the CLI too, and — like `pool
-create` but unlike `pool claim` — blocks on `backfill_pool_sync` when growing, so this one-shot
+create` — blocks on `backfill_pool_sync` when growing, so this one-shot
 process doesn't take its own background backfill down with it before the pool actually reaches the
 requested size.
 
@@ -903,7 +901,10 @@ Every pool member is verified genuinely ready — not just "a process exists" �
 real bug found on real hardware pausing a member immediately after `create()` returns (before the
 guest had even finished booting, let alone started its guest-agent) meant a "warm" member was actually
 frozen mid-boot, so resuming it on claim still had to finish booting before `exec` worked at all,
-defeating the point. Backfill now waits for the guest agent to answer a ping before pausing.
+defeating the point. Backfill now waits for the guest agent to answer a ping before pausing. A
+template without an agent is paused once its serial console shows a login prompt and has been quiet
+for 10 s, once the console has been quiet for 45 s without one, or after 180 s at the latest. That is
+a guess from the console, not proof the guest is ready; use the agent when it matters.
 
 Verified on real hardware (`scripts/test-warm-pool.sh`): a pool backfills to size on its own, a REST
 claim is dramatically faster than a plain create (real numbers observed: ~0.2–0.5s vs. ~4–17s), the

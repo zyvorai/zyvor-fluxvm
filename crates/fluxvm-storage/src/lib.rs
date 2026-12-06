@@ -631,17 +631,18 @@ impl PoolStore {
     }
 
     /// Atomically appends a freshly-backfilled member id to `name`'s pool.
-    /// A no-op (not an error) if the pool was deleted concurrently — the
+    /// A no-op (not an error) if the pool was deleted concurrently, or another
+    /// process (a CLI refill beside the daemon's) filled it first — the
     /// backfill task that produced `member` should then just clean it up
-    /// itself rather than resurrect a deleted pool.
+    /// itself rather than resurrect or overfill the pool.
     pub async fn push_member(&self, name: &str, member: Uuid) -> Result<bool> {
         let name = name.to_string();
         self.with_exclusive(move |m| match m.get_mut(&name) {
-            Some(p) => {
+            Some(p) if p.members.len() < p.size => {
                 p.members.push(member);
                 true
             }
-            None => false,
+            _ => false,
         })
         .await
     }
@@ -952,6 +953,19 @@ mod tests {
             None,
             "popping an empty pool must not error"
         );
+    }
+
+    #[tokio::test]
+    async fn a_full_pool_takes_no_more_members() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PoolStore::load(dir.path()).unwrap();
+        store.insert(fixture_pool("a")).await.unwrap();
+        let size = store.get("a").await.unwrap().size;
+        for _ in 0..size {
+            assert!(store.push_member("a", Uuid::new_v4()).await.unwrap());
+        }
+        assert!(!store.push_member("a", Uuid::new_v4()).await.unwrap());
+        assert_eq!(store.get("a").await.unwrap().members.len(), size);
     }
 
     #[tokio::test]

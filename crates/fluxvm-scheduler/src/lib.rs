@@ -53,6 +53,7 @@ pub mod node_stats;
 pub mod oci_images;
 mod oci_policy;
 mod oci_pool;
+mod pool_boot;
 pub use oci_pool::{WARM_LABEL as OCI_WARM_LABEL, listed as vm_listed};
 pub mod macos_pool;
 pub mod oci_sandbox;
@@ -6742,6 +6743,8 @@ impl VmManager {
         for id in record.members {
             let _ = self.delete(id).await;
         }
+        // A member whose creator died mid-way (a one-shot CLI that exited) never joined the list.
+        self.roll_back_abandoned_pool_members(name).await;
         Ok(())
     }
 
@@ -6954,6 +6957,10 @@ impl VmManager {
                     return Err(e)
                         .context("waiting for new pool member's guest agent to become ready");
                 }
+            } else if pool_boot::wait_for_boot(&vm.log_path, pool_boot::SETTLE).await
+                == pool_boot::Boot::Unknown
+            {
+                tracing::warn!(pool = %name, vm = %vm.id, "the serial console does not show whether this pool member has booted; pausing it anyway (enable the guest agent in the template to wait for it)");
             }
 
             let paused = match self.pause(vm.id).await {
