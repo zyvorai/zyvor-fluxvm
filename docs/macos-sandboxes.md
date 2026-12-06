@@ -20,19 +20,19 @@ operations to an agent over MCP.
 
 A cold sandbox takes about 8 s. The daemon keeps `sandbox.warm_slots` (default 2 on a Mac, 0 elsewhere) warm VMs ready: stopped VMs
 with a `warm` snapshot, labelled `fluxvm.pool=sandbox`. A default-shaped create (no `template`, no `spec`, no volumes, no resource
-overrides, not tenant-scoped) restores one of them, which takes about 2 s, and that VM simply becomes the sandbox (it keeps its
+overrides, not tenant-scoped) restores one of them, which took about 2 s when measured (see below), and that VM simply becomes the sandbox (it keeps its
 `warm` snapshot; deleting the sandbox deletes it). The first create cold-boots and starts filling the pool in the background; every
 create that claims a slot starts a refill. If no slot is free, or a restore fails (for example on a locked screen), the create
-cold-boots as before. When the cause is the login session, the daemon log line says so, and `GET /v1/sandboxes/density` reports
+cold-boots as before; a slot that fails to restore although the login session allows it is deleted, and the refill builds a new one. When the cause is the login session, the daemon log line says so, and `GET /v1/sandboxes/density` reports
 `login_session` (`locked`, `no_session`, `unlocked`) and `restore_blocked` (the reason and the fix) while restores would fail, so
 a pool that never hits can be told apart from one that is blocked by a locked screen.
 
 Why a pool and not one snapshot restored many times: a saved VM state is tied to the MAC address and machine identifier it was saved
 with (restoring with another MAC or identifier fails with "invalid argument"), and two VMs restored from one snapshot share a MAC and
 so an address on the Mac's NAT; the Mac then reaches one or the other at random. Each slot therefore has its own MAC and snapshot, so
-the number of sandboxes that can start fast at once is `warm_slots`. Slots are built one after another and the NAT frees a stopped
-guest's address, so two slots can end up with the same one. Each slot records its address in the `fluxvm.slot-ip` label, and a slot
-whose address a running VM already holds is skipped: that create cold-boots instead of sharing the address.
+the number of sandboxes that can start fast at once is `warm_slots`. A restored slot asks the NAT for its address again, which can
+add several seconds to the claim; the timings on this page were measured before that (see
+[macos.md](macos.md#which-guest-the-daemon-talks-to)).
 
 ```toml
 [sandbox]
@@ -54,6 +54,8 @@ For many sandboxes on one Mac (sizes such as `"profile": "tiny"`, admission on m
   agent, so the daemon uses SSH with its own key (`<state_dir>/sandbox_ed25519`, created on first use and authorised by cloud-init as
   user `sandbox`). A file is moved with `cat`/`chmod`, so the limits are 32 MiB per file and a normal Linux userland in the guest.
   Sandboxes on the `agent-micro` image use the agent over vsock and fall back to SSH; see [vsock-proxy.md](vsock-proxy.md).
+  That SSH goes over the VM's own vsock where the guest listens there, else over the network with only that VM's host key
+  accepted ([macos.md](macos.md#which-guest-the-daemon-talks-to)).
 - **Per-exec policy only with the agent.** `policy` (Landlock/seccomp confinement of one command) needs the agent and is refused on
   guests without it.
 - **Network is not isolated by default.** A sandbox on `network.mode = "user"` has full outbound access through the Mac's NAT, and
@@ -124,5 +126,5 @@ volume (2026-10-15, M4, macOS 27.2).
 A sandbox with no network (`"offline": true`) can be forked into running copies that share its memory snapshot, which
 is how an agent tries several approaches from one saved state and keeps the one that works. On an M4 mini it takes
 about 4 s to fork into four, and the four tests of the demo ran in 0.3 s. The runnable walk-through, with its timings
-and limits (a default NAT sandbox cannot be forked; the copies keep the parent's identity), is
+and limits (a default NAT sandbox cannot be forked; the demo forks with `identity: best-effort`, so check what was reset), is
 [examples/agent-sandbox-demo](https://github.com/zyvorai/zyvor-fluxvm/tree/main/examples/agent-sandbox-demo).

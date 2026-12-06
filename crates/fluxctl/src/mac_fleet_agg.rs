@@ -14,7 +14,6 @@ use crate::mac_fleet_ssh::{Target, Transport, explain_ssh_failure};
 use anyhow::{Result, bail};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize)]
@@ -183,7 +182,7 @@ fn conn() -> Conn {
 
 fn run(
     verb: &str,
-    inventory: &PathBuf,
+    inventory: &std::path::Path,
     json_out: bool,
     all: bool,
     filters: &[String],
@@ -191,7 +190,7 @@ fn run(
     let c = conn();
     let which = Which {
         hosts: vec![],
-        inventory: Some(inventory.clone()),
+        inventory: Some(inventory.to_path_buf()),
         all: true,
     };
     let (targets, inv) = resolve(&which, &c)?;
@@ -223,7 +222,11 @@ fn run(
     Ok(())
 }
 
-pub fn ps_fleet(inventory: &PathBuf, json_out: bool, o: &crate::mac_more::PsOpts) -> Result<()> {
+pub fn ps_fleet(
+    inventory: &std::path::Path,
+    json_out: bool,
+    o: &crate::mac_more::PsOpts,
+) -> Result<()> {
     if o.format.is_some() || o.quiet {
         bail!("--format and -q do not combine with --fleet: use --json");
     }
@@ -231,7 +234,7 @@ pub fn ps_fleet(inventory: &PathBuf, json_out: bool, o: &crate::mac_more::PsOpts
 }
 
 pub fn images_fleet(
-    inventory: &PathBuf,
+    inventory: &std::path::Path,
     json_out: bool,
     e: &crate::mac_plus::ImagesExtra,
 ) -> Result<()> {

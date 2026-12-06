@@ -198,6 +198,7 @@ pub async fn token_rotate<H: Host>(
         bail!("say what to rotate: --agent, --server or both");
     }
     let mut st = store.require(name)?;
+    st.distro.require_k3s("token rotation")?;
     if st.external_url.is_some() {
         bail!("rotate the tokens of a cluster that another Mac owns from that Mac");
     }
@@ -659,6 +660,7 @@ pub async fn rebuild<H: Host>(
         snapshots: None,
         agent_secret_rotated: None,
         server_secret_rotated: None,
+        distro: Default::default(),
     };
     // Pin the guests' keys, starting a stopped VM first. The journal exists only once every key is in it.
     let names: Vec<String> = st.nodes.iter().map(|n| n.name.clone()).collect();

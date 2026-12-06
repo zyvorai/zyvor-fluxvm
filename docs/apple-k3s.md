@@ -25,7 +25,7 @@ For registries and mirrors, CIS hardening, add-on profiles, Cilium, GitOps (Flux
 > failover forwarder is tested over real loopback sockets. **Run on real hardware** (Apple M6, macOS 27.3, 2026-12-02): agent token rotation
 > (`token rotate --agent`) passed. The shell scripts that run inside the guests, the Apple Virtualization
 > networking, `etcd-snapshot`/`cluster-reset`, the real `ssh` tunnels, multi-server etcd, kube-vip, **server**-token rotation (rewritten, unit-tested only), scheduled snapshots and S3,
-> node removal, the tunnel LaunchAgent, `rebuild` and `snapshot restore --rejoin-servers` were **not run against real hardware**. Treat the first cluster as an acceptance test: see [What to verify on a Mac](#what-to-verify-on-a-mac).
+> node removal, the tunnel LaunchAgent and `rebuild` were **not run against real hardware** at that date (`snapshot restore --rejoin-servers` has since passed on one Mac, 2026-12-06). Treat the first cluster as an acceptance test: see [What to verify on a Mac](#what-to-verify-on-a-mac).
 
 ## Prerequisites
 
@@ -138,6 +138,42 @@ fluxctl kube cluster join remote --url https://cluster.example:6443 --token-file
 The other Mac's FluxVM creates a VM and joins it; `remote` is only a local record (no local server). The two Macs must reach each other
 (see [cross-mac-networks](cross-mac-networks.md)); `kube cluster` does not provision a load balancer and does not test the route. Three
 servers on three Macs are needed to survive one Mac failing with embedded etcd. Test failover before relying on it.
+
+## Kubeza instead of plain k3s (opt-in)
+
+`kube cluster create --distro kubeza` installs [Zyvor Kubeza](https://github.com/zyvorai/zyvor-kubeza-public) 1.0.0 (pinned
+K3s `v1.36.6+k3s1` plus the Setura Gateway API controller) with its own installer, `zkube`. **k3s stays the default.**
+
+You need the unpacked release bundle for the guests' architecture on this machine. FluxVM checks `zkube` against a pinned
+SHA-256 here and again in the guest, copies the bundle in over ssh, and `zkube` installs offline from it:
+
+```sh
+tar -xzf zyvor-kubeza-bundle-1.0.0-linux-arm64.tar.gz       # after checking the release's checksum
+fluxctl kube cluster create dev --distro kubeza --kubeza-bundle ./zyvor-kubeza-1.0.0-linux-arm64
+fluxctl kube cluster create prod --distro kubeza --kubeza-bundle ./zyvor-kubeza-1.0.0-linux-arm64 --servers 3
+fluxctl kube cluster join dev --kubeza-bundle ./zyvor-kubeza-1.0.0-linux-arm64      # an agent
+```
+
+The 1.0.0 bundle comes from the private `zyvorai/zyvor-kubeza` repository, which needs access to it. The public
+repository, [zyvorai/zyvor-kubeza-public](https://github.com/zyvorai/zyvor-kubeza-public), has only pre-releases for
+testing (latest `v0.1.0-rc6`). Those archives hold just `zkube` (and `zkube-netd-ebpf`), not the offline bundle with
+`k3s-airgap-images*` that `--kubeza-bundle` needs, so **they cannot be used with `--distro kubeza`** yet. When a public
+offline bundle is published, pass its `zkube` digest with `--zkube-sha256` if it is not 1.0.0.
+
+The systemd units are `zkube-server` and `zkube-agent`. `zkube` owns `/etc/rancher/k3s/config.yaml`; FluxVM adds its
+settings in `config.yaml.d/50-fluxvm.yaml`.
+
+**Refused for a Kubeza cluster, with nothing changed:** `upgrade`, `token rotate`, `platform` changes,
+`snapshot restore --rejoin-servers`, joining from another Mac (`join --url`), and the create flags `--cluster-cidr`,
+`--service-cidr`, `--cluster-dns`, `--cluster-domain`, `--disable`, `--secrets-encryption`, `--gateway`, the platform
+options and `--endpoint kube-vip`. `kube up` has no `--distro`. `rebuild` of a lost journal does not know the distro and
+records k3s: do not use it on a Kubeza cluster.
+
+Verified in December 2026 on one Apple-silicon Mac, with Debian 13 guests that had no registry access: a single server
+(SQLite: backup and restore; `--embedded-etcd`: snapshot save and restore) and three servers (create, a spread
+deployment, first server stopped and started, snapshot, backup, remove a server, join an agent, `persist cycle`,
+delete). **Not verified:** the Setura gateway serving traffic (its image could not be pulled), an install with registry
+access, Linux (QEMU) hosts, and anything on more than one physical machine.
 
 ## The kubeconfig and the tunnel
 
@@ -348,8 +384,31 @@ fluxctl kube cluster tunnel dev --foreground         # what the agent runs
 The agent runs `fluxctl kube cluster tunnel NAME --foreground` at login and restarts it whenever it exits (launchd `KeepAlive`, 10 s throttle). With one
 server that is a single ssh tunnel; with several it is the failover forwarder plus an ssh tunnel per server. The guests' addresses are looked up
 again on each start, and the forwarder restarts a dead ssh tunnel itself every few seconds; when the number of servers in the journal changes it exits so
-launchd starts it with the new set. It is a LaunchAgent, not a daemon: it needs the logged-in session (the daemon's address and your ssh identity). The plist
-holds no secret. If the daemon is not at its default address, run `tunnel` yourself or set the daemon address in the environment the agent starts in.
+launchd starts it with the new set. It is a LaunchAgent, not a daemon: it needs the logged-in session (your ssh identity). The plist holds no secret.
+
+### What an installed agent is told
+
+launchd starts a job without your shell's variables and in `/`. Every `fluxctl` command that installs a LaunchAgent for a loop (`tunnel --install-agent`,
+`kube agent install`, `kube agent node install`, `docker agent install`, `mac supervise --install`, `mac schedule install`) therefore writes into the plist's
+environment what the installing command used:
+
+| Given to the installing command | In the plist |
+|---|---|
+| `--config` / `FLUXVM_CONFIG`, `--state-dir` / `FLUXVM_STATE_DIR` | the same, as absolute paths |
+| `--server` / `FLUXVM_URL` | `FLUXVM_URL` |
+| `--context` / `FLUXCTL_CONTEXT`, or a current context | the context's name, so a later `context use` does not move the agent; the contexts file too if `FLUXCTL_CONTEXTS` or `XDG_CONFIG_HOME` moved it |
+| `mac supervise --install` or `mac schedule install` with neither a server nor a context | this Mac's daemon: `--server http://127.0.0.1:7788` (or `listen`) in the arguments and `FLUXVM_URL` |
+| `FLUXVM_VZ_RUNNER` (and, for the tunnel, `FLUXVM_APPLE_K3S_HOME`) | the same |
+
+A token is never written into a plist. If the daemon needs one, save it in a context and install through that:
+
+```sh
+fluxctl context add lab --server https://lab:7788 --token-keychain fluxvm-api   # or --token TOKEN (stored 0600)
+fluxctl --context lab kube cluster tunnel dev --install-agent
+```
+
+Installing with `--server-token` / `FLUXVM_TOKEN` that no context holds is refused. So is a `--config` file with a relative `state_dir` or `run_dir` (unless
+`--state-dir` replaces the first and the second is absolute): make them absolute. To change any of this, run the `install` again.
 
 ## `doctor`
 
@@ -424,7 +483,7 @@ Not exercised against real hardware at the time of writing:
 
 `scripts/test-kube-apple.sh` automates 1 to 15 where it can (see above). Its `--self-test` only checks the script itself.
 
-Restoring etcd on several servers is `snapshot restore NAME SNAPSHOT --rejoin-servers --yes` ([apple-k3s-platform.md](apple-k3s-platform.md)); it is unit-tested only, not yet run on three real servers. A plain `snapshot restore` on a cluster with more than one server is refused and points at that flag (the refusal is unit-tested).
+Restoring etcd on several servers is `snapshot restore NAME SNAPSHOT --rejoin-servers --yes` ([apple-k3s-platform.md](apple-k3s-platform.md)); it was run on 2026-12-06 with three server VMs on one Mac, restoring both on the first and on the second server. Not run on three physical Macs. A plain `snapshot restore` on a cluster with more than one server is refused and points at that flag (the refusal is unit-tested).
 
 Also to verify: that a node joined later gets `registries.yaml` from a live server before its k3s starts (unit-tested only; see [apple-k3s-platform.md](apple-k3s-platform.md)).
 

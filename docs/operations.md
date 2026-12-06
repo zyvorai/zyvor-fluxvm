@@ -31,7 +31,7 @@ still do, see [linux-package.md](linux-package.md)). Install what the node needs
 `dnsmasq`, `swtpm`, `cloud-image-utils` (or `xorriso` for the seed ISO). The config can point at each tool by path (`qemu_binary`,
 `qemu_img_binary`, `qemu_storage_daemon_binary` for incremental backups, `virtiofsd_binary` for `shared_folders`, `cloud_localds_binary`,
 `swtpm_binary`, `cloud_hypervisor_binary`, `ch_remote_binary`, `firecracker_binary`, `fluxvm_hypervisor_binary`); every default is the bare name, resolved through
-`$PATH`. The `qemu_binary` default is `qemu-system-x86_64` on every architecture: set `qemu_binary = "qemu-system-aarch64"` on an ARM host.
+`$PATH` (`virtiofsd` is also looked for in `/usr/libexec` and `/usr/lib`, where distributions install it). The `qemu_binary` default is `qemu-system-x86_64` on every architecture: set `qemu_binary = "qemu-system-aarch64"` on an ARM host.
 
 The native dataplane is the default: a config that omits `[sandbox.dataplane]` selects
 `mode = "ebpf"` with `required = true`. On such a host, VMs with a host-visible edge (TAP,
@@ -54,7 +54,7 @@ with optional attachment. Before restarting an upgraded daemon:
 3. Optionally adopt the deny-by-default GA policy with
    `sudo ./scripts/enable-network-fabric-ga.sh --dry-run`, then `--restart`. This is a separate
    policy decision: the new default keeps `default_allow = true`.
-4. After the restart, `curl -sf http://127.0.0.1:7788/readyz` and `fluxvm dataplane health`
+4. After the restart, `curl -sf http://127.0.0.1:7788/readyz` and `fluxctl dataplane health`
    should report `"ok": true`; start one VM with a TAP/bridge network to confirm attachment.
 
 Neither Cloud Hypervisor nor Firecracker is packaged by `apt`/`dnf`, so this repo ships installer
@@ -321,6 +321,9 @@ sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml resume <id>
 sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml exec <id> -- echo hello
 ```
 
+`exec` prints the result as JSON and exits with the guest command's status, as `ssh` does: 124 if it timed out, 128+signal if a
+signal killed it (255 with an older guest agent), 1 if the agent did not run it. Add `|| true` where a failure is expected.
+
 `exec` requires `agent.enabled: true` in the VM spec (see [the JSON contract](api.md#vm-json-contract))
 and the guest image to have `fluxvm-guest-agent` installed and running — build it with `cargo build
 --release -p fluxvm-guest-agent` and bake it into an image via `build-image`'s
@@ -354,6 +357,9 @@ sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml ping <id>
 sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml copy-to <id> ./local-file.txt /etc/app/config.yaml --mode 600
 sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml copy-from <id> /etc/app/config.yaml ./local-file.txt
 ```
+
+`--mode` is octal, as for `chmod` (`600`, `0755`). Builds up to 0.4.26-rc.2 read it as a **decimal** number, so
+`--mode 600` made a file with mode `1130`; `copy-from` then gave the host copy those bits. Fix such files with `chmod`.
 
 **machinectl-shaped guest access.** Beside `console`/`exec`/`copy-*`, fluxctl also speaks the verbs
 operators reach for from systemd-machined:
@@ -513,6 +519,10 @@ default — see its own `docs/guides/vm-drivers/fluxvm.md`.
 
 Every `fluxctl` VM argument accepts a UUID, an exact VM name, or a unique UUID
 prefix (4+ hex chars). Ambiguous names/prefixes are rejected with the matching ids.
+Names and prefixes are looked up where the command acts: on the daemon of `--server`,
+`--context` or the current context, else in the state directory in use (`--state-dir`,
+`FLUXVM_STATE_DIR`, else `state_dir` of the config). If that daemon cannot be asked,
+the command fails; local state is never searched instead.
 
 | Task | CLI | REST |
 |---|---|---|
@@ -521,7 +531,7 @@ prefix (4+ hex chars). Ambiguous names/prefixes are rejected with the matching i
 | Set / remove labels | `fluxctl label <vm> env=prod team-` | `PATCH /v1/vms/{id}` `{"labels": {"env": "prod", "team": null}}` |
 | List snapshots | `fluxctl snapshot-list <vm>` | `GET /v1/vms/{id}/snapshots` |
 | Delete a snapshot | `fluxctl snapshot-delete <vm> --tag <t>` | `DELETE /v1/vms/{id}/snapshots/{tag}` |
-| Wait for a state | `fluxctl wait <vm> --for running\|stopped\|paused\|failed\|agent --timeout 120` | poll `GET /v1/vms/{id}` |
+| Wait for a state | `fluxctl wait <vm> --for running\|stopped\|paused\|failed\|ip\|agent --timeout 120` (`ip`: running with an address `ssh` can use) | poll `GET /v1/vms/{id}` |
 | Events | `fluxctl events [--vm <vm>] [--event vm.] [--since RFC3339] [-f]` | `GET /v1/events?vm=&event=&since=&limit=`, `GET /v1/events/stream` (SSE) |
 | Token quota usage | `fluxctl quota [--token T \| --name N]` | `GET /v1/quotas/me` |
 | Shell completions | `fluxctl completions bash\|zsh\|fish` | — |
@@ -659,7 +669,7 @@ pruned.
 `delete`, `pause`, `resume`, `label`, `rename-vm`, `clone-vm`, `snapshot`,
 `snapshot-list`, `snapshot-delete`, `backup`, `disk`, `events [-f]` (SSE),
 `serial` (websocket), `quota`, `healthz`, `readyz`, `wait` (not `--for
-agent`). VM names/prefixes resolve against the server's VM list. Other commands
+agent`). VM names/prefixes resolve against the server's VM list, never local state. Other commands
 exit with an error in remote mode.
 
 **Contexts** save named endpoints so `--server` isn't needed every time:
@@ -836,13 +846,11 @@ curl -sS -X POST http://127.0.0.1:7788/v1/pools/my-pool/claim \
   -d '{"name": "job-123", "ttl_seconds": 900}' | jq
 ```
 
-`fluxctl pool claim <name>` also exists on the CLI, but as a **one-shot process** it exits right
-after printing the claimed VM — which can take its own backfill-replenishment task down with it
-mid-flight before the process exits. `fluxctl pool create` avoids this by blocking until the pool is
-genuinely full before its own process exits; `pool claim` deliberately doesn't, to keep a claim fast.
-A separately-running `fluxctl serve` daemon's reaper independently tops up every pool on its own
-schedule regardless of which process's claim under-filled it, so pool health converges either way —
-but for a claim's *own* immediate replenishment to be reliable, use REST against a running daemon.
+`fluxctl pool claim <name>` prints the claimed VM at once and then stays until the replacement
+member is booted and paused (progress goes to stderr, so stdout is still just the VM). A script that
+must not wait should use the REST claim above. A refill that fails is a warning: the claim has
+already succeeded, and a running daemon's reaper retries. `pool delete` also removes a member that a
+killed `fluxctl` left half-made.
 
 Resize a pool after the fact instead of deleting and recreating it from the same spec just to change
 one number:
@@ -857,7 +865,7 @@ Growing behaves exactly like `pool create`'s own initial fill — the target siz
 immediately and a background backfill (same code path, same reaper backstop) brings membership up
 to it. Shrinking is synchronous: excess ready members are popped and deleted right away, not left
 for the reaper. `fluxctl pool resize <name> --size N` exists on the CLI too, and — like `pool
-create` but unlike `pool claim` — blocks on `backfill_pool_sync` when growing, so this one-shot
+create` — blocks on `backfill_pool_sync` when growing, so this one-shot
 process doesn't take its own background backfill down with it before the pool actually reaches the
 requested size.
 
@@ -900,7 +908,10 @@ Every pool member is verified genuinely ready — not just "a process exists" �
 real bug found on real hardware pausing a member immediately after `create()` returns (before the
 guest had even finished booting, let alone started its guest-agent) meant a "warm" member was actually
 frozen mid-boot, so resuming it on claim still had to finish booting before `exec` worked at all,
-defeating the point. Backfill now waits for the guest agent to answer a ping before pausing.
+defeating the point. Backfill now waits for the guest agent to answer a ping before pausing. A
+template without an agent is paused once its serial console shows a login prompt and has been quiet
+for 10 s, once the console has been quiet for 45 s without one, or after 180 s at the latest. That is
+a guess from the console, not proof the guest is ready; use the agent when it matters.
 
 Verified on real hardware (`scripts/test-warm-pool.sh`): a pool backfills to size on its own, a REST
 claim is dramatically faster than a plain create (real numbers observed: ~0.2–0.5s vs. ~4–17s), the

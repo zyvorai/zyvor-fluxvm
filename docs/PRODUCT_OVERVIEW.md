@@ -135,7 +135,7 @@ product SLAs — they are lab archives for planning conversations.
 | Warm-pool claim (API, QEMU) | 24 ms to running member | [direct-datapath-live-realguest-20260920.txt](benchmarks/evidence/direct-datapath-live-realguest-20260920.txt) §5 |
 | Bridge vs direct pod↔pod RTT (real guest) | p50 ~0.53 ms vs ~0.46 ms (inside run noise) | same file §3 |
 | Bridge vs direct TCP (1 GiB nc) | ~0.34 vs ~0.37 Gbit/s (no clear guest-visible win) | same file §3 |
-| flux-vm sandbox cold create (N=4, 256 MiB) | avg ~28.5 s; VMM RSS ~5.5 MiB | [density-20260918-80.79.5.173.txt](benchmarks/evidence/density-20260918-80.79.5.173.txt) Run B |
+| flux-vm sandbox cold create (N=4, 256 MiB) | avg ~28.5 s; VMM RSS ~5.5 MiB | [density-20260918-192.0.2.10.txt](benchmarks/evidence/density-20260918-192.0.2.10.txt) Run B |
 | flux-vm sandbox cold create (N=8) | avg ~65 s | same file Run A |
 | Policy Observer RSS (idle scrape) | VmRSS ~8.8 MiB | [policy-observer-scrape-20260918T035554Z.txt](benchmarks/evidence/policy-observer-scrape-20260918T035554Z.txt) |
 | SC k8s userns | Succeeded, distinct_user_ns=1 | [sc-live-userns-k8s-20260926.txt](benchmarks/evidence/sc-live-userns-k8s-20260926.txt) |

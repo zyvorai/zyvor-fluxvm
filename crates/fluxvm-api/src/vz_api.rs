@@ -13,6 +13,8 @@
 //! * `GET  /v1/vms/{id}/vz/secure-boot`
 //! * `GET  /v1/vms/{id}/vz/custom-virtio`
 //! * `POST /v1/vms/{id}/vz/display`
+//! * `GET|POST /v1/vms/{id}/vz/network`
+//! * `POST /v1/vms/{id}/vz/recovery`
 //! * `GET  /v1/vms/{id}/vz/attestation`
 //! * `POST /v1/vms/{id}/vz/custom-virtio/reset`
 //! * `GET  /v1/vms/{id}/vz/usb`
@@ -58,6 +60,11 @@ pub(crate) fn routes() -> Router<Arc<VmManager>> {
             post(custom_virtio_reset),
         )
         .route("/v1/vms/{id}/vz/display", post(display_resize))
+        .route("/v1/vms/{id}/vz/recovery", post(recovery_set))
+        .route(
+            "/v1/vms/{id}/vz/network",
+            get(network_status).post(network_set),
+        )
         .route("/v1/vms/{id}/vz/attestation", get(attestation))
         .route("/v1/vms/{id}/vz/usb", get(usb_list))
         .route(
@@ -89,10 +96,11 @@ async fn host_capabilities() -> ApiResult<Json<Value>> {
 /// `fluxvm-agent central` can prefer a Mac that will not have to download the image.
 async fn host_images(State(m): State<Arc<VmManager>>) -> Json<Value> {
     let cfg = m.cfg.clone();
+    let offered = fluxvm_image::builtin::offered_names(&cfg);
     let cached = tokio::task::spawn_blocking(move || fluxvm_image::builtin::cached_names(&cfg))
         .await
         .unwrap_or_default();
-    Json(json!({ "builtin_cached": cached }))
+    Json(json!({ "builtin": offered, "builtin_cached": cached }))
 }
 
 /// Everything a dashboard needs in one cheap call: daemon, host, VM counts, per-VM usage rows and helper availability.
@@ -277,6 +285,52 @@ async fn display_resize(
     Ok(Json(fluxvm_scheduler::vz_devices::display_resize_reply(
         b.width, b.height, b.display, b.ppi,
     )))
+}
+
+async fn network_status(
+    State(m): State<Arc<VmManager>>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(m.vz_network_status(id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetworkSet {
+    mode: String,
+    #[serde(default)]
+    interface: Option<String>,
+}
+
+/// Unplugs, reconnects or moves a machine's network (admin).
+async fn network_set(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<NetworkSet>,
+) -> ApiResult<Json<Value>> {
+    require_admin(role)?;
+    Ok(Json(
+        m.vz_network_set(id, &b.mode, b.interface.as_deref())
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecoverySet {
+    enabled: bool,
+}
+
+/// Chooses macOS Recovery for a stopped macOS guest's next starts (admin).
+async fn recovery_set(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RecoverySet>,
+) -> ApiResult<Json<Value>> {
+    require_admin(role)?;
+    Ok(Json(m.vz_recovery_set(id, b.enabled).await?))
 }
 
 async fn usb_list(State(m): State<Arc<VmManager>>, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {

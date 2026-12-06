@@ -7,7 +7,7 @@
   "disk_size_gib": 20,
   "network": {
     "mode": "user",
-    "forwards": [{"host_port": 2222, "guest_port": 22, "protocol": "tcp"}]
+    "forwards": [{"host_port": 2222, "host_addr": "127.0.0.1", "guest_port": 22, "protocol": "tcp"}]
   },
   "cloud_init": {
     "hostname": "qemu-ephemeral",

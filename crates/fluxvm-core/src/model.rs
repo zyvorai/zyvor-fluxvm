@@ -616,6 +616,12 @@ pub struct QgaSpec {
     pub enabled: bool,
 }
 
+/// The SSH host key the daemon chose for a guest, in the VM's workspace. When present, the cloud-init seed built there gives it
+/// to the guest, and the daemon talks only to a machine that holds it.
+pub const SSH_HOST_KEY_FILE: &str = "ssh_host_ed25519";
+/// The public half of [`SSH_HOST_KEY_FILE`].
+pub const SSH_HOST_PUBLIC_KEY_FILE: &str = "ssh_host_ed25519.pub";
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CloudInitSpec {
     #[serde(default)]
@@ -628,6 +634,10 @@ pub struct CloudInitSpec {
     pub packages: Vec<String>,
     #[serde(default)]
     pub runcmd: Vec<String>,
+    /// Shell scripts FluxVM adds to cloud-init's `bootcmd`: they run early in every boot, long before `runcmd`. Set by the
+    /// backend while building a seed; not part of a request.
+    #[serde(skip)]
+    pub bootcmd: Vec<String>,
     /// Configure the guest's network address statically via cloud-init
     /// (network-config v2) instead of leaving it to the guest's own DHCP
     /// client. Only meaningful for `NetworkSpec::Tap { netns: true, .. }`
@@ -1131,6 +1141,11 @@ pub struct AppleSpec {
     /// Opt-in so hosts that still run the supported macOS 14 baseline do not regress.
     #[serde(default)]
     pub usb_controller: bool,
+    /// Linux guests: the USB keyboard and pointer behind the VM's screen, which add a USB (xHCI) controller. A memory
+    /// snapshot of a guest whose kernel never starts that controller cannot be restored, so `false` leaves them out.
+    /// Unset means on, except for a new VM from a built-in image without USB drivers (`kali`), where FluxVM sets `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb_input: Option<bool>,
     /// Number of XHCI controllers (USB buses), 1-4; implies `usb_controller`. 0 keeps the default of one when
     /// `usb_controller` is set. Hot-plugged USB disks pick a bus with `usb_bus`.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -1485,6 +1500,7 @@ impl Default for AppleSpec {
             rosetta: false,
             nested_virtualization: false,
             usb_controller: false,
+            usb_input: None,
             usb_controllers: 0,
             vmnet: None,
             custom_virtio: false,

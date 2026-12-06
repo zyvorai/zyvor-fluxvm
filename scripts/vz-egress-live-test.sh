@@ -14,8 +14,8 @@ trap cleanup EXIT
 ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; for f in "$T"/d*.log; do [[ -f "$f" ]] && tail -5 "$f"; done; exit 1; }
 
 cargo build -p fluxctl -j 4 2>&1 | tail -1
-RUNNER="$(find target/debug/build -path '*fluxvm-apple-*/out/fluxvm-vz-runner' -type f -exec ls -t {} + | head -1)"
-[[ -x "$RUNNER" ]] || { echo "vz runner not built" >&2; exit 2; }
+. scripts/lib/vz-runner.sh
+RUNNER="$(vz_runner target)" || exit 2
 cat > "$T/open.toml" <<EOT
 listen = "127.0.0.1:$P1"
 state_dir = "$T/s1"
@@ -29,7 +29,7 @@ run_dir = "/tmp/fluxvm-run-egress2"
 egress_allow_domains = ["example.com", ".Pypi.org"]
 credential_vault = [{ host = "example.com", authorization = "Bearer s3cret-token" }, { host = "api.github.com", authorization = "Bearer ghp-not-allowed" }]
 EOT
-export FLUXVM_VZ_RUNNER="$PWD/$RUNNER"
+export FLUXVM_VZ_RUNNER="$RUNNER"
 env -u FLUXVM_URL -u FLUXVM_TOKEN ./target/debug/fluxctl --config "$T/open.toml" serve > "$T/d1.log" 2>&1 & D1=$!
 env -u FLUXVM_URL -u FLUXVM_TOKEN ./target/debug/fluxctl --config "$T/locked.toml" serve > "$T/d2.log" 2>&1 & D2=$!
 for p in $P1 $P2; do for _ in $(seq 1 40); do curl -fs "http://127.0.0.1:$p/healthz" >/dev/null 2>&1 && break; sleep 1; done; done

@@ -255,7 +255,7 @@ pub fn apply(pin_dir: &Path, policy: &QemuEgressPolicy) -> Result<()> {
     let allow_map = maps.join("fluxvm_qemu_allow4");
     if !cfg_map.exists() || !allow_map.exists() {
         bail!(
-            "this VM's QEMU egress program has no policy maps (started before policy support); restart the VM to enable egress policy"
+            "this VM has no QEMU egress policy maps (its egress program was not attached, or it was started before policy support); restart the VM to enable egress policy"
         );
     }
 

@@ -10,7 +10,7 @@
 #
 #   FLUXVM_KVM_NET=1 sudo -E scripts/test-kvm-net.sh        # lab host, root
 #
-# Opt-in and root-only: it needs /dev/kvm, netns/tap, dnsmasq, python3 and the
+# Opt-in and root-only: it needs /dev/kvm, netns/tap, dnsmasq, python3, debugfs and the
 # golden agent image (scripts/setup-native-agent-template.sh); the hosted CI
 # runner has none of the agent image, so this is not part of native-kvm.yml.
 # Nothing outside the per-run namespace is touched. After every run and at the
@@ -34,6 +34,8 @@ if [ "${FLUXVM_KVM_NET:-0}" != "1" ]; then
 fi
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib/guest-agent-token.sh
+. "${PROJECT_DIR}/scripts/lib/guest-agent-token.sh"
 RUNS="${RUNS:-5}"
 VCPUS_LIST="${VCPUS_LIST:-1 2}"
 SIZE_MIB="${SIZE_MIB:-8}"
@@ -52,7 +54,7 @@ section() { echo ""; echo "=== $1 ==="; }
 
 [ "$(uname -s)" = "Linux" ] && [ -e /dev/kvm ] || { echo "SKIP: needs Linux/KVM"; exit 0; }
 [ "$(id -u)" = "0" ] || { echo "run as root" >&2; exit 2; }
-for t in ip nft dnsmasq python3 sha256sum ping; do
+for t in ip nft dnsmasq python3 sha256sum ping debugfs; do
   command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 2; }
 done
 for f in "$KERNEL" "$GOLDEN" "$HV"; do
@@ -135,16 +137,18 @@ http.server.ThreadingHTTPServer(("0.0.0.0", int(sys.argv[3])), H).serve_forever(
 PY
 
 agent() {   # agent "<shell command>" [timeout] -> stdout+stderr of the command in the guest
-  python3 - "$TMP/vsock.sock" "$1" "${2:-40}" <<'PY'
+  python3 - "$TMP/vsock.sock" "$1" "${2:-40}" "$TMP/agent.token" <<'PY'
 import json, socket, sys
 sock, cmd, t = sys.argv[1], sys.argv[2], int(sys.argv[3])
+token = open(sys.argv[4]).read()
 s = socket.socket(socket.AF_UNIX); s.settimeout(t + 10); s.connect(sock)
 f = s.makefile("rwb")
 f.write(b"CONNECT 17777\n"); f.flush()
 ack = f.readline()
 if not ack.upper().startswith(b"OK"): print("AGENT-ERR " + ack.decode()); sys.exit(97)
-f.write((json.dumps({"op": "exec", "command": cmd, "timeout_seconds": t}) + "\n").encode()); f.flush()
+f.write((json.dumps({"token": token, "op": "exec", "command": cmd, "timeout_seconds": t}) + "\n").encode()); f.flush()
 r = json.loads(f.readline())
+if "exit_code" not in r: print("AGENT-ERR " + json.dumps(r)); sys.exit(97)   # a refusal, e.g. a bad token
 sys.stdout.write(r.get("stdout", "") + r.get("stderr", ""))
 sys.exit(0 if r.get("exit_code", 1) == 0 else 96)
 PY
@@ -185,6 +189,7 @@ one_run() {  # one_run <vcpus> <index>
   HTTP_PID=$!
 
   cp --sparse=always "$GOLDEN" "$TMP/root.raw"; chmod 0600 "$TMP/root.raw"
+  provision_agent_token "$TMP/root.raw" "$TMP/agent.token" || { fail "could not provision the guest agent token"; return; }
   cat >"$TMP/boot.json" <<JSON
 {
   "kernel": "$KERNEL",

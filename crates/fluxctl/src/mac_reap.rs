@@ -81,6 +81,7 @@ pub fn victims<'a>(
         .collect()
 }
 
+#[cfg(test)]
 /// `1h 5m` style remaining time, or `expired`.
 pub fn remaining(vm: &Value, now: u64) -> Option<String> {
     let e = expires_at(vm)?;

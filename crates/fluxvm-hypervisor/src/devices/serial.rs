@@ -34,11 +34,14 @@ const IIR_FIFO_BITS: u8 = 0xc0;
 const IER_RDA: u8 = 0x01;
 const IER_THR: u8 = 0x02;
 
+/// COM1's data port: the guest writes its console output here.
+pub const COM1_DATA_PORT: u16 = 0x3f8;
+
 impl Serial16550 {
     pub fn com1() -> Self {
         let interrupt_evt = create_eventfd();
         Self {
-            base: 0x3f8,
+            base: COM1_DATA_PORT,
             irq: 4,
             ier: Mutex::new(0),
             // Match vm-superio / CH defaults.

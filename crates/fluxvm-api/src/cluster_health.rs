@@ -51,7 +51,13 @@ pub(crate) async fn assess_now(m: &Arc<VmManager>) -> ClusterHealth {
             mem_free_mib: pressure.mem_available_mib,
             disk_free_gib: health::free_gib(&state_dir),
             backups_known: true,
-            last_backup_epoch: health::newest_mtime(&state_dir.join("backups")),
+            last_backup_epoch: health::last_backup_epoch(
+                &state_dir,
+                fluxvm_core::mac_backup::default_root()
+                    .filter(|_| cfg!(target_os = "macos"))
+                    .as_deref(),
+                now(),
+            ),
             ..Default::default()
         };
         let cpus = std::thread::available_parallelism()

@@ -133,7 +133,7 @@ serve`.
   faster MicroVM wall time as “QEMU beats Firecracker density.”
 - MicroVM time includes kube-apiserver + shadow Pod bind + agent `POST /v1/vms`.
 - Do **not** treat kvm create latency as a density win over Firecracker warm
-  pools / snapshots — see [ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+  pools / snapshots — see [ROADMAP-DENSITY.md](../ROADMAP-DENSITY.md).
 
 ## Earlier lab results (2026-09-07)
 
@@ -144,12 +144,12 @@ serve`.
 | firecracker | **6905**      | production density engine; memory snapshots OK |
 | kvm         | **5783**      | lab only — pause/resume + in-tree `FLUXKVM1` v2 memory snapshots (not FC-compatible) |
 
-## Density archive (2026-09-18, `80.79.5.173`)
+## Density archive (2026-09-18, `192.0.2.10`)
 
 `scripts/bench-density.sh` against live `fluxctl serve` (auth token), image
 `bionic-fabric-rootfs.ext4`, kernel `vmlinux`, `network=none`, backend
 `flux-vm` sandboxes. Full transcript:
-[evidence/density-20260918-80.79.5.173.txt](evidence/density-20260918-80.79.5.173.txt).
+[evidence/density-20260918-192.0.2.10.txt](evidence/density-20260918-192.0.2.10.txt).
 
 | N | wall_ms | avg_create_ms | mutation_per_core_sec | sample_vmm_rss_kib | notes |
 |---|---------|---------------|------------------------|--------------------|-------|

@@ -8,6 +8,8 @@
 //! or passes the cluster token on a command line. See `docs/apple-k3s.md`.
 
 mod agent;
+// Not wired to a command yet; only its tests use it.
+#[allow(dead_code)]
 mod distro;
 mod doctor;
 mod extras;
@@ -16,6 +18,7 @@ mod gitops;
 mod ha;
 mod ha_model;
 pub(crate) mod host;
+mod kubeza;
 pub(crate) mod lifecycle;
 pub(crate) mod model;
 mod netpol;
@@ -35,6 +38,20 @@ pub(crate) mod up_glue;
 #[cfg(test)]
 mod tests_backend {
     use super::*;
+
+    #[test]
+    fn the_forwarder_is_told_where_the_vms_are() {
+        assert!(vm_source_env(None, None, None, None, None).is_empty());
+        let env = vm_source_env(
+            Some(Path::new("/tmp/f.toml")),
+            None,
+            Some("http://h:1"),
+            None,
+            Some("lab"),
+        );
+        let names: Vec<_> = env.iter().map(|(k, _)| *k).collect();
+        assert_eq!(names, ["FLUXVM_CONFIG", "FLUXVM_URL", "FLUXCTL_CONTEXT"]);
+    }
 
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -66,7 +83,9 @@ use lifecycle::Install;
 use model::*;
 pub use platform::PlatformArgs;
 pub use platform_cmd::PlatformCommand;
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 #[derive(Args, Debug, Clone)]
 pub struct BinaryArgs {
@@ -82,6 +101,29 @@ pub struct BinaryArgs {
     /// The image already has k3s and its systemd service; install nothing.
     #[arg(long, conflicts_with_all = ["binary", "sha256", "sha256_file"])]
     preinstalled: bool,
+}
+
+/// Where Zyvor Kubeza comes from, for a cluster created with `--distro kubeza`.
+#[derive(Args, Debug, Clone)]
+pub struct KubezaArgs {
+    /// The unpacked Kubeza release bundle for the guests' architecture (zyvor-kubeza-1.0.0-linux-arm64 on a Mac,
+    /// -linux-amd64 on x86-64 Linux). Its zkube binary is checked against a pinned SHA-256; nothing is downloaded.
+    #[arg(long, value_name = "DIR", conflicts_with_all = ["binary", "sha256", "sha256_file", "preinstalled"])]
+    kubeza_bundle: Option<PathBuf>,
+    /// The published SHA-256 of the zkube binary in a bundle of another Kubeza release.
+    #[arg(long, value_name = "HEX", requires = "kubeza_bundle")]
+    zkube_sha256: Option<String>,
+}
+
+impl KubezaArgs {
+    fn install(&self, guest_arch: &str) -> Result<Option<Install>> {
+        let Some(dir) = &self.kubeza_bundle else {
+            return Ok(None);
+        };
+        Ok(Some(Install::Kubeza(std::sync::Arc::new(
+            kubeza::load_bundle(dir, guest_arch, self.zkube_sha256.as_deref())?,
+        ))))
+    }
 }
 
 #[derive(Args, Debug, Clone)]
@@ -215,6 +257,7 @@ pub enum TokenCommand {
     },
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand, Debug)]
 pub enum AppleCommand {
     /// etcd snapshots (clusters created with --embedded-etcd): save, ls, delete, prune, pull, restore.
@@ -230,6 +273,12 @@ pub enum AppleCommand {
         vm: VmArgs,
         #[command(flatten)]
         binary: BinaryArgs,
+        /// Which Kubernetes the guests run: k3s (default) or Zyvor Kubeza (upstream K3s installed by `zkube`; needs
+        /// --kubeza-bundle).
+        #[arg(long, value_parser = ["k3s", "kubeza"], default_value = "k3s")]
+        distro: String,
+        #[command(flatten)]
+        kubeza: KubezaArgs,
         /// Where this Mac reaches the API (127.0.0.1:PORT). Use a different port per cluster.
         #[arg(long, default_value_t = DEFAULT_API_PORT)]
         api_port: u16,
@@ -288,6 +337,8 @@ pub enum AppleCommand {
         vm: VmArgs,
         #[command(flatten)]
         binary: BinaryArgs,
+        #[command(flatten)]
+        kubeza: KubezaArgs,
         /// Node name (default: CLUSTER-a1, CLUSTER-a2, …).
         #[arg(long)]
         node: Option<String>,
@@ -524,6 +575,8 @@ pub(crate) async fn create_value<H: host::Host>(
         name,
         vm,
         binary,
+        distro,
+        kubeza,
         api_port,
         embedded_etcd,
         tls_san,
@@ -544,7 +597,31 @@ pub(crate) async fn create_value<H: host::Host>(
     else {
         unreachable!("create_value is only called with a Create command")
     };
-    let install = resolve_install(&binary, None)?;
+    let kubeza_install = kubeza.install(h.backend().guest_arch())?;
+    let is_kubeza = distro == "kubeza";
+    let install = match (is_kubeza, kubeza_install) {
+        (true, Some(i)) => i,
+        (true, None) => {
+            bail!("--distro kubeza needs --kubeza-bundle DIR (an unpacked Kubeza release bundle)")
+        }
+        (false, Some(_)) => bail!("--kubeza-bundle needs --distro kubeza"),
+        (false, None) => resolve_install(&binary, None)?,
+    };
+    if is_kubeza {
+        // Kubeza brings its own gateway (Setura), and its settings live in files FluxVM's platform steps do not write.
+        let flags = cluster_cidr.is_some()
+            || service_cidr.is_some()
+            || cluster_dns.is_some()
+            || cluster_domain.is_some()
+            || !disable.is_empty()
+            || secrets_encryption;
+        if flags || gateway || !platform.is_empty() || endpoint.as_deref() == Some("kube-vip") {
+            bail!(
+                "--distro kubeza does not take --cluster-cidr, --service-cidr, --cluster-dns, --cluster-domain, --disable, --secrets-encryption (always on), --gateway, --endpoint kube-vip or the platform flags yet"
+            );
+        }
+    }
+    let no_gateway = no_gateway || is_kubeza;
     // The gateway choice is made before any VM exists, so a contradiction costs nothing.
     let choice = gateway_choice::decide(
         platform.addons.as_deref(),
@@ -603,7 +680,12 @@ pub(crate) async fn create_value<H: host::Host>(
     let report = lifecycle::create(h, store, &req).await?;
     // A new cluster backs itself up every day (see `fluxctl kube backup schedule`).
     crate::kube_backups::enable_default(store, &req.name);
-    let note = gateway_choice::choice_note(choice, gateway_installed).replace("NAME", &req.name);
+    let note = if is_kubeza {
+        "gateway: Kubeza installs its own (Setura, Gateway API); its image is pulled by the cluster"
+            .to_owned()
+    } else {
+        gateway_choice::choice_note(choice, gateway_installed).replace("NAME", &req.name)
+    };
     let Some(plan) = platform_plan else {
         // Nothing was asked for, but the choice is still recorded so the report says why there is no gateway.
         let mut v = serde_json::to_value(&report)?;
@@ -616,6 +698,37 @@ pub(crate) async fn create_value<H: host::Host>(
     applied["choices"] = serde_json::json!([note]);
     v["platform"] = applied;
     Ok(v)
+}
+
+/// The global flags that say where a cluster's VMs are, as the environment variables that mean the same.
+static VM_SOURCE: OnceLock<Vec<(&'static str, OsString)>> = OnceLock::new();
+
+pub fn vm_source_env(
+    config: Option<&Path>,
+    state_dir: Option<&Path>,
+    server: Option<&str>,
+    token: Option<&str>,
+    context: Option<&str>,
+) -> Vec<(&'static str, OsString)> {
+    [
+        ("FLUXVM_CONFIG", config.map(OsString::from)),
+        ("FLUXVM_STATE_DIR", state_dir.map(OsString::from)),
+        ("FLUXVM_URL", server.map(OsString::from)),
+        ("FLUXVM_TOKEN", token.map(OsString::from)),
+        ("FLUXCTL_CONTEXT", context.map(OsString::from)),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name, value?)))
+    .collect()
+}
+
+pub fn set_vm_source(env: Vec<(&'static str, OsString)>) {
+    let _ = VM_SOURCE.set(env);
+}
+
+/// For the forwarder, which is a new process (and, through [`crate::agent_env`], for LaunchAgents): without these it looks for the servers in the default state directory.
+pub(crate) fn vm_source() -> impl Iterator<Item = (&'static str, &'static OsString)> {
+    VM_SOURCE.get().into_iter().flatten().map(|(k, v)| (*k, v))
 }
 
 pub async fn run<A: VmApi>(api: &A, command: AppleCommand) -> Result<()> {
@@ -642,10 +755,13 @@ pub async fn run<A: VmApi>(api: &A, command: AppleCommand) -> Result<()> {
     }
     match command {
         AppleCommand::Create { .. } => unreachable!("handled above"),
-        AppleCommand::Join { cluster, vm, binary, node, role, url, token_file, keep_failed } => {
+        AppleCommand::Join { cluster, vm, binary, kubeza, node, role, url, token_file, keep_failed } => {
             let external = url.zip(token_file);
             let default = external.is_none().then_some(Install::FromServer);
-            let install = resolve_install(&binary, default)?;
+            let install = match kubeza.install(h.backend().guest_arch())? {
+                Some(i) => i,
+                None => resolve_install(&binary, default)?,
+            };
             let req = lifecycle::JoinReq {
                 cluster,
                 node,

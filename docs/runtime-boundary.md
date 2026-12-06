@@ -147,7 +147,8 @@ Disks are never copied. Full order:
    until `completed`;
 3. source: `POST /v1/vms/{id}/migration/finish` stops the paused source QEMU
    and removes its record and workspace (409 until the phase is `completed`;
-   the disk stays);
+   the disk stays, a `ceph-rbd` clone included: remove it with `rbd rm` once
+   nothing uses it);
 4. target: `POST /v1/migration/receivers/{id}/adopt {token}` turns the receiver
    into a `running` VM labelled `fluxvm.dev/migrated-from=<source id>` (409
    until the incoming side has finished), then `network/migration/restore` and

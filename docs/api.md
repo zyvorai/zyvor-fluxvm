@@ -28,14 +28,14 @@ GET    /v1/vms/{uuid}
 PATCH  /v1/vms/{uuid}                    # {"name": "...", "labels": {"k": "v", "gone": null}}
 POST   /v1/vms/{uuid}/start
 POST   /v1/vms/{uuid}/restart
-POST   /v1/vms/{uuid}/clone              # {"name": "..."}; source must be stopped
+POST   /v1/vms/{uuid}/clone              # {"name": "..."}; source must be stopped; the clone is started, its port forwards moved to free host ports
 POST   /v1/vms/{uuid}/fork               # {"count": 1-32, "namePrefix": "..."}; admin; running flux-vm source; 201 {"items": [...], "elapsed_ms": n}; ?ready=exec; Idempotency-Key honored
 POST   /v1/vms/{uuid}/backup             # {"name": "...", "compress": bool, "all_disks": bool, "quiesce": "auto"|"required"|"never"}
 POST   /v1/vms/{uuid}/restore-backup     # {"name": "..."}; VM must be stopped
 GET    /v1/backups                       # newest first
 DELETE /v1/backups/{name}
 GET    /v1/backups/{name}/root           # the backup's standalone root qcow2 (download)
-POST   /v1/vms/{uuid}/start-from-snapshot
+POST   /v1/vms/{uuid}/start-from-snapshot  # {"tag": "..."}; the VM must be stopped (409 while running or paused)
 POST   /v1/vms/{uuid}/snapshot           # Idempotency-Key honored
 POST   /v1/vms/{uuid}/restore            # {"tag": "..."}; admin; running flux-vm restores in place (memory + disk)
 GET    /v1/vms/{uuid}/snapshots
@@ -136,7 +136,7 @@ GET    /v1/pools/{name}
 DELETE /v1/pools/{name}
 POST   /v1/pools/{name}/claim            # ?ready=exec adds first_command_ms + phases
 POST   /v1/pools/{name}/resize
-POST   /v1/sandboxes                     # optional volumes; vz: "offline", "host_gpu" (host-inference.md), "oci": {...} (oci-sandboxes.md)
+POST   /v1/sandboxes                     # an unknown field is refused (422); optional volumes; vz: "offline", "host_gpu" (host-inference.md), "oci": {...} (oci-sandboxes.md)
 GET    /v1/sandboxes
 POST   /v1/sandboxes/{id}/snapshot
 POST   /v1/sandboxes/{id}/fs/read
@@ -299,6 +299,12 @@ it reveals the egress allowlist decision for arbitrary hosts, and an earlier ver
 at all (see CHANGELOG). Per-sandbox credentials use a separate mechanism, see
 [credential-broker.md](credential-broker.md).
 
+**Guest agent tokens are not in answers.** A VM record is returned without `request.agent.token` (and without a
+cloud-init file holding it), by every route and for every role. An admin client that needs it, because it speaks to
+the guest agent itself (the containerd shim does) or recreates the VM elsewhere under the same token (a migration
+orchestrator building a receiver), sends `X-Fluxvm-Include: agent-token`. A spec copied from an answer without it gets
+a new token. `fluxctl` never prints the token; the owner of the host finds it in `<state_dir>/vms.json`.
+
 Optional per-token `tenant` is authoritative on create (inherited when the body omits it;
 mismatch → 403) and scopes list/get/mutate to that tenant.
 List with `GET /v1/vms?tenant=acme`.
@@ -404,7 +410,7 @@ always shows the resolved concrete backend, never `"auto"`).
   "network": {
     "mode": "user",
     "forwards": [
-      {"host_port": 2222, "guest_port": 22, "protocol": "tcp"}
+      {"host_addr": "127.0.0.1", "host_port": 2222, "guest_port": 22, "protocol": "tcp"}
     ]
   },
   "cloud_init": {
@@ -530,9 +536,11 @@ QEMU user networking:
 ```json
 {
   "mode":"user",
-  "forwards":[{"host_port":2222,"guest_port":22,"protocol":"tcp"}]
+  "forwards":[{"host_addr":"127.0.0.1","host_port":2222,"guest_port":22,"protocol":"tcp"}]
 }
 ```
+
+On the QEMU backend a forward without `host_addr` listens on `0.0.0.0`, reachable from other machines.
 
 TAP/bridge (all VMMs):
 
@@ -783,8 +791,9 @@ Two read-only routes feed a dashboard without scraping `/metrics`:
   once: the daemon rewrites the gateway's config and signals it, and **new** connections and DNS queries follow the new
   policy while open connections are not cut. Reply: the policy plus `applied` and a `note`. Port forwards, MTU and
   addresses are not changed this way.
-- `GET /v1/host/images`: `{"builtin_cached": ["debian-13", ...]}`, the built-in images with a ready copy on this host (no network
-  access). `fluxvm-agent node` sends it in the heartbeat and `fluxvm-agent central` prefers a Mac that already has the image.
+- `GET /v1/host/images`: `{"builtin": [...], "builtin_cached": ["debian-13", ...]}`: the built-in image names a create can use
+  (empty with `policy.require_catalog_names`) and those with a ready copy on this host (no network access). A create of a
+  built-in image with no `cloud_init` gets one that sets the hostname to the VM name; it adds no user or key. `fluxvm-agent node` sends it in the heartbeat and `fluxvm-agent central` prefers a Mac that already has the image.
 - `GET /v1/host/storage`: where disk space goes. `volume` (`path`, `total_bytes`, `free_bytes` of the filesystem holding the
   state directory), `vms[]` (`vm_id`, `name`, `status`, `disk` and `other` as `{allocated_bytes, logical_bytes, files}`:
   the root disk, and everything else in the workspace), `branches[]` (`id`, `name`, `usage`), `images` (the image cache) and

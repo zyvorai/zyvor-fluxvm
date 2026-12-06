@@ -25,7 +25,7 @@ Security groups: [network-groups.md](network-groups.md).
 |---------|--------|
 | Numeric identities (`reserved:world=2`, local ≥256) | `identity.rs` + group FNV ≥ `0x10000` |
 | `endpointSelector.matchLabels` | Group labels `app=web` |
-| CNP document (`kind` NetworkPolicy / CNP JSON) | `POST /v1/network/cnp`, `fluxvm cnp apply` |
+| CNP document (`kind` NetworkPolicy / CNP JSON) | `POST /v1/network/cnp`, `fluxctl cnp apply` |
 | `toCIDR` / `toCIDRSet` / `except` | `allow_cidrs` / `deny_cidrs` |
 | `toEntities` world/host/cluster/remote-node | Entity → CIDR expansion |
 | `toFQDNs` | Resolve to IPv4/32 + IPv6/128 at apply; wildcards skipped |
@@ -37,9 +37,9 @@ Security groups: [network-groups.md](network-groups.md).
 | Identity list | `GET /v1/network/identities`, `fluxctl identity list` |
 | Group / identity policy | `fluxvm_gid` written at configure_maps |
 | Observe snapshot | `GET /v1/network/observe`, `fluxctl observe` |
-| toFQDNs live refresh | `POST /v1/network/refresh-dns`, `fluxvm dataplane refresh-dns` (best-effort fleet-wide; skipped VMs logged, call returns refreshed count) |
+| toFQDNs live refresh | `POST /v1/network/refresh-dns`, `fluxctl dataplane refresh-dns` (best-effort fleet-wide; skipped VMs logged, call returns refreshed count) |
 | ipcache | Guest IP → identity (`GET /v1/network/ipcache`) |
-| Production health | `fluxvm dataplane health`, [production-dataplane.md](production-dataplane.md) |
+| Production health | `fluxctl dataplane health`, [production-dataplane.md](production-dataplane.md) |
 
 Not in scope for **this** policy plane: kube-proxy replacement, WireGuard/IPsec
 datapath, L7 Envoy/Kafka parsers, ClusterMesh, or a full flow UI.
@@ -52,8 +52,8 @@ Fabric policy (this doc) is orthogonal.
 ## Apply a CNP
 
 ```bash
-fluxvm cnp apply --spec examples/cnp-web.json
-fluxvm cnp list
+fluxctl cnp apply --spec examples/cnp-web.json
+fluxctl cnp list
 fluxctl identity list
 fluxctl observe
 ```

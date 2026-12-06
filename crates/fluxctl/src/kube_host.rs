@@ -586,6 +586,7 @@ pub fn rosetta_commands() -> Vec<String> {
     ]
 }
 
+#[cfg(test)]
 /// The control-plane VM.
 pub fn kube_spec(o: &KubeOptions, user: &str, key: &str, shares: Vec<Value>) -> Value {
     node_spec(o, &Role::Server, &o.name, user, key, shares)
@@ -1891,6 +1892,7 @@ impl SuperviseLock {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn supervise<A: VmApi>(
     api: &A,
     o: &KubeOptions,
@@ -2095,6 +2097,7 @@ pub(crate) async fn restore_blocked(told: &mut bool) -> bool {
     session_blocks_restore(s, told)
 }
 
+#[allow(clippy::too_many_arguments)]
 /// A parked cluster: holds 127.0.0.1:<api-port> open, and the ports of the services that were published when it went to
 /// sleep (`parked`), and the first client to connect to any of them wakes it. That client waits for the cluster and is then
 /// proxied through. Returns after one wake, or after `every` with nobody connecting.
@@ -2181,6 +2184,7 @@ pub async fn services<A: VmApi>(api: &A, o: &KubeOptions) -> Result<Value> {
     Ok(serde_json::json!({ "services": items }))
 }
 
+#[cfg(test)]
 /// The LaunchAgent that runs `fluxctl kube supervise` at login and restarts it if it exits.
 pub fn render_agent(
     fluxctl: &Path,
@@ -2582,6 +2586,16 @@ fn install_guard(lock_held: bool, own_loaded: bool, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// `o` with its relative paths made absolute: launchd starts the agent in `/`.
+fn agent_paths_absolute(o: &KubeOptions, cwd: &Path) -> KubeOptions {
+    let mut o = o.clone();
+    for s in &mut o.shares {
+        *s = dh::absolute_share(s, cwd);
+    }
+    o.kubeconfig = o.kubeconfig.map(|p| crate::agent_env::absolute_in(cwd, &p));
+    o
+}
+
 /// `fluxctl kube agent install`: write the LaunchAgent and load it.
 pub fn agent_install(o: &KubeOptions, extras: &[String], opts: &dh::PlistOpts) -> Result<PathBuf> {
     validate(o)?;
@@ -2593,10 +2607,12 @@ pub fn agent_install(o: &KubeOptions, extras: &[String], opts: &dh::PlistOpts) -
         &o.name,
     )?;
     let exe = crate::stable_exe::stable_exe().context("finding fluxctl's own path")?;
+    let o = agent_paths_absolute(o, &std::env::current_dir()?);
+    let env = crate::agent_env::carried_env()?;
     std::fs::create_dir_all(plist.parent().unwrap())?;
     std::fs::write(
         &plist,
-        render_agent_with(&exe, o, &log, &dh::carried_env(), extras, opts),
+        render_agent_with(&exe, &o, &log, &env, extras, opts),
     )?;
     dh::launchctl_load(AGENT_LABEL, &plist)?;
     Ok(plist)
@@ -3218,6 +3234,18 @@ mod tests {
         assert!(!version_ok(&tag_of(
             "https://update.k3s.io/v1-release/channels/stable"
         )));
+    }
+
+    #[test]
+    fn the_agent_gets_absolute_paths() {
+        let o = KubeOptions {
+            shares: vec!["src:/src:ro".into(), "/abs".into(), "~/x".into()],
+            kubeconfig: Some("./kc".into()),
+            ..Default::default()
+        };
+        let a = agent_paths_absolute(&o, Path::new("/w"));
+        assert_eq!(a.shares, ["/w/src:/src:ro", "/abs", "~/x"]);
+        assert_eq!(a.kubeconfig.as_deref(), Some(Path::new("/w/kc")));
     }
 
     #[test]

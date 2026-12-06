@@ -297,7 +297,7 @@ async fn resolve(remote: &Remote, vm: &str) -> Result<Uuid> {
     if let Ok(id) = vm.parse::<Uuid>() {
         return Ok(id);
     }
-    let index = remote.vm_index().await;
+    let index = remote.vm_index().await.unwrap_or_default();
     let mut hits: Vec<Uuid> = index
         .iter()
         .filter(|(_, name)| name == vm)
@@ -515,7 +515,7 @@ pub fn tools(remote: Arc<Remote>) -> Vec<Tool> {
         ),
         tool(
             "vm_create",
-            "Create a normal FluxVM VM from a REST create spec. Minimal vz spec: {\"name\", \"backend\":\"vz\", \"image\"}. apple.* options (all optional): guest_os (linux|macos), install (macOS from the IPSW in image/media), display_width/display_height/display_ppi/display_count (1-8 displays, macOS), window, rosetta, clipboard, microphone, audio_output, nested_virtualization, usb_controller, asif_overlay, bridge_interface, recovery, vmnet {mode, subnet, mask}, provision_full_name/provision_username/provision_password_file (macOS 27 first boot), extra_disks, console_ports, custom_virtio, efi_secure_boot, vsock_services [{port, builtin: metadata|telemetry | socket: name | tcp: \"127.0.0.1:PORT\"}] (guest→host vsock; Linux guests; tcp is loopback only). With ready_exec=true, wait until guest commands are usable.",
+            "Create a normal FluxVM VM from a REST create spec. Minimal vz spec: {\"name\", \"backend\":\"vz\", \"image\"}. apple.* options (all optional): guest_os (linux|macos), install (macOS from the IPSW in image/media), display_width/display_height/display_ppi/display_count (1-8 displays, macOS), window, rosetta, clipboard, microphone, audio_output, nested_virtualization, usb_controller, usb_input (false: no USB keyboard/pointer, for guests without USB drivers), asif_overlay, bridge_interface, recovery, vmnet {mode, subnet, mask}, provision_full_name/provision_username/provision_password_file (macOS 27 first boot), extra_disks, console_ports, custom_virtio, efi_secure_boot, vsock_services [{port, builtin: metadata|telemetry | socket: name | tcp: \"127.0.0.1:PORT\"}] (guest→host vsock; Linux guests; tcp is loopback only). With ready_exec=true, wait until guest commands are usable.",
             object(
                 json!({
                     "spec": {"type": "object", "description": "CreateVmRequest JSON accepted by POST /v1/vms"},

@@ -89,8 +89,10 @@ SHA256=$(sha256sum "$IMAGE" | awk '{print $1}')
 section "keygen produces a usable Ed25519 keypair"
 KEYGEN_OUT=$("$EPH" catalog keygen)
 echo "$KEYGEN_OUT"
-PRIVATE_KEY=$(echo "$KEYGEN_OUT" | grep -A1 'private key' | tail -1 | tr -d ' ')
-PUBLIC_KEY=$(echo "$KEYGEN_OUT" | grep -A1 'public key' | tail -1 | tr -d ' ')
+# The private key is on the line after its heading; the public key is printed as a ready-to-paste
+# [[catalog.trusted_signers]] table.
+PRIVATE_KEY=$(echo "$KEYGEN_OUT" | sed -n '/^private key/{n;s/ //g;p;}')
+PUBLIC_KEY=$(echo "$KEYGEN_OUT" | sed -n 's/^ *public_key = "\(.*\)"$/\1/p')
 [ -n "$PRIVATE_KEY" ] && [ -n "$PUBLIC_KEY" ] && pass "keygen produced both a private and public key" || fail "keygen output missing a key"
 
 cat > "${TMP}/catalog.json" <<JSON
@@ -121,11 +123,10 @@ reaper_interval_secs = 5
 
 [catalog]
 path = "${TMP}/catalog.json"
-trusted_signers = []
 TOML
 mkdir -p "${TMP}/state"
 
-section "Create with an unsigned entry succeeds when trusted_signers is empty"
+section "Create by catalog name succeeds when no trusted_signers are configured"
 cat > "${TMP}/vm-unsigned.json" <<JSON
 {"name":"catalog-unsigned","backend":"qemu","image":"test-image","vcpus":1,"memory_mib":768,"network":{"mode":"none"},"agent":{"enabled":true,"port":17777},"ttl_seconds":300}
 JSON
@@ -149,11 +150,13 @@ d = json.load(open('${TMP}/catalog.json'))
 d.append({'name': 'unsigned-image', 'source': '${IMAGE}', 'sha256': '${SHA256}', 'format': 'qcow2'})
 json.dump(d, open('${TMP}/catalog.json', 'w'))
 "
-python3 -c "
-content = open('${TMP}/fluxvm.toml').read()
-content = content.replace('trusted_signers = []', 'trusted_signers = [\"${PUBLIC_KEY}\"]')
-open('${TMP}/fluxvm.toml', 'w').write(content)
-"
+# [catalog] is the last section, so the signer table is simply appended.
+cat >> "${TMP}/fluxvm.toml" <<TOML
+
+[[catalog.trusted_signers]]
+name = "test-signer"
+public_key = "${PUBLIC_KEY}"
+TOML
 cat > "${TMP}/vm-should-fail.json" <<JSON
 {"name":"catalog-should-fail","backend":"qemu","image":"unsigned-image","vcpus":1,"memory_mib":768,"network":{"mode":"none"},"ttl_seconds":300}
 JSON
@@ -203,7 +206,9 @@ LISTING=$(curl -sS "${BASE_URL}/v1/images/catalog")
 echo "$LISTING" | python3 -m json.tool
 SIGNED_VALID=$(echo "$LISTING" | python3 -c "import json,sys;d=json.load(sys.stdin);print([e['signature_valid'] for e in d['items'] if e['name']=='test-image'][0])")
 UNSIGNED_VALID=$(echo "$LISTING" | python3 -c "import json,sys;d=json.load(sys.stdin);print([e['signature_valid'] for e in d['items'] if e['name']=='unsigned-image'][0])")
+SIGNED_BY=$(echo "$LISTING" | python3 -c "import json,sys;d=json.load(sys.stdin);print([e.get('signed_by') for e in d['items'] if e['name']=='test-image'][0])")
 [ "$SIGNED_VALID" = "True" ] && pass "catalog listing reports signature_valid=true for the signed entry" || fail "signed entry reported signature_valid=${SIGNED_VALID}"
+[ "$SIGNED_BY" = "test-signer" ] && pass "catalog listing names the signer that verified it" || fail "signed entry reported signed_by=${SIGNED_BY}"
 [ "$UNSIGNED_VALID" = "False" ] && pass "catalog listing reports signature_valid=false for the unsigned entry" || fail "unsigned entry reported signature_valid=${UNSIGNED_VALID}"
 kill "$SERVE_PID" >/dev/null 2>&1 || true
 wait "$SERVE_PID" 2>/dev/null || true

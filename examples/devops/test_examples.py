@@ -31,7 +31,12 @@ class FluxvmDevopsLayoutTests(unittest.TestCase):
         path = REPO / "deploy/k8s/gitops/kustomization.yaml"
         self.assertTrue(path.is_file())
         text = path.read_text(encoding="utf-8")
-        self.assertIn("../namespace.yaml", text)
+        # kustomize refuses files above its own directory, so the entry point
+        # lists a committed rendering of deploy/k8s that sits next to it.
+        self.assertIn("\nresources:\n  - fluxvm.yaml\n", text)
+        self.assertNotIn("- ../", text)
+        rendered = (path.parent / "fluxvm.yaml").read_text(encoding="utf-8")
+        self.assertIn("\nkind: Namespace\n", rendered)
 
     def test_gitops_namespace_matches_manifests(self):
         # Every base manifest, RBAC subject and the MicroVM token Secret

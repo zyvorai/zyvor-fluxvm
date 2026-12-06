@@ -255,21 +255,46 @@ static __always_inline void fluxvm_ha_drop(__u32 sid)
     bpf_map_update_elem(&fluxvm_hadrop, &sid, &one, BPF_NOEXIST);
 }
 
-#define FLUXVM_HA_EMIT_FN(_name, _key_t, _value_t, _map_code, _family)               \
-static __always_inline void _name(__u32 sid, __u32 bid, __u8 op, __u8 proto,           \
-                                  const _key_t *key, const _value_t *value)             \
-{                                                                                       \
-    struct fluxvm_ha_event event = {};                                                   \
-    event.timestamp_ns = bpf_ktime_get_ns();                                             \
-    event.service_id = sid; event.backend_id = bid; event.operation = op;               \
-    event.map_code = _map_code; event.family = _family; event.protocol = proto;         \
-    event.key_len = sizeof(*key);                                                        \
-    __builtin_memcpy(event.key, key, sizeof(*key));                                      \
+/*
+ * Where an HA event is built before it is pushed. By default it is a stack local. A program that cannot spare 128 bytes
+ * of its 512-byte stack (the XDP service program) defines FLUXVM_HA_EVENT_PERCPU and gets a per-CPU slot instead. XDP
+ * programs do not preempt each other on a CPU, and bpf_map_push_elem copies the record out, so one slot is enough.
+ */
+#ifdef FLUXVM_HA_EVENT_PERCPU
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct fluxvm_ha_event);
+} fluxvm_ha_scratch SEC(".maps");
+
+#define FLUXVM_HA_EVENT_DECLARE(_event)                                                  \
+    __u32 zero = 0;                                                                      \
+    struct fluxvm_ha_event *_event = bpf_map_lookup_elem(&fluxvm_ha_scratch, &zero);    \
+    if (!_event)                                                                         \
+        return;                                                                          \
+    __builtin_memset(_event, 0, sizeof(*_event))
+#else
+#define FLUXVM_HA_EVENT_DECLARE(_event)                                                  \
+    struct fluxvm_ha_event _event##_local = {};                                          \
+    struct fluxvm_ha_event *_event = &_event##_local
+#endif
+
+#define FLUXVM_HA_EMIT_FN(_name, _key_t, _value_t, _map_code, _family)                   \
+static __always_inline void _name(__u32 sid, __u32 bid, __u8 op, __u8 proto,             \
+                                  const _key_t *key, const _value_t *value)              \
+{                                                                                        \
+    FLUXVM_HA_EVENT_DECLARE(event);                                                      \
+    event->timestamp_ns = bpf_ktime_get_ns();                                            \
+    event->service_id = sid; event->backend_id = bid; event->operation = op;             \
+    event->map_code = _map_code; event->family = _family; event->protocol = proto;       \
+    event->key_len = sizeof(*key);                                                       \
+    __builtin_memcpy(event->key, key, sizeof(*key));                                     \
     if (value) {                                                                         \
-        event.value_len = sizeof(*value);                                                \
-        __builtin_memcpy(event.value, value, sizeof(*value));                            \
+        event->value_len = sizeof(*value);                                               \
+        __builtin_memcpy(event->value, value, sizeof(*value));                           \
     }                                                                                    \
-    if (bpf_map_push_elem(&fluxvm_haq, &event, 0) != 0)                                 \
+    if (bpf_map_push_elem(&fluxvm_haq, event, 0) != 0)                                   \
         fluxvm_ha_drop(sid);                                                             \
 }
 

@@ -51,6 +51,10 @@ pub fn wipe_script(stamp: &str) -> String {
     )
 }
 
+fn address_script() -> String {
+    format!(": fluxvm-op restore-addr; {}", script::private_ip_script())
+}
+
 /// What would happen, for the confirmation step.
 pub fn plan_text(cluster: &str, servers: &[String], from: &str, snap: &str) -> String {
     let others: Vec<&String> = servers.iter().filter(|s| *s != from).collect();
@@ -79,6 +83,8 @@ pub async fn restore_all<R: Remote>(
             "snapshots need embedded etcd (create --embedded-etcd); a SQLite cluster uses `restore`"
         );
     }
+    st.distro
+        .require_k3s("restoring a snapshot across several servers")?;
     if !script::snapshot_name_ok(&req.snapshot) {
         bail!(
             "{:?} is not a snapshot name (letters, digits and - _ . only)",
@@ -123,6 +129,15 @@ pub async fn restore_all<R: Remote>(
             plan_text(&st.name, &servers, &from, &req.snapshot)
         );
     }
+    // The others rejoin through the restored server. Their units may still name a server that was removed, or none at all.
+    let ip = r.run(&from, &address_script(), None).await.map_err(|e| {
+        anyhow::anyhow!("{from}: reading its address failed: {e:#}. Nothing was changed")
+    })?;
+    let ip = ip.trim();
+    if !script::private_ip_ok(ip) {
+        bail!("{from} has no address on the cluster's private network. Nothing was changed");
+    }
+    let join_url = format!("https://{ip}:6443");
     let recover = format!(
         "the cluster may be stopped: `fluxctl kube cluster start {}` starts it again (without the restore)",
         st.name
@@ -147,6 +162,8 @@ pub async fn restore_all<R: Remote>(
     for s in servers.iter().filter(|s| **s != from) {
         let res = async {
             let aside = r.run(s, &wipe_script(&stamp), None).await?;
+            r.run(s, &script::rejoin_unit_script(&join_url), None)
+                .await?;
             restart_and_wait(r, s, Role::Server).await?;
             anyhow::Ok(aside)
         }
@@ -193,6 +210,7 @@ mod tests {
         let r = FakeRemote::cluster(3, 1);
         r.answer("restore-probe", "present");
         r.answer("restore-wipe", "db.pre-restore-20261122-120000");
+        r.answer("ip -4 -o addr show", "10.89.0.2");
         r
     }
 
@@ -270,7 +288,10 @@ mod tests {
         // the reset script is the existing cluster-reset one
         assert!(r.log.borrow().iter().any(|(n, s, _)| n == "c-s1" && s.contains("--cluster-reset-restore-path=/var/lib/rancher/k3s/server/db/snapshots/on-demand-c-s1-1")));
         assert!(pos("c-s1:-") < pos("c-s2:restore-wipe"));
-        assert!(pos("c-s2:restore-wipe") < pos("c-s2:platform-restart"));
+        assert!(pos("c-s2:restore-wipe") < pos("c-s2:restore-repoint"));
+        assert!(pos("c-s2:restore-repoint") < pos("c-s2:platform-restart"));
+        assert!(r.log.borrow().iter().any(|(n, s, _)| n == "c-s3"
+            && s.contains("s|$| --server https://10.89.0.2:6443|")));
         assert!(pos("c-s2:platform-restart") < pos("c-s3:restore-wipe"));
         // the agent is not touched
         assert!(!ops.iter().any(|o| o.starts_with("c-a1")));

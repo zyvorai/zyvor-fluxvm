@@ -80,11 +80,22 @@ pub const KNOWN_KEYS: &[&str] = &[
 pub struct SpecEnv<'a> {
     /// `None` skips every "does this path exist" check.
     pub exists: Option<&'a dyn Fn(&Path) -> bool>,
+    /// Whether `image` is a name the daemon resolves itself (a built-in image or a catalog entry) rather than a path.
+    pub image_name: Option<&'a dyn Fn(&str) -> bool>,
 }
 
 impl SpecEnv<'_> {
     /// No host checks.
-    pub const OFFLINE: SpecEnv<'static> = SpecEnv { exists: None };
+    pub const OFFLINE: SpecEnv<'static> = SpecEnv {
+        exists: None,
+        image_name: None,
+    };
+
+    fn names_image(&self, image: &Path) -> bool {
+        self.image_name
+            .zip(image.to_str())
+            .is_some_and(|(known, s)| known(s))
+    }
 }
 
 /// Lints the text of a spec file. A file that is not JSON, or not a VM spec at all, is one `(file)` error.
@@ -492,6 +503,7 @@ pub fn lint_spec(s: &CreateVmRequest, env: &SpecEnv<'_>) -> Vec<Finding> {
         ] {
             if let Some(p) = path
                 && !exists(p)
+                && !(key == "image" && env.names_image(p))
             {
                 out.push(warn(
                     key,
@@ -503,7 +515,7 @@ pub fn lint_spec(s: &CreateVmRequest, env: &SpecEnv<'_>) -> Vec<Finding> {
                 ));
             }
         }
-    } else if s.image.is_relative() {
+    } else if s.image.is_relative() && !env.names_image(&s.image) {
         out.push(info(
             "image",
             "a relative path is resolved against the daemon's working directory, not yours",
@@ -730,6 +742,7 @@ mod tests {
             &v.to_string(),
             &SpecEnv {
                 exists: Some(&none),
+                image_name: None,
             },
         );
         assert!(has(&f, Severity::Warning, "image"));
@@ -740,7 +753,13 @@ mod tests {
                 >= 2
         );
         let all = |_: &Path| true;
-        let f = lint_str(&base().to_string(), &SpecEnv { exists: Some(&all) });
+        let f = lint_str(
+            &base().to_string(),
+            &SpecEnv {
+                exists: Some(&all),
+                image_name: None,
+            },
+        );
         assert!(f.iter().all(|x| x.severity == Severity::Info));
     }
 
@@ -793,5 +812,35 @@ mod tests {
             assert!(errors.is_empty(), "{}: {errors:?}", p.display());
         }
         assert!(checked >= 3, "only {checked} example specs found");
+    }
+
+    #[test]
+    fn an_image_the_daemon_resolves_by_name_is_not_a_missing_path() {
+        let none = |_: &Path| false;
+        let known = |s: &str| s == "debian-13";
+        let env = SpecEnv {
+            exists: Some(&none),
+            image_name: Some(&known),
+        };
+        let offline = SpecEnv {
+            exists: None,
+            image_name: Some(&known),
+        };
+        for (image, flagged) in [("debian-13", false), ("debian-31", true)] {
+            let spec = json!({"name": "t", "backend": "qemu", "image": image}).to_string();
+            for env in [&env, &offline] {
+                let f = lint_str(&spec, env);
+                assert_eq!(
+                    f.iter().any(|f| f.key == "image"),
+                    flagged,
+                    "{image}: {f:?}"
+                );
+            }
+        }
+        // Only `image` takes a name.
+        let spec =
+            json!({"name": "t", "backend": "qemu", "image": "debian-13", "kernel": "debian-13"});
+        let f = lint_str(&spec.to_string(), &env);
+        assert!(has(&f, Severity::Warning, "kernel"), "{f:?}");
     }
 }

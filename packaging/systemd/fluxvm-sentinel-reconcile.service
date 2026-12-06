@@ -12,7 +12,8 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/sys/fs/bpf/fluxvm
+# Absent after a boot until FluxVM pins something; nothing to reconcile then.
+ReadWritePaths=-/sys/fs/bpf/fluxvm
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

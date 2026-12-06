@@ -25,6 +25,10 @@ const CH_REMOTE_TIMEOUT: Duration = Duration::from_secs(10);
 /// slower than the purely-local `info`/`resize`/`pause` calls that constant
 /// is used for.
 const CH_SEND_MIGRATION_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a new Cloud Hypervisor may take to report its VM as running.
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+/// Same for a launch that restores a snapshot's memory from disk.
+const STARTUP_RESTORE_TIMEOUT: Duration = Duration::from_secs(600);
 /// Upper bound this backend will ever pass to `--cpus boot=N,max=M`.
 /// Deliberately the exact same value as `fluxvm-qemu`'s own
 /// `MAX_VCPUS_CEILING` -- an arbitrary-but-generous shared policy choice
@@ -70,6 +74,18 @@ fn max_memory_mib(req: &CreateVmRequest) -> u64 {
             .saturating_mul(2)
             .max(req.memory_mib.saturating_add(2048))
     })
+}
+
+/// One `--disk` value. Cloud Hypervisor v55 refuses a disk with no `image_type`
+/// ("Image type required for disk"), so the format is always named; the
+/// parameter exists since v51 (v53 is the oldest release FluxVM documents).
+fn disk_arg(path: &std::path::Path, format: &str, readonly: bool) -> String {
+    let image_type = if format.is_empty() { "raw" } else { format };
+    let mut a = format!("path={},image_type={image_type}", path_arg(path));
+    if readonly {
+        a.push_str(",readonly=on");
+    }
+    a
 }
 
 pub fn build_args(
@@ -121,7 +137,7 @@ pub fn build_args(
         "--memory".into(),
         memory,
         "--disk".into(),
-        format!("path={}", path_arg(&ctx.disk)),
+        disk_arg(&ctx.disk, &ctx.disk_format, false),
     ];
     // QGA on CH: serial unix socket at workspace/qga.sock (same path the
     // scheduler already records). Console file keeps SAC/boot logs.
@@ -142,10 +158,8 @@ pub fn build_args(
         ]);
     }
     if let Some(seed) = &ctx.seed_disk {
-        a.extend([
-            "--disk".into(),
-            format!("path={},readonly=on", path_arg(seed)),
-        ]);
+        // The cloud-init seed is always a raw image.
+        a.extend(["--disk".into(), disk_arg(seed, "raw", true)]);
     }
 
     match &ctx.network.spec {
@@ -250,6 +264,26 @@ pub fn build_args(
     Ok(a)
 }
 
+/// Resolves once the API on `api` reports the VM as running, or with
+/// `restoring` as restored (paused). The API answers before the VM is built, so
+/// an answer alone is not enough. Never fails: the caller bounds it and watches
+/// the process.
+async fn wait_for_vm(api: &std::path::Path, restoring: bool, timeout: Duration) -> Result<()> {
+    loop {
+        if let Ok(body) =
+            fluxvm_core::vmm_http::response(api, "GET", "/api/v1/vm.info", None, timeout).await
+            && let Ok(info) = serde_json::from_slice::<Value>(&body)
+        {
+            match info.get("state").and_then(Value::as_str) {
+                Some("Running") => return Ok(()),
+                Some("Paused") if restoring => return Ok(()),
+                _ => {}
+            }
+        }
+        fluxvm_core::process::delay(Duration::from_millis(50)).await;
+    }
+}
+
 #[async_trait]
 impl VmBackend for CloudHypervisorBackend {
     fn kind(&self) -> BackendKind {
@@ -301,6 +335,9 @@ impl VmBackend for CloudHypervisorBackend {
                 return Err(e);
             }
         };
+        let api = ctx.workspace.join("ch-api.sock");
+        let _ = std::fs::remove_file(&api);
+        let log_start = fluxvm_core::process::log_len(&ctx.log_path);
         let spawned = fluxvm_core::process::spawn_vmm(
             &cfg.cloud_hypervisor_binary,
             &args,
@@ -311,7 +348,7 @@ impl VmBackend for CloudHypervisorBackend {
         if let Some(fd) = ctx.network.tap_fd {
             fluxvm_core::process::close_fd(fd);
         }
-        let child = match spawned {
+        let mut child = match spawned {
             Ok(c) => c,
             Err(e) => {
                 fluxvm_core::virtiofs::terminate_virtiofsd_pids(&virtiofsd_pids);
@@ -328,9 +365,31 @@ impl VmBackend for CloudHypervisorBackend {
             }
             bail!("Cloud Hypervisor exited before PID was available");
         };
+        let timeout = if req.loadvm_tag.is_some() {
+            STARTUP_RESTORE_TIMEOUT
+        } else {
+            STARTUP_TIMEOUT
+        };
+        if let Err(e) = fluxvm_core::process::wait_for_vmm(
+            &mut child,
+            "Cloud Hypervisor",
+            wait_for_vm(&api, req.loadvm_tag.is_some(), timeout),
+            &ctx.log_path,
+            log_start,
+            timeout,
+        )
+        .await
+        {
+            fluxvm_core::virtiofs::terminate_virtiofsd_pids(&virtiofsd_pids);
+            if let Some(pid) = swtpm_pid {
+                let _ = fluxvm_core::process::terminate_pid(pid).await;
+            }
+            let _ = std::fs::remove_file(&api);
+            return Err(e);
+        }
         Ok(LaunchResult {
             pid,
-            control_socket: Some(ctx.workspace.join("ch-api.sock")),
+            control_socket: Some(api),
             jail_path: None,
             vsock_socket: ctx.vsock_socket.clone(),
             virtiofsd_pids,
@@ -394,7 +453,16 @@ pub async fn hotplug_virtiofs(
 /// already fixed for the QEMU backend's own `snapshot_save`, see
 /// fluxvm-qemu). Both failure combinations are reported explicitly.
 pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) -> Result<()> {
-    ch_remote(cfg, vm, "pause").await?;
+    check_ch_remote(cfg)?;
+    // Writing the memory takes far longer than `CH_REMOTE_TIMEOUT` on a slow disk.
+    let write_timeout = fluxvm_core::process::snapshot_write_timeout(vm.request.memory_mib);
+    // Cloud Hypervisor snapshots a paused VM, and refuses to pause one that is
+    // already paused (`InvalidStateTransition(Paused, Paused)`): a VM the user
+    // paused is snapshotted as it is and stays paused.
+    let was_paused = vm.status == fluxvm_core::model::VmStatus::Paused;
+    if !was_paused {
+        ch_remote(cfg, vm, "pause").await?;
+    }
     let url = format!("file://{}", path_arg(dest));
     let api = vm.workspace.join("ch-api.sock");
     let snapshot_result = run_checked_timeout(
@@ -405,10 +473,14 @@ pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) 
             "snapshot".into(),
             url,
         ],
-        CH_REMOTE_TIMEOUT,
+        write_timeout,
     )
     .await;
-    if let Err(resume_err) = ch_remote(cfg, vm, "resume").await {
+    if was_paused {
+        return snapshot_result.map(|_| ());
+    }
+    // The resume waits behind a snapshot that did not finish in time.
+    if let Err(resume_err) = ch_remote_within(cfg, vm, "resume", write_timeout).await {
         return match snapshot_result {
             Ok(_) => Err(resume_err).context(
                 "snapshot saved, but the VM failed to resume afterward and is now paused, not running",
@@ -419,6 +491,27 @@ pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) 
         };
     }
     snapshot_result?;
+    Ok(())
+}
+
+/// Fails with a plain message when `ch-remote` (a separate download from
+/// `cloud-hypervisor`) is missing, before a snapshot touches the VM.
+pub fn check_ch_remote(cfg: &Config) -> Result<()> {
+    let bin = &cfg.ch_remote_binary;
+    let found = if bin.contains('/') {
+        std::path::Path::new(bin).is_file()
+    } else {
+        std::env::var_os("PATH")
+            .is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(bin).is_file()))
+    };
+    if !found {
+        bail!(
+            "snapshots of a Cloud Hypervisor VM need `ch-remote`, which was not found ({bin}). \
+             It ships in the same release as `cloud-hypervisor`: run scripts/install-cloud-hypervisor.sh, \
+             or download `ch-remote` from https://github.com/cloud-hypervisor/cloud-hypervisor/releases \
+             and set `ch_remote_binary` in the config"
+        );
+    }
     Ok(())
 }
 
@@ -556,6 +649,15 @@ pub async fn migration_start(
 }
 
 async fn ch_remote(cfg: &Config, vm: &VmRecord, subcommand: &str) -> Result<()> {
+    ch_remote_within(cfg, vm, subcommand, CH_REMOTE_TIMEOUT).await
+}
+
+async fn ch_remote_within(
+    cfg: &Config,
+    vm: &VmRecord,
+    subcommand: &str,
+    timeout: Duration,
+) -> Result<()> {
     let api = vm.workspace.join("ch-api.sock");
     run_checked_timeout(
         &cfg.ch_remote_binary,
@@ -564,7 +666,7 @@ async fn ch_remote(cfg: &Config, vm: &VmRecord, subcommand: &str) -> Result<()> 
             api.display().to_string(),
             subcommand.into(),
         ],
-        CH_REMOTE_TIMEOUT,
+        timeout,
     )
     .await
 }
@@ -752,6 +854,55 @@ mod tests {
                 "tap=tap1,mac=02:00:00:00:00:02"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_vmm_that_exits_at_once_fails_the_launch_with_its_log() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("fake-cloud-hypervisor");
+        std::fs::write(&program, "#!/bin/sh\necho 'Error booting VM' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            cloud_hypervisor_binary: program.to_str().unwrap().into(),
+            ..cfg()
+        };
+        let mut c = ctx();
+        c.workspace = dir.path().to_path_buf();
+        c.log_path = dir.path().join("vm.log");
+        c.network.spec = NetworkSpec::None;
+        let err = CloudHypervisorBackend
+            .launch(&cfg, &req(), &c)
+            .await
+            .expect_err("a dead VMM is not a launched VM")
+            .to_string();
+        assert!(
+            err.contains("Cloud Hypervisor exited during startup"),
+            "{err}"
+        );
+        assert!(err.contains("Error booting VM"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_vm_is_started_once_the_api_says_running() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("ch-api.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let server = tokio::spawn(async move {
+            for state in ["Created", "Running"] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await.unwrap();
+                let body = format!("{{\"state\":\"{state}\"}}");
+                let head = format!("HTTP/1.1 200 \r\nContent-Length: {}\r\n\r\n", body.len());
+                stream.write_all((head + &body).as_bytes()).await.unwrap();
+            }
+        });
+        wait_for_vm(&sock, false, Duration::from_secs(5))
+            .await
+            .unwrap();
+        server.await.unwrap();
     }
 
     fn cfg() -> Config {
@@ -1368,5 +1519,96 @@ mod tests {
             .map(|w| w[1].as_str())
             .collect();
         assert_eq!(nets, vec!["fd=9,mac=02:00:00:00:00:01"]);
+    }
+
+    #[test]
+    fn disks_name_their_image_type() {
+        let mut c = ctx();
+        c.seed_disk = Some("/tmp/eph-ch-fixture/seed.iso".into());
+        let args = build_args(&cfg(), &req(), &c, &[]).unwrap();
+        let disks: Vec<_> = args
+            .windows(2)
+            .filter(|w| w[0] == "--disk")
+            .map(|w| w[1].as_str())
+            .collect();
+        assert_eq!(
+            disks,
+            vec![
+                "path=/tmp/eph-ch-fixture/root.raw,image_type=raw",
+                "path=/tmp/eph-ch-fixture/seed.iso,image_type=raw,readonly=on",
+            ]
+        );
+        c.disk_format = "qcow2".into();
+        let args = build_args(&cfg(), &req(), &c, &[]).unwrap();
+        assert!(args.contains(&"path=/tmp/eph-ch-fixture/root.raw,image_type=qcow2".to_string()));
+    }
+
+    #[tokio::test]
+    async fn snapshot_save_without_ch_remote_names_it_and_touches_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = cfg();
+        cfg.ch_remote_binary = dir.path().join("no-such-ch-remote").display().to_string();
+        let vm = vm_record(dir.path().to_path_buf());
+        let err = snapshot_save(&cfg, &vm, &dir.path().join("snap"))
+            .await
+            .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("ch-remote") && msg.contains("install-cloud-hypervisor"),
+            "{msg}"
+        );
+    }
+
+    /// Fake `ch-remote` that logs every argv line to `log`.
+    fn logging_ch_remote(dir: &std::path::Path, log: &std::path::Path) -> String {
+        let path = dir.join("fake-ch-remote-log.sh");
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho \"$*\" >> {}\n", log.display()),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path.display().to_string()
+    }
+
+    #[tokio::test]
+    async fn snapshot_save_of_a_paused_vm_neither_pauses_nor_resumes() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("calls.log");
+        let mut cfg = cfg();
+        cfg.ch_remote_binary = logging_ch_remote(dir.path(), &log);
+        let mut vm = vm_record(dir.path().to_path_buf());
+        vm.status = fluxvm_core::model::VmStatus::Paused;
+        snapshot_save(&cfg, &vm, &dir.path().join("snap"))
+            .await
+            .unwrap();
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert!(calls.contains("snapshot"), "{calls}");
+        assert!(
+            !calls.contains("pause") && !calls.contains("resume"),
+            "{calls}"
+        );
+    }
+
+    #[tokio::test]
+    async fn snapshot_save_of_a_running_vm_pauses_then_resumes() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("calls.log");
+        let mut cfg = cfg();
+        cfg.ch_remote_binary = logging_ch_remote(dir.path(), &log);
+        let vm = vm_record(dir.path().to_path_buf());
+        snapshot_save(&cfg, &vm, &dir.path().join("snap"))
+            .await
+            .unwrap();
+        let calls = std::fs::read_to_string(&log).unwrap();
+        let order: Vec<_> = calls
+            .lines()
+            .filter_map(|l| l.split_whitespace().nth(2))
+            .collect();
+        assert_eq!(order, vec!["pause", "snapshot", "resume"]);
     }
 }

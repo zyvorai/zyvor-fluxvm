@@ -142,6 +142,43 @@ pub const BUILTIN_IMAGES: &[BuiltinImage] = &[
     },
 ];
 
+/// Built-in images whose kernel is built without USB support (Kali's `cloud` kernel).
+const WITHOUT_USB_DRIVERS: &[&str] = &["kali"];
+
+/// Whether `image` is the downloaded copy of a built-in image whose guest cannot drive a USB controller.
+pub fn lacks_usb_drivers(cfg: &Config, image: &Path) -> bool {
+    let Some(file) = image.file_name().and_then(|f| f.to_str()) else {
+        return false;
+    };
+    image.parent() == Some(cfg.state_dir.join("images").as_path())
+        && file.ends_with(".raw")
+        && WITHOUT_USB_DRIVERS.iter().any(|n| {
+            file.strip_prefix(n)
+                .is_some_and(|rest| rest.starts_with('-'))
+        })
+}
+
+/// Whether `image` is the downloaded copy of a built-in image (`<state_dir>/images/<name>-<sum>.raw`).
+pub fn is_copy(cfg: &Config, image: &Path) -> bool {
+    let Some(file) = image.file_name().and_then(|f| f.to_str()) else {
+        return false;
+    };
+    image.parent() == Some(cfg.state_dir.join("images").as_path())
+        && file.ends_with(".raw")
+        && BUILTIN_IMAGES.iter().any(|i| {
+            file.strip_prefix(i.name)
+                .is_some_and(|rest| rest.starts_with('-'))
+        })
+}
+
+/// The names a create request can give as its image on this host; none when only catalog names are allowed.
+pub fn offered_names(cfg: &Config) -> Vec<String> {
+    if cfg.policy.require_catalog_names {
+        return Vec::new();
+    }
+    BUILTIN_IMAGES.iter().map(|i| i.name.to_owned()).collect()
+}
+
 pub fn find(name: &str) -> Option<&'static BuiltinImage> {
     BUILTIN_IMAGES.iter().find(|i| i.name == name)
 }
@@ -393,7 +430,30 @@ async fn extract_disk_raw(archive: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
+/// One dropped connection must not fail the create that asked for the image, so a download gets three tries.
 async fn fetch_verified(
+    client: &reqwest::Client,
+    img: &BuiltinImage,
+    file: &str,
+    want: &str,
+    dest: &Path,
+) -> Result<()> {
+    const TRIES: u64 = 3;
+    let mut attempt = 1;
+    loop {
+        match fetch_once(client, img, file, want, dest).await {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt < TRIES => {
+                tracing::warn!(image = img.name, attempt, error = %format!("{e:#}"), "image download failed; trying again");
+                tokio::time::sleep(std::time::Duration::from_secs(2 * attempt)).await;
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+async fn fetch_once(
     client: &reqwest::Client,
     img: &BuiltinImage,
     file: &str,
@@ -448,6 +508,39 @@ mod tests {
             get(&bsd, "F-44-*.aarch64.qcow2").as_deref(),
             Some("F-44-1.7.aarch64.qcow2=bb")
         );
+    }
+
+    #[tokio::test]
+    async fn a_download_survives_one_dropped_connection() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base: &'static str =
+            Box::leak(format!("http://{}", server.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            for (n, conn) in server.incoming().take(2).enumerate() {
+                let mut conn = conn.unwrap();
+                let _ = conn.read(&mut [0u8; 1024]);
+                // The first connection closes without a reply, as the vendor's server did.
+                if n == 1 {
+                    conn.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nimage",
+                    )
+                    .unwrap();
+                }
+            }
+        });
+        let img = BuiltinImage {
+            base_url: base,
+            sum: Sum::Sha256,
+            ..BUILTIN_IMAGES[0]
+        };
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("x.download");
+        let want = hex::encode(Sha256::digest(b"image"));
+        fetch_verified(&reqwest::Client::new(), &img, "x", &want, &dest)
+            .await
+            .unwrap();
+        assert_eq!(fs::read(dest).unwrap(), b"image");
     }
 
     #[test]

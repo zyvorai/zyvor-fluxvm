@@ -93,6 +93,7 @@ impl NodeAgentArgs {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 /// The labels every Mac node reports: the backend, the chip (`Apple M4 Max` becomes `m4-max`) and the memory in GiB.
 /// These are the conventions of deploy/kairon-node-mac.md.
 pub fn auto_labels(brand: Option<&str>, mem_bytes: Option<u64>) -> Vec<(String, String)> {
@@ -215,7 +216,15 @@ pub fn install(a: &NodeAgentArgs) -> Result<PathBuf> {
     a.validate()?;
     let home = dh::home()?;
     let (plist, log, default_state) = paths(&home);
-    let state_dir = a.state_dir.clone().unwrap_or(default_state);
+    // launchd starts the agent in `/`.
+    let state_dir = crate::agent_env::absolute(a.state_dir.as_deref().unwrap_or(&default_state))?;
+    let mut a = a.clone();
+    a.token_file = a
+        .token_file
+        .as_deref()
+        .map(crate::agent_env::absolute)
+        .transpose()?;
+    let a = &a;
     let agent = agent_binary()?;
     let auto = if a.no_auto_labels {
         Vec::new()

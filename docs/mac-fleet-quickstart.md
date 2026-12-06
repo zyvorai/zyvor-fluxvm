@@ -43,7 +43,8 @@ admin@mini-2.local    ok     0.4.21   up      0    0/2    starting joining
    (20 GiB, 40 with `--k3s`), and that the ssh user is the one logged in at the console (the daemon is a LaunchAgent in that session).
    Warnings, not errors: FileVault on (nothing runs after a reboot until someone unlocks the disk) and no automatic login (no session after a
    reboot). A Mac meant to run unattended wants FileVault off and automatic login as a dedicated user ([agent-density.md](agent-density.md#unattended-hosts)).
-2. **Install** the release you named, pinned: `--release` (default: the version of the `fluxctl` you are running; `latest` is refused). The package
+2. **Install** the release you named, pinned (GitHub Releases has no macOS package at present, so give `--release-base` a mirror of
+   your own; otherwise this step fails and says so): `--release` (default: the version of the `fluxctl` you are running; `latest` is refused). The package
    and its published `.sha256` are downloaded on the Mac and compared; `--sha256 HEX` also pins the hash you recorded. Unpacked under
    `~/.local/share/fluxvm/<version>`, linked into `~/.local/bin`. `--release-base` points at a mirror, `--via brew` uses Homebrew (the tap was
    withdrawn after 0.4.21 and cannot pin a version).

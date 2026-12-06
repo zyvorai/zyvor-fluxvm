@@ -1081,7 +1081,7 @@ impl Drain {
 
 #[cfg(unix)]
 fn run_with_timeout(mut cmd: Command, timeout: Duration) -> AgentResponse {
-    use std::os::unix::process::CommandExt;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
     // Its own process group, so a timeout reaches the command's descendants too.
     let mut child = match cmd
         .stdin(Stdio::null())
@@ -1129,7 +1129,12 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> AgentResponse {
 
     match status {
         Some(status) => AgentResponse::Exec {
-            exit_code: status.code().unwrap_or(-1),
+            // 128+signal for a command a signal killed, as a shell and a
+            // confined exec report it.
+            exit_code: status
+                .code()
+                .or_else(|| status.signal().map(|s| 128 + s))
+                .unwrap_or(-1),
             stdout,
             stderr,
             enforcement: None,
@@ -1736,6 +1741,20 @@ mod tests {
         let r = exec_with_timeout("sleep 60 & wait", Duration::from_secs(1));
         assert!(matches!(r, AgentResponse::Error { .. }), "{r:?}");
         assert!(t.elapsed() < Duration::from_secs(6), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_command_killed_by_a_signal_reports_128_plus_the_signal() {
+        for (command, want) in [
+            ("kill -TERM $$", 128 + libc::SIGTERM),
+            ("kill -KILL $$", 128 + libc::SIGKILL),
+            ("exit 7", 7),
+        ] {
+            match exec_with_timeout(command, Duration::from_secs(30)) {
+                AgentResponse::Exec { exit_code, .. } => assert_eq!(exit_code, want, "{command}"),
+                other => panic!("{command}: {other:?}"),
+            }
+        }
     }
 
     #[test]

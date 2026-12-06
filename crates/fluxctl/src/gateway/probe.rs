@@ -131,6 +131,7 @@ pub struct ProbeOpts {
 }
 
 impl ProbeOpts {
+    #[cfg(test)]
     pub fn new(url: &str) -> ProbeOpts {
         ProbeOpts {
             url: url.to_owned(),

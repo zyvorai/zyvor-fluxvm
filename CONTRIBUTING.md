@@ -17,6 +17,14 @@ make preflight
 ./scripts/release-checklist.sh   # docs + production python suites
 ```
 
+Test prerequisites:
+
+- The `https_intercept` tests in `fluxvm-network` need `localhost` to resolve. Without it they fail and print the cause; add
+  `127.0.0.1 localhost` to `/etc/hosts`.
+- The macOS live scripts that use `fluxvm-vz-runner` find it through `scripts/lib/vz-runner.sh`, which refuses a runner
+  under `target/` that is older than its sources. Rebuild with `cargo build -p fluxvm-apple`, or set `FLUXVM_VZ_RUNNER`
+  (used as given, with a warning if it is older).
+
 ## PR bar
 
 - SPDX license headers (`LicenseRef-Zyvor-Production-2.0`) on new files

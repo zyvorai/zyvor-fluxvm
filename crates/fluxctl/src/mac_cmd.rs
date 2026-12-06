@@ -13,6 +13,7 @@ use fluxvm_image as image;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 pub enum MacCommand {
     /// List the local macOS images (`name:tag`, digest, size on disk).
@@ -240,6 +241,39 @@ pub enum MacCommand {
 }
 
 impl MacCommand {
+    /// `mac supervise` and the daemon side of `mac schedule`: with no daemon named they use this Mac's
+    /// ([`crate::mac_local`]).
+    pub(crate) fn uses_local_daemon(&self) -> bool {
+        use crate::{mac_ops::MacOps, mac_sched::MacSched};
+        !self.is_client_side()
+            && matches!(
+                self,
+                Self::Ops(MacOps::Supervise(_)) | Self::Sched(MacSched::Schedule { .. })
+            )
+    }
+
+    /// For `mac supervise --install` and `mac schedule install`: the `--daemon` to write into the LaunchAgent, and the
+    /// `--daemon-context` given.
+    pub(crate) fn agent_install(&mut self) -> Option<(&mut Option<String>, Option<&str>)> {
+        use crate::{
+            mac_ops::MacOps,
+            mac_sched::{MacSched, SchedCmd},
+        };
+        match self {
+            Self::Ops(MacOps::Supervise(a)) if a.install => {
+                Some((&mut a.daemon, a.daemon_context.as_deref()))
+            }
+            Self::Sched(MacSched::Schedule {
+                command:
+                    SchedCmd::Install {
+                        daemon,
+                        daemon_context,
+                    },
+            }) => Some((daemon, daemon_context.as_deref())),
+            _ => None,
+        }
+    }
+
     /// Image subcommands never contact the daemon; the instance ones do.
     pub fn is_client_side(&self) -> bool {
         match self {
@@ -583,7 +617,7 @@ pub async fn run_daemon(r: &crate::remote::Remote, command: MacCommand) -> Resul
             let build_args = parse_build_args(&build_arg)?;
             let (steps, mut config) = crate::mac_build::plan_with(&macfile, &build_args);
             crate::mac_build_exec::check_supported(&steps)?;
-            let (secrets, ssh_forward) = check_build_flags(
+            let (secrets, _) = check_build_flags(
                 &macfile,
                 &steps,
                 &build_args,
@@ -604,7 +638,6 @@ pub async fn run_daemon(r: &crate::remote::Remote, command: MacCommand) -> Resul
                 wait,
                 instance: None,
                 secrets,
-                ssh_forward,
             };
             let built = if no_cache {
                 crate::mac_build_exec::execute(&mut host, &steps).await
@@ -639,8 +672,6 @@ struct DaemonHost<'a> {
     instance: Option<(String, Option<String>)>,
     /// `--secret` files for `RUN --mount=type=secret` steps.
     secrets: crate::mac_secrets::Secrets,
-    /// `--ssh default` was given.
-    ssh_forward: bool,
 }
 
 /// The guest end of a mounted step: `scp` a file in, `ssh` a command, with the agent forwarded when asked.

@@ -4,10 +4,10 @@
 to **use** sessions, by task, with the commands to run and what you should see. Read it top to bottom once, then use the
 table of contents as a cookbook.
 
-**Install first:** `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash` ([install.md](install.md))
-(0.4.8+ includes sessions; current is 0.4.21). Check `fluxctl agent --help`: `unrecognized subcommand` means an older
-package — upgrade, or build from source (the install page says how). On a Mac, `--host-gpu` reaches the host Metal/MLX
-server from an offline guest ([host-inference.md](host-inference.md)).
+**Install first:** there is no published engine release to install today, so
+[build from source](install.md#alternatives-homebrew-source) (the one-line installer works only once a release exists).
+Sessions are in 0.4.8 and later; `fluxctl agent --help` confirms your build has them. On a Mac, `--host-gpu` reaches the
+host Metal/MLX server from an offline guest ([host-inference.md](host-inference.md)).
 
 Every example uses `fluxctl agent ...` (REST: `/v1/agents/sessions/...`). Replace `$S` with a session id.
 

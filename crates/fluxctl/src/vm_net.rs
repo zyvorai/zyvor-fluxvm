@@ -111,6 +111,7 @@ pub fn loopback_port_free(port: u16) -> bool {
     std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
+#[cfg(test)]
 /// Reads a port back out of a VM request, the other half of [`network_spec`].
 pub fn recorded_ssh_port(request: &Value) -> Option<u16> {
     crate::run::loopback_ssh_endpoint(request)?

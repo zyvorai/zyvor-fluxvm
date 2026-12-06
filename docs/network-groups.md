@@ -69,7 +69,7 @@ Admin role required for writes when auth is enabled.
 ## CLI
 
 ```bash
-fluxvm group set web \
+fluxctl group set web \
   --label app=web --label env=prod \
   --allow-cidr 10.0.0.0/8 \
   --deny-cidr 10.66.0.0/16 \
@@ -78,9 +78,9 @@ fluxvm group set web \
   --priority 10 \
   --default-allow false
 
-fluxvm group list
-fluxvm group get web
-fluxvm group delete web
+fluxctl group list
+fluxctl group get web
+fluxctl group delete web
 ```
 
 ## Validation

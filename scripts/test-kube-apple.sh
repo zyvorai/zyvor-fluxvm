@@ -74,7 +74,7 @@ esac
 case "$*" in
   "doctor"|"doctor --classic") echo "ok    daemon                 running"; echo "ok    login session          unlocked" ;;
   *"kube apple status"*) grep -q "kube apple create" "$FAKE_LOG" || exit 1; echo '{"healthy": true, "problems": []}' ;;
-  *"kube apple doctor"*) echo "ok    quorum             all servers Ready" ;;
+  *"kube apple doctor"*) echo "warn  quorum             2 of 3 servers Ready: one more failure loses quorum" ;;
   *"kube apple list"*) echo '[{"name": "k3s-accept", "phase": "ready"}]' ;;
   *"kube apple snapshot ls"*) echo "fluxvm-accept-1  1MiB" ;;
   *"kube apple snapshot schedule"*"--show"*) echo '{"servers": [{"newest_age_secs": 5}]}' ;;
@@ -263,7 +263,12 @@ if [ "$SERVERS" -gt 1 ]; then
     # Stop one server's VM through the daemon: the API must keep answering through the forwarder.
     "$FLUXCTL" stop "k3s-$NAME-s2" >/dev/null 2>&1
     check "the API still answers with one server down" wait_for 60 kc get nodes
-    check_out "doctor reports the degraded quorum" "quorum" KA doctor "$NAME"
+    # doctor exits non-zero while a node is stopped, so only its report is checked.
+    degraded_report() { KA doctor "$NAME" || true; }
+    # Kubernetes takes about 40 s to mark the stopped server NotReady; until then the quorum line still counts it.
+    quorum_degraded() { degraded_report 2>&1 | grep "one more failure loses quorum"; }
+    wait_for 120 quorum_degraded
+    check_out "doctor reports the degraded quorum" "one more failure loses quorum" degraded_report
     "$FLUXCTL" start "k3s-$NAME-s2" >/dev/null 2>&1
     check "the server comes back" wait_for 240 nodes_ready $((SERVERS + 2))
 else

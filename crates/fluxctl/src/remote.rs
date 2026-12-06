@@ -194,17 +194,17 @@ impl Remote {
     }
 
     /// `(id, name)` pairs for resolving VM names and UUID prefixes.
-    pub async fn vm_index(&self) -> Vec<(Uuid, String)> {
-        self.list_vms(None)
-            .await
-            .unwrap_or_default()
+    pub async fn vm_index(&self) -> Result<Vec<(Uuid, String)>> {
+        Ok(self
+            .list_vms(None)
+            .await?
             .iter()
             .filter_map(|v| {
                 let id = v.get("id")?.as_str()?.parse().ok()?;
                 let name = v.get("name").and_then(Value::as_str).unwrap_or_default();
                 Some((id, name.to_string()))
             })
-            .collect()
+            .collect())
     }
 
     pub async fn vm_op(&self, id: Uuid, op: &str) -> Result<Value> {

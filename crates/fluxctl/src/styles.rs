@@ -126,7 +126,10 @@ pub fn after_help() -> String {
                 ("wait", "Wait for running/stopped/agent"),
                 ("label", "Set (k=v) or remove (k-) VM labels"),
                 ("vm rename", "Rename a VM (was rename-vm)"),
-                ("vm clone", "Copy a stopped VM into a new VM (was clone-vm)"),
+                (
+                    "vm clone",
+                    "Copy a stopped VM into a new, started VM (was clone-vm)",
+                ),
                 ("vm fork", "Fork a running VM into N copies (was fork-vm)"),
                 ("snapshot-list", "List a VM's snapshots"),
                 ("snapshot-delete", "Delete a VM snapshot tag"),

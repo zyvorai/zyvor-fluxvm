@@ -33,6 +33,7 @@ pub fn pub_key_line(raw: &str) -> String {
 
 /// The VM request for one node. The only secrets in it are the node's own SSH host key (so the Mac can pin it before the
 /// first connection) and the user's public key; the cluster token is not in it.
+#[cfg(test)]
 pub fn node_spec(
     p: &Params,
     cluster: &str,
@@ -89,6 +90,7 @@ pub fn node_spec_on(
     })
 }
 
+#[cfg(test)]
 /// Reads the guest's boot id and architecture; the first command run in every node.
 pub fn preflight_script() -> String {
     preflight_script_for("aarch64")
@@ -200,12 +202,9 @@ pub fn exec_args(o: &UnitOpts) -> String {
     a.join(" ")
 }
 
-/// Writes `/etc/systemd/system/<unit>.service` and starts it. The private-network address and card are looked up in the
-/// guest (they are assigned by the host's switch), the rest is validated text.
-pub fn install_unit_script(o: &UnitOpts) -> String {
-    let unit = o.role.unit();
-    let exec = exec_args(o);
-    let find_addr = if o.private_net {
+/// Shell that sets `$PRIV` (the node's address) and `$IFACE` (the card it is on).
+pub fn find_addr_script(private_net: bool) -> &'static str {
+    if private_net {
         "PRIV=''; for i in $(seq 1 90); do PRIV=$(ip -4 -o addr show | grep -o '10\\.89\\.[0-9]*\\.[0-9]*' | head -1 || true); [ -n \"$PRIV\" ] && break; sleep 2; done; \
          [ -n \"$PRIV\" ] || { echo 'no address on the private network card' >&2; exit 25; }; \
          IFACE=$(ip -o -4 addr show | grep -F \"$PRIV/\" | cut -d' ' -f2);"
@@ -214,7 +213,15 @@ pub fn install_unit_script(o: &UnitOpts) -> String {
         "PRIV=''; for i in $(seq 1 90); do PRIV=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -o 'src [0-9.]*' | cut -d' ' -f2 | head -1 || true); [ -n \"$PRIV\" ] && break; sleep 2; done; \
          [ -n \"$PRIV\" ] || { echo 'no default-route address in the guest' >&2; exit 25; }; \
          IFACE=$(ip -4 route get 1.1.1.1 | grep -o 'dev [^ ]*' | cut -d' ' -f2 | head -1);"
-    };
+    }
+}
+
+/// Writes `/etc/systemd/system/<unit>.service` and starts it. The private-network address and card are looked up in the
+/// guest (they are assigned by the host's switch), the rest is validated text.
+pub fn install_unit_script(o: &UnitOpts) -> String {
+    let unit = o.role.unit();
+    let exec = exec_args(o);
+    let find_addr = find_addr_script(o.private_net);
     format!(
         "set -eu; {find_addr} \
          sudo -n modprobe br_netfilter overlay 2>/dev/null || true; \
@@ -323,12 +330,45 @@ pub fn snapshot_pull_script(name: &str) -> String {
 }
 
 /// Restores a snapshot that is on the server's disk (cluster-reset). The service is stopped first and started again.
+///
+/// The reset runs with the arguments of the installed unit: without `--node-ip` the restored etcd member advertises the
+/// default-route address and never rejoins itself, and without the token files K3s refuses to start afterwards
+/// ("cred/passwd newer than datastore"). `--server` is dropped from the reset and from the unit, because the restored
+/// server is now the first member of the new etcd cluster.
 pub fn snapshot_restore_script(name: &str) -> String {
     assert!(snapshot_name_ok(name));
+    let unit = server_unit_path();
     format!(
-        "set -eu; sudo -n test -f {SNAPSHOT_DIR}/{name}; sudo -n systemctl stop k3s.service; \
-         sudo -n {K3S_BIN} server --cluster-reset --cluster-reset-restore-path={SNAPSHOT_DIR}/{name} >&2; \
+        "set -eu; sudo -n test -f {SNAPSHOT_DIR}/{name}; \
+         ARGS=$(sudo -n sed -e ':a' -e '/\\\\$/{{N;s/\\\\\\n//;ba' -e '}}' {unit} 2>/dev/null \
+         | sed -n 's|^ExecStart={K3S_BIN}[[:space:]]*server||p' | tr -d \"'\\\"\" | tr '\\t' ' ' \
+         | sed -e 's| --server[= ] *[^ ]*||g' -e 's| --cluster-init||g'); \
+         sudo -n systemctl stop k3s.service; sudo -n rm -f {SERVER_DIR}/db/reset-flag; \
+         sudo -n {K3S_BIN} server $ARGS --cluster-reset --cluster-reset-restore-path={SNAPSHOT_DIR}/{name} >&2; \
+         sudo -n sed -i '/^ExecStart=/s| --server [^ ]*||' {unit}; sudo -n systemctl daemon-reload; \
          sudo -n systemctl start k3s.service"
+    )
+}
+
+fn server_unit_path() -> String {
+    format!("/etc/systemd/system/{}.service", Role::Server.unit())
+}
+
+/// Points a server that is about to rejoin at `url`. The original first server was installed with `--cluster-init` and no
+/// join address: left like that, an empty data directory would start a second, empty cluster.
+pub fn rejoin_unit_script(url: &str) -> String {
+    assert!(url.strip_prefix("https://").is_some_and(|r| {
+        !r.is_empty()
+            && r.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+    }));
+    let unit = server_unit_path();
+    format!(
+        ": fluxvm-op restore-repoint; set -eu; U={unit}; \
+         sudo -n sed -i -e '/^ExecStart=/s| --cluster-init||' -e '/^ExecStart=/s| --server [^ ]*||' \
+         -e '/^ExecStart=/s|$| --server {url}|' $U; \
+         grep -q -- ' --token-file ' $U || sudo -n sed -i '/^ExecStart=/s|$| --token-file {SERVER_DIR}/token|' $U; \
+         sudo -n systemctl daemon-reload"
     )
 }
 
@@ -726,6 +766,64 @@ mod tests {
             "agent --server https://10.89.1.2:6443 --token-file /etc/rancher/k3s/token"
         ));
         assert!(install_unit_script(&join).contains("k3s-agent.service"));
+    }
+
+    /// Runs the generated restore and repoint scripts in a real shell against a unit file in a temp directory.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn restore_reuses_the_unit_arguments_and_rejoin_repoints_the_unit() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().display().to_string();
+        let unit = d.path().join("k3s.service");
+        let k3s = d.path().join("k3s");
+        std::fs::write(&k3s, format!("#!/bin/sh\necho \"$@\" > {p}/args\n")).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&k3s, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::create_dir_all(d.path().join("server/db/snapshots")).unwrap();
+        std::fs::write(d.path().join("server/db/snapshots/s-1"), "x").unwrap();
+        let run = |script: String| {
+            let script = script
+                .replace(
+                    "/etc/systemd/system/k3s.service",
+                    &format!("{p}/k3s.service"),
+                )
+                .replace(K3S_BIN, &format!("{p}/k3s"))
+                .replace(SERVER_DIR, &format!("{p}/server"));
+            let sh = format!("sudo() {{ shift; \"$@\"; }}; systemctl() {{ :; }}; {script}");
+            let st = std::process::Command::new("sh")
+                .args(["-c", &sh])
+                .status()
+                .unwrap();
+            assert!(st.success(), "{sh}");
+        };
+        let exec = format!(
+            "ExecStart={p}/k3s server --disable traefik --server https://10.89.0.2:6443 --token-file /t --node-name b --node-ip 10.89.0.3 --flannel-iface enp0s2"
+        );
+        std::fs::write(&unit, format!("[Service]\n{exec}\nRestart=always\n")).unwrap();
+        run(snapshot_restore_script("s-1"));
+        let args = std::fs::read_to_string(d.path().join("args")).unwrap();
+        assert_eq!(
+            args.trim(),
+            format!(
+                "server --disable traefik --token-file /t --node-name b --node-ip 10.89.0.3 --flannel-iface enp0s2 --cluster-reset --cluster-reset-restore-path={p}/server/db/snapshots/s-1"
+            )
+        );
+        assert!(!std::fs::read_to_string(&unit).unwrap().contains("--server"));
+        // the original first server: --cluster-init, no join address, no token file
+        std::fs::write(
+            &unit,
+            format!("[Service]\nExecStart={p}/k3s server --cluster-init --node-name a\n"),
+        )
+        .unwrap();
+        run(rejoin_unit_script("https://10.89.0.3:6443"));
+        assert_eq!(
+            std::fs::read_to_string(&unit).unwrap(),
+            format!(
+                "[Service]\nExecStart={p}/k3s server --node-name a --server https://10.89.0.3:6443 --token-file {p}/server/token\n"
+            )
+        );
     }
 
     #[test]

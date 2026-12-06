@@ -3,7 +3,7 @@
 
 [package]
 name = "fluxvm-cloud-hypervisor"
-version = "0.4.21"
+version = "0.4.27"
 edition = "2024"
 license = "LicenseRef-Zyvor-Production-2.0"
 description = "Cloud Hypervisor VmBackend implementation for Zyvor FluxVM"
@@ -20,5 +20,5 @@ serde_json = "1"
 [dev-dependencies]
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
-tokio = { version = "1", features = ["rt", "macros", "sync"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "net", "io-util"] }
 chrono = "0.4"

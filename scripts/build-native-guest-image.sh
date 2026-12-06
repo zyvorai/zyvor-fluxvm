@@ -21,8 +21,9 @@
 #   SIZE_MIB   grow the output to this size before installing (default 1536)
 #   APT_MIRROR override the apt mirror (default: keep the image's sources)
 #   NETWORK    dhcp (default): bake /etc/systemd/network/10-fluxvm.network for the
-#              virtio NIC (DHCP, not required for online) and disable Cloud-init
-#              network rendering; keep: leave the base image's network setup as is
+#              virtio NIC (DHCP), limit systemd-networkd-wait-online to a few
+#              seconds and disable Cloud-init network rendering; keep: leave the
+#              base image's network setup as is
 set -euo pipefail
 
 if [ "$(id -u)" != "0" ]; then
@@ -151,12 +152,18 @@ rm -rf "${MNT}/var/log/cloud-init.log" "${MNT}/var/log/cloud-init-output.log"
 chroot "$MNT" systemctl enable cloud-init-local.service cloud-init.service cloud-config.service cloud-final.service >/dev/null 2>&1 || true
 
 # Bake the guest's own systemd-networkd config: one .network file matching the
-# virtio NIC (eth0/ens*/enp*), DHCP when a TAP/DHCP server exists. It is
-# RequiredForOnline=no, so a VM created with `network: none` (no link, no DHCP)
-# never makes systemd-networkd-wait-online block for its 120 s timeout, which
-# would otherwise delay everything ordered behind network-online.target.
+# virtio NIC (eth0/ens*/enp*), DHCP when a TAP/DHCP server exists.
 # Cloud-init's own network rendering is disabled so it cannot write a second,
 # conflicting netplan/networkd config for the same interface at first boot.
+#
+# A VM created with `network: none` has the NIC but nothing answers on it, and
+# some bases (Debian 13) hold cloud-init, and so the whole boot, behind
+# systemd-networkd-wait-online. RequiredForOnline=no does not help: wait-online
+# also wants at least one link online, so with its only link ignored it ran into
+# its 120 s timeout, with or without a DHCP server. The NIC therefore stays
+# required, which lets wait-online finish as soon as DHCP answers, and the wait
+# is cut to a few seconds; the leading "-" keeps a VM without DHCP from showing
+# a failed unit.
 if [ "${NETWORK:-dhcp}" != "keep" ]; then
   install -d "${MNT}/etc/systemd/network"
   rm -f "${MNT}"/etc/netplan/*.yaml 2>/dev/null || true
@@ -173,10 +180,15 @@ IPv6AcceptRA=no
 [DHCP]
 UseDNS=yes
 UseHostname=no
-
-[Link]
-RequiredForOnline=no
 NETEOF
+  WAIT_ONLINE=/usr/lib/systemd/systemd-networkd-wait-online
+  [ -x "${MNT}${WAIT_ONLINE}" ] || WAIT_ONLINE=/lib/systemd/systemd-networkd-wait-online
+  install -d "${MNT}/etc/systemd/system/systemd-networkd-wait-online.service.d"
+  cat > "${MNT}/etc/systemd/system/systemd-networkd-wait-online.service.d/10-fluxvm.conf" <<WAITEOF
+[Service]
+ExecStart=
+ExecStart=-${WAIT_ONLINE} --any --timeout=5
+WAITEOF
   printf 'network:\n  config: disabled\n' > "${MNT}/etc/cloud/cloud.cfg.d/91-fluxvm-no-network-config.cfg"
   chroot "$MNT" systemctl enable systemd-networkd.service systemd-resolved.service >/dev/null 2>&1 || true
 fi

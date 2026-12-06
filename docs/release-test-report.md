@@ -48,9 +48,9 @@ recorded, not gated.
 
 ## Findings that are not bug fixes
 
-- `deploy/k8s/gitops/kustomization.yaml` does not build (`kubectl kustomize` refuses its `../` resources), and with the
-  load restrictor off it still carries the `__VERSION__` / `__DIGEST__` placeholders. `image-k8s` prints these as `KNOWN-GAP`.
-  The supported path is `scripts/render-k8s.sh`.
+- `deploy/k8s/gitops/kustomization.yaml` did not build (`kubectl kustomize` refused its `../` resources), and with the
+  load restrictor off it still carried the `__VERSION__` / `__DIGEST__` placeholders. Fixed since: it builds a committed
+  rendering (see [container-image.md](container-image.md#gitops)) and `image-k8s` checks it.
 - `purge` keeps `/etc/fluxvm.toml`, `/etc/fluxvm` and `/var/lib/fluxvm` on purpose (`postrm.sh`).
 - The rotation window (one hour) cannot be waited out by the shell suite; only the unit test covers its end.
 - The `.deb` was not installed on the test host itself: that host already runs a hand-deployed `fluxvm.service` from
@@ -58,7 +58,7 @@ recorded, not gated.
 
 ## Agents, on Linux and on the Mac
 
-Run 2026-10-18 on Ubuntu 26.04 (212.8.248.187; 80.79.5.173 for the two-host run) and on an Apple-silicon Mac mini (macOS 27.2,
+Run 2026-10-18 on Ubuntu 26.04 (192.0.2.20; 192.0.2.10 for the two-host run) and on an Apple-silicon Mac mini (macOS 27.2,
 16 GiB). Every run used its own ports and state directory; nothing of the hosts' own services was stopped or reconfigured.
 
 | Suite | Linux | Mac |
@@ -71,7 +71,7 @@ Run 2026-10-18 on Ubuntu 26.04 (212.8.248.187; 80.79.5.173 for the two-host run)
 | `guest-exec-policy`: exec policy inside a real guest (Landlock/seccomp): allowed reads and writes work, others are refused by the kernel, TCP deny, namespaces, memory limit, output cap, timeout, malformed and unenforceable policies fail closed | 19 checks, ok | n/a |
 | `fleet-two-host` (`scripts/e2e/fleet-two-host.sh`): central on one real host, node agents on two, a real VM on each, capacity from /proc, heartbeats over the network, vm_count, cordon, node restart, `kill -9` of central | 17 checks, ok; temporary firewall rules removed, INPUT checksum unchanged | n/a |
 | `agent-tunnel` (`scripts/e2e/agent-tunnel.sh`): central, a simulated Mac and the `fluxctl fleet` client as real processes: `tunnel-stdio` and `port-forward` carry bytes to the VM and back, listing and closing, a port outside the policy, a read-only key, another tenant and no token are refused | ok | ok |
-| `console-ui` (`scripts/e2e/console-ui.sh`): the fleet console in headless Chrome as operator and as tenant: sign-in (wrong token refused), every page of the nav, notification bell, account menu, phone width, no script or console errors, sign-out forgets the token | opt-in, needs puppeteer | all ok |
+| `console-ui` (`scripts/e2e/console-ui.sh`): the fleet Studio in a headless browser against a real central, as operator and as tenant: sign-in (wrong token refused), the nav of each role, every page through its menus and at phone width, alerts tab, a host's drain sheet, a VM's sheet, theme, no script, console or HTTP errors, sign-out forgets the token. Rewritten for Studio: the version run on 2026-10-18 drove the previous console, removed in #613 | opt-in, needs Chrome; not run since the rewrite | 81 checks, ok (2026-12-05) |
 | `mutation-central` (`scripts/e2e/mutation-central.sh`): breaks seven guards one at a time (tenant route allow-list, read-only keys, VM ownership, the audit write, the payment gate, the tunnel port policy, read-only tunnels) | n/a | 7 of 7 killed |
 | Secure containers through a private containerd (`scripts/e2e/secure-containers-private.sh`: own socket and state, the isolated daemon, the shim built from this tree): `ctr run` of busybox through `io.containerd.fluxvm.v2`, VSOCK stdio and TTY, hostPath | 3 ok | n/a |
 | `systemd-rpm` (`scripts/e2e/systemd-rpm.sh`): the .rpm under systemd in Rocky Linux 10 and Fedora 42 (install, enabled but not started, kill -9 restart, timer, upgrade keeps edits, downgrade, erase), and Rocky Linux 9 | 24 ok on each; EL9 refuses cleanly (3 ok) | n/a |

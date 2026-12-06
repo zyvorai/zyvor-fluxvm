@@ -3,10 +3,12 @@
 
 import { useState } from 'react';
 import { Camera, HardDrive, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
-import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMiB, usePoll } from '@fluxvm/ui-core';
+import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMiB, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { EgressEditor } from './EgressEditor';
+import { MacNetworkCard } from './MacCards';
 import { GenericTable, rowsOf } from '../lib/generic';
+import { hasMigrationStatus } from '../lib/connect';
 import { cliRestore, cliSave, defaultTag, isAuto, kindLabel, restoreText, restoredMessage, saveBody, tagProblem, type Snap } from '../lib/checkpoints';
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'idle';
@@ -33,16 +35,19 @@ function useAction(notify: Notify, refresh: () => Promise<unknown> | void) {
 }
 
 /* ------------------------------------------------------------------ Network */
-export function NetworkTab({ id, backend, notify }: { id: string; backend: string; notify: Notify }) {
+export function NetworkTab({ vm, notify }: { vm: Vm; notify: Notify }) {
   // Split so that a vz machine never polls the Linux-only routes.
-  if (backend === 'vz') {
+  if (vm.backend === 'vz') {
     return (
-      <Card title="Network">
-        <p className="fx-muted">Per-machine outbound rules and traffic counters need the Linux datapath, so they are not available for a machine on a Mac. A machine created with the userspace gateway (<code>apple.usernet</code>) takes its outbound policy from <code>PUT /v1/vms/{id}/usernet/policy</code>.</p>
-      </Card>
+      <div className="fx-grid">
+        <MacNetworkCard vm={vm} notify={notify} />
+        <Card title="Rules and counters">
+          <p className="fx-muted">Per-machine outbound rules and traffic counters need the Linux datapath, so they are not available for a machine on a Mac. A machine created with the userspace gateway (<code>apple.usernet</code>) takes its outbound policy from <code>PUT /v1/vms/{vm.id}/usernet/policy</code>.</p>
+        </Card>
+      </div>
     );
   }
-  return <LinuxNetworkTab id={id} notify={notify} />;
+  return <LinuxNetworkTab id={vm.id} notify={notify} />;
 }
 
 function LinuxNetworkTab({ id, notify }: { id: string; notify: Notify }) {
@@ -205,8 +210,8 @@ interface Mig {
 const phaseTone = (p?: string): Tone => (p === 'completed' ? 'ok' : p === 'failed' ? 'bad' : p === 'cancelled' ? 'warn' : p === 'active' || p === 'postcopy-active' || p === 'setup' ? 'info' : 'idle');
 export const migrationPct = (m?: Mig | null): number => (m?.ram_total ? Math.min(100, ((m.ram_transferred ?? 0) / m.ram_total) * 100) : 0);
 
-export function MigrationTab({ id, running, notify }: { id: string; running: boolean; notify: Notify }) {
-  const st = usePoll(async () => api.get<Mig>(`/v1/vms/${id}/migration/status`).catch(() => null), 2000, [id]);
+export function MigrationTab({ id, backend, running, notify }: { id: string; backend?: string; running: boolean; notify: Notify }) {
+  const st = usePoll(async () => (hasMigrationStatus(backend) ? api.get<Mig>(`/v1/vms/${id}/migration/status`).catch(() => null) : null), 2000, [id, backend]);
   const { busy, run } = useAction(notify, () => st.refresh());
   const [dest, setDest] = useState('');
   const [mode, setMode] = useState<'pre-copy' | 'post-copy'>('pre-copy');
@@ -231,7 +236,7 @@ export function MigrationTab({ id, running, notify }: { id: string; running: boo
               </div>
             ) : null}
           </>
-        ) : <p className="fx-muted">No migration in progress.</p>}
+        ) : <p className="fx-muted">{hasMigrationStatus(backend) ? 'No migration in progress.' : 'This backend does not report migration progress.'}</p>}
       </Card>
       <Card title="Move to another node">
         {!running ? <p className="fx-muted">Live migration needs a running machine.</p> : (

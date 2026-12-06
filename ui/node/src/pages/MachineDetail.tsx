@@ -7,9 +7,10 @@ import { Button, Card, Field, KV, Meter, Pill, Sheet, Skeleton, Sparkline, Tabs,
 import type { Notify } from '../App';
 import { actionsFor } from './Machines';
 import { ConsoleTab } from './ConsoleTab';
-import { hasDisplayTab } from '../lib/connect';
+import { hasDisplayTab, hasMigrationTab } from '../lib/connect';
 import { ConnectTab } from './ConnectTab';
 import { DisplayTab } from './DisplayTab';
+import { MacFeaturesCard } from './MacCards';
 import { GuestTab } from './GuestTab';
 import { MigrationTab, NetworkTab, ProtectTab, StorageTab } from './tabs';
 
@@ -93,16 +94,16 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
         </div>
       </div>
       {v.error ? <div className="fx-error" role="alert">{v.error}</div> : null}
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'overview', label: 'Overview' }, { value: 'console', label: 'Console' }, { value: 'connect', label: 'Connect' }, ...(hasDisplayTab(v) ? [{ value: 'display' as const, label: 'Display' }] : []), { value: 'guest', label: 'Guest' }, { value: 'network', label: 'Network' }, { value: 'storage', label: 'Storage' }, { value: 'protect', label: 'Protect' }, { value: 'migration', label: 'Migration' }, { value: 'logs', label: 'Logs' }, { value: 'events', label: 'Events' }]} />
-      {tab === 'overview' && <Overview vm={v} />}
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'overview', label: 'Overview' }, { value: 'console', label: 'Console' }, { value: 'connect', label: 'Connect' }, ...(hasDisplayTab(v) ? [{ value: 'display' as const, label: 'Display' }] : []), { value: 'guest', label: 'Guest' }, { value: 'network', label: 'Network' }, { value: 'storage', label: 'Storage' }, { value: 'protect', label: 'Protect' }, ...(hasMigrationTab(v) ? [{ value: 'migration' as const, label: 'Migration' }] : []), { value: 'logs', label: 'Logs' }, { value: 'events', label: 'Events' }]} />
+      {tab === 'overview' && <Overview vm={v} notify={notify} refresh={vm.refresh} />}
       {tab === 'console' && <ConsoleTab id={id} running={v.status === 'running'} />}
       {tab === 'connect' && <ConnectTab vm={v} notify={notify} goConsole={() => setTab('console')} />}
       {tab === 'display' && <DisplayTab vm={v} notify={notify} />}
       {tab === 'guest' && <GuestTab id={id} running={v.status === 'running'} qga={v.request?.qga?.enabled === true} notify={notify} />}
-      {tab === 'network' && <NetworkTab id={id} backend={v.backend} notify={notify} />}
+      {tab === 'network' && <NetworkTab vm={v} notify={notify} />}
       {tab === 'storage' && <StorageTab id={id} notify={notify} />}
       {tab === 'protect' && <ProtectTab id={id} name={v.name} running={v.status === 'running'} notify={notify} />}
-      {tab === 'migration' && <MigrationTab id={id} running={v.status === 'running'} notify={notify} />}
+      {tab === 'migration' && hasMigrationTab(v) && <MigrationTab id={id} backend={v.backend} running={v.status === 'running'} notify={notify} />}
       {tab === 'logs' && <Logs id={id} />}
       {tab === 'events' && <Events id={id} name={v.name} />}
 
@@ -119,7 +120,7 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
   );
 }
 
-function Overview({ vm }: { vm: Vm }) {
+function Overview({ vm, notify, refresh }: { vm: Vm; notify: Notify; refresh: () => unknown }) {
   const running = vm.status === 'running';
   const cpu = useRef<number[]>([]);
   const mem = useRef<number[]>([]);
@@ -147,6 +148,7 @@ function Overview({ vm }: { vm: Vm }) {
       <Card title="Details" className="fx-span">
         <KV rows={[['ID', <span className="fx-mono">{vm.id}</span>], ['Backend', vm.backend], ['Guest IP', <span className="fx-mono">{vm.guest_ip || '—'}</span>], ['vCPUs', vm.request?.vcpus], ['Memory', fmtMiB(memLimit)], ['Disk I/O', m ? `${fmtMiB(Math.round((m.disk_read_bytes ?? 0) / 1048576))} read · ${fmtMiB(Math.round((m.disk_write_bytes ?? 0) / 1048576))} written` : '—']]} />
       </Card>
+      {vm.backend === 'vz' && <MacFeaturesCard vm={vm} notify={notify} refresh={refresh} />}
       <Card title="Labels" className="fx-span">
         {vm.labels && Object.keys(vm.labels).length ? <KV rows={Object.entries(vm.labels)} /> : <p className="fx-muted">No labels.</p>}
       </Card>

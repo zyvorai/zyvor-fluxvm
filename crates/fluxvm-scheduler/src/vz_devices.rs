@@ -8,7 +8,9 @@ use crate::{VmManager, audit_event};
 use anyhow::{Result, bail};
 pub use fluxvm_apple::display_resize_reply;
 pub use fluxvm_apple::usernet::PolicyPatch;
-use fluxvm_core::model::{BackendKind, VmRecord, VmStatus};
+use fluxvm_core::model::{
+    AppleGuest, BackendKind, CreateVmRequest, NetworkSpec, VmRecord, VmStatus,
+};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -99,6 +101,87 @@ impl VmManager {
             ],
         );
         Ok(())
+    }
+
+    /// The network link of a `vz` VM: what is configured, the stored override and, while it runs, what is attached.
+    pub async fn vz_network_status(&self, id: Uuid) -> Result<Value> {
+        let vm = self.vz_record(id).await?;
+        let stored = fluxvm_apple::netlink::stored(&vm.workspace)?;
+        let mut out = json!({
+            "mode": stored.as_ref().map_or("default", |l| l.mode.as_str()),
+            "interface": stored.as_ref().and_then(|l| l.interface.clone()),
+            "applied": false,
+        });
+        if crate::require_live(&vm, false).is_ok() {
+            let live = fluxvm_apple::netlink::live_status(&vm).await?;
+            out["applied"] = json!(live["mode"] == out["mode"]);
+            out["cards"] = live["cards"].clone();
+            out["attached"] = live["attached"].clone();
+        }
+        Ok(out)
+    }
+
+    /// Unplugs (`off`), reconnects (`on`) or moves (`nat`, `bridge`) a VM's network, running or stopped; kept until `on`.
+    pub async fn vz_network_set(
+        &self,
+        id: Uuid,
+        mode: &str,
+        interface: Option<&str>,
+    ) -> Result<Value> {
+        let link = fluxvm_apple::netlink::NetworkLink::parse(mode, interface)?;
+        let vm = self.vz_record(id).await?;
+        if matches!(link.mode.as_str(), "nat" | "bridge") {
+            may_move(&vm.request)?;
+        }
+        let live = crate::require_live(&vm, false).is_ok();
+        // `off` is recorded first so a failure leaves a machine that stays cut off after a restart; anything that connects
+        // is recorded only once the runner has done it.
+        if link.mode == "off" {
+            fluxvm_apple::netlink::store(&vm.workspace, &link)?;
+        }
+        if live {
+            fluxvm_apple::netlink::apply(&vm, &link).await?;
+        }
+        fluxvm_apple::netlink::store(&vm.workspace, &link)?;
+        audit_event(
+            "vm.network_link",
+            &[
+                ("vm_id", &id.to_string()),
+                ("mode", &link.mode),
+                ("interface", link.interface.as_deref().unwrap_or("")),
+            ],
+        );
+        self.vz_network_status(id).await
+    }
+
+    /// Whether a stopped macOS guest's next starts go to macOS Recovery.
+    pub async fn vz_recovery_set(&self, id: Uuid, enabled: bool) -> Result<Value> {
+        let mut vm = self.vz_record(id).await?;
+        if !matches!(vm.status, VmStatus::Stopped | VmStatus::Failed) {
+            bail!("stop the machine first: macOS Recovery is chosen when it starts");
+        }
+        let apple = vm.request.apple.get_or_insert_with(Default::default);
+        if apple.guest_os != AppleGuest::Macos {
+            bail!("macOS Recovery is for macOS guests");
+        }
+        apple.recovery = enabled;
+        self.store.update(vm).await?;
+        audit_event(
+            "vm.recovery",
+            &[
+                ("vm_id", &id.to_string()),
+                ("enabled", &enabled.to_string()),
+            ],
+        );
+        Ok(json!({"recovery": enabled}))
+    }
+
+    async fn vz_record(&self, id: Uuid) -> Result<VmRecord> {
+        let vm = self.get(id).await?;
+        if vm.backend != BackendKind::Vz {
+            bail!("this is a vz backend feature");
+        }
+        Ok(vm)
     }
 
     /// The signed boot attestation of the VM's last launch with the host public key, for an out-of-band verifier. A host
@@ -370,6 +453,19 @@ pub async fn apple_host_overview_json(
             "vm_networking_entitlement": caps.as_ref().and_then(|c| c.vm_networking_entitlement),
         },
     }))
+}
+
+/// Moving the primary card to NAT or a bridge must not open a way out that the VM was created without.
+fn may_move(req: &CreateVmRequest) -> Result<()> {
+    let apple = req.apple.as_ref();
+    if matches!(req.network, NetworkSpec::None)
+        || apple.is_some_and(|a| a.usernet.is_some() || !a.egress_allow.is_empty())
+    {
+        bail!(
+            "this machine was created with a restricted network (none, apple.usernet or egress_allow): it can only be switched off and on"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

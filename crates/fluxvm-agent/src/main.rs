@@ -32,7 +32,7 @@ enum Command {
         state_dir: PathBuf,
         /// Operator bearer token for `/fleet/*`. Omit it and central makes one on first start, keeps it in
         /// `<state-dir>/operator-token` (mode 0600) and prints it once; `--token` always wins and changes it.
-        #[arg(long, env = "FLUXVM_AGENT_TOKEN")]
+        #[arg(long, env = "FLUXVM_AGENT_TOKEN", hide_env_values = true)]
         token: Option<String>,
         /// Leave `/fleet/*` open with no token at all (lab only; the old behaviour of omitting `--token`).
         #[arg(long, env = "FLUXVM_AGENT_NO_AUTH", conflicts_with = "token")]
@@ -48,7 +48,7 @@ enum Command {
         #[arg(long, env = "FLUXVM_AGENT_RECONCILE_SECS", default_value = "60")]
         reconcile_secs: u64,
         /// Run highly available: several centrals share this Redis, one leads (docs/fleet-ha.md).
-        #[arg(long, env = "FLUXVM_AGENT_HA_REDIS")]
+        #[arg(long, env = "FLUXVM_AGENT_HA_REDIS", hide_env_values = true)]
         ha_redis: Option<String>,
         /// Who may register nodes: `legacy` (the fleet token only; enrollment is off), `both` (the default while
         /// nodes migrate) or `enrolled` (only nodes with their own credential from `POST /fleet/enroll`; the fleet token
@@ -100,7 +100,7 @@ enum Command {
         /// (`{type, to, subject, text, link}`) and that sends the mail, or `log` to write the mail to this log (labs).
         /// Needs `--public-url` (the link's base). Without it sign-up cannot be opened while email confirmation is
         /// required (the policy default). See docs/mac-cloud-billing.md.
-        #[arg(long, env = "FLUXVM_SIGNUP_MAIL_WEBHOOK")]
+        #[arg(long, env = "FLUXVM_SIGNUP_MAIL_WEBHOOK", hide_env_values = true)]
         signup_mail_webhook: Option<String>,
         /// File with a secret that signs each mail webhook POST (`X-FluxVM-Signature: sha256=…`, HMAC-SHA256 of the body).
         #[arg(long, env = "FLUXVM_SIGNUP_MAIL_SECRET_FILE")]
@@ -125,7 +125,7 @@ enum Command {
         /// Where the simulated node API listens; port 0 picks a free one.
         #[arg(long, default_value = "127.0.0.1:0")]
         listen: std::net::SocketAddr,
-        #[arg(long, env = "FLUXVM_AGENT_TOKEN")]
+        #[arg(long, env = "FLUXVM_AGENT_TOKEN", hide_env_values = true)]
         token: Option<String>,
         #[arg(long, default_value = "12")]
         vcpus: u32,
@@ -149,13 +149,13 @@ enum Command {
         /// Central URL.
         #[arg(long, env = "CENTRAL_URL", default_value = "http://127.0.0.1:7799")]
         central: String,
-        #[arg(long, env = "FLUXVM_AGENT_TOKEN")]
+        #[arg(long, env = "FLUXVM_AGENT_TOKEN", hide_env_values = true)]
         token: Option<String>,
         /// `legacy` (fleet token), `enrolled` (each node enrolls with --join-token first) or `mixed` (half and half).
         #[arg(long, default_value = "legacy")]
         mode: fluxvm_agent::sim_fleet::SimMode,
         /// Join token for the nodes that enroll (create one with `POST /fleet/enroll/tokens`, max_uses >= nodes).
-        #[arg(long, env = "FLUXVM_AGENT_JOIN_TOKEN")]
+        #[arg(long, env = "FLUXVM_AGENT_JOIN_TOKEN", hide_env_values = true)]
         join_token: Option<String>,
         #[arg(long, default_value = "100")]
         nodes: usize,
@@ -195,7 +195,7 @@ enum Command {
         #[arg(long, default_value = "10")]
         interval_secs: u64,
         /// Bearer token matching `fluxvm-agent central --token`.
-        #[arg(long, env = "FLUXVM_AGENT_TOKEN")]
+        #[arg(long, env = "FLUXVM_AGENT_TOKEN", hide_env_values = true)]
         token: Option<String>,
         /// Read the bearer token from this file instead (a systemd `LoadCredential=` path), so it never appears in
         /// argv or in the environment. Surrounding whitespace is trimmed.
@@ -638,4 +638,71 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod help_secrets {
+    use super::*;
+    use clap::CommandFactory;
+
+    /// Environment variables whose value `--help` may print: none of them can hold a secret.
+    const PUBLIC_ENV: &[&str] = &[
+        "ADVERTISE_URL",
+        "CENTRAL_URL",
+        "FLUXVM_AGENT_ADVERTISE_URL",
+        "FLUXVM_AGENT_HA_CLUSTER",
+        "FLUXVM_AGENT_HA_TTL_SECS",
+        "FLUXVM_AGENT_METRICS_INTERVAL_SECS",
+        "FLUXVM_AGENT_NO_AUTH",
+        "FLUXVM_AGENT_RECONCILE_SECS",
+        "FLUXVM_AGENT_STATE_DIR",
+        "FLUXVM_AGENT_TLS_CERT",
+        "FLUXVM_AGENT_TLS_KEY",
+        "FLUXVM_AGENT_TOKEN_FILE",
+        "FLUXVM_GHA_CONFIG",
+        "FLUXVM_NODE_AUTH",
+        "FLUXVM_OIDC_CLIENT_ID",
+        "FLUXVM_OIDC_CLIENT_SECRET_FILE",
+        "FLUXVM_OIDC_ISSUER",
+        "FLUXVM_OIDC_PROVIDER_NAME",
+        "FLUXVM_PAIRING",
+        "FLUXVM_PAIRING_NAME",
+        "FLUXVM_PAIRING_NO_ANNOUNCE",
+        "FLUXVM_PUBLIC_URL",
+        "FLUXVM_SESSION_HOURS",
+        "FLUXVM_SIGNUP_MAIL_SECRET_FILE",
+        "FLUXVM_SSO_OPERATORS",
+        "FLUXVM_URL",
+        "LISTEN",
+        "NODE_NAME",
+        "STRIPE_API_BASE",
+        "STRIPE_SECRET_KEY_FILE",
+        "STRIPE_WEBHOOK_SECRET_FILE",
+    ];
+
+    fn leaking(cmd: &clap::Command, path: &str, out: &mut Vec<String>) {
+        for arg in cmd.get_arguments() {
+            if let Some(env) = arg.get_env().and_then(|e| e.to_str())
+                && !arg.is_hide_env_values_set()
+                && !PUBLIC_ENV.contains(&env)
+            {
+                out.push(format!("{path} --{} [env: {env}]", arg.get_id()));
+            }
+        }
+        for sub in cmd.get_subcommands() {
+            leaking(sub, &format!("{path} {}", sub.get_name()), out);
+        }
+    }
+
+    #[test]
+    fn help_never_prints_a_secret_from_the_environment() {
+        let mut out = Vec::new();
+        leaking(&Cli::command(), "fluxvm-agent", &mut out);
+        assert!(
+            out.is_empty(),
+            "--help would print the value of these. Add `hide_env_values = true` to a flag that can hold a secret, or list \
+         its variable in PUBLIC_ENV if it cannot:\n{}",
+            out.join("\n")
+        );
+    }
 }

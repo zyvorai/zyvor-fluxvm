@@ -4,15 +4,13 @@
 //! Pause → Firecracker `/snapshot/create` → resume (and restore via `/snapshot/load`).
 
 use anyhow::{Context, Result, bail};
-use fluxvm_core::{config::Config, model::VmRecord, process::spawn_logged};
+use fluxvm_core::{config::Config, model::VmRecord, process::spawn_logged, vmm_http as http};
 use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
     time::Duration,
 };
-
-use crate::http;
 
 const API_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -30,6 +28,9 @@ pub async fn snapshot_save(_cfg: &Config, vm: &VmRecord, dest: &Path) -> Result<
     let sock = control_socket(vm)?;
     let vmstate = dest.join("vmstate");
     let memory = dest.join("memory");
+    // Writing the memory outlasts the usual timeout on a slow disk, and giving
+    // up would send the resume while Firecracker is still busy.
+    let write_timeout = fluxvm_core::process::snapshot_write_timeout(vm.request.memory_mib);
 
     http::request(
         sock,
@@ -50,7 +51,7 @@ pub async fn snapshot_save(_cfg: &Config, vm: &VmRecord, dest: &Path) -> Result<
             "snapshot_path": vmstate.display().to_string(),
             "mem_file_path": memory.display().to_string()
         })),
-        API_TIMEOUT,
+        write_timeout,
     )
     .await;
 
@@ -59,7 +60,8 @@ pub async fn snapshot_save(_cfg: &Config, vm: &VmRecord, dest: &Path) -> Result<
         "PATCH",
         "/vm",
         Some(&json!({"state": "Resumed"})),
-        API_TIMEOUT,
+        // Waits behind a write that did not finish in time.
+        write_timeout,
     )
     .await
     {

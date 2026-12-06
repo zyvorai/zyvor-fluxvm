@@ -63,6 +63,7 @@ struct Config: Decodable {
     let rosetta: Bool?
     let nested_virtualization: Bool?
     let usb_controller: Bool?
+    let usb_input: Bool?
     let usb_controllers: Int?       // XHCI controller count (1-4)
     let vmnet: FluxVMNetSpec?       // macOS 26+ per-VM vmnet network (nil: NAT or bridge)
     let custom_virtio: Bool?        // macOS 27+ custom Virtio device hook (Linux guests)
@@ -70,6 +71,8 @@ struct Config: Decodable {
     let shares: [Share]?
     let forwards: [Forward]?
     let network_none: Bool?         // attach no network device at all
+    let network_mode: String?       // "off" | "nat" | "bridge": runtime link override kept across restarts
+    let network_interface: String?  // host interface for network_mode "bridge"
     let vsock_services: [VsockService]?   // extra guest -> host vsock services (host unix socket relay, or a built-in)
     let vsock_metadata: String?     // JSON served by the "metadata" built-in
     let telemetry_log: String?      // file the "telemetry" built-in appends to
@@ -609,8 +612,12 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
             let g = VZVirtioGraphicsDeviceConfiguration()
             g.scanouts = [VZVirtioGraphicsScanoutConfiguration(widthInPixels: cfg.display_width ?? 1280, heightInPixels: cfg.display_height ?? 800)]
             c.graphicsDevices = [g]
-            c.keyboards = [VZUSBKeyboardConfiguration()]
-            c.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
+            // These two bring a USB (xHCI) controller with them. Saved state with a controller the guest's kernel never
+            // started does not load ("invalid argument"), so a guest without USB drivers goes without.
+            if cfg.usb_input != false {
+                c.keyboards = [VZUSBKeyboardConfiguration()]
+                c.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
+            }
             // Guest serial console (hvc0) goes to the VM log, which FluxVM serves as /v1/vms/{id}/serial.
             if serialLog == nil {
                 let log = SerialLog(path: cfg.serial_log, limit: cfg.serial_log_max_bytes ?? 16 << 20)
@@ -767,6 +774,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
         do {
             let machine = VZVirtualMachine(configuration: try configuration())
             machine.delegate = self
+            prepareNetworkMode(machine)
             vm = machine
             observeUSBControllers(machine)
             state = "starting"
@@ -776,6 +784,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
                 guard #available(macOS 14.0, *) else { fail("restoring a saved state needs macOS 14 or later") }
                 machine.restoreMachineStateFrom(url: URL(fileURLWithPath: state)) { error in
                     if let error { fail("restore failed: \(error.localizedDescription)") }
+                    self.applyNetworkMode(machine)
                     machine.resume { result in
                         switch result {
                         case .success: self.state = "running"; emit(["event": "running", "restored": true])
@@ -926,7 +935,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
         DispatchQueue.main.async {
             switch cmd {
             case "ping": response = ["ok": true]; sem.signal()
-            case "status": response = ["ok": true, "state": self.state, "ip": self.ip as Any? ?? NSNull()]; sem.signal()
+            case "status": response = ["ok": true, "state": self.state, "ip": self.ip as Any? ?? NSNull(), "sigpipe_safe": true]; sem.signal()
             case "pause":
                 if let why = self.controlPrecondition("pause") { response = ["ok": false, "error": why]; sem.signal(); break }
                 self.vm?.pause { r in response = self.result(r, "paused", set: { self.state = "paused" }); sem.signal() }
@@ -1025,6 +1034,9 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
                     response = ["ok": false, "error": "usb-physical-attach needs registry_id"]; sem.signal(); break
                 }
                 self.attachPhysicalUSB(registryID: id) { response = $0; sem.signal() }
+            case "network-set", "network-status":
+                response = self.networkControl(o, set: cmd == "network-set")
+                sem.signal()
             case "share-set":
                 // Points a running virtiofs share at another directory (warm-pool slots boot on placeholders).
                 guard let tag = o["tag"] as? String, let path = o["path"] as? String, let vm = self.vm else { response = ["ok": false, "error": "share-set needs tag, path and a running guest"]; sem.signal(); break }
@@ -1177,6 +1189,7 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
     // resolve to must be a public one, so an allowed name cannot be pointed at the Mac or at the local network.
     var egressListener: VZVirtioSocketListener?
     var egressDelegate: EgressDelegate?
+    let link = NetworkLinkState()
 
     func startEgressProxy(_ allow: [String]) {
         DispatchQueue.main.async {
@@ -1185,7 +1198,10 @@ final class Runner: NSObject, VZVirtualMachineDelegate, NSWindowDelegate {
             let delegate = EgressDelegate { conn in
                 self.vsockConnections.append(conn)
                 let fd = conn.fileDescriptor
-                DispatchQueue.global().async { self.serveEgress(fd, rules) { DispatchQueue.main.async { self.release(conn) } } }
+                guard self.link.trackEgress(fd) else { self.release(conn); return }
+                DispatchQueue.global().async {
+                    self.serveEgress(fd, rules) { DispatchQueue.main.async { self.link.untrackEgress(fd); self.release(conn) } }
+                }
             }
             let listener = VZVirtioSocketListener()
             listener.delegate = delegate
@@ -1556,6 +1572,9 @@ guard args.count == 4, ["run", "install", "check"].contains(args[1]), args[2] ==
     fail("usage: fluxvm-vz-runner host-capabilities | latest-ipsw | install-rosetta | run|install|check --config <json>", code: 2)
 }
 guard let data = FileManager.default.contents(atPath: args[3]), let cfg = try? JSONDecoder().decode(Config.self, from: data) else { fail("cannot read config \(args[3])", code: 2) }
+// A client of one of our unix sockets (vsock proxy, control, forwards) may close before we have finished writing to it.
+// That must be an error from `write`, not SIGPIPE: the default action would end this process, and with it the machine.
+Darwin.signal(SIGPIPE, SIG_IGN)
 let runner = Runner(cfg)
 if args[1] == "check" {
     runner.dryRun = true

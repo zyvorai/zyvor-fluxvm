@@ -62,7 +62,13 @@ case "$*" in
 esac
 exit 0
 SH
-    chmod +x "$T/bin/fluxctl"
+    # The runs below are against fakes, so they work on any host: a fake uname answers the macOS precondition.
+    cat > "$T/bin/uname" <<'SH'
+#!/bin/sh
+echo "${FAKE_UNAME:-Darwin}"
+SH
+    chmod +x "$T/bin/fluxctl" "$T/bin/uname"
+    PATH="$T/bin:$PATH"
     : > "$T/log"
     OUT="$(FAKE_LOG="$T/log" FLUXCTL="$T/bin/fluxctl" "$SELF" 2>&1)"; RC=$?
     BAD=0
@@ -70,10 +76,12 @@ SH
     grep -q "agents repair --dry-run" "$T/log" || { echo "FAIL repair was not run with --dry-run"; BAD=1; }
     ! grep -qE "agents repair$|agents repair --yes" "$T/log" || { echo "FAIL repair ran without --dry-run"; BAD=1; }
     ! grep -qE "install|uninstall" "$T/log" || { echo "FAIL a run without --install installed something"; BAD=1; }
-    OUT2="$(FAKE_LOG="$T/log" FLUXCTL="$T/bin/fluxctl" "$SELF" --install 2>&1)"; RC2=$?
+    FAKE_LOG="$T/log" FLUXCTL="$T/bin/fluxctl" "$SELF" --install >/dev/null 2>&1; RC2=$?
     [ "$RC2" -eq 2 ] || { echo "FAIL --install without --yes must exit 2 (got $RC2)"; BAD=1; }
-    OUT3="$(FAKE_LOG="$T/log" FLUXCTL="/nonexistent/fluxctl" "$SELF" 2>&1)"; RC3=$?
+    FAKE_LOG="$T/log" FLUXCTL="/nonexistent/fluxctl" "$SELF" >/dev/null 2>&1; RC3=$?
     [ "$RC3" -eq 2 ] || { echo "FAIL a missing fluxctl must exit 2 (got $RC3)"; BAD=1; }
+    FAKE_UNAME=Linux FAKE_LOG="$T/log" FLUXCTL="$T/bin/fluxctl" "$SELF" >/dev/null 2>&1; RC4=$?
+    [ "$RC4" -eq 2 ] || { echo "FAIL a host that is not macOS must exit 2 (got $RC4)"; BAD=1; }
     [ "$BAD" -eq 0 ] && { echo "self-test: all passed"; exit 0; }
     echo "self-test: failed"; exit 1
 fi

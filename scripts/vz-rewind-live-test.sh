@@ -26,8 +26,8 @@ jget() {
 }
 
 cargo build -p fluxctl -j 4 2>&1 | tail -1
-RUNNER="$(find target/debug/build -path '*fluxvm-apple-*/out/fluxvm-vz-runner' -type f -exec ls -t {} + | head -1)"
-[[ -x "$RUNNER" ]] || { echo "vz runner not built" >&2; exit 2; }
+. scripts/lib/vz-runner.sh
+RUNNER="$(vz_runner target)" || exit 2
 cat > "$T/fluxvm.toml" <<EOT
 listen = "127.0.0.1:$PORT"
 state_dir = "$T/state"
@@ -39,7 +39,7 @@ name = "live"
 token = "$TOKEN"
 role = "admin"
 EOT
-FLUXVM_VZ_RUNNER="$PWD/$RUNNER" ./target/debug/fluxctl --config "$T/fluxvm.toml" serve > "$T/daemon.log" 2>&1 & DPID=$!
+FLUXVM_VZ_RUNNER="$RUNNER" ./target/debug/fluxctl --config "$T/fluxvm.toml" serve > "$T/daemon.log" 2>&1 & DPID=$!
 for _ in $(seq 1 40); do curl -fs "$U/healthz" >/dev/null 2>&1 && break; sleep 1; done
 curl -fs "$U/healthz" >/dev/null && ok "daemon is up" || bad "daemon did not start"
 

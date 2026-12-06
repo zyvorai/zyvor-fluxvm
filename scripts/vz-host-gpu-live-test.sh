@@ -4,7 +4,8 @@
 #
 # Live test of apple.host_gpu: an offline vz sandbox reaches a host OpenAI-compatible
 # server over vsock (docs/host-inference.md). Starts fluxctl infer serve --stand-in when
-# nothing answers on MODEL_PORT (default 8080); otherwise uses the existing server.
+# nothing answers on MODEL_PORT (default 8080; the daemon's [apple].host_infer_port must match); otherwise uses the
+# existing server.
 #
 #   scripts/vz-host-gpu-live-test.sh
 # Needs Apple silicon, a daemon on FLUXVM_URL (default http://127.0.0.1:7788), curl, jq, python3.
@@ -36,7 +37,8 @@ if ! curl -sf "http://127.0.0.1:$PORT/v1/models" >/dev/null 2>&1; then
   if ! command -v fluxctl >/dev/null || ! fluxctl infer serve --help >/dev/null 2>&1; then
     bad "nothing on :$PORT and fluxctl infer serve is unavailable; start a server or install 0.4.10+"
   fi
-  fluxctl infer serve --stand-in --listen "127.0.0.1:$PORT" >/tmp/fluxvm-host-gpu-infer.log 2>&1 &
+  # fluxctl takes FLUXVM_URL for --server, which `infer serve` rejects; it runs on this Mac.
+  env -u FLUXVM_URL -u FLUXVM_TOKEN fluxctl infer serve --stand-in --listen "127.0.0.1:$PORT" >/tmp/fluxvm-host-gpu-infer.log 2>&1 &
   INFER=$!
   for _ in $(seq 1 50); do
     curl -sf "http://127.0.0.1:$PORT/v1/models" >/dev/null && break

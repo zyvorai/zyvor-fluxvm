@@ -131,6 +131,27 @@ struct {
 	__type(value, struct svc_flow_value);
 } fluxvm_flow_val_scratch SEC(".maps");
 
+/* The NAT66 reverse key and value (96 bytes) are built here, not on xdp6's stack. */
+struct nat6_scratch {
+	struct nat6_key key;
+	struct nat6_value value;
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct nat6_scratch);
+} fluxvm_nat6_scratch SEC(".maps");
+
+/* Never written: the all-zero service_stat that a new fluxvm_sstats entry starts from (120 bytes off the stack). */
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct service_stat);
+} fluxvm_sstat_zero SEC(".maps");
+
 static __always_inline struct svc_flow_key *flow_key_scratch(void)
 {
 	__u32 zero = 0;
@@ -145,7 +166,20 @@ static __always_inline struct svc_flow_value *flow_val_scratch(void)
 
 
 
+/* xdp6 has no room on its stack for the 128-byte HA record; see the header. */
+#define FLUXVM_HA_EVENT_PERCPU
 #include "fluxvm_service_v6.bpf.h"
+
+/*
+ * IPv6 addresses are declared as byte arrays (they are part of the map ABI), so clang copies them one byte at a time.
+ * In xdp6 it also loaded those bytes ahead of the NAT port probe loop and spilled each into its own 8-byte slot, which
+ * overflowed the 512-byte stack. Every address handled here (map keys and values, packet headers, aligned locals) is
+ * 4-byte aligned; saying so makes each copy four word loads and stores.
+ */
+static __always_inline void addr6_copy(void *dst, const void *src)
+{
+    __builtin_memcpy(__builtin_assume_aligned(dst, 4), __builtin_assume_aligned(src, 4), 16);
+}
 
 static __always_inline int guard(void)
 {
@@ -159,8 +193,11 @@ static __always_inline struct service_stat *stat_for(__u32 sid)
     struct service_stat *s = bpf_map_lookup_elem(&fluxvm_sstats, &sid);
     if (s)
         return s;
-    struct service_stat z = {};
-    bpf_map_update_elem(&fluxvm_sstats, &sid, &z, BPF_NOEXIST);
+    __u32 zero = 0;
+    struct service_stat *z = bpf_map_lookup_elem(&fluxvm_sstat_zero, &zero);
+    if (!z)
+        return 0;
+    bpf_map_update_elem(&fluxvm_sstats, &sid, z, BPF_NOEXIST);
     return bpf_map_lookup_elem(&fluxvm_sstats, &sid);
 }
 
@@ -252,8 +289,8 @@ static __always_inline void record6(
     key->protocol = ip6->nexthdr;
     key->verdict = verdict;
     key->reason = reason;
-    __builtin_memcpy(key->src, ip6->saddr.in6_u.u6_addr8, 16);
-    __builtin_memcpy(key->dst, ip6->daddr.in6_u.u6_addr8, 16);
+    addr6_copy(key->src, ip6->saddr.in6_u.u6_addr8);
+    addr6_copy(key->dst, ip6->daddr.in6_u.u6_addr8);
     struct svc_flow_value *v = bpf_map_lookup_elem(&fluxvm_sflows, key);
     __u64 bytes = (__u64)((long)ctx->data_end - (long)ctx->data);
     if (v) {
@@ -363,9 +400,9 @@ static __always_inline void learn4(
 static __always_inline int affinity6(
     __u32 sid, struct ipv6hdr *ip6, void *end, __u16 sport, __u16 dport, __u32 *bid)
 {
-    struct fct6_key key = {.client_port=sport,.vip_port=dport,.protocol=ip6->nexthdr,.pad={0,0,0}};
-    __builtin_memcpy(key.client_address, ip6->saddr.in6_u.u6_addr8, 16);
-    __builtin_memcpy(key.vip_address, ip6->daddr.in6_u.u6_addr8, 16);
+    struct fct6_key key __attribute__((aligned(8))) = {.client_port=sport,.vip_port=dport,.protocol=ip6->nexthdr,.pad={0,0,0}};
+    addr6_copy(key.client_address, ip6->saddr.in6_u.u6_addr8);
+    addr6_copy(key.vip_address, ip6->daddr.in6_u.u6_addr8);
     struct fct_value *ct = bpf_map_lookup_elem(&fluxvm_fct6, &key);
     __u64 now = bpf_ktime_get_ns();
     if (!ct || ct->service_id != sid) { count_ct(sid,0,0); return 0; }
@@ -383,9 +420,9 @@ static __always_inline void learn6(
     __u32 sid, __u32 bid, struct ipv6hdr *ip6, void *end, __u16 sport, __u16 dport)
 {
     __u64 now=bpf_ktime_get_ns();
-    struct fct6_key key={.client_port=sport,.vip_port=dport,.protocol=ip6->nexthdr,.pad={0,0,0}};
-    __builtin_memcpy(key.client_address,ip6->saddr.in6_u.u6_addr8,16);
-    __builtin_memcpy(key.vip_address,ip6->daddr.in6_u.u6_addr8,16);
+    struct fct6_key key __attribute__((aligned(8)))={.client_port=sport,.vip_port=dport,.protocol=ip6->nexthdr,.pad={0,0,0}};
+    addr6_copy(key.client_address, ip6->saddr.in6_u.u6_addr8);
+    addr6_copy(key.vip_address, ip6->daddr.in6_u.u6_addr8);
     struct fct_value v={.service_id=sid,.backend_id=bid,.last_seen_ns=now,.expires_at_ns=now+timeout6(ip6,end)};
     if (bpf_map_update_elem(&fluxvm_fct6,&key,&v,BPF_ANY) == 0)
         fluxvm_ha_fct6(sid, bid, FLUXVM_HA_OP_UPSERT, ip6->nexthdr, &key, &v);
@@ -407,10 +444,7 @@ static __always_inline __u32 hash6(const __u8 *s, const __u8 *d, __u16 sp, __u16
     __u32 h = ((__u32)sp << 16) | dp;
 #pragma unroll
     for (int i = 0; i < 4; i++) {
-        __u32 a = 0, b = 0;
-        __builtin_memcpy(&a, s + i * 4, 4);
-        __builtin_memcpy(&b, d + i * 4, 4);
-        h = mix32(h ^ a ^ mix32(b));
+        h = mix32(h ^ ((const __u32 *)s)[i] ^ mix32(((const __u32 *)d)[i]));
     }
     return mix32(h ^ ((__u32)p << 24));
 }
@@ -420,10 +454,7 @@ static __always_inline int addr6_equal(const __u8 *a, const __u8 *b)
 {
 #pragma unroll
     for (int i = 0; i < 4; i++) {
-        __u32 x = 0, y = 0;
-        __builtin_memcpy(&x, a + i * 4, 4);
-        __builtin_memcpy(&y, b + i * 4, 4);
-        if (x != y) return 0;
+        if (((const __u32 *)a)[i] != ((const __u32 *)b)[i]) return 0;
     }
     return 1;
 }
@@ -483,28 +514,35 @@ static __always_inline __u16 reserve_nat6(
     const __u8 *client, __u16 client_port, const __u8 *vip, __u16 vip_port,
     __u32 sid, __u32 bid, __u32 hash)
 {
+    __u32 zero = 0;
+    struct nat6_scratch *scratch = bpf_map_lookup_elem(&fluxvm_nat6_scratch, &zero);
+    if (!scratch) return 0;
+    struct nat6_key *key = &scratch->key;
+    struct nat6_value *value = &scratch->value;
+    /* Built once: only reply_port and last_seen_ns change from one probe to the next. */
+    __builtin_memset(scratch, 0, sizeof(*scratch));
+    key->backend_port = backend_port; key->protocol = protocol;
+    addr6_copy(key->backend_address, backend);
+    addr6_copy(key->reply_address, reply_addr);
+    value->service_id = sid; value->backend_id = bid;
+    value->vip_port = vip_port; value->client_port = client_port;
+    addr6_copy(value->client_address, client);
+    addr6_copy(value->vip_address, vip);
 #pragma unroll
     for (int i = 0; i < FLUXVM_NAT_PORT_PROBES; i++) {
         __u16 port = i == 0 ? client_port :
             (__u16)(FLUXVM_NAT_PORT_MIN + ((hash + (__u32)i * 7919u) % FLUXVM_NAT_PORT_SPAN));
-        struct nat6_key key = {.backend_port=backend_port,.reply_port=port,.protocol=protocol,.pad={0,0,0}};
-        __builtin_memcpy(key.backend_address, backend, 16);
-        __builtin_memcpy(key.reply_address, reply_addr, 16);
-        struct nat6_value *hit = bpf_map_lookup_elem(&fluxvm_nat6, &key);
+        key->reply_port = port;
+        struct nat6_value *hit = bpf_map_lookup_elem(&fluxvm_nat6, key);
         if (hit) {
             if (nat6_same(hit, client, client_port, vip, vip_port, sid, bid)) {
                 hit->last_seen_ns=bpf_ktime_get_ns(); return port;
             }
             continue;
         }
-        struct nat6_value value = {
-            .service_id=sid,.backend_id=bid,.last_seen_ns=bpf_ktime_get_ns(),
-            .vip_port=vip_port,.client_port=client_port,.pad=0,
-        };
-        __builtin_memcpy(value.client_address,client,16);
-        __builtin_memcpy(value.vip_address,vip,16);
-        if (bpf_map_update_elem(&fluxvm_nat6,&key,&value,BPF_NOEXIST)==0) { fluxvm_ha_nat6(sid,bid,FLUXVM_HA_OP_UPSERT,protocol,&key,&value); return port; }
-        hit=bpf_map_lookup_elem(&fluxvm_nat6,&key);
+        value->last_seen_ns = bpf_ktime_get_ns();
+        if (bpf_map_update_elem(&fluxvm_nat6,key,value,BPF_NOEXIST)==0) { fluxvm_ha_nat6(sid,bid,FLUXVM_HA_OP_UPSERT,protocol,key,value); return port; }
+        hit=bpf_map_lookup_elem(&fluxvm_nat6,key);
         if (hit && nat6_same(hit,client,client_port,vip,vip_port,sid,bid)) return port;
     }
     return 0;
@@ -531,8 +569,8 @@ static __always_inline __u16 csum_addr6(__u16 check, const __u8 *old, const __u8
 {
 #pragma unroll
     for (int i = 0; i < 8; i++) {
-        __u16 a = ((__u16)old[i * 2] << 8) | old[i * 2 + 1];
-        __u16 b = ((__u16)newv[i * 2] << 8) | newv[i * 2 + 1];
+        __u16 a = bpf_ntohs(((const __u16 *)old)[i]);
+        __u16 b = bpf_ntohs(((const __u16 *)newv)[i]);
         check = fold_replace(check, a, b);
     }
     return check;
@@ -567,8 +605,8 @@ static __always_inline int fib6(
     __builtin_memset(fib, 0, sizeof(*fib));
     fib->family = FLUXVM_AF_INET6;
     fib->ifindex = ctx->ingress_ifindex;
-    __builtin_memcpy(fib->ipv6_src, src, 16);
-    __builtin_memcpy(fib->ipv6_dst, route_dst, 16);
+    addr6_copy(fib->ipv6_src, src);
+    addr6_copy(fib->ipv6_dst, route_dst);
     fib->l4_protocol = proto;
     fib->sport = bpf_htons(sport);
     fib->dport = bpf_htons(dport);
@@ -696,8 +734,8 @@ static __noinline int xdp6(struct xdp_md *ctx, struct ethhdr *eth, struct ipv6hd
         old_sport_be = udp->source; old_dport_be = udp->dest; l4_check = &udp->check;
     } else return XDP_PASS;
 
-    struct svc6_key key = {.port = dport, .protocol = ip6->nexthdr, .pad = 0};
-    __builtin_memcpy(key.address, ip6->daddr.in6_u.u6_addr8, 16);
+    struct svc6_key key __attribute__((aligned(8))) = {.port = dport, .protocol = ip6->nexthdr, .pad = 0};
+    addr6_copy(key.address, ip6->daddr.in6_u.u6_addr8);
     struct svc_value *svc = bpf_map_lookup_elem(&fluxvm_svc6, &key);
     if (!svc) return XDP_PASS;
     __u32 sid = svc->service_id;
@@ -746,9 +784,9 @@ static __noinline int xdp6(struct xdp_md *ctx, struct ethhdr *eth, struct ipv6hd
                   sport, be->port, tot_len, fib);
     if (rc != BPF_FIB_LKUP_RET_SUCCESS) return XDP_PASS;
 
-    __u8 old_src[16], old_dst[16];
-    __builtin_memcpy(old_src, ip6->saddr.in6_u.u6_addr8, 16);
-    __builtin_memcpy(old_dst, ip6->daddr.in6_u.u6_addr8, 16);
+    __u8 old_src[16] __attribute__((aligned(4))), old_dst[16] __attribute__((aligned(4)));
+    addr6_copy(old_src, ip6->saddr.in6_u.u6_addr8);
+    addr6_copy(old_dst, ip6->daddr.in6_u.u6_addr8);
     __u16 reply_port = reserve_nat6(
         be->address, snat->address, be->port, ip6->nexthdr,
         old_src, sport, old_dst, dport, sid, bid, h);
@@ -760,8 +798,8 @@ static __noinline int xdp6(struct xdp_md *ctx, struct ethhdr *eth, struct ipv6hd
     *l4_check = fold_replace(*l4_check, bpf_ntohs(old_sport_be), reply_port);
     *l4_check = fold_replace(*l4_check, bpf_ntohs(old_dport_be), be->port);
     fix_udp_zero(ip6->nexthdr, l4_check);
-    __builtin_memcpy(ip6->saddr.in6_u.u6_addr8, snat->address, 16);
-    __builtin_memcpy(ip6->daddr.in6_u.u6_addr8, be->address, 16);
+    addr6_copy(ip6->saddr.in6_u.u6_addr8, snat->address);
+    addr6_copy(ip6->daddr.in6_u.u6_addr8, be->address);
     __u16 new_sport = bpf_htons(reply_port), new_dport = bpf_htons(be->port);
     if (ip6->nexthdr == IPPROTO_TCP) {
         ((struct tcphdr *)l4)->source = new_sport;

@@ -424,6 +424,26 @@ pub fn service_spec(
     default_user: &str,
     pubkey: &str,
 ) -> Result<Value> {
+    service_spec_on(
+        cfg!(target_os = "macos"),
+        f,
+        name,
+        dir,
+        home,
+        default_user,
+        pubkey,
+    )
+}
+
+fn service_spec_on(
+    mac: bool,
+    f: &StackFile,
+    name: &str,
+    dir: &Path,
+    home: &Path,
+    default_user: &str,
+    pubkey: &str,
+) -> Result<Value> {
     let svc = &f.service[name];
     let mut forwards = svc
         .ports
@@ -435,9 +455,15 @@ pub fn service_spec(
             .iter()
             .map(|p| json!({"host_port": p, "guest_port": p, "guests": true})),
     );
+    // QEMU listens on every interface unless a forward names an address; the Mac's runner is loopback-only already,
+    // and its specs stay as they were. Other services reach an exposed port through QEMU's gateway, which is the
+    // host's loopback.
+    if !mac {
+        run::publish_on_loopback(&mut forwards);
+    }
     // Only the Mac's own hypervisor hands guests an address; everywhere else (QEMU user networking) the control
     // path is an SSH forward that listens on the host's loopback only.
-    if !cfg!(target_os = "macos") && f.private.is_none() {
+    if !mac && f.private.is_none() {
         forwards.push(json!({
             "host_port": ssh_forward_port(&vm_name(&f.name, name)),
             "guest_port": 22,
@@ -588,8 +614,12 @@ pub struct StackVm {
     pub status: String,
 }
 
-/// The address guests reach the Mac at: their NAT subnet's `.1`.
+/// The address guests reach the host at: their NAT subnet's `.1`, or QEMU's user-mode gateway for a guest that is only
+/// reachable through a loopback forward (`127.0.0.1:PORT`), whose `.1` would be the guest itself.
 pub fn gateway_of(guest_ip: &str) -> Option<String> {
+    if guest_ip.starts_with("127.") {
+        return Some("10.0.2.2".into());
+    }
     let o: Vec<&str> = guest_ip.split('.').collect();
     (o.len() == 4).then(|| format!("{}.{}.{}.1", o[0], o[1], o[2]))
 }
@@ -1122,6 +1152,34 @@ packages = ["curl"]
     }
 
     #[test]
+    fn on_linux_published_and_exposed_ports_stay_on_loopback() {
+        let f = parse(
+            "name = \"s\"\n[service.web]\nports = [\"8080:80\", \"0.0.0.0:8443:443\"]\nexpose = [5432]\n",
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let spec = |mac| {
+            service_spec_on(
+                mac,
+                &f,
+                "web",
+                dir.path(),
+                dir.path(),
+                "dev",
+                "ssh-ed25519 AAA",
+            )
+            .unwrap()["network"]["forwards"]
+                .clone()
+        };
+        let linux = spec(false);
+        assert_eq!(linux[0]["host_addr"], "127.0.0.1");
+        assert_eq!(linux[1]["host_addr"], "0.0.0.0");
+        assert_eq!(linux[2]["host_addr"], "127.0.0.1", "exposed");
+        // The Mac's definitions do not change, so `up` does not recreate its VMs.
+        assert!(spec(true)[0].get("host_addr").is_none());
+    }
+
+    #[test]
     fn container_services_become_sandboxes_that_reach_their_dependencies() {
         let f = parse(
             r#"
@@ -1255,6 +1313,8 @@ depends_on = ["db"]
             Some("192.168.64.1")
         );
         assert_eq!(gateway_of("nope"), None);
+        // A QEMU user-mode guest's address is its SSH forward on the host.
+        assert_eq!(gateway_of("127.0.0.1:22291").as_deref(), Some("10.0.2.2"));
         let block = render_hosts(
             "myapp",
             &[

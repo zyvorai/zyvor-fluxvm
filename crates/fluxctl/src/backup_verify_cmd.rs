@@ -71,6 +71,7 @@ pub enum ModeArg {
     TestRestore,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 pub enum JobCommand {
     /// Add (or with `--replace`, change) a scheduled verify job.

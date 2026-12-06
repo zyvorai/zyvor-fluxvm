@@ -27,6 +27,7 @@ use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
+mod agent_env;
 mod agent_session;
 mod agents_cmd;
 mod alerts_cmd;
@@ -58,6 +59,7 @@ mod fleet_client;
 mod gateway;
 mod guard_cmd;
 mod guest_cmd;
+mod guest_exit;
 mod helper_agent;
 mod host_plan;
 mod image_mgmt;
@@ -102,6 +104,8 @@ mod kube_policy;
 mod kube_preflight;
 mod kube_project;
 mod kube_prompt;
+// Not wired to a command yet; only its tests use it.
+#[allow(dead_code)]
 mod kube_provision;
 mod kube_ps;
 mod kube_recipes;
@@ -163,6 +167,7 @@ mod mac_instance;
 mod mac_ipsw;
 mod mac_json;
 mod mac_lifecycle;
+mod mac_local;
 mod mac_login;
 mod mac_mcp;
 mod mac_metrics;
@@ -193,6 +198,7 @@ mod mac_ux;
 mod mac_volume;
 mod mcp;
 mod mcp_install;
+mod named_ref;
 mod netobs;
 mod node_agent;
 mod output;
@@ -1156,6 +1162,7 @@ enum KubeCommand {
     },
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum KubeAgentCommand {
     /// Write ~/Library/LaunchAgents/dev.zyvor.fluxvm.kube.plist with these options and load it.
@@ -1346,7 +1353,7 @@ enum Command {
     /// Prometheus text metrics from the running daemon (`GET /metrics`).
     Metrics {
         /// Bearer token when `auth.require` is on (also `FLUXVM_TOKEN`).
-        #[arg(long, env = "FLUXVM_TOKEN")]
+        #[arg(long, env = "FLUXVM_TOKEN", hide_env_values = true)]
         token: Option<String>,
     },
     #[command(next_help_heading = "Lifecycle Commands")]
@@ -1450,8 +1457,8 @@ enum Command {
         id: Uuid,
         new_name: String,
     },
-    /// Copy a stopped VM into a new VM (disk flattened, fresh MAC, labels
-    /// kept). REST: `POST /v1/vms/{id}/clone` `{"name": "..."}`.
+    /// Copy a stopped VM into a new VM and start it (disk flattened, fresh MAC,
+    /// own host ports for its forwards, labels kept). REST: `POST /v1/vms/{id}/clone` `{"name": "..."}`.
     CloneVm {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -1461,11 +1468,12 @@ enum Command {
     /// running copies from one saved state. REST: `POST /v1/vms/{id}/fork` `{"count": N}`.
     ForkVm(ForkArgs),
     /// Block until a VM reaches a state: `running`, `stopped`, `paused`,
-    /// `failed`, or `agent` (guest agent answers a ping).
+    /// `failed`, `ip` (running, with an address `ssh` can use), or `agent`
+    /// (guest agent answers a ping). `running` does not mean it has booted.
     Wait {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
-        #[arg(long = "for", default_value = "running", value_parser = ["running", "stopped", "paused", "failed", "agent"])]
+        #[arg(long = "for", default_value = "running", value_parser = ["running", "stopped", "paused", "failed", "ip", "agent"])]
         for_state: String,
         /// Give up after this many seconds (exit non-zero).
         #[arg(long, default_value_t = 120)]
@@ -1753,8 +1761,8 @@ enum Command {
     /// reachable by name; naming a service brings up only it and what it depends on. With none of those it is for a new
     /// user: check this machine (KVM or Apple Virtualization, disk, memory, tools), reuse or start the daemon, create the
     /// default single-server k3s cluster (the same as `kube cluster create default`), wait until it is healthy and print
-    /// the next three commands. Running it again on a healthy setup changes nothing and says so. `--dry-run` shows the
-    /// plan only; `--yes` does not ask. See docs/up.md.
+    /// the next three commands. Running it again on a healthy setup changes nothing and says so. In that setup only,
+    /// `--dry-run` shows the plan and `--yes` does not ask; with a stack both are refused. See docs/up.md.
     Up {
         #[arg(short = 'f', long, default_value = "fluxvm.toml")]
         file: PathBuf,
@@ -1825,7 +1833,8 @@ enum Command {
         command: KubeCommand,
     },
     /// Boot a throwaway VM, SSH into it, and delete it when the session ends (`--keep` to retain it).
-    /// `fluxctl run` on a Mac uses the built-in `debian-13`; elsewhere pass an image.
+    /// `fluxctl run` on a Mac uses the built-in `debian-13`; elsewhere pass an image. On Linux the SSH session goes
+    /// through a forward from a free port on 127.0.0.1 (22000-22999) that `run` adds itself.
     /// Everything after `--` runs in the guest instead of a shell.
     Run {
         /// Image name or path (default on macOS: debian-13; also debian-12, ubuntu-24.04, ubuntu-26.04,
@@ -1837,8 +1846,9 @@ enum Command {
         cpus: u8,
         #[arg(long, default_value_t = 2048)]
         memory_mib: u64,
-        /// Forward 127.0.0.1:HOST to guest port GUEST (TCP). Repeatable.
-        #[arg(short = 'p', long = "publish", value_name = "HOST:GUEST")]
+        /// Forward 127.0.0.1:HOST to guest port GUEST (TCP). Repeatable. Name ADDR to listen elsewhere, for example
+        /// `0.0.0.0:8080:80` to let other machines in (Linux hosts; a Mac always listens on 127.0.0.1).
+        #[arg(short = 'p', long = "publish", value_name = "[ADDR:]HOST:GUEST")]
         ports: Vec<String>,
         /// Share a host directory into the guest: HOST:GUEST[:ro]. Repeatable.
         #[arg(short = 'v', long = "volume", value_name = "HOST:GUEST[:ro]")]
@@ -1932,7 +1942,8 @@ enum Command {
         #[arg(long, default_value_t = false)]
         follow: bool,
     },
-    /// Run a command inside the guest over vsock (requires agent.enabled in the VM spec).
+    /// Run a command inside the guest over vsock (requires agent.enabled in the VM spec). Prints the result as JSON and
+    /// exits with the guest command's status: 124 if it timed out, 128+signal if a signal killed it, 1 if it was not run.
     Exec {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -1964,9 +1975,9 @@ enum Command {
         /// Destination path inside the guest; parent directories are
         /// created as needed.
         remote: String,
-        /// Unix permission bits to set on the guest-side file, e.g. `600`.
+        /// Unix permission bits to set on the guest-side file, octal, e.g. `600`.
         /// Defaults to `644` if unset.
-        #[arg(long)]
+        #[arg(long, value_parser = agent_session::parse_octal)]
         mode: Option<u32>,
     },
     /// Copy a file out of the guest over vsock (requires agent.enabled) —
@@ -2293,7 +2304,7 @@ enum Command {
     /// asks the running daemon (`GET /v1/quotas/me`); otherwise computes
     /// locally for `--name` (a configured token name).
     Quota {
-        #[arg(long, env = "FLUXVM_TOKEN")]
+        #[arg(long, env = "FLUXVM_TOKEN", hide_env_values = true)]
         token: Option<String>,
         #[arg(long)]
         name: Option<String>,
@@ -2372,7 +2383,7 @@ enum Command {
         central: String,
         /// Bearer token matching `fluxvm-agent central --token`. Omit if
         /// the registry has no token configured.
-        #[arg(long, env = "FLUXVM_AGENT_TOKEN")]
+        #[arg(long, env = "FLUXVM_AGENT_TOKEN", hide_env_values = true)]
         token: Option<String>,
         #[command(subcommand)]
         command: FleetCommand,
@@ -2653,7 +2664,8 @@ enum FleetCommand {
     },
     /// Reconcile the VM ledger against every node and end expired leases now. REST: `POST /fleet/reconcile`.
     Reconcile,
-    /// Run a command in a VM through its node's guest agent. REST: `POST /fleet/vms/{node}/{id}/exec`.
+    /// Run a command in a VM through its node's guest agent, and exit with its status. REST:
+    /// `POST /fleet/vms/{node}/{id}/exec`.
     Exec {
         node: String,
         id: String,
@@ -3174,7 +3186,7 @@ enum QgaCommand {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
     },
-    /// Run PowerShell (-Command) inside the guest via QGA guest-exec.
+    /// Run PowerShell (-Command) inside the guest via QGA guest-exec. Exits with PowerShell's status.
     Powershell {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -3183,7 +3195,7 @@ enum QgaCommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },
-    /// Raw guest-exec (path + args).
+    /// Raw guest-exec (path + args). Exits with the program's status.
     Exec {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -3440,7 +3452,8 @@ enum SandboxCommand {
         /// Local file to upload.
         #[arg(long)]
         local: PathBuf,
-        #[arg(long)]
+        /// Unix permission bits of the guest file, octal, e.g. `600`.
+        #[arg(long, value_parser = agent_session::parse_octal)]
         mode: Option<u32>,
     },
     /// Run a command in the sandbox guest over vsock. REST:
@@ -3503,6 +3516,30 @@ enum SandboxCommand {
     },
 }
 
+/// The branch `wanted` names on the daemon.
+async fn remote_branch(r: &remote::Remote, wanted: &str) -> Result<Uuid> {
+    if let Ok(id) = wanted.parse() {
+        return Ok(id);
+    }
+    let list = r.call(reqwest::Method::GET, "/v1/branches", None).await?;
+    let items = list["items"].as_array().cloned().unwrap_or_default();
+    named_ref::pick("branch", "fluxctl branch list", &items, wanted)
+}
+
+/// The branch `wanted` names in the local state directory.
+async fn local_branch(m: &fluxvm_scheduler::VmManager, wanted: &str) -> Result<Uuid> {
+    if let Ok(id) = wanted.parse() {
+        return Ok(id);
+    }
+    let items: Vec<serde_json::Value> = m
+        .list_branches(None)
+        .await?
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<std::result::Result<_, _>>()?;
+    named_ref::pick("branch", "fluxctl branch list", &items, wanted)
+}
+
 #[derive(Subcommand)]
 enum BranchCommand {
     /// Checkpoint a running vz guest (it keeps running; held briefly for the save).
@@ -3519,21 +3556,31 @@ enum BranchCommand {
         #[arg(value_parser = output::parse_vm_ref)]
         vm: Option<Uuid>,
     },
+    /// One branch. REST: `GET /v1/branches/{id}`.
     Show {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
     },
+    /// Delete a branch; VMs started from it keep running. REST: `DELETE /v1/branches/{id}`.
     Delete {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
     },
     /// Compare two branches: saved sizes, lineage and labels. REST: `GET /v1/branches/{a}/diff/{b}`.
     Diff {
-        a: Uuid,
-        b: Uuid,
+        /// Branch id, name, or id prefix.
+        a: String,
+        /// Branch id, name, or id prefix.
+        b: String,
     },
     /// Write a branch to a new directory on this host as a bundle. The bundle holds the guest's agent token like its
     /// disk does, so it is owner-only. REST: `POST /v1/branches/{id}/export`.
     Export {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
         /// Directory to create (must not exist).
         path: std::path::PathBuf,
     },
@@ -3566,7 +3613,9 @@ enum BranchCommand {
     },
     /// Start N new VMs from a branch, as `fork-vm` does (same identity, network and readiness flags).
     Start {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
         #[arg(short = 'n', long, default_value_t = 1)]
         count: u32,
         /// Names are `<prefix>-<n>` (default `<branch name>`).
@@ -3903,7 +3952,8 @@ enum VmCommand {
         id: Uuid,
         new_name: String,
     },
-    /// Copy a stopped VM into a new VM (disk flattened, fresh MAC, labels kept). Same as `clone-vm`.
+    /// Copy a stopped VM into a new VM and start it (disk flattened, fresh MAC, own host ports for its forwards,
+    /// labels kept). Same as `clone-vm`.
     Clone {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -4243,7 +4293,7 @@ async fn run_image(
                 .with_context(|| format!("pulling {reference}"))?,
         )?,
     };
-    println!("{}", serde_json::to_string_pretty(&out)?);
+    println!("{}", output::json_pretty(&out)?);
     Ok(())
 }
 
@@ -4301,7 +4351,7 @@ async fn run_vm_image(command: VmImageCommand) -> Result<()> {
                 .with_context(|| format!("pulling {reference}"))?,
         )?,
     };
-    println!("{}", serde_json::to_string_pretty(&out)?);
+    println!("{}", output::json_pretty(&out)?);
     Ok(())
 }
 
@@ -4354,6 +4404,26 @@ enum VzCommand {
     Attestation {
         #[command(subcommand)]
         command: VzAttestationCommand,
+    },
+    /// Unplug, reconnect or move a machine's network without a reboot. With no mode, shows the current link. The choice
+    /// is kept across restarts until `on`. The guest agent keeps working while the network is off.
+    Network {
+        #[arg(value_parser = output::parse_vm_ref)]
+        id: Uuid,
+        /// `off` unplugs every card (and the egress proxy), `on` restores the configured network, `nat` and `bridge`
+        /// move the primary card.
+        #[arg(value_parser = ["on", "off", "nat", "bridge"])]
+        mode: Option<String>,
+        /// Host interface for `bridge`, for example en0.
+        #[arg(long, requires = "mode")]
+        interface: Option<String>,
+    },
+    /// Start a stopped macOS guest into macOS Recovery from now on (`on`), or normally again (`off`).
+    Recovery {
+        #[arg(value_parser = output::parse_vm_ref)]
+        id: Uuid,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
     },
     /// Display controls of a running guest.
     Display {
@@ -4467,7 +4537,7 @@ fn vz_display_body(width: u32, height: u32, display: u32, ppi: Option<u32>) -> s
 /// `fluxctl vznet ls` as a table.
 fn print_vznets(items: &serde_json::Value, json: bool) -> Result<()> {
     if json {
-        println!("{}", serde_json::to_string_pretty(items)?);
+        println!("{}", output::json_pretty(items)?);
         return Ok(());
     }
     let nets = items.as_array().cloned().unwrap_or_default();
@@ -4612,13 +4682,10 @@ enum PoolCommand {
     Get {
         name: String,
     },
-    /// Claim one ready VM from the pool. Replenishment is fired off as a
-    /// background task so this command stays fast, which means it only
-    /// reliably completes if `fluxctl serve` is already running against
-    /// the same state_dir — this one-shot process exits right after
-    /// printing the claimed VM, taking any still-in-flight replenishment
-    /// down with it. Prefer `POST /v1/pools/{name}/claim` against a running
-    /// `serve` daemon for guaranteed backfill.
+    /// Claim one ready VM from the pool. The claimed VM is printed at once;
+    /// the command then stays to boot its replacement and exits when the
+    /// pool is full again. `POST /v1/pools/{name}/claim` against a running
+    /// daemon returns without waiting.
     Claim {
         name: String,
         #[arg(long)]
@@ -5054,7 +5121,7 @@ impl BulkOp {
 async fn run_bulk(m: &Arc<VmManager>, target: Target, op: BulkOp) -> Result<()> {
     if let Some(id) = target.id {
         if let Some(vm) = op.apply(m, id).await? {
-            println!("{}", serde_json::to_string_pretty(&vm)?);
+            println!("{}", output::json_pretty(&vm)?);
         }
         return Ok(());
     }
@@ -5093,7 +5160,7 @@ async fn run_bulk(m: &Arc<VmManager>, target: Target, op: BulkOp) -> Result<()> 
             }
         }
     }
-    println!("{}", serde_json::to_string_pretty(&results)?);
+    println!("{}", output::json_pretty(&results)?);
     if failed > 0 {
         anyhow::bail!("{op:?} failed for {failed} VM(s)");
     }
@@ -5125,6 +5192,8 @@ async fn wait_for_vm(m: &VmManager, id: Uuid, state: &str, timeout: u64) -> Resu
             .to_string();
         let reached = if state == "agent" {
             status == "running" && m.agent_ping(id).await.is_ok()
+        } else if state == "ip" {
+            status == "running" && run::ssh_address(&serde_json::to_value(&vm)?).is_some()
         } else {
             status == state
         };
@@ -5327,7 +5396,7 @@ async fn run_remote(
     use reqwest::Method;
     use serde_json::json;
     let pretty = |v: &serde_json::Value| -> Result<()> {
-        println!("{}", serde_json::to_string_pretty(v)?);
+        println!("{}", output::json_pretty(v)?);
         Ok(())
     };
     let bulk = |target: Target, op: &'static str| async move {
@@ -5770,27 +5839,38 @@ async fn run_remote(
                 };
                 pretty(&r.call(Method::GET, &path, None).await?)?
             }
-            BranchCommand::Show { id } => pretty(
-                &r.call(Method::GET, &format!("/v1/branches/{id}"), None)
-                    .await?,
-            )?,
+            BranchCommand::Show { id } => {
+                let id = remote_branch(r, &id).await?;
+                pretty(
+                    &r.call(Method::GET, &format!("/v1/branches/{id}"), None)
+                        .await?,
+                )?
+            }
             BranchCommand::Delete { id } => {
+                let id = remote_branch(r, &id).await?;
                 r.call(Method::DELETE, &format!("/v1/branches/{id}"), None)
                     .await?;
                 println!("deleted {id}");
             }
-            BranchCommand::Diff { a, b } => pretty(
-                &r.call(Method::GET, &format!("/v1/branches/{a}/diff/{b}"), None)
+            BranchCommand::Diff { a, b } => {
+                let a = remote_branch(r, &a).await?;
+                let b = remote_branch(r, &b).await?;
+                pretty(
+                    &r.call(Method::GET, &format!("/v1/branches/{a}/diff/{b}"), None)
+                        .await?,
+                )?
+            }
+            BranchCommand::Export { id, path } => {
+                let id = remote_branch(r, &id).await?;
+                pretty(
+                    &r.call(
+                        Method::POST,
+                        &format!("/v1/branches/{id}/export"),
+                        Some(json!({"path": path})),
+                    )
                     .await?,
-            )?,
-            BranchCommand::Export { id, path } => pretty(
-                &r.call(
-                    Method::POST,
-                    &format!("/v1/branches/{id}/export"),
-                    Some(json!({"path": path})),
-                )
-                .await?,
-            )?,
+                )?
+            }
             BranchCommand::Import { path, name } => pretty(
                 &r.call(
                     Method::POST,
@@ -5829,23 +5909,26 @@ async fn run_remote(
                 ready,
                 ready_timeout,
                 hooks,
-            } => pretty(
-                &r.call(
-                    Method::POST,
-                    &format!("/v1/branches/{id}/start"),
-                    Some(fork_body(
-                        count,
-                        prefix,
-                        identity,
-                        network,
-                        parallel,
-                        ready,
-                        ready_timeout,
-                        &hooks,
-                    )?),
-                )
-                .await?,
-            )?,
+            } => {
+                let id = remote_branch(r, &id).await?;
+                pretty(
+                    &r.call(
+                        Method::POST,
+                        &format!("/v1/branches/{id}/start"),
+                        Some(fork_body(
+                            count,
+                            prefix,
+                            identity,
+                            network,
+                            parallel,
+                            ready,
+                            ready_timeout,
+                            &hooks,
+                        )?),
+                    )
+                    .await?,
+                )?
+            }
         },
         Command::VmTemplate { command } => match command {
             TemplateCommand::List => {
@@ -5913,7 +5996,12 @@ async fn run_remote(
             loop {
                 let vm = r.call(Method::GET, &format!("/v1/vms/{id}"), None).await?;
                 let status = vm["status"].as_str().unwrap_or_default().to_string();
-                if status == for_state {
+                let reached = if for_state == "ip" {
+                    status == "running" && run::ssh_address(&vm).is_some()
+                } else {
+                    status == for_state
+                };
+                if reached {
                     println!(
                         "{}",
                         json!({"id": id, "reached": for_state, "status": status})
@@ -5959,6 +6047,34 @@ async fn run_remote(
                     .await?;
                 pretty(&vz_attestation_verify(&doc, trusted_key.as_deref())?)?
             }
+            VzCommand::Network {
+                id,
+                mode: None,
+                interface: _,
+            } => pretty(
+                &r.call(Method::GET, &format!("/v1/vms/{id}/vz/network"), None)
+                    .await?,
+            )?,
+            VzCommand::Network {
+                id,
+                mode: Some(mode),
+                interface,
+            } => pretty(
+                &r.call(
+                    Method::POST,
+                    &format!("/v1/vms/{id}/vz/network"),
+                    Some(json!({"mode": mode, "interface": interface})),
+                )
+                .await?,
+            )?,
+            VzCommand::Recovery { id, state } => pretty(
+                &r.call(
+                    Method::POST,
+                    &format!("/v1/vms/{id}/vz/recovery"),
+                    Some(json!({"enabled": state == "on"})),
+                )
+                .await?,
+            )?,
             VzCommand::Display {
                 command:
                     VzDisplayCommand::Resize {
@@ -6198,14 +6314,13 @@ async fn run_remote(
                 ssh_cwd::require_local_server(r.base())?;
             }
             let vm = r.call(Method::GET, &format!("/v1/vms/{id}"), None).await?;
+            run::require_ssh_able(vm["status"].as_str().unwrap_or_default(), id)?;
             if cwd {
                 ssh_args = ssh_cwd::ssh_args(&vm, &std::env::current_dir()?, &ssh_args)?;
             }
-            let ip = vm["guest_ip"]
-                .as_str()
-                .map(str::to_owned)
-                .or_else(|| run::loopback_ssh_endpoint(&vm["request"]))
-                .context("VM has no guest_ip yet — wait for it to boot")?;
+            let ip = run::ssh_address(&vm).with_context(|| {
+                format!("VM has no guest_ip yet; wait for it: fluxctl wait {id} --for ip")
+            })?;
             let user = user
                 .or_else(|| {
                     vm["request"]["cloud_init"]["user"]
@@ -6213,7 +6328,7 @@ async fn run_remote(
                         .map(str::to_owned)
                 })
                 .unwrap_or_else(|| "root".into());
-            run::ssh_to(&ip, &user, port, vm["backend"] == "vz", &ssh_args).await?;
+            run::ssh_session(&ip, &user, port, vm["backend"] == "vz", &ssh_args).await?;
         }
         Command::Up {
             file,
@@ -6396,6 +6511,8 @@ fn write_copy_from_response(local: &Path, content_base64: &str, _mode: u32) -> R
 /// Parse the command line. This is its own function, and runs before the async runtime starts, because building the clap
 /// tree (`Cli::command()`) needs several MiB of stack in a debug build. Called from inside `run`, whose own frame is
 /// about 4 MiB in a debug build, it overflowed the 8 MiB main-thread stack.
+///
+/// A command line that names a VM is parsed twice: once to learn where its VMs live, once to resolve the names there.
 #[inline(never)]
 fn parse_cli() -> (Cli, bool) {
     let color = if std::env::var_os("NO_COLOR").is_some() {
@@ -6408,6 +6525,49 @@ fn parse_cli() -> (Cli, bool) {
     } else {
         ColorChoice::Auto
     };
+    let ((cli, explicit), vm_refs) = output::defer_vm_refs(|| parse_args(color));
+    // The runtime-resolved commands take the VM as a string.
+    let late = matches!(cli.command, Command::PortForward(_) | Command::Guard { .. });
+    if !vm_refs && !late {
+        return (cli, explicit);
+    }
+    output::set_vm_source(vm_source(&cli));
+    if vm_refs {
+        parse_args(color)
+    } else {
+        (cli, explicit)
+    }
+}
+
+/// The VMs of whatever this command talks to: the daemon of `--server` / `--context` / the current context, else the
+/// local state directory (`--state-dir`, else the config's). A remote daemon that cannot be asked is an error, never a
+/// reason to look at the local state: the same name there is another VM.
+fn vm_source(cli: &Cli) -> Result<output::VmSource, String> {
+    let remote = remote::endpoint(
+        cli.server.clone(),
+        cli.server_token.clone(),
+        cli.context.as_deref(),
+    )
+    .map_err(|e| format!("{e:#}"))?;
+    let Some(r) = remote else {
+        let cfg = load_cfg(cli).map_err(|e| format!("{e:#}"))?;
+        return output::local_vm_source(&cfg.state_dir);
+    };
+    // A runtime of its own: this runs between the two parses, outside the main one.
+    let vms = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("starting the async runtime: {e}"))?
+        .block_on(r.vm_index())
+        .map_err(|e| format!("cannot list the VMs of {}: {e:#}", r.base()))?;
+    Ok(output::VmSource {
+        vms,
+        origin: r.base().to_owned(),
+    })
+}
+
+#[inline(never)]
+fn parse_args(color: ColorChoice) -> (Cli, bool) {
     let mut cmd = Cli::command()
         .color(color)
         .override_usage("fluxctl [OPTIONS] <COMMAND>")
@@ -6478,22 +6638,26 @@ fn main() -> Result<()> {
         .filter(|_| remote::from_argv_env().is_none())
         .and_then(|_| load_cfg(&cli).ok())
         .map(|c| c.state_dir);
-    tokio::runtime::Builder::new_multi_thread()
+    let result = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         // The daemon nests large futures (an agent session create overflowed the 2 MiB default and aborted it).
         .thread_stack_size(WORKER_STACK_BYTES)
         .build()
         .context("starting the async runtime")?
         .block_on(async move {
-            if let Some(r) = remote::from_argv_env() {
-                output::seed_vm_index(r.vm_index().await);
-            }
             let result = run(cli, output_explicit).await;
             if let (Some(a), Some(dir)) = (&audit_action, &audit_dir) {
                 audit_cmd::record_cli(dir, a, &result);
             }
             result
-        })
+        });
+    // A command run in a guest failed: fluxctl itself did its job, but exits with the guest's status.
+    if result.is_ok()
+        && let Some(status) = guest_exit::failed()
+    {
+        std::process::exit(status);
+    }
+    result
 }
 
 async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
@@ -6510,6 +6674,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             ..cli
         }
     };
+    kube_apple::set_vm_source(kube_apple::vm_source_env(
+        cli.config.as_deref(),
+        cli.state_dir.as_deref(),
+        cli.server.as_deref(),
+        cli.server_token.as_deref(),
+        cli.context.as_deref(),
+    ));
     if !matches!(
         &cli.command,
         Command::Completion { .. }
@@ -6555,10 +6726,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     }
     if let Command::Cheatsheet { json } = &cli.command {
         if *json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&fluxvm_core::cheatsheet::json())?
-            );
+            println!("{}", output::json_pretty(&fluxvm_core::cheatsheet::json())?);
         } else {
             print!("{}", fluxvm_core::cheatsheet::text());
         }
@@ -6590,7 +6758,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         return docker_builds_cmd::run(a.clone());
     }
     if let Command::VmSpec { command } = &cli.command {
-        std::process::exit(vm_spec::run(command)?);
+        std::process::exit(vm_spec::run(command, cli.config.as_deref())?);
     }
     if let Command::HostCompat { command } = &cli.command {
         std::process::exit(host_plan::run_host_compat(command)?);
@@ -6666,7 +6834,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 eprintln!("# {}", out["path"].as_str().unwrap_or_default());
                 println!("{snippet}");
             } else {
-                println!("{}", serde_json::to_string_pretty(&out)?);
+                println!("{}", output::json_pretty(&out)?);
             }
             return Ok(());
         }
@@ -6689,7 +6857,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             ServiceCommand::Status => launch_agent::status()?,
         };
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        println!("{}", output::json_pretty(&out)?);
         return Ok(());
     }
     if let Command::MacFleet { .. } = &cli.command {
@@ -6730,7 +6898,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             unreachable!()
         };
         let out = tokio::task::block_in_place(|| helper_agent::run(command))?;
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        println!("{}", output::json_pretty(&out)?);
         return Ok(());
     }
     if let Command::NodeAgent { command } = &cli.command {
@@ -6744,7 +6912,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             node_agent::NodeAgentCommand::Status => node_agent::status()?,
         };
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        println!("{}", output::json_pretty(&out)?);
         return Ok(());
     }
     let format = cli.output;
@@ -6828,10 +6996,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             .unwrap_or_else(std::env::temp_dir);
         let checks = vz_doctor::evaluate(&vz_doctor::gather(&state_dir, healthz));
         if *json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&vz_doctor::render_json(&checks))?
-            );
+            println!("{}", output::json_pretty(&vz_doctor::render_json(&checks))?);
         } else {
             print!("{}", vz_doctor::render_text(&checks));
         }
@@ -6845,6 +7010,29 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     }
     if let Command::Import(a) = &cli.command {
         return share_cmd::run_import(a).await;
+    }
+    // `mac supervise --install` and `mac schedule install` told nothing about a daemon: their LaunchAgent gets this
+    // Mac's, without which it could do nothing.
+    let mut cli = cli;
+    if let Command::Mac { command } = &mut cli.command
+        && let Some((daemon, daemon_context)) = command.agent_install()
+        && !mac_local::names_daemon(
+            daemon.as_deref(),
+            daemon_context,
+            cli.server.as_deref(),
+            cli.context.as_deref(),
+            &contexts::Contexts::load()?,
+        )?
+    {
+        let state_dir_alone =
+            cli.state_dir.is_some() && cli.listen.is_none() && cli.config.is_none();
+        let mut cfg = Config::load(cli.config.as_deref())?;
+        if let Some(l) = &cli.listen {
+            cfg.listen = l.trim().to_owned();
+        }
+        let url = mac_local::for_install(&cfg, state_dir_alone)?;
+        mac_local::note_if_silent(&url);
+        *daemon = Some(url);
     }
     if let Command::Mac { command } = &cli.command
         && command.is_client_side()
@@ -6900,6 +7088,19 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         )?
     {
         return run_remote(&r, cli.command, format).await;
+    }
+    // The loops a LaunchAgent runs need a daemon: with none named, it is this Mac's.
+    if let Command::Mac { command } = &cli.command
+        && command.uses_local_daemon()
+    {
+        let state_dir_alone =
+            cli.state_dir.is_some() && cli.listen.is_none() && cli.config.is_none();
+        let url = mac_local::url(&load_cfg(&cli)?, state_dir_alone)?;
+        let r = remote::Remote::new(&url, cli.server_token.clone());
+        let Command::Mac { command } = cli.command else {
+            unreachable!()
+        };
+        return Box::pin(mac_cmd::run_daemon(&r, command)).await;
     }
     let cfg = load_cfg(&cli)?;
     if let Command::Events(args) = &cli.command {
@@ -7106,7 +7307,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         if json || (output_explicit && cli.output == output::OutputFormat::Json) {
             let mut report = doctor::to_json(&checks);
             report["fixed"] = serde_json::Value::Array(fixed);
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            println!("{}", output::json_pretty(&report)?);
         } else {
             for f in &fixed {
                 println!(
@@ -7279,7 +7480,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             verbose: _,
             id: Some(id),
         } => {
-            println!("{}", serde_json::to_string_pretty(&m.get(id).await?)?);
+            println!("{}", output::json_pretty(&m.get(id).await?)?);
         }
         Command::Status { id: None, .. }
         | Command::Healthz
@@ -7338,7 +7539,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         Command::Quota { token: None, name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.token_quota_usage(name.as_deref()).await?)?
+                output::json_pretty(&m.token_quota_usage(name.as_deref()).await?)?
             );
         }
         Command::Restart { target } => run_bulk(&m, target, BulkOp::Restart).await?,
@@ -7347,20 +7548,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 name: None,
                 labels: labels.into_iter().collect(),
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.patch(id, patch).await?)?
-            );
+            println!("{}", output::json_pretty(&m.patch(id, patch).await?)?);
         }
         Command::RenameVm { id, new_name } => {
             let patch = fluxvm_core::model::VmPatch {
                 name: Some(new_name),
                 ..Default::default()
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.patch(id, patch).await?)?
-            );
+            println!("{}", output::json_pretty(&m.patch(id, patch).await?)?);
         }
         Command::Wait {
             id,
@@ -7370,7 +7565,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         Command::CloneVm { id, new_name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.clone_vm(id, new_name, None).await?)?
+                output::json_pretty(&m.clone_vm(id, new_name, None).await?)?
             );
         }
         Command::ForkVm(ForkArgs {
@@ -7416,7 +7611,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let report = m.fork_vm_spec(id, spec, None).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
+                output::json_pretty(&serde_json::json!({
                     "items": report.children,
                     "fork": {
                         "parent_snapshot_ms": report.parent_snapshot_ms,
@@ -7451,39 +7646,41 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let b = m
                     .create_branch(vm, name, parse_labels(&labels)?, None)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&b)?);
+                println!("{}", output::json_pretty(&b)?);
             }
             BranchCommand::List { vm } => {
                 let items = m.list_branches(vm).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"items": items}))?
+                    output::json_pretty(&serde_json::json!({"items": items}))?
                 );
             }
             BranchCommand::Show { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_branch(id).await?)?
-                );
+                let id = local_branch(&m, &id).await?;
+                println!("{}", output::json_pretty(&m.get_branch(id).await?)?);
             }
             BranchCommand::Delete { id } => {
+                let id = local_branch(&m, &id).await?;
                 m.delete_branch(id, None).await?;
                 println!("deleted {id}");
             }
             BranchCommand::Diff { a, b } => {
+                let a = local_branch(&m, &a).await?;
+                let b = local_branch(&m, &b).await?;
                 let d = fluxvm_scheduler::branch::diff_branches(
                     &m.get_branch(a).await?,
                     &m.get_branch(b).await?,
                 );
-                println!("{}", serde_json::to_string_pretty(&d)?);
+                println!("{}", output::json_pretty(&d)?);
             }
             BranchCommand::Export { id, path } => {
+                let id = local_branch(&m, &id).await?;
                 let out = m.export_branch(id, &path, None).await?;
                 println!("exported {id} to {}", out.display());
             }
             BranchCommand::Import { path, name } => {
                 let b = m.import_branch(&path, name, None).await?;
-                println!("{}", serde_json::to_string_pretty(&b)?);
+                println!("{}", output::json_pretty(&b)?);
             }
             BranchCommand::Prune {
                 keep_last,
@@ -7499,7 +7696,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     name_prefix,
                 };
                 let report = m.prune_branches(&policy, !yes, None).await?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                println!("{}", output::json_pretty(&report)?);
             }
             BranchCommand::Start {
                 id,
@@ -7512,6 +7709,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 ready_timeout,
                 hooks,
             } => {
+                let id = local_branch(&m, &id).await?;
                 let body = fork_body(
                     count,
                     prefix,
@@ -7526,7 +7724,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let report = m.start_branch(id, spec, None).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
+                    output::json_pretty(&serde_json::json!({
                         "items": report.children,
                         "fork": {
                             "total_ms": report.total_ms,
@@ -7542,10 +7740,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 output::print_list(format, &m.list_vm_templates()?, output::TEMPLATE_COLUMNS)?
             }
             TemplateCommand::Show { name } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_vm_template(&name)?)?
-                )
+                println!("{}", output::json_pretty(&m.get_vm_template(&name)?)?)
             }
             TemplateCommand::Save {
                 name,
@@ -7563,7 +7758,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     (None, None) => unreachable!("clap requires --spec or --from-vm"),
                 };
                 let t = m.save_vm_template(&name, description, req, replace).await?;
-                println!("{}", serde_json::to_string_pretty(&t)?);
+                println!("{}", output::json_pretty(&t)?);
             }
             TemplateCommand::Delete { name } => {
                 m.delete_vm_template(&name).await?;
@@ -7588,7 +7783,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         )
                         .await?;
                 }
-                println!("{}", serde_json::to_string_pretty(&vm)?);
+                println!("{}", output::json_pretty(&vm)?);
             }
         },
         Command::Backup {
@@ -7606,19 +7801,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 all_disks,
                 quiesce,
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.backup_vm(id, opts).await?)?
-            )
+            println!("{}", output::json_pretty(&m.backup_vm(id, opts).await?)?)
         }
-        Command::Backups => println!("{}", serde_json::to_string_pretty(&m.list_backups())?),
+        Command::Backups => println!("{}", output::json_pretty(&m.list_backups())?),
         Command::BackupDelete { name } => {
             m.delete_backup(&name)?;
             println!("{}", serde_json::json!({"ok": true, "deleted": name}));
         }
         Command::RestoreBackup { id, name } => println!(
             "{}",
-            serde_json::to_string_pretty(&m.restore_backup(id, &name).await?)?
+            output::json_pretty(&m.restore_backup(id, &name).await?)?
         ),
         Command::MacosPool { command } => {
             let out = match command {
@@ -7632,7 +7824,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     serde_json::to_value(m.macos_pool_return(id).await?)?
                 }
             };
-            println!("{}", serde_json::to_string_pretty(&out)?)
+            println!("{}", output::json_pretty(&out)?)
         }
         Command::Disk { command } => match command {
             DiskCommand::List { id } => {
@@ -7677,7 +7869,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         }),
                     )?;
                     let info = m.attach_vz_disk(id, &name, disk, size_gib).await?;
-                    println!("{}", serde_json::to_string_pretty(&info)?);
+                    println!("{}", output::json_pretty(&info)?);
                     return Ok(());
                 }
                 let info = match (size_gib, path, backing) {
@@ -7688,11 +7880,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     (Some(size), None, None) => m.attach_vm_disk(id, &name, size, &io).await?,
                     (None, None, None) => anyhow::bail!("set --size-gib, --path or --backing"),
                 };
-                println!("{}", serde_json::to_string_pretty(&info)?)
+                println!("{}", output::json_pretty(&info)?)
             }
             DiskCommand::Resize { id, name, size_gib } => println!(
                 "{}",
-                serde_json::to_string_pretty(&m.resize_vm_disk(id, &name, size_gib).await?)?
+                output::json_pretty(&m.resize_vm_disk(id, &name, size_gib).await?)?
             ),
             DiskCommand::Detach { id, name } => {
                 m.detach_vm_disk(id, &name).await?;
@@ -7725,9 +7917,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let set = m.set_vm_disk_throttle(id, &name, throttle).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &serde_json::json!({"name": name, "throttle": set})
-                    )?
+                    output::json_pretty(&serde_json::json!({"name": name, "throttle": set}))?
                 );
             }
         },
@@ -7857,7 +8047,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             if let Some(s) = &class_snapshot {
                 vm = fluxvm_scheduler::instancetypes::record_snapshot(&m, vm, s).await?;
             }
-            println!("{}", serde_json::to_string_pretty(&vm)?);
+            println!("{}", output::json_pretty(&vm)?);
         }
         Command::List { selector, all } => {
             let mut items = m.list().await;
@@ -7868,7 +8058,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             output::print_list(format, &items, output::VM_COLUMNS)?
         }
-        Command::Get { id } => println!("{}", serde_json::to_string_pretty(&m.get(id).await?)?),
+        Command::Get { id } => println!("{}", output::json_pretty(&m.get(id).await?)?),
         Command::Diagnose { id } => {
             let vm = m.get(id).await?;
             let pin_root = std::env::var("FLUXVM_INTEL_PIN_ROOT")
@@ -7893,7 +8083,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 &flows,
                 &reasons,
             );
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            println!("{}", output::json_pretty(&report)?);
         }
         Command::Trace {
             id,
@@ -7907,7 +8097,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 .unwrap_or_else(|_| fluxvm_intelligence::DEFAULT_PIN_ROOT.into());
             let events = fluxvm_intelligence::trace_events(id, &pin_root, seconds, limit)?;
             match output.to_ascii_lowercase().as_str() {
-                "json" => println!("{}", serde_json::to_string_pretty(&events)?),
+                "json" => println!("{}", output::json_pretty(&events)?),
                 "jsonl" => {
                     for event in events {
                         println!("{}", serde_json::to_string(&event)?);
@@ -7918,12 +8108,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         }
         Command::Start { target } => run_bulk(&m, target, BulkOp::Start).await?,
         Command::Stop { target } => run_bulk(&m, target, BulkOp::Stop).await?,
-        Command::Pause { id } => println!("{}", serde_json::to_string_pretty(&m.pause(id).await?)?),
+        Command::Pause { id } => println!("{}", output::json_pretty(&m.pause(id).await?)?),
         Command::Resume { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.resume(id).await?)?)
+            println!("{}", output::json_pretty(&m.resume(id).await?)?)
         }
         Command::Hibernate { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.hibernate(id).await?)?)
+            println!("{}", output::json_pretty(&m.hibernate(id).await?)?)
         }
         Command::Guard { args } => guard_cmd::run_local(&args)?,
         Command::Incident {
@@ -7945,7 +8135,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             };
-            println!("{}", serde_json::to_string_pretty(&job)?);
+            println!("{}", output::json_pretty(&job)?);
             if job.state != fluxvm_scheduler::diagnostics::STATE_DONE {
                 anyhow::bail!("diagnostics bundle {token} {}", job.state);
             }
@@ -7969,7 +8159,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let frozen = m.is_frozen(id).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"frozen": frozen}))?
+                output::json_pretty(&serde_json::json!({"frozen": frozen}))?
             );
         }
         Command::Resources {
@@ -8009,14 +8199,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let cpus = m.get_cpuset(id).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"cpus": cpus}))?
+                output::json_pretty(&serde_json::json!({"cpus": cpus}))?
             );
         }
         Command::Stats { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.metrics(id).await?)?);
+            println!("{}", output::json_pretty(&m.metrics(id).await?)?);
         }
         Command::Pressure { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.pressure(id).await?)?);
+            println!("{}", output::json_pretty(&m.pressure(id).await?)?);
         }
         Command::Vz { command } => {
             let out = match command {
@@ -8029,6 +8219,17 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 VzCommand::Attestation {
                     command: VzAttestationCommand::Verify { id, trusted_key },
                 } => vz_attestation_verify(&m.vz_attestation(id).await?, trusted_key.as_deref())?,
+                VzCommand::Network {
+                    id,
+                    mode: None,
+                    interface: _,
+                } => m.vz_network_status(id).await?,
+                VzCommand::Network {
+                    id,
+                    mode: Some(mode),
+                    interface,
+                } => m.vz_network_set(id, &mode, interface.as_deref()).await?,
+                VzCommand::Recovery { id, state } => m.vz_recovery_set(id, state == "on").await?,
                 VzCommand::Display {
                     command:
                         VzDisplayCommand::Resize {
@@ -8061,19 +8262,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 } => serde_json::json!({"items": m.vz_usb_physical_list(id).await?}),
                 VzCommand::Usb { id, .. } => serde_json::json!({"items": m.vz_usb_list(id).await?}),
             };
-            println!("{}", serde_json::to_string_pretty(&out)?);
+            println!("{}", output::json_pretty(&out)?);
         }
         Command::Balloon { id, set_mib } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.balloon_control(id, set_mib).await?)?
+                output::json_pretty(&m.balloon_control(id, set_mib).await?)?
             );
         }
         Command::Memory { id } => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.vm_memory_report(id).await?)?
-            );
+            println!("{}", output::json_pretty(&m.vm_memory_report(id).await?)?);
         }
         Command::Screenshot {
             id,
@@ -8110,7 +8308,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     serde_json::json!({"ok": true})
                 }
             };
-            println!("{}", serde_json::to_string_pretty(&v)?);
+            println!("{}", output::json_pretty(&v)?);
         }
         Command::Input { id, actions, text } => {
             let actions: Vec<fluxvm_scheduler::vz_screen::InputAction> =
@@ -8124,14 +8322,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let vcpus = m.hotplug_cpu(id, add_vcpus).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"vcpus": vcpus}))?
+                    output::json_pretty(&serde_json::json!({"vcpus": vcpus}))?
                 );
             }
             HotplugCommand::Memory { id, add_memory_mib } => {
                 let memory_mib = m.hotplug_memory(id, add_memory_mib).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"memory_mib": memory_mib}))?
+                    output::json_pretty(&serde_json::json!({"memory_mib": memory_mib}))?
                 );
             }
             HotplugCommand::Nic {
@@ -8193,23 +8391,20 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     anyhow::bail!("--host-path must be absolute");
                 }
                 let tag = m.hotplug_share(id, host_path, read_only).await?;
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"tag": tag}))?
-                );
+                println!("{}", output::json_pretty(&serde_json::json!({"tag": tag}))?);
             }
         },
         Command::Snapshot { id, tag } => {
             m.create_vm_snapshot(id, &tag).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"ok": true, "tag": tag}))?
+                output::json_pretty(&serde_json::json!({"ok": true, "tag": tag}))?
             );
         }
         Command::StartFromSnapshot { id, tag } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.start_from_snapshot(id, &tag).await?)?
+                output::json_pretty(&m.start_from_snapshot(id, &tag).await?)?
             );
         }
         Command::Console {
@@ -8222,7 +8417,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let response = m
                     .exec(id, agent_session::guest_command(&command), None)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&response)?);
+                println!("{}", output::json_pretty(&response)?);
             } else {
                 run_console_session(&m, id, cols, rows).await?;
             }
@@ -8297,31 +8492,23 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             mut ssh_args,
         } => {
             let vm = m.get(id).await?;
+            let record = serde_json::to_value(&vm)?;
+            run::require_ssh_able(record["status"].as_str().unwrap_or_default(), id)?;
             if cwd {
-                ssh_args = ssh_cwd::ssh_args(
-                    &serde_json::to_value(&vm)?,
-                    &std::env::current_dir()?,
-                    &ssh_args,
-                )?;
+                ssh_args = ssh_cwd::ssh_args(&record, &std::env::current_dir()?, &ssh_args)?;
             }
-            let ip = vm
-                .guest_ip
-                .clone()
-                .or_else(|| {
-                    serde_json::to_value(&vm.request)
-                        .ok()
-                        .and_then(|r| run::loopback_ssh_endpoint(&r))
-                })
-                .context(
-                    "VM has no guest_ip yet — wait for DHCP/lease, or use `console`/`login` over vsock",
-                )?;
+            let ip = run::ssh_address(&record).with_context(|| {
+                format!(
+                    "VM has no guest_ip yet; wait for it (fluxctl wait {id} --for ip), or use `console`/`login` over vsock"
+                )
+            })?;
             let user = user
                 .or_else(|| vm.request.cloud_init.as_ref().and_then(|c| c.user.clone()))
                 .unwrap_or_else(|| "root".into());
-            run::ssh_to(&ip, &user, port, vm.backend == BackendKind::Vz, &ssh_args).await?;
+            run::ssh_session(&ip, &user, port, vm.backend == BackendKind::Vz, &ssh_args).await?;
         }
         Command::Show { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.get(id).await?)?);
+            println!("{}", output::json_pretty(&m.get(id).await?)?);
         }
         Command::Poweroff { id } => {
             m.agent_poweroff(id).await?;
@@ -8332,7 +8519,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             println!("{{\"ok\":true}}");
         }
         Command::Kill { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.kill(id).await?)?);
+            println!("{}", output::json_pretty(&m.kill(id).await?)?);
         }
         Command::Bind {
             id,
@@ -8343,10 +8530,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 anyhow::bail!("host_path must be absolute");
             }
             let tag = m.hotplug_share(id, host_path, read_only).await?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"tag": tag}))?
-            );
+            println!("{}", output::json_pretty(&serde_json::json!({"tag": tag}))?);
         }
         Command::Enable { id } => {
             m.enable(id).await?;
@@ -8385,7 +8569,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     policy,
                 )
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&response)?);
+            println!("{}", output::json_pretty(&response)?);
+            guest_exit::set(guest_exit::of_response(&response));
         }
         Command::Ping { id } => {
             m.agent_ping(id).await?;
@@ -8399,7 +8584,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         } => {
             let bytes = read_local_file_for_copy_to(&local)?;
             let response = m.put_file(id, remote, B64.encode(&bytes), mode).await?;
-            println!("{}", serde_json::to_string_pretty(&response)?);
+            println!("{}", output::json_pretty(&response)?);
         }
         Command::CopyFrom { id, remote, local } => match m.get_file(id, remote).await? {
             AgentResponse::FileContent {
@@ -8434,20 +8619,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 };
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.start_migration(id, &request).await?)?
+                    output::json_pretty(&m.start_migration(id, &request).await?)?
                 );
             }
             MigrateCommand::Status { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.migration_status(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.migration_status(id).await?)?);
             }
             MigrateCommand::Cancel { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.cancel_migration(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.cancel_migration(id).await?)?);
             }
             MigrateCommand::Receiver { command } => match command {
                 MigrateReceiverCommand::Create {
@@ -8479,15 +8658,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     };
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&m.create_migration_receiver(request).await?)?
+                        output::json_pretty(&m.create_migration_receiver(request).await?)?
                     );
                 }
                 MigrateReceiverCommand::Activate { id, token } => {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(
-                            &m.activate_migration_receiver(id, &token).await?
-                        )?
+                        output::json_pretty(&m.activate_migration_receiver(id, &token).await?)?
                     );
                 }
                 MigrateReceiverCommand::Delete { id } => {
@@ -8501,7 +8678,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let req: SandboxCreateRequest = serde_json::from_slice(&std::fs::read(spec)?)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.create_sandbox(req, None, None).await?)?
+                    output::json_pretty(&m.create_sandbox(req, None, None).await?)?
                 );
             }
             SandboxCommand::List => {
@@ -8523,7 +8700,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             SandboxCommand::Logs { id, lines } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.sandbox_logs(id, lines).await?)?
+                    output::json_pretty(&m.sandbox_logs(id, lines).await?)?
                 );
             }
             SandboxCommand::Inspect { id, unit } => {
@@ -8531,11 +8708,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 if unit {
                     print!("{}", i.unit);
                 } else {
-                    println!("{}", serde_json::to_string_pretty(&i)?);
+                    println!("{}", output::json_pretty(&i)?);
                 }
             }
             SandboxCommand::Runtimes => {
-                println!("{}", serde_json::to_string_pretty(&m.runtime_report())?);
+                println!("{}", output::json_pretty(&m.runtime_report())?);
             }
             SandboxCommand::Warm { .. } => {
                 anyhow::bail!(
@@ -8543,26 +8720,20 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 )
             }
             SandboxCommand::Density => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.sandbox_density().await)?
-                );
+                println!("{}", output::json_pretty(&m.sandbox_density().await)?);
             }
             SandboxCommand::Snapshot { id, path } => {
                 m.snapshot_sandbox(id, &path).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
+                    output::json_pretty(&serde_json::json!({
                         "ok": true,
                         "path": path,
                     }))?
                 );
             }
             SandboxCommand::FsRead { id, path } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_file(id, path).await?)?
-                );
+                println!("{}", output::json_pretty(&m.get_file(id, path).await?)?);
             }
             SandboxCommand::FsWrite {
                 id,
@@ -8573,7 +8744,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let bytes = std::fs::read(&local)
                     .with_context(|| format!("reading {}", local.display()))?;
                 let response = m.put_file(id, path, B64.encode(&bytes), mode).await?;
-                println!("{}", serde_json::to_string_pretty(&response)?);
+                println!("{}", output::json_pretty(&response)?);
             }
             SandboxCommand::Process {
                 id,
@@ -8583,7 +8754,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let cmd = command.join(" ");
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.exec(id, cmd, timeout_seconds).await?)?
+                    output::json_pretty(&m.exec(id, cmd, timeout_seconds).await?)?
                 );
             }
             SandboxCommand::Speculate {
@@ -8597,19 +8768,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let cs = m
                     .speculate(id, command.join(" "), timeout_seconds, paths, ttl_seconds)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&cs)?);
+                println!("{}", output::json_pretty(&cs)?);
             }
             SandboxCommand::Changesets { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.changeset_list(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.changeset_list(id).await?)?);
             }
             SandboxCommand::Changeset { id, cs } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.changeset_get(id, cs).await?)?
-                );
+                println!("{}", output::json_pretty(&m.changeset_get(id, cs).await?)?);
             }
             SandboxCommand::Approve { id, cs } => {
                 let out = m
@@ -8619,7 +8784,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         fluxvm_scheduler::speculate::ChangesetState::Approved,
                     )
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&out)?);
+                println!("{}", output::json_pretty(&out)?);
             }
             SandboxCommand::Reject { id, cs } => {
                 let out = m
@@ -8629,12 +8794,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         fluxvm_scheduler::speculate::ChangesetState::Rejected,
                     )
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&out)?);
+                println!("{}", output::json_pretty(&out)?);
             }
             SandboxCommand::Apply { id, cs } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.changeset_apply(id, cs).await?)?
+                    output::json_pretty(&m.changeset_apply(id, cs).await?)?
                 );
             }
         },
@@ -8651,7 +8816,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let result = m
                     .qga_powershell(id, command.join(" "), timeout_seconds)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::Exec {
                 id,
@@ -8660,7 +8826,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 args,
             } => {
                 let result = m.qga_exec(id, path, args, timeout_seconds).await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::FirewallOpen {
                 id,
@@ -8672,7 +8839,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let result = m
                     .qga_firewall_open(id, name, port, protocol, timeout_seconds)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::FirewallClose {
                 id,
@@ -8680,7 +8848,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 timeout_seconds,
             } => {
                 let result = m.qga_firewall_close(id, name, timeout_seconds).await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
+                guest_exit::set(guest_exit::of_code(result.exit_code));
             }
         },
         Command::Delete { target } => run_bulk(&m, target, BulkOp::Delete).await?,
@@ -8699,14 +8868,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             };
             println!(
                 "{}",
-                serde_json::to_string_pretty(&image::import::import_image(&cfg, &req).await?)?
+                output::json_pretty(&image::import::import_image(&cfg, &req).await?)?
             );
         }
         Command::BuildImage { spec } => {
             let req: BuildImageRequest = serde_json::from_slice(&std::fs::read(spec)?)?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&image::build_image(&cfg, &req).await?)?
+                output::json_pretty(&image::build_image(&cfg, &req).await?)?
             );
         }
         Command::Pool { command } => match command {
@@ -8723,7 +8892,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 m.backfill_pool_sync(&name).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_core::model::PoolView::from(
+                    output::json_pretty(&fluxvm_core::model::PoolView::from(
                         m.get_pool(&name).await?
                     ))?
                 );
@@ -8735,11 +8904,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     .into_iter()
                     .map(fluxvm_core::model::PoolView::from)
                     .collect();
-                println!("{}", serde_json::to_string_pretty(&items)?)
+                println!("{}", output::json_pretty(&items)?)
             }
             PoolCommand::Get { name } => println!(
                 "{}",
-                serde_json::to_string_pretty(&fluxvm_core::model::PoolView::from(
+                output::json_pretty(&fluxvm_core::model::PoolView::from(
                     m.get_pool(&name).await?
                 ))?
             ),
@@ -8753,15 +8922,18 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     ttl_seconds,
                     pod_uid: None,
                 };
-                println!(
-                    "{}",
-                    // No token/tenant concept for this local CLI -- same
-                    // untenanted-admin posture every other m.<mutate>()
-                    // call in this file already has.
-                    serde_json::to_string_pretty(
-                        &m.claim_from_pool(&name, overrides, None).await?
-                    )?
-                );
+                // No token/tenant concept for this local CLI -- same
+                // untenanted-admin posture every other m.<mutate>()
+                // call in this file already has.
+                let vm = m.claim_from_pool(&name, overrides, None).await?;
+                println!("{}", output::json_pretty(&vm)?);
+                // The claim's own background refill would die with this process and leave a half-made VM behind.
+                eprintln!("refilling pool {name}...");
+                if let Err(e) = m.backfill_pool_sync(&name).await {
+                    eprintln!(
+                        "warning: the claim succeeded, but pool {name} could not be refilled: {e:#}"
+                    );
+                }
             }
             PoolCommand::Resize { name, size } => {
                 let before = m.get_pool(&name).await?.size;
@@ -8776,7 +8948,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_core::model::PoolView::from(
+                    output::json_pretty(&fluxvm_core::model::PoolView::from(
                         m.get_pool(&name).await?
                     ))?
                 );
@@ -8785,21 +8957,15 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         },
         Command::Cnp { command } => match command {
             CnpCommand::List => {
-                println!("{}", serde_json::to_string_pretty(&m.list_cnp().await?)?);
+                println!("{}", output::json_pretty(&m.list_cnp().await?)?);
             }
             CnpCommand::Get { name } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_cnp(&name).await?)?
-                );
+                println!("{}", output::json_pretty(&m.get_cnp(&name).await?)?);
             }
             CnpCommand::Apply { spec } => {
                 let raw = std::fs::read_to_string(&spec)?;
                 let policy: fluxvm_network::cnp::CiliumNetworkPolicy = serde_json::from_str(&raw)?;
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.apply_cnp(policy).await?)?
-                );
+                println!("{}", output::json_pretty(&m.apply_cnp(policy).await?)?);
             }
             CnpCommand::Delete { name } => {
                 m.delete_cnp(&name).await?;
@@ -8825,36 +8991,21 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 print_hubble_observe(&m, &output, true, limit, &verdict, &protocol).await?;
             }
             HubbleCommand::Endpoints => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_endpoints().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_endpoints().await?)?);
             }
         },
         Command::Observe => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.network_observe().await?)?
-            );
+            println!("{}", output::json_pretty(&m.network_observe().await?)?);
         }
         Command::Dataplane { command } => match command {
             DataplaneCommand::Health => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_health().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_health().await?)?);
             }
             DataplaneCommand::Ipcache => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_ipcache().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_ipcache().await?)?);
             }
             DataplaneCommand::IpamStatus => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_ipam_status().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_ipam_status().await?)?);
             }
             DataplaneCommand::RefreshDns => {
                 let n = m.refresh_fqdn_policies().await?;
@@ -8863,17 +9014,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             DataplaneCommand::MigrationState { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_network::migration_state::status(
-                        &m.cfg, id
-                    )?)?
+                    output::json_pretty(&fluxvm_network::migration_state::status(&m.cfg, id)?)?
                 );
             }
             DataplaneCommand::MigrationQuiesce { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_network::migration_state::quiesce(
-                        &m.cfg, id
-                    )?)?
+                    output::json_pretty(&fluxvm_network::migration_state::quiesce(&m.cfg, id)?)?
                 );
             }
             DataplaneCommand::MigrationExport { id, output } => {
@@ -8890,48 +9037,37 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     serde_json::from_slice(&std::fs::read(input)?)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &fluxvm_network::migration_state::restore_snapshot(&m.cfg, id, &snapshot)?
-                    )?
+                    output::json_pretty(&fluxvm_network::migration_state::restore_snapshot(
+                        &m.cfg, id, &snapshot
+                    )?)?
                 );
             }
             DataplaneCommand::MigrationResume { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_network::migration_state::resume(
-                        &m.cfg, id
-                    )?)?
+                    output::json_pretty(&fluxvm_network::migration_state::resume(&m.cfg, id)?)?
                 );
             }
         },
         Command::Identity { command } => match command {
             IdentityCommand::List => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.list_identities().await?)?
-                );
+                println!("{}", output::json_pretty(&m.list_identities().await?)?);
             }
         },
         Command::Network { command } => match command {
             NetworkCommand::Policy { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_policy(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_policy(id).await?)?);
             }
             NetworkCommand::SetPolicy { id, spec } => {
                 let policy: fluxvm_network::dataplane::VmNetworkPolicy =
                     serde_json::from_slice(&std::fs::read(spec)?)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_network_policy(id, policy).await?)?
+                    output::json_pretty(&m.set_network_policy(id, policy).await?)?
                 );
             }
             NetworkCommand::Egress { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.qemu_egress(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.qemu_egress(id).await?)?);
             }
             NetworkCommand::EgressSet {
                 id,
@@ -8945,19 +9081,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 };
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_qemu_egress(id, policy).await?)?
+                    output::json_pretty(&m.set_qemu_egress(id, policy).await?)?
                 );
             }
             NetworkCommand::EgressClear { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.clear_qemu_egress(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.clear_qemu_egress(id).await?)?);
             }
             NetworkCommand::EgressObserved { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.qemu_egress_observed(id).await?)?
+                    output::json_pretty(&m.qemu_egress_observed(id).await?)?
                 );
             }
             NetworkCommand::EgressSuggest { id, apply } => {
@@ -8975,13 +9108,10 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     policy.mode = fluxvm_network::qemu_egress::EgressMode::Allowlist;
                     m.set_qemu_egress(id, policy).await?;
                 }
-                println!("{}", serde_json::to_string_pretty(&rules)?);
+                println!("{}", output::json_pretty(&rules)?);
             }
             NetworkCommand::EgressDefaults => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.qemu_egress_defaults().await?)?
-                );
+                println!("{}", output::json_pretty(&m.qemu_egress_defaults().await?)?);
             }
             NetworkCommand::EgressSetDefaults {
                 mode,
@@ -8991,33 +9121,22 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let policy = fluxvm_network::qemu_egress::config_default(&mode, &allow)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &m.set_qemu_egress_defaults(policy, apply_running).await?
-                    )?
+                    output::json_pretty(&m.set_qemu_egress_defaults(policy, apply_running).await?)?
                 );
             }
             NetworkCommand::Effective { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_effective(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_effective(id).await?)?);
             }
             NetworkCommand::Status { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_status(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_status(id).await?)?);
             }
             NetworkCommand::Stats { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_stats(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_stats(id).await?)?);
             }
             NetworkCommand::Flows { id, limit } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
+                    output::json_pretty(&serde_json::json!({
                         "items": m.network_flows(id, limit).await?
                     }))?
                 );
@@ -9025,15 +9144,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         },
         Command::Group { command } => match command {
             GroupCommand::List => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.list_network_groups().await?)?
-                );
+                println!("{}", output::json_pretty(&m.list_network_groups().await?)?);
             }
             GroupCommand::Get { name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.get_network_group(&name).await?)?
+                    output::json_pretty(&m.get_network_group(&name).await?)?
                 );
             }
             GroupCommand::Set {
@@ -9068,7 +9184,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 };
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.upsert_network_group(group).await?)?
+                    output::json_pretty(&m.upsert_network_group(group).await?)?
                 );
             }
             GroupCommand::Delete { name } => {
@@ -9080,9 +9196,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             command: VznetCommand::Ls { json },
         } => print_vznets(&serde_json::to_value(m.vznets(None).await)?, json)?,
         Command::VmImage { command } => run_vm_image(command).await?,
-        Command::Mac { .. } => anyhow::bail!(
-            "`fluxctl mac run/ps/rm/exec` need the daemon: pass --server (or select a context)"
-        ),
+        // Whatever is left of `mac` here asks a daemon, and none was named.
+        Command::Mac { .. } => anyhow::bail!(mac_local::needs_daemon(&cfg)),
         Command::Image { command } => {
             run_image(command, format, Some(cfg.state_dir.clone())).await?
         }
@@ -9095,7 +9210,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 OciCommand::Rm { image } => serde_json::json!({"removed": m.oci_remove(&image)?}),
                 OciCommand::Prune => serde_json::to_value(m.oci_prune().await?)?,
             };
-            println!("{}", serde_json::to_string_pretty(&out)?);
+            println!("{}", output::json_pretty(&out)?);
         }
         Command::Catalog { command } => match command {
             CatalogCommand::Keygen => {
@@ -9144,15 +9259,15 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         entries.retain(|e| e.name != entry.name);
                         entries.push(entry);
                         std::fs::write(&path, serde_json::to_vec_pretty(&entries)?)?;
-                        println!("{}", serde_json::to_string_pretty(&entries)?);
+                        println!("{}", output::json_pretty(&entries)?);
                     }
-                    None => println!("{}", serde_json::to_string_pretty(&entry)?),
+                    None => println!("{}", output::json_pretty(&entry)?),
                 }
             }
             CatalogCommand::List => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&image::catalog::list_with_verification(&cfg)?)?
+                    output::json_pretty(&image::catalog::list_with_verification(&cfg)?)?
                 );
             }
             CatalogCommand::Add {
@@ -9162,9 +9277,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &m.add_catalog_entry(name, source, format).await?
-                    )?
+                    output::json_pretty(&m.add_catalog_entry(name, source, format).await?)?
                 );
             }
             CatalogCommand::Remove { name } => {
@@ -9174,15 +9287,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             CatalogCommand::Rename { name, new_name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
+                    output::json_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
                 );
             }
             CatalogCommand::Clone { name, target_name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &m.clone_catalog_entry(&name, &target_name).await?
-                    )?
+                    output::json_pretty(&m.clone_catalog_entry(&name, &target_name).await?)?
                 );
             }
             CatalogCommand::Export { name, dest } => {
@@ -9192,20 +9303,20 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             CatalogCommand::Lock { name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_catalog_read_only(&name, true).await?)?
+                    output::json_pretty(&m.set_catalog_read_only(&name, true).await?)?
                 );
             }
             CatalogCommand::Unlock { name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_catalog_read_only(&name, false).await?)?
+                    output::json_pretty(&m.set_catalog_read_only(&name, false).await?)?
                 );
             }
             CatalogCommand::Clean => {
                 let removed = m.clean_catalog_downloads().await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"removed": removed}))?
+                    output::json_pretty(&serde_json::json!({"removed": removed}))?
                 );
             }
         },
@@ -9219,25 +9330,25 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         Command::ImageStatus { name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.get_catalog_entry(&name).await?)?
+                output::json_pretty(&m.get_catalog_entry(&name).await?)?
             );
         }
         Command::Clone { name, new_name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.clone_catalog_entry(&name, &new_name).await?)?
+                output::json_pretty(&m.clone_catalog_entry(&name, &new_name).await?)?
             );
         }
         Command::Rename { name, new_name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
+                output::json_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
             );
         }
         Command::ReadOnly { name, off } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.set_catalog_read_only(&name, !off).await?)?
+                output::json_pretty(&m.set_catalog_read_only(&name, !off).await?)?
             );
         }
         Command::Remove { name } => {
@@ -9248,7 +9359,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let removed = m.clean_catalog_downloads().await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"removed": removed}))?
+                output::json_pretty(&serde_json::json!({"removed": removed}))?
             );
         }
         Command::PullRaw {
@@ -9263,7 +9374,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.add_catalog_entry(name, source, format).await?)?
+                output::json_pretty(&m.add_catalog_entry(name, source, format).await?)?
             );
         }
         Command::ExportRaw { name, dest } => {
@@ -9385,7 +9496,7 @@ async fn docker_command<A: run::VmApi>(api: &A, command: DockerCommand) -> Resul
         DockerCommand::Status(a) => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&docker_host::status(api, &a.options()).await?)?
+                output::json_pretty(&docker_host::status(api, &a.options()).await?)?
             );
         }
         DockerCommand::Env(a) => {
@@ -9425,10 +9536,7 @@ async fn docker_command<A: run::VmApi>(api: &A, command: DockerCommand) -> Resul
                 );
             }
             DockerAgentCommand::Status => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&docker_host::agent_status()?)?
-                );
+                println!("{}", output::json_pretty(&docker_host::agent_status()?)?);
             }
         },
     }
@@ -9482,7 +9590,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         KubeCommand::Status(a) => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&kube_host::status(api, &a.options()?).await?)?
+                output::json_pretty(&kube_host::status(api, &a.options()?).await?)?
             );
         }
         KubeCommand::Explain { cluster, json } => {
@@ -9550,9 +9658,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         KubeCommand::Checkpoints { cluster } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(
-                    &kube_checkpoint::list(api, &cluster.options()?).await?
-                )?
+                output::json_pretty(&kube_checkpoint::list(api, &cluster.options()?).await?)?
             );
         }
         KubeCommand::Try {
@@ -9938,7 +10044,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         }
         KubeCommand::Fetch { dir, k3s_version } => {
             let report = kube_host::fetch_offline(&dir, k3s_version.as_deref())?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            println!("{}", output::json_pretty(&report)?);
         }
         KubeCommand::Down { cluster, purge } => {
             kube_host::down(api, &cluster.options()?, purge).await?
@@ -9980,7 +10086,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         }
         KubeCommand::Services { cluster } => {
             let v = kube_host::services(api, &cluster.options()?).await?;
-            println!("{}", serde_json::to_string_pretty(&v)?);
+            println!("{}", output::json_pretty(&v)?);
         }
         KubeCommand::Agent { command } => match command {
             KubeAgentCommand::Install {
@@ -10003,10 +10109,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
                 );
             }
             KubeAgentCommand::Status => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&kube_host::agent_status()?)?
-                );
+                println!("{}", output::json_pretty(&kube_host::agent_status()?)?);
             }
             KubeAgentCommand::Node { command } => match command {
                 kube_node_agent::NodeAgentCommand::Install(n) => {
@@ -10020,10 +10123,9 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
                     "{}",
                     serde_json::json!({"ok": true, "removed": kube_node_agent::uninstall(&n)?})
                 ),
-                kube_node_agent::NodeAgentCommand::Status(n) => println!(
-                    "{}",
-                    serde_json::to_string_pretty(&kube_node_agent::status(&n)?)?
-                ),
+                kube_node_agent::NodeAgentCommand::Status(n) => {
+                    println!("{}", output::json_pretty(&kube_node_agent::status(&n)?)?)
+                }
                 kube_node_agent::NodeAgentCommand::Run { node, every } => {
                     kube_node_agent::run(api, &node, std::time::Duration::from_secs(every.max(5)))
                         .await?
@@ -10339,11 +10441,48 @@ mod agent_cli_tests {
             "/tmp/key",
             "/etc/app/key",
             "--mode",
-            "384", // 0o600
+            "600",
         ]) else {
             panic!("expected Command::CopyTo");
         };
-        assert_eq!(mode, Some(384));
+        assert_eq!(mode, Some(0o600));
+    }
+
+    #[test]
+    fn file_modes_are_read_as_octal() {
+        let id = Uuid::nil().to_string();
+        let copy =
+            |mode: &str| ["copy-to", &id, "/tmp/a", "/etc/a", "--mode", mode].map(String::from);
+        let write = |mode: &str| {
+            [
+                "sandbox", "fs-write", &id, "--path", "/etc/a", "--local", "/tmp/a", "--mode", mode,
+            ]
+            .map(String::from)
+        };
+        for (text, bits) in [
+            ("644", 0o644),
+            ("0755", 0o755),
+            ("0o600", 0o600),
+            ("4755", 0o4755),
+        ] {
+            let Command::CopyTo { mode, .. } = parse(&copy(text).each_ref().map(String::as_str))
+            else {
+                panic!("expected Command::CopyTo");
+            };
+            assert_eq!(mode, Some(bits), "{text}");
+            let Command::Sandbox {
+                command: SandboxCommand::FsWrite { mode, .. },
+            } = parse(&write(text).each_ref().map(String::as_str))
+            else {
+                panic!("expected SandboxCommand::FsWrite");
+            };
+            assert_eq!(mode, Some(bits), "{text}");
+        }
+        for bad in ["800", "rw", "17777"] {
+            let args = copy(bad);
+            let full = std::iter::once("fluxvm").chain(args.iter().map(String::as_str));
+            assert!(Cli::try_parse_from(full).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -11399,7 +11538,7 @@ mod sandbox_cli_tests {
         assert_eq!(parsed, id);
         assert_eq!(path, "/tmp/out");
         assert_eq!(local, PathBuf::from("/tmp/in"));
-        assert_eq!(mode, Some(600));
+        assert_eq!(mode, Some(0o600));
 
         let Command::Sandbox {
             command:
@@ -12603,6 +12742,42 @@ mod kube_wiring_cli_tests {
     }
 
     #[test]
+    fn kube_cluster_takes_kubeza_as_an_opt_in() {
+        let ok: [&[&str]; 2] = [
+            &[
+                "kube",
+                "cluster",
+                "create",
+                "x",
+                "--distro",
+                "kubeza",
+                "--kubeza-bundle",
+                "/b",
+            ],
+            &["kube", "cluster", "join", "x", "--kubeza-bundle", "/b"],
+        ];
+        for args in ok {
+            assert!(parse(args).is_ok(), "{args:?}");
+        }
+        let bad: [&[&str]; 2] = [
+            &["kube", "cluster", "create", "x", "--distro", "rke2"],
+            &[
+                "kube",
+                "cluster",
+                "create",
+                "x",
+                "--kubeza-bundle",
+                "/b",
+                "--binary",
+                "/k3s",
+            ],
+        ];
+        for args in bad {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
     fn unwired_pieces_have_no_command() {
         for args in [
             &["kube", "provision"][..],
@@ -12612,5 +12787,71 @@ mod kube_wiring_cli_tests {
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod help_secrets {
+    use super::*;
+    use clap::CommandFactory;
+
+    /// Environment variables whose value `--help` may print: none of them can hold a secret.
+    const PUBLIC_ENV: &[&str] = &[
+        "CENTRAL_URL",
+        "FLUXCTL_CONTEXT",
+        "FLUXCTL_OUTPUT",
+        "FLUXMESH_ACME_ACCOUNT_KEY",
+        "FLUXMESH_ACME_MARKER",
+        "FLUXMESH_CATALOG",
+        "FLUXMESH_CHALLENGE_DIR",
+        "FLUXMESH_ENROLL_NONCES",
+        "FLUXMESH_ENROLL_SECRET",
+        "FLUXMESH_KEY",
+        "FLUXMESH_KEYDIST",
+        "FLUXMESH_PUBLIC_CONFIG",
+        "FLUXMESH_SHARE_SECRET",
+        "FLUXMESH_STATE",
+        "FLUXMESH_TLS_CERT",
+        "FLUXMESH_TLS_KEY",
+        "FLUXVM_CONFIG",
+        "FLUXVM_FLEET_INVENTORY",
+        "FLUXVM_LISTEN",
+        "FLUXVM_STATE_DIR",
+        "FLUXVM_URL",
+    ];
+
+    fn leaking(cmd: &clap::Command, path: &str, out: &mut Vec<String>) {
+        for arg in cmd.get_arguments() {
+            if let Some(env) = arg.get_env().and_then(|e| e.to_str())
+                && !arg.is_hide_env_values_set()
+                && !PUBLIC_ENV.contains(&env)
+            {
+                out.push(format!("{path} --{} [env: {env}]", arg.get_id()));
+            }
+        }
+        for sub in cmd.get_subcommands() {
+            leaking(sub, &format!("{path} {}", sub.get_name()), out);
+        }
+    }
+
+    #[test]
+    fn help_never_prints_a_secret_from_the_environment() {
+        // The clap tree needs more stack than a test thread has.
+        let out = std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let mut out = Vec::new();
+                leaking(&Cli::command(), "fluxctl", &mut out);
+                out
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(
+            out.is_empty(),
+            "--help would print the value of these. Add `hide_env_values = true` to a flag that can hold a secret, or list \
+         its variable in PUBLIC_ENV if it cannot:\n{}",
+            out.join("\n")
+        );
     }
 }

@@ -7,6 +7,7 @@
 //! with no agent, so the daemon uses SSH instead, with a key of its own that cloud-init authorises at creation.
 
 use anyhow::{Context, Result, bail};
+use fluxvm_core::model::{SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE};
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -23,8 +24,129 @@ pub struct GuestSsh {
     pub ip: String,
     pub user: String,
     pub key: PathBuf,
-    /// Reach sshd over the runner's vsock proxy instead of the network (for guests with no network card).
+    /// Reach sshd over the runner's vsock proxy instead of the network.
     pub vsock: Option<PathBuf>,
+    /// How ssh tells that the machine answering is this guest. The daemon's login key opens every guest, so this is what
+    /// keeps a command out of another one.
+    pub host: HostCheck,
+}
+
+/// See [`GuestSsh::host`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostCheck {
+    /// The connection goes through the VM's own runner (vsock): it cannot reach another machine.
+    Channel,
+    /// Over the network: only a machine holding the host key listed in this file is talked to.
+    Pinned(PathBuf),
+    /// Over the network, to a guest the daemon chose no key for: the first key seen is written here and enforced afterwards.
+    FirstUse(PathBuf),
+}
+
+/// The name host keys are filed under; each file belongs to one VM.
+pub const HOST_ALIAS: &str = "fluxvm-guest";
+
+/// Chooses the host key of the VM in `workspace`, once. The cloud-init seed built there hands it to the guest.
+pub fn ensure_host_key(workspace: &Path) -> Result<()> {
+    let key = workspace.join(SSH_HOST_KEY_FILE);
+    if key.is_file() && workspace.join(SSH_HOST_PUBLIC_KEY_FILE).is_file() {
+        return Ok(());
+    }
+    generate_key(&key, "fluxvm-guest-host")
+}
+
+fn generate_key(key: &Path, comment: &str) -> Result<()> {
+    let _ = std::fs::remove_file(key);
+    let _ = std::fs::remove_file(key.with_extension("pub"));
+    let ok = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f"])
+        .arg(key)
+        .status()
+        .context("running ssh-keygen")?
+        .success();
+    if !ok {
+        bail!("ssh-keygen failed");
+    }
+    Ok(())
+}
+
+/// `<type> <base64>` of the host key chosen for the VM in `workspace`, if one was.
+pub fn host_public_key(workspace: &Path) -> Option<String> {
+    let line = std::fs::read_to_string(workspace.join(SSH_HOST_PUBLIC_KEY_FILE)).ok()?;
+    let mut words = line.split_whitespace();
+    Some(format!("{} {}", words.next()?, words.next()?))
+}
+
+/// How to check the host of the VM in `workspace` over the network: against the key chosen for it, else on first use.
+pub fn network_host_check(workspace: &Path) -> Result<HostCheck> {
+    let Some(key) = host_public_key(workspace) else {
+        return Ok(HostCheck::FirstUse(workspace.join("ssh_known_hosts.first")));
+    };
+    let file = workspace.join("ssh_known_hosts");
+    let line = format!("{HOST_ALIAS} {key}\n");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(line.as_str()) {
+        std::fs::write(&file, line).with_context(|| format!("writing {}", file.display()))?;
+    }
+    Ok(HostCheck::Pinned(file))
+}
+
+/// The `-o` values that make ssh enforce `check`.
+pub fn host_check_options(check: &HostCheck) -> Vec<String> {
+    let (strict, file) = match check {
+        HostCheck::Channel => {
+            return vec![
+                "StrictHostKeyChecking=no".into(),
+                "UserKnownHostsFile=/dev/null".into(),
+            ];
+        }
+        HostCheck::Pinned(f) => ("yes", f),
+        HostCheck::FirstUse(f) => ("accept-new", f),
+    };
+    // Quoted for paths with spaces ("Application Support"); `%` starts a token in this option.
+    let file = file.to_string_lossy().replace('%', "%%");
+    let mut o = vec![
+        format!("StrictHostKeyChecking={strict}"),
+        format!("UserKnownHostsFile=\"{file}\""),
+        "GlobalKnownHostsFile=/dev/null".into(),
+        format!("HostKeyAlias={HOST_ALIAS}"),
+        "CheckHostIP=no".into(),
+        "UpdateHostKeys=no".into(),
+    ];
+    if matches!(check, HostCheck::Pinned(_)) {
+        o.push("HostKeyAlgorithms=ssh-ed25519".into());
+    }
+    o
+}
+
+/// The machine at the guest's address did not hold the guest's host key, so ssh sent it nothing.
+fn refused_host(g: &GuestSsh, out: &std::process::Output) -> bool {
+    g.host != HostCheck::Channel
+        && out.status.code() == Some(255)
+        && out.stdout.is_empty()
+        && String::from_utf8_lossy(&out.stderr).contains("Host key verification failed")
+}
+
+/// Whether the guest's sshd answers on vsock port 22 through the runner proxy at `sock` (systemd 256 and later listen there by
+/// themselves). Reads the greeting and closes the sending side first, so nothing is left to be written to a closed socket.
+pub fn vsock_ssh_answers(sock: &Path) -> bool {
+    use std::io::{Read, Write};
+    let probe = || -> std::io::Result<bool> {
+        let mut s = std::os::unix::net::UnixStream::connect(sock)?;
+        s.set_read_timeout(Some(Duration::from_secs(2)))?;
+        s.set_write_timeout(Some(Duration::from_secs(2)))?;
+        s.write_all(b"CONNECT 22\n")?;
+        let mut seen = Vec::new();
+        let mut buf = [0u8; 256];
+        while !seen.windows(4).any(|w| w == b"SSH-") && seen.len() < 512 {
+            match s.read(&mut buf)? {
+                0 => return Ok(false),
+                n => seen.extend_from_slice(&buf[..n]),
+            }
+        }
+        s.shutdown(std::net::Shutdown::Write)?;
+        while s.read(&mut buf)? > 0 {}
+        Ok(seen.starts_with(b"OK 22\n"))
+    };
+    probe().unwrap_or(false)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,26 +162,7 @@ pub fn ensure_key(dir: &Path) -> Result<(String, PathBuf)> {
     let public = dir.join("sandbox_ed25519.pub");
     if !key.exists() || !public.exists() {
         std::fs::create_dir_all(dir)?;
-        let _ = std::fs::remove_file(&key);
-        let _ = std::fs::remove_file(&public);
-        let ok = std::process::Command::new("ssh-keygen")
-            .args([
-                "-q",
-                "-t",
-                "ed25519",
-                "-N",
-                "",
-                "-C",
-                "fluxvm-sandbox",
-                "-f",
-            ])
-            .arg(&key)
-            .status()
-            .context("running ssh-keygen")?
-            .success();
-        if !ok {
-            bail!("ssh-keygen failed");
-        }
+        generate_key(&key, "fluxvm-sandbox")?;
     }
     Ok((std::fs::read_to_string(&public)?.trim().to_owned(), key))
 }
@@ -136,16 +239,20 @@ fn command_with(g: &GuestSsh, tty: bool) -> Command {
             "IdentitiesOnly=yes",
             "-o",
             "BatchMode=yes",
+            // A connection shared through the user's ssh settings would be chosen by address, past the host check.
             "-o",
-            "StrictHostKeyChecking=no",
+            "ControlMaster=no",
             "-o",
-            "UserKnownHostsFile=/dev/null",
+            "ControlPath=none",
             "-o",
             "LogLevel=ERROR",
             "-o",
             "ConnectTimeout=5",
         ])
         .kill_on_drop(true);
+    for o in host_check_options(&g.host) {
+        c.arg("-o").arg(o);
+    }
     if let Some(sock) = &g.vsock {
         let exe = std::env::current_exe().unwrap_or_else(|_| "fluxctl".into());
         c.arg("-o")
@@ -185,10 +292,18 @@ async fn run(
         let _ = input.write_all(&data).await;
         let _ = input.shutdown().await;
     });
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Ok(out) => out.context("waiting for ssh"),
+    let out = match tokio::time::timeout(timeout, child.wait_with_output()).await {
+        Ok(out) => out.context("waiting for ssh")?,
         Err(_) => bail!("the command did not finish within {}s", timeout.as_secs()),
+    };
+    if refused_host(g, &out) {
+        bail!(
+            "nothing was run: the machine answering at {} does not hold this VM's SSH host key. Another guest may be using the \
+             address; stop this VM and start it again to get a new one",
+            g.ip
+        );
     }
+    Ok(out)
 }
 
 /// Waits until the guest accepts an SSH login.
@@ -289,6 +404,7 @@ mod tests {
             user: "u".into(),
             key: "/k".into(),
             vsock: Some("/tmp/v.sock".into()),
+            host: HostCheck::Channel,
         };
         let args: Vec<String> = command(&g)
             .as_std()
@@ -297,6 +413,78 @@ mod tests {
             .collect();
         assert!(args.iter().any(|a| a.starts_with("ProxyCommand=")));
         assert_eq!(args.last().unwrap(), "u@vsock");
+    }
+
+    fn ssh_args(host: HostCheck) -> Vec<String> {
+        let g = GuestSsh {
+            ip: "192.168.64.2".into(),
+            user: "u".into(),
+            key: "/k".into(),
+            vsock: None,
+            host,
+        };
+        command(&g)
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn over_the_network_only_the_chosen_host_key_is_accepted() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = d.path().join("Application Support");
+        std::fs::create_dir_all(&ws).unwrap();
+        assert!(matches!(
+            network_host_check(&ws).unwrap(),
+            HostCheck::FirstUse(_)
+        ));
+        std::fs::write(
+            ws.join(SSH_HOST_PUBLIC_KEY_FILE),
+            "ssh-ed25519 AAAAKEY comment\n",
+        )
+        .unwrap();
+        let check = network_host_check(&ws).unwrap();
+        let HostCheck::Pinned(file) = &check else {
+            panic!("{check:?}")
+        };
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            "fluxvm-guest ssh-ed25519 AAAAKEY\n"
+        );
+        let args = ssh_args(check.clone());
+        assert!(args.contains(&"StrictHostKeyChecking=yes".to_owned()));
+        assert!(args.contains(&format!("UserKnownHostsFile=\"{}\"", file.display())));
+        assert!(args.contains(&"ControlPath=none".to_owned()));
+        assert!(!args.iter().any(|a| a == "StrictHostKeyChecking=no"));
+    }
+
+    #[test]
+    fn a_refused_host_key_is_an_error_not_an_exit_code() {
+        use std::os::unix::process::ExitStatusExt;
+        let out = |code: i32, stderr: &str| std::process::Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: Vec::new(),
+            stderr: stderr.as_bytes().to_vec(),
+        };
+        let mut g = GuestSsh {
+            ip: "x".into(),
+            user: "u".into(),
+            key: "/k".into(),
+            vsock: None,
+            host: HostCheck::Pinned("/kh".into()),
+        };
+        assert!(refused_host(
+            &g,
+            &out(255, "Host key verification failed.\r\n")
+        ));
+        assert!(!refused_host(&g, &out(255, "ssh: connect: timed out")));
+        assert!(!refused_host(&g, &out(1, "Host key verification failed.")));
+        g.host = HostCheck::Channel;
+        assert!(!refused_host(
+            &g,
+            &out(255, "Host key verification failed.")
+        ));
     }
 
     #[test]

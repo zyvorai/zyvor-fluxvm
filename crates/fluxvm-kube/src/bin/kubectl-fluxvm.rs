@@ -10,6 +10,9 @@ use fluxvm_kube::plugin::{PluginCommand, command_for};
 use serde_json::Value;
 use std::process::Command;
 
+const USAGE: &str =
+    "usage: kubectl fluxvm <console|exec|pause|resume|delete> <kind> <name> [-n NAMESPACE]";
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.first().map(String::as_str) == Some("fluxvm") {
@@ -27,10 +30,17 @@ fn main() -> Result<()> {
         rest.push(args[i].clone());
         i += 1;
     }
-    let verb = rest
-        .first()
-        .context("usage: kubectl fluxvm <console|exec|pause|resume|delete> <kind> <name>")?
-        .clone();
+    // Only before the VM's name: what follows `exec <kind> <name>` belongs to the guest command.
+    if rest
+        .iter()
+        .take(2)
+        .any(|a| matches!(a.as_str(), "-h" | "--help"))
+        || rest.first().is_some_and(|a| a == "help")
+    {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    let verb = rest.first().context(USAGE)?.clone();
     let kind = rest.get(1).context("kind is required")?.clone();
     let name = rest.get(2).context("name is required")?.clone();
     let exec_args = if verb == "exec" {

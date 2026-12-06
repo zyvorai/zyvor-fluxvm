@@ -1344,6 +1344,15 @@ impl Config {
 
     pub fn ensure_dirs(&self) -> Result<()> {
         fs::create_dir_all(&self.state_dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&self.run_dir)?;
+        }
+        #[cfg(not(unix))]
         fs::create_dir_all(&self.run_dir)?;
         Ok(())
     }

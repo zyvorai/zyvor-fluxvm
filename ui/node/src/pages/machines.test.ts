@@ -14,7 +14,7 @@ describe('actionsFor', () => {
   });
 });
 
-import { buildRequest, emptyDraft, validate } from './CreateMachine';
+import { buildRequest, emptyDraft, imageChoices, loginGaps, macChoices, noMacOptions, validate } from './CreateMachine';
 import { pushPoint } from './MachineDetail';
 
 describe('create wizard', () => {
@@ -22,8 +22,12 @@ describe('create wizard', () => {
   it('builds a NAT request with forwards and cloud-init', () => {
     const r = buildRequest({ ...base, forwards: [{ host_port: '8080', guest_port: '80' }, { host_port: '', guest_port: '' }], user: 'ubuntu', ssh: 'ssh-ed25519 AAA\n\n' });
     expect(r).toMatchObject({ name: 'web-01', backend: 'auto', image: 'ubuntu-24.04', vcpus: 2, memory_mib: 4096, disk_size_gib: 20 });
-    expect(r.network).toEqual({ mode: 'user', forwards: [{ host_port: 8080, guest_port: 80, protocol: 'tcp' }] });
+    expect(r.network).toEqual({ mode: 'user', forwards: [{ host_port: 8080, guest_port: 80, protocol: 'tcp', host_addr: '127.0.0.1' }] });
     expect(r.cloud_init).toEqual({ user: 'ubuntu', ssh_authorized_keys: ['ssh-ed25519 AAA'] });
+  });
+  it('publishes on the network only when asked to', () => {
+    const r = buildRequest({ ...base, openForwards: true, forwards: [{ host_port: '8080', guest_port: '80' }] });
+    expect(r.network).toMatchObject({ forwards: [{ host_addr: '0.0.0.0' }] });
   });
   it('omits cloud-init when nothing is set and supports none/bridged', () => {
     expect(buildRequest({ ...base, net: 'none' })).toMatchObject({ network: { mode: 'none' } });
@@ -81,5 +85,36 @@ describe('stacksOf', () => {
       ['kube old', ['old']],
       ['s1', ['a', 'b']],
     ]);
+  });
+});
+
+describe('Mac options', () => {
+  const base = { ...emptyDraft(), name: 'web-01', image: 'debian-13' };
+  it('leaves the request alone when none is chosen', () => {
+    expect(buildRequest(base).backend).toBe('auto');
+    expect(buildRequest(base).apple).toBeUndefined();
+  });
+  it('asks for the vz backend with what was ticked', () => {
+    const r = buildRequest({ ...base, mac: { ...noMacOptions(), secureBoot: true, rosetta: true } });
+    expect(r).toMatchObject({ backend: 'vz', secure_boot: true, apple: { rosetta: true } });
+  });
+  it('offers only what the host reports', () => {
+    expect(macChoices({}).map((c) => c.key)).toEqual(['microphone']);
+    expect(macChoices({ rosetta: 'installed', efiSecureBoot: true }).map((c) => c.key)).toContain('secureBoot');
+  });
+});
+
+describe('built-in images', () => {
+  const d = { ...emptyDraft(), name: 'web', image: 'debian-13' };
+  it('are offered when the catalog is empty', () => {
+    expect(imageChoices([], ['debian-13']).map((c) => c.name)).toEqual(['debian-13']);
+    expect(imageChoices([{ name: 'debian-13' }], ['debian-13', 'kali']).map((c) => c.name)).toEqual(['debian-13', 'kali']);
+  });
+  it('say what is missing before you create a machine you cannot log in to', () => {
+    expect(loginGaps(d, ['debian-13'], true).join()).toMatch(/SSH public key/);
+    expect(loginGaps({ ...d, ssh: 'ssh-ed25519 AAAA' }, ['debian-13'], true)).toEqual([]);
+    expect(loginGaps({ ...d, ssh: 'ssh-ed25519 AAAA' }, ['debian-13'], false).join()).toMatch(/port 22/);
+    expect(loginGaps({ ...d, ssh: 'k', forwards: [{ host_port: '2222', guest_port: '22' }] }, ['debian-13'], false)).toEqual([]);
+    expect(loginGaps({ ...d, image: '/img/a.raw' }, ['debian-13'], true)).toEqual([]);
   });
 });

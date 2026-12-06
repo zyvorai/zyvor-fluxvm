@@ -28,7 +28,7 @@ struct FluxAppleHostCapabilities: Codable {
     let vmNetworkingEntitlement: Bool
 }
 
-private func fluxHasEntitlement(_ name: String) -> Bool {
+func fluxHasEntitlement(_ name: String) -> Bool {
     guard let task = SecTaskCreateFromSelf(nil),
           let value = SecTaskCopyValueForEntitlement(task, name as CFString, nil) else { return false }
     return (value as? Bool) == true

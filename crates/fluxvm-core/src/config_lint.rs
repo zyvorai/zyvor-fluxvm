@@ -805,10 +805,14 @@ fn catalog(cfg: &Config, env: &LintEnv<'_>, o: &mut Out) {
     if let Some(p) = &c.path
         && env.missing(p)
     {
-        o.err(
+        // Not an error: the daemon treats it as an empty catalog, and `catalog add` creates the file.
+        o.warn(
             "catalog.path",
-            format!("{} does not exist", p.display()),
-            "fix the path",
+            format!(
+                "{} does not exist: the catalog is empty until it does",
+                p.display()
+            ),
+            "add an entry with `fluxctl catalog add`, or fix the path",
         );
     }
     let mut names = BTreeSet::new();
@@ -863,6 +867,26 @@ fn misc(cfg: &Config, env: &LintEnv<'_>, o: &mut Out) {
                 "use an absolute path",
             );
         }
+    }
+    // The backends that put sockets below `state_dir` run on Linux only.
+    let linux = cfg!(target_os = "linux");
+    let state_max = crate::sockets::max_state_dir_len("serial.sock");
+    if linux && cfg.state_dir.as_os_str().len() > state_max {
+        o.warn(
+            "state_dir",
+            format!(
+                "longer than {state_max} bytes: a VM's Unix sockets do not fit below it, so VMs are refused"
+            ),
+            "use a shorter directory",
+        );
+    }
+    let run_max = crate::sockets::MAX_RUN_DIR_LEN;
+    if linux && cfg.run_dir.as_os_str().len() > run_max {
+        o.warn(
+            "run_dir",
+            format!("longer than {run_max} bytes: QEMU's control socket does not fit below it"),
+            "use a shorter directory",
+        );
     }
     let optional = [
         ("firecracker_kernel", &cfg.firecracker_kernel),
@@ -1594,6 +1618,17 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn directories_too_long_for_unix_sockets() {
+        let long = format!("/{}", "d".repeat(70));
+        let f = lint(&format!("state_dir = \"{long}\"\nrun_dir = \"{long}\"\n"));
+        assert!(has(&f, Severity::Warning, "state_dir", "sockets"));
+        assert!(has(&f, Severity::Warning, "run_dir", "socket"));
+        let f = lint("state_dir = \"/var/lib/fluxvm\"\nrun_dir = \"/run/fluxvm\"\n");
+        assert!(!f.iter().any(|f| f.message.contains("socket")));
+    }
+
     #[test]
     fn misc_paths_and_registry_credentials() {
         let f = lint(
@@ -1633,5 +1668,19 @@ mod tests {
         assert_eq!(edit_distance("kitten", "sitting"), 3);
         assert_eq!(edit_distance("", "ab"), 2);
         assert_eq!(edit_distance("same", "same"), 0);
+    }
+
+    #[test]
+    fn a_catalog_that_is_not_there_yet_is_a_warning() {
+        let none = |_: &Path| false;
+        let f = lint_str(
+            "[catalog]\npath = \"/nosuch/catalog.json\"\n",
+            &LintEnv {
+                exists: Some(&none),
+            },
+        );
+        let found: Vec<_> = f.iter().filter(|f| f.key == "catalog.path").collect();
+        assert_eq!(found.len(), 1, "{f:?}");
+        assert_eq!(found[0].severity, Severity::Warning, "{f:?}");
     }
 }

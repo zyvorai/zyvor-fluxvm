@@ -49,7 +49,7 @@ does the same for the server VM of `kube up`.
 
 ## Multi-server snapshot restore
 
-A plain `snapshot restore` (without `--rejoin-servers`) on a cluster with more than one server is refused with a pointer to this flag, because the other servers would keep the old state (unit-tested). `--rejoin-servers` itself is unit-tested only; it has not been run on real servers.
+A plain `snapshot restore` (without `--rejoin-servers`) on a cluster with more than one server is refused with a pointer to this flag, because the other servers would keep the old state (unit-tested). `--rejoin-servers` was run on 2026-12-06 with three server VMs on one Mac, restoring on the first server and, with the snapshot copied there, on the second. It has not been run on three physical Macs. The snapshot must exist on the `--from-node` server (`snapshot save` writes it on the first one). The reset runs with the arguments of that server's unit, and the others are repointed at it.
 
 ```
 fluxctl kube cluster snapshot restore dev on-demand-dev-s1-1700000000 --rejoin-servers [--from-node dev-s1]        # prints the plan
@@ -136,4 +136,4 @@ Prints (or with `--apply` sends) `baseline-default-deny` (all ingress and egress
 ## Leftovers and things to verify
 
 Everything above on a real cluster; the guest needing `curl` and outbound HTTPS; Cilium's required restart sequence; SUC's `k3s-upgrade` image against the unit this tool installs (`/usr/local/bin/k3s`); whether k3s merges a `disable:` in a unit and drop-in as expected (this layer
-avoids it: add-on components go only in the unit); the CIS profile under a real scan; a restore with three servers (`--rejoin-servers`); that a node joined later gets the cluster's `registries.yaml` (unit-tested only).
+avoids it: add-on components go only in the unit); the CIS profile under a real scan; a restore with three servers on three physical machines (`--rejoin-servers`); that a node joined later gets the cluster's `registries.yaml` (unit-tested only).

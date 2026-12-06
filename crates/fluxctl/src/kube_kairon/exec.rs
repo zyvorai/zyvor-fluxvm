@@ -34,6 +34,7 @@ impl Cmd {
         self.stream = true;
         self
     }
+    #[cfg(test)]
     /// The command as a person would type it. Stdin is not shown.
     pub fn display(&self) -> String {
         let mut s = self.prog.clone();

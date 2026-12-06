@@ -152,6 +152,9 @@ extension Runner {
     /// `input`: one keyboard or mouse action. Coordinates are pixels in the screenshot.
     func agentInput(_ o: [String: Any]) -> [String: Any] {
         guard let view = agentDisplayView(), let w = view.window else { return ["ok": false, "error": "the VM is not running"] }
+        if cfg.guest_os == "linux" && cfg.usb_input == false {
+            return ["ok": false, "error": "this VM has no keyboard or pointer (apple.usb_input is false); use its console or SSH"]
+        }
         let action = o["action"] as? String ?? ""
         let mods = (o["modifiers"] as? [String] ?? []).map { $0.lowercased() }
         for m in mods where fluxModifiers[m] == nil { return ["ok": false, "error": "unknown modifier \(m)"] }

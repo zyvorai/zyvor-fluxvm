@@ -12,6 +12,8 @@ mod certs;
 mod exec;
 mod health;
 mod kaironctl;
+// Not wired to a command yet; only its tests use it.
+#[allow(dead_code)]
 mod mac_node;
 mod model;
 

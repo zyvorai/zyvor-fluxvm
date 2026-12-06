@@ -59,6 +59,9 @@ Linux (vsock guest agent — no SSH required):
 fluxctl exec <id> -- echo hello
 ```
 
+`exec` prints the result as JSON and exits with the guest command's status, as `ssh` does: 124 if it timed out, 128+signal if a
+signal killed it (255 with an older guest agent), 1 if the agent did not run it. Add `|| true` where a failure is expected.
+
 Requires `"agent": {"enabled": true}` on create and `fluxvm-guest-agent` in the
 image.
 

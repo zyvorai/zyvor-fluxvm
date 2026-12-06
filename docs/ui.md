@@ -4,7 +4,7 @@ FluxVM ships a web UI in the binary. It needs no install, no Node at runtime and
 
 | Where | URL | Signs in with |
 |---|---|---|
-| Node daemon (`fluxctl serve`) | `http://127.0.0.1:7788/console/` | an API token from `[[auth.tokens]]` |
+| Node daemon (`fluxctl serve`) | `http://127.0.0.1:7788/console/` | an API token from `[[auth.tokens]]`; none is asked for when no tokens are configured and the daemon listens on loopback |
 | Fleet central (`fluxvm-agent central`) | `https://<central>/console/` | the operator token, a tenant token or key, or SSO |
 | A Kairon node | `https://<node>:<console-port>/studio/console/` | the relay token (see Kairon's `docs/guides/fluxvm-studio.md`) |
 
@@ -97,3 +97,11 @@ because the build is embedded), then drives the join-token sheet (validation, cr
 minimum, a tenant is required, the lease appears with its countdown) and the billing page in Chrome. Every flow is confirmed
 through the API afterwards, so a toast alone cannot pass it. To use a central that is already running, set `FLOWS_URL` and
 `FLOWS_TOKEN`. The run force-releases its lease and scrubs the Mac, so it can be repeated against the same central.
+
+### Fleet sign-in and pages by role
+
+`scripts/e2e/console-ui.sh` (also `scripts/test-release-e2e.sh --suite console-ui`) starts a `fluxvm-agent central`, two simulated
+Macs and a tenant with a lease and a VM (`BIN`, default `target/release/fluxvm-agent`). In a headless browser it signs in with a
+wrong token, then as the operator and as the tenant, checks that the nav offers that role's pages, opens each one through its menu
+and again at 390 px, opens a host's drain sheet and the VM's sheet, and signs out. It fails on script errors, console errors,
+failed requests and HTTP errors that signing in does not explain. Set `PW_CHROME` to use a browser other than the installed Chrome.

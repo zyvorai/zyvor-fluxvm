@@ -1,4 +1,4 @@
-SC live remaining gates — 20260926 — 175.110.122.71
+SC live remaining gates — 20260926 — 192.0.2.30
 Branch work: feat/sc-live-gaps-remaining
 
 == SELinux mountLabel ==
@@ -29,7 +29,7 @@ Still honesty-bound: prefers FLUXVM_SECOND_CNI_KUBECONFIG; portable default
 remains scripts/evidence-cni-churn.sh (nftables stand-in).
 
 == Full phase deploy + finish pass (20260926) ==
-Lab deploy of shim/agent + complete matrix on 175.110.122.71:
+Lab deploy of shim/agent + complete matrix on 192.0.2.30:
   summary pass=7 skip=3 fail=0; SC_LIVE_FINISH=COMPLETE
   PASS: e2e-sec, userns-k8s, userns-k8s-multi, selinux-mountlabel, ns,
         cni-churn, wow
@@ -54,7 +54,7 @@ for hard pass under this wrapper)
 Evidence: docs/benchmarks/evidence/sc-live-phases-post93-summary-20260926.txt
 
 == S2 real second-cluster kubeconfig (20260926) ==
-PASS: FLUXVM_SECOND_CNI_KUBECONFIG -> 80.79.5.173 (distinct k3s API)
+PASS: FLUXVM_SECOND_CNI_KUBECONFIG -> 192.0.2.10 (distinct k3s API)
 RuntimeClass=runc (SC not installed on second host; NetworkPolicy Set17 proof)
 Drop-in: /etc/fluxvm-second-cni.env (auto-sourced by evidence-networkpolicy-second-cni.sh)
 Evidence: docs/benchmarks/evidence/sc-live-s2-real-kubeconfig-20260926.txt

@@ -379,6 +379,7 @@ pub fn choose_server(
 #[derive(Debug)]
 pub struct Paired {
     pub name: String,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub node_id: String,
     pub state_dir: PathBuf,
 }

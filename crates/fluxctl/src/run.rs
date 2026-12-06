@@ -76,6 +76,31 @@ pub(crate) fn loopback_ssh_endpoint(request: &Value) -> Option<String> {
         .map(|p| format!("127.0.0.1:{p}"))
 }
 
+/// Refuses `ssh` to a VM that cannot answer: a paused one accepts nothing and the connection hangs, and a stopped one
+/// still shows its last address.
+pub(crate) fn require_ssh_able(status: &str, id: Uuid) -> Result<()> {
+    match status {
+        "paused" => {
+            bail!("VM {id} is paused, so ssh would hang; resume it first: fluxctl resume {id}")
+        }
+        "stopped" | "failed" => bail!(
+            "VM {id} is {status}; start it first: fluxctl start {id} && fluxctl wait {id} --for ip"
+        ),
+        "creating" => {
+            bail!("VM {id} is still being created; wait for it: fluxctl wait {id} --for ip")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The address `ssh` would use for a VM record as JSON: its guest address, or a loopback forward of port 22.
+pub(crate) fn ssh_address(vm: &Value) -> Option<String> {
+    vm["guest_ip"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| loopback_ssh_endpoint(&vm["request"]))
+}
+
 /// Splits an address that may carry a port (`127.0.0.1:2222`, see [`loopback_ssh_endpoint`]) into host and port.
 /// Bare IPv4 addresses and IPv6 literals (several colons) have no port part.
 pub(crate) fn split_endpoint(addr: &str) -> (&str, Option<u16>) {
@@ -325,8 +350,8 @@ impl VmApi for crate::remote::Remote {
 
 /// `8080:80` -> a TCP forward from 127.0.0.1:8080 to guest port 80.
 pub fn parse_port(s: &str) -> Result<Value> {
-    // `[ADDR:]HOST:GUEST`. ADDR (an IP literal) chooses which host address QEMU listens on; without it the
-    // forward keeps the backend's default.
+    // `[ADDR:]HOST:GUEST`. ADDR (an IP literal) chooses which host address QEMU listens on; callers that publish for
+    // a user add 127.0.0.1 when there is none (`publish_on_loopback`).
     let parts: Vec<&str> = s.split(':').collect();
     let (addr, h, g) = match parts.as_slice() {
         [h, g] => (None, *h, *g),
@@ -373,12 +398,16 @@ pub fn parse_volume(s: &str, cwd: &Path, home: Option<&Path>) -> Result<Value> {
 }
 
 /// The user's first SSH public key, or a new `~/.ssh/fluxvm_ed25519` pair. Returns the key text and, for a
-/// generated key, the private key `ssh` must be told to use.
+/// generated key (or a key under a private `$HOME`), the private key `ssh` must be told to use.
 pub(crate) fn ssh_key(home: &Path) -> Result<(String, Option<PathBuf>)> {
     let ssh = home.join(".ssh");
     for n in ["id_ed25519", "id_ecdsa", "id_rsa"] {
         if let Ok(k) = std::fs::read_to_string(ssh.join(format!("{n}.pub"))) {
-            return Ok((k.trim().to_owned(), None));
+            // `ssh` finds the key itself unless `$HOME` is not the password-database home (see `generated_identity`).
+            return Ok((
+                k.trim().to_owned(),
+                identity_in(home, passwd_home().as_deref()),
+            ));
         }
     }
     let key = ssh.join("fluxvm_ed25519");
@@ -411,6 +440,20 @@ pub async fn ssh_to(
     args: &[String],
 ) -> Result<()> {
     ssh_to_agent(ip, user, port, local_nat_vm, false, args).await
+}
+
+/// The `fluxctl ssh` command itself: [`ssh_to`], except that `ssh`'s exit status (the remote command's, or 255 when ssh
+/// itself failed) becomes `fluxctl`'s own instead of an error.
+pub async fn ssh_session(
+    ip: &str,
+    user: &str,
+    port: u16,
+    local_nat_vm: bool,
+    args: &[String],
+) -> Result<()> {
+    let tty = crate::mac_exec::Tty::Force;
+    crate::guest_exit::set(ssh_to_code(ip, user, port, local_nat_vm, tty, args).await?);
+    Ok(())
 }
 
 /// [`ssh_to`], optionally forwarding this shell's SSH agent (`ssh -A`) so the guest can use the user's keys without holding them.
@@ -510,14 +553,52 @@ pub async fn ssh_to_code(
         .context("ssh was stopped by a signal before it finished")
 }
 
-/// `~/.ssh/fluxvm_ed25519`, when `fluxctl run` had to create it because the user has no key of their own.
+/// The private key `ssh` must be told to use (`-i`) for the key FluxVM put in a guest, or `None` when plain `ssh` finds it.
+///
+/// That is `~/.ssh/fluxvm_ed25519` when `fluxctl run` had to create it because the user has no key of their own, and
+/// also the user's own key when `$HOME` is not the home folder in the password database: OpenSSH reads its default
+/// identities from the latter, never from `$HOME`, so a private `HOME` (a test, `sudo -E`, a service) would offer other
+/// keys and fail with `Permission denied (publickey)` against a guest that holds the key under `$HOME`.
 pub(crate) fn generated_identity() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
+    identity_in(&home, passwd_home().as_deref())
+}
+
+fn identity_in(home: &Path, passwd_home: Option<&Path>) -> Option<PathBuf> {
+    let ssh = home.join(".ssh");
     let own = ["id_ed25519", "id_ecdsa", "id_rsa"]
         .iter()
-        .any(|n| home.join(".ssh").join(format!("{n}.pub")).exists());
-    let key = home.join(".ssh/fluxvm_ed25519");
-    (!own && key.exists()).then_some(key)
+        .find(|n| ssh.join(format!("{n}.pub")).exists());
+    if let Some(n) = own {
+        let key = ssh.join(n);
+        let same = passwd_home.is_some_and(|p| p == home);
+        return (!same && key.exists()).then_some(key);
+    }
+    let key = ssh.join("fluxvm_ed25519");
+    key.exists().then_some(key)
+}
+
+/// The current user's home folder from the password database, which is where `ssh` looks for `~/.ssh`.
+fn passwd_home() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; 4096];
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: the buffers outlive the call and `pw_dir` is read only while `buf` is alive.
+    unsafe {
+        let rc = libc::getpwuid_r(
+            libc::getuid(),
+            &mut pw,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut out,
+        );
+        if rc != 0 || out.is_null() || pw.pw_dir.is_null() {
+            return None;
+        }
+        let d = std::ffi::CStr::from_ptr(pw.pw_dir);
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(d.to_bytes())))
+    }
 }
 
 pub(crate) fn ssh_base(ip: &str, user: &str, key: &Option<PathBuf>) -> std::process::Command {
@@ -552,6 +633,16 @@ pub(crate) fn ssh_base_keys(
     c
 }
 
+/// A published port stays on the host's loopback unless its `-p` named an address: QEMU user networking listens on
+/// every interface when `host_addr` is unset. `vz` ignores the field (it always listens on 127.0.0.1).
+pub(crate) fn publish_on_loopback(forwards: &mut [Value]) {
+    for f in forwards {
+        if f.get("host_addr").is_none() {
+            f["host_addr"] = json!("127.0.0.1");
+        }
+    }
+}
+
 pub fn build_spec(
     o: &RunOptions,
     name: &str,
@@ -559,13 +650,27 @@ pub fn build_spec(
     key: &str,
     volumes: Vec<Value>,
 ) -> Result<Value> {
+    build_spec_for(crate::vm_net::Backend::host(), o, name, user, key, volumes)
+}
+
+fn build_spec_for(
+    backend: crate::vm_net::Backend,
+    o: &RunOptions,
+    name: &str,
+    user: &str,
+    key: &str,
+    volumes: Vec<Value>,
+) -> Result<Value> {
     let image = o.image.clone().unwrap_or_else(|| "debian-13".into());
-    let forwards = o
+    let mut forwards = o
         .ports
         .iter()
         .map(|p| parse_port(p))
         .collect::<Result<Vec<_>>>()?;
-    Ok(json!({
+    publish_on_loopback(&mut forwards);
+    // A QEMU user-mode guest has no address on the host: without a loopback forward to its port 22 there is nothing
+    // to wait for. Add one unless `-p` already asked for it.
+    let mut spec = json!({
         "name": name,
         "backend": "auto",
         "image": image,
@@ -574,7 +679,24 @@ pub fn build_spec(
         "network": {"mode": "user", "forwards": forwards},
         "shared_folders": volumes,
         "cloud_init": {"hostname": name, "user": user, "ssh_authorized_keys": [key]},
-    }))
+    });
+    if backend == crate::vm_net::Backend::Qemu && loopback_ssh_endpoint(&spec).is_none() {
+        let asked: Vec<u16> = spec["network"]["forwards"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["host_port"].as_u64().map(|p| p as u16))
+            .collect();
+        let port = crate::vm_net::pick_ssh_port(name, &|p| {
+            !asked.contains(&p) && crate::vm_net::loopback_port_free(p)
+        })
+        .context("no free port in 22000-22999 for the guest's SSH forward")?;
+        spec["network"]["forwards"]
+            .as_array_mut()
+            .context("the spec has no forwards list")?
+            .push(json!({"host_port": port, "guest_port": 22, "host_addr": "127.0.0.1"}));
+    }
+    Ok(spec)
 }
 
 /// Snapshot tag on the warm template VM.
@@ -586,6 +708,14 @@ pub fn warm_name(spec: &Value) -> String {
     let mut s = spec.clone();
     s["name"] = json!("");
     s["cloud_init"]["hostname"] = json!("");
+    // The loopback default is not part of the setup: templates built before `-p` named it keep their name.
+    if let Some(forwards) = s["network"]["forwards"].as_array_mut() {
+        for f in forwards {
+            if f["host_addr"] == "127.0.0.1" {
+                f.as_object_mut().map(|f| f.remove("host_addr"));
+            }
+        }
+    }
     let digest = Sha256::digest(s.to_string().as_bytes());
     format!(
         "warm-{}",
@@ -901,6 +1031,25 @@ pub async fn run<A: VmApi>(api: &A, o: RunOptions) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn identity_is_named_when_home_is_not_the_passwd_home() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path();
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        // Nothing there: nothing to name.
+        assert_eq!(identity_in(home, Some(Path::new("/Users/x"))), None);
+        std::fs::write(home.join(".ssh/id_ed25519"), "k").unwrap();
+        std::fs::write(home.join(".ssh/id_ed25519.pub"), "ssh-ed25519 AAAA").unwrap();
+        // A private HOME: ssh would look in the real home, so it is told.
+        assert_eq!(
+            identity_in(home, Some(Path::new("/Users/x"))),
+            Some(home.join(".ssh/id_ed25519"))
+        );
+        assert_eq!(identity_in(home, None), Some(home.join(".ssh/id_ed25519")));
+        // The ordinary case: ssh finds it itself.
+        assert_eq!(identity_in(home, Some(home)), None);
+    }
+
+    #[test]
     fn the_wait_budget_follows_the_backend_and_the_override() {
         use crate::vm_net::Backend;
         assert_eq!(wait_budget_for(None, Backend::Vz), Duration::from_secs(180));
@@ -977,6 +1126,82 @@ mod tests {
         assert!(parse_port("127.0.0.1,restrict=off:1:2").is_err());
         assert!(parse_port("1:2:3:4").is_err());
         assert!(parse_port("80").is_err());
+    }
+
+    #[test]
+    fn published_ports_stay_on_loopback_unless_an_address_is_named() {
+        let o = RunOptions {
+            image: Some("img".into()),
+            name: None,
+            cpus: 1,
+            memory_mib: 512,
+            ports: vec!["8080:80".into(), "0.0.0.0:8443:443".into()],
+            volumes: vec![],
+            user: None,
+            keep: false,
+            no_warm: false,
+            command: vec![],
+        };
+        let s = build_spec_for(
+            crate::vm_net::Backend::Vz,
+            &o,
+            "run-abc",
+            "dev",
+            "k",
+            vec![],
+        )
+        .unwrap();
+        let forwards = s["network"]["forwards"].as_array().unwrap();
+        let addr = |guest: u64| {
+            let f = forwards.iter().find(|f| f["guest_port"] == guest).unwrap();
+            f["host_addr"].clone()
+        };
+        assert_eq!(addr(80), "127.0.0.1");
+        assert_eq!(addr(443), "0.0.0.0");
+        // Naming the default does not rename a warm template that was built without it.
+        let mut plain = s.clone();
+        plain["network"]["forwards"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("host_addr");
+        assert_eq!(warm_name(&s), warm_name(&plain));
+    }
+
+    #[test]
+    fn a_qemu_run_has_a_loopback_ssh_forward_without_being_asked() {
+        use crate::vm_net::Backend;
+        let spec = |backend, ports: &[&str]| {
+            let o = RunOptions {
+                image: Some("img".into()),
+                name: None,
+                cpus: 1,
+                memory_mib: 512,
+                ports: ports.iter().map(|s| s.to_string()).collect(),
+                volumes: vec![],
+                user: None,
+                keep: false,
+                no_warm: false,
+                command: vec![],
+            };
+            build_spec_for(backend, &o, "run-abc", "dev", "k", vec![]).unwrap()
+        };
+        let forwards = |s: &Value| s["network"]["forwards"].as_array().unwrap().clone();
+        let s = spec(Backend::Qemu, &[]);
+        assert!(loopback_ssh_endpoint(&s).is_some(), "{s}");
+        // A published port does not replace it, and a loopback `-p ...:22` does.
+        assert_eq!(forwards(&spec(Backend::Qemu, &["8080:80"])).len(), 2);
+        let s = spec(Backend::Qemu, &["127.0.0.1:47731:22"]);
+        assert_eq!(forwards(&s).len(), 1);
+        assert_eq!(
+            loopback_ssh_endpoint(&s).as_deref(),
+            Some("127.0.0.1:47731")
+        );
+        // SSH opened to the network is not the control path: one more forward, on another port.
+        let s = spec(Backend::Qemu, &["0.0.0.0:2222:22"]);
+        assert_eq!(forwards(&s).len(), 2);
+        assert_ne!(loopback_ssh_endpoint(&s).as_deref(), Some("127.0.0.1:2222"));
+        // A vz guest has an address of its own.
+        assert!(forwards(&spec(Backend::Vz, &[])).is_empty());
     }
 
     #[test]
@@ -1089,8 +1314,17 @@ mod tests {
             no_warm: false,
             command: vec![],
         };
-        let spec =
-            |o: &RunOptions, n: &str| build_spec(o, n, "dev", "ssh-ed25519 AAA", vec![]).unwrap();
+        let spec = |o: &RunOptions, n: &str| {
+            build_spec_for(
+                crate::vm_net::Backend::Vz,
+                o,
+                n,
+                "dev",
+                "ssh-ed25519 AAA",
+                vec![],
+            )
+            .unwrap()
+        };
         let a = warm_name(&spec(&o(&[]), "x"));
         assert_eq!(a, warm_name(&spec(&o(&[]), "y")));
         assert_ne!(a, warm_name(&spec(&o(&["2222:22"]), "x")));

@@ -121,8 +121,8 @@ WSTART=$SECONDS
 for n in 1 2; do curl -fs -X POST "$SB" -H 'Content-Type: application/json' -d '{"ttl_seconds":300}' > "$T/warm$n.json" & eval "WP$n=$!"; done
 wait "$WP1" "$WP2" || bad "a warm sandbox create failed"
 WID1="$(python3 -c 'import sys,json;print(json.load(open(sys.argv[1]))["id"])' "$T/warm1.json")"; WID2="$(python3 -c 'import sys,json;print(json.load(open(sys.argv[1]))["id"])' "$T/warm2.json")"
-# Slots built one after another can hold the same address (the NAT frees a stopped guest's), and a restored guest keeps it. The pool
-# then restores only a slot whose address is free and cold-boots the other sandbox, so require one restore, not two.
+# A restored guest asks the NAT for its address again, so two slots saved with one address end up with different ones. One restore is
+# required, not two: the second slot may not have been built yet.
 WARMS=0
 for id in "$WID1" "$WID2"; do
   curl -fs "$B/$id/snapshots" | grep -q '"warm"' && WARMS=$((WARMS+1))
@@ -130,6 +130,12 @@ done
 [[ "$WARMS" -ge 1 ]] && ok "sandbox: two concurrent creates, $WARMS restored from a warm slot ($((SECONDS-WSTART))s for both)" || bad "neither concurrent sandbox was restored from the warm pool"
 WIP1="$(curl -fs "$B/$WID1" | python3 -c 'import sys,json;print(json.load(sys.stdin)["guest_ip"])')"; WIP2="$(curl -fs "$B/$WID2" | python3 -c 'import sys,json;print(json.load(sys.stdin)["guest_ip"])')"
 [[ -n "$WIP1" && -n "$WIP2" && "$WIP1" != "$WIP2" ]] && ok "sandbox: warm sandboxes have different addresses ($WIP1, $WIP2)" || bad "warm sandbox addresses: '$WIP1' '$WIP2'"
+# Every sandbox's exec must land in that sandbox: compare the card address the command sees with the VM's own.
+for id in "$WID1" "$WID2"; do
+  WS="$(curl -fs "$B/$id" | python3 -c 'import sys,json;print(json.load(sys.stdin)["workspace"])')"
+  SEEN="$(curl -fs -X POST "$SB/$id/process" -H 'Content-Type: application/json' -d '{"command":"cat /sys/class/net/e*/address"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["stdout"].strip())')"
+  [[ "$SEEN" == "$(cat "$WS/vz-mac")" ]] && ok "sandbox: exec in $id runs in that guest ($SEEN)" || bad "exec in $id ran in another guest: saw $SEEN, want $(cat "$WS/vz-mac")"
+done
 curl -fs -X POST "$SB/$WID1/process" -H 'Content-Type: application/json' -d '{"command":"echo one > /tmp/mark"}' >/dev/null
 OTHER="$(curl -fs -X POST "$SB/$WID2/process" -H 'Content-Type: application/json' -d '{"command":"cat /tmp/mark 2>/dev/null || echo none"}')"
 python3 -c 'import sys,json;assert json.loads(sys.argv[1])["stdout"]=="none\n",sys.argv[1]' "$OTHER" && ok "sandbox: warm sandboxes are isolated from each other" || bad "warm sandboxes share state: $OTHER"

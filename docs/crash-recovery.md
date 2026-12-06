@@ -10,10 +10,10 @@ how the next start cleans up. Everything here was written against the code in
 | Piece | State |
 |---|---|
 | Durable writes, journal, `OpGuard`, rollback, orphan sweep, idempotency store and middleware | Implemented and type-checked. Unit tests pass (journal, name-ownership checks, start-time parsing, key hashing). |
-| End to end behaviour with a real daemon SIGKILLed mid-operation | **Not verified on hardware.** `scripts/test-crash-recovery.sh` exists to do it; it has not been run to completion against real VMs yet. |
+| End to end behaviour with a real daemon SIGKILLed mid-operation | `scripts/test-crash-recovery.sh --fork-spec` on a Linux KVM host (kernel 7.0, 2026-12-04): 26 passed, 0 failed, 0 skipped. Fork is covered by one run with one kill point (right after the intent), with a `flux-vm` parent on the in-tree KVM engine. |
 
-Treat the guarantees below as the design and the code's intent, not as
-measured behaviour.
+For what the script does not cover, treat the guarantees below as the design
+and the code's intent, not as measured behaviour.
 
 ## Durable writes
 
@@ -40,11 +40,34 @@ Directory: `<state_dir>/journal/`.
 nothing names. So:
 
 - **Delete intent**, `delete-<vm_id>.json`: workspace, optional jail path,
-  optional LVM LV. Written (durably) after the "still alive" check and before
+  optional LVM LV, and from the record the name, tenant, backend, storage kind,
+  disk, image and Pod UID (not the create request, which can carry secrets).
+  Written (durably) after the "still alive" check and before
   the record is removed. `finish_delete` clears it once cleanup is done.
-  `reconcile()` rolls any leftover intent forward (`replay_pending_deletes`).
-  The intent lists only workspace, jail path and LVM LV: it does not name a
-  qemu-nbd process or a Ceph clone (see known gaps).
+  `reconcile()` rolls any leftover intent forward (`replay_pending_deletes`):
+  - record still present (the crash came before it was removed): the whole
+    delete runs again. If the VM has been protected since, the intent is
+    dropped and the VM kept.
+  - record gone: the same reclaim `delete()` runs after removing the record:
+    network and egress policies and dataplane state, the Pod identity, the
+    stored `vz` sign-in and MAC, the LVM LV, the `qemu-nbd` export, the Ceph
+    clone, the shared-disk claim, the workspace, the jail tree and an
+    unreferenced clone base. Nothing another VM record names is touched, and a
+    shared-disk claim the same id now holds on another node is left alone. The
+    netns, taps and cgroup are not part of it: `stop` releases them before the
+    intent is written. The intent stays pending only when a directory could not
+    be removed; an LVM or Ceph failure is logged, as in `delete()`.
+  - A running `delete()` holds a shared `flock` on its intent, and replay skips
+    an intent it cannot lock exclusively.
+  - If removing the record fails, the caller gets the error and the new intent
+    is cleared. An intent left by an earlier interrupted delete stays.
+  - A hibernated VM cannot be imported under an id whose delete is unfinished.
+  - An intent written by an older version lists only workspace, jail path and
+    LVM LV. Replaying it also reclaims what the id or the workspace names
+    (policies, sign-in, the `qemu-nbd` export), but not a Ceph clone, shared-disk
+    claim, Pod identity or clone base.
+- The `qemu-nbd` export is recognised by its command line (it names
+  `<workspace>/nbd.sock`), never by the recorded pid alone.
 - **Operation intents**, `<op>-<op_id>.json` for `create`, `snapshot`, `fork`
   and `restore`. Each is written before the operation allocates anything, lists
   every resource it may have allocated, and is cleared when the operation ends.
@@ -244,6 +267,7 @@ It also checks the idempotency behaviour above.
 ```sh
 sudo ./scripts/test-crash-recovery.sh [--image PATH] [--fork-spec FILE] [--port N] [--keep]
 # FLUXVM_BIN=/path/to/fluxctl overrides the binary lookup
+# FLUXVM_HYPERVISOR=/path/to/fluxvm-hypervisor overrides it for --fork-spec
 ```
 
 - Needs Linux with `/dev/kvm`, root, curl and python3, and exits otherwise.
@@ -251,7 +275,9 @@ sudo ./scripts/test-crash-recovery.sh [--image PATH] [--fork-spec FILE] [--port 
   it. The default is `/var/lib/fluxvm/images/fluxvm-lifecycle-test.qcow2`
   (`scripts/test-lifecycle.sh` creates it).
 - `--fork-spec FILE` is a create spec for a KVM-engine VM with
-  `network.netns = true`; without it the fork case is skipped.
+  `network.netns = true`; without it the fork case is skipped. The spec must
+  name its `kernel`. With this option the script sets `fluxvm_engine = "kvm"`
+  and uses the `fluxvm-hypervisor` next to `fluxctl` (else the one on `PATH`).
 - Kill points: create at four stages (intent written, workspace exists, root
   disk exists, VMM running), delete right after its intent, snapshot right after
   its intent, fork right after its intent. A kill that lands after the operation
@@ -266,6 +292,11 @@ sudo ./scripts/test-crash-recovery.sh [--image PATH] [--fork-spec FILE] [--port 
 The daemon runs from a throwaway config in a `mktemp -d` directory, with its own
 `state_dir`, `run_dir`, port (default 17788) and `reaper_interval_secs = 2`. It
 does not read or write `/var/lib/fluxvm` VM state (it only reads the image).
+Its eBPF pins go under `/sys/fs/bpf/fluxvm-crash-test-<pid>` and their metadata
+under the temporary `run_dir` (`FLUXVM_BPF_META_ROOT`). A daemon removes the
+pins and metadata of every VM it has no record of, so with the default
+directories this one and a `fluxvm` service on the same host would remove each
+other's.
 Use a **short** `run_dir` (under `/tmp`) so QMP sockets stay within the macOS
 `sockaddr_un` limit; production does the same (`run_dir/qmp/<id>.sock` from 0.4.10 —
 see [operations.md](operations.md#state-layout)).
@@ -298,8 +329,7 @@ These are real and are not covered by the tests above.
   can leave a partial internal snapshot.
 - **Not journaled:** extra-NIC taps, user-named taps (deliberately left alone as
   "not ours") and jailer trees. The create intent also cannot predict them.
-- **Delete intent omits nbd and Ceph.** A crash after the record is removed but
-  before qemu-nbd is stopped or the Ceph clone deleted leaves them behind; the
-  delete roll-forward only reclaims workspace, jail path and LVM LV.
+- **A failed LVM or Ceph removal is not retried**, whether in `delete()` or in
+  its replay: it is logged and the volume stays.
 - **Idempotency 409 is per process** (above), and 422 needs the same route.
 - **Rollback gives up after 5 attempts** and clears the intent with an error log.

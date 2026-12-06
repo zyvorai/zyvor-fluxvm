@@ -1,11 +1,7 @@
-# FluxVM Kubernetes NetworkPolicy Controller — Secure Containers Set 14
+# FluxVM Kubernetes NetworkPolicy controller
 
-Set 14 upgrades Sentinel from Set 13's mostly address-oriented egress bridge to
-a **directional CIDR + L4 Kubernetes NetworkPolicy compiler** for FluxVM Secure
-Containers.
-
-The node-local controller still maps Kubernetes Pod UIDs to
-`VmRecord.request.pod_uid`, but it now emits Pod policy schema v2:
+A node-local controller that compiles Kubernetes NetworkPolicies into per-Pod **CIDR + L4, ingress and egress** rules for
+FluxVM Secure Containers. It maps Pod UIDs to `VmRecord.request.pod_uid` and sends the FluxVM daemon Pod policy schema v2:
 
 ```json
 {
@@ -25,36 +21,21 @@ Rules are ORed. Peer CIDR, protocol and port interval inside one rule are ANDed.
 An empty protocol with `0..0` ports means all protocols and ports. A protocol
 with `0..0` ports means all ports of that protocol.
 
-## What Set 14 adds
+## What it compiles
 
-- independent Kubernetes **Ingress** and **Egress** isolation;
-- selector resolution across Pods and Namespaces for both directions;
-- native IPv4/IPv6 CIDRs rather than expanding broad `ipBlock` ranges to known
-  addresses;
-- exact `ipBlock.except` subtraction into disjoint allowed prefixes;
-- TCP, UDP and SCTP;
-- numeric ports and inclusive `endPort` ranges;
-- named ingress ports resolved against the target Pod;
-- named egress ports resolved per selected destination Pod, keeping each
-  destination address bound to its own named-port number;
-- additive union across every NetworkPolicy selecting a Pod;
-- bounded `--max-rules` fail-closed compilation;
-- the optional conservative Service ClusterIP rule from Set 13;
-- rollout-safe legacy fields so an older Set 6S/13 node over-denies instead of
-  silently bypassing a directional Set 14 policy.
+- independent Ingress and Egress isolation, with selector resolution across Pods and Namespaces;
+- native IPv4/IPv6 CIDRs, with `ipBlock.except` subtracted exactly;
+- TCP, UDP and SCTP, numeric ports, `endPort` ranges and named ports (egress names are resolved per destination Pod);
+- the union of every NetworkPolicy selecting a Pod, bounded by `--max-rules`, failing closed;
+- optional Service ClusterIP rules ([below](#endpointslice-aware-service-clusterips)).
+
+Older nodes receive legacy fields that make them deny more, never less.
 
 ## Dataplane model
 
-Set 14 preserves Set 6S exact-address maps and the already-merged Set 13 exact
-peer+TCP/UDP-port maps. Pod policy schema v2 adds a bounded `fluxvm_prules` map.
-The existing VM-edge program enforces egress. A second `fluxvm_pod_ingress`
-classifier is attached to TC egress on the host-visible VM edge, which is
-host-to-guest traffic in the FluxVM topology.
-
-The ingress program reuses the existing `fluxvm_ct` map. This keeps policy
-stateful in both directions: replies to an allowed guest-initiated flow pass a
-restrictive ingress policy, and replies to an allowed ingress-initiated flow
-pass a restrictive egress policy.
+Schema v2 rules live in a bounded `fluxvm_prules` map, next to the exact-address and peer+port maps. The VM-edge program
+enforces egress; a second classifier, `fluxvm_pod_ingress`, is attached to TC egress on the host side of the VM edge
+(host-to-guest traffic). It reuses `fluxvm_ct`, so policy is stateful in both directions: replies to an allowed flow pass.
 
 FluxVM-owned maps remain private to the VM and do not mutate Cilium-private
 maps. The extra TC egress filter uses preference `49153`, handle `2`; the
@@ -74,25 +55,18 @@ The compiler never widens an unsupported rule. Important fail-closed cases:
   the Pod is still present and is no longer selected by isolation policy.
 
 ARP, DHCPv4/DHCPv6 and IPv6 NDP are bootstrap-exempt at the VM edge. Direct
-IPv6 extension-header L4 walking is not added in this set; the final live
-conformance gate must include those corner cases.
+IPv6 extension-header L4 walking is not implemented; include those cases in live
+conformance testing.
 
 ## Build and test
 
-The controller has no third-party Go module dependencies.
+No third-party Go dependencies.
 
 ```bash
 cd controllers/fluxvm-networkpolicy-controller
-gofmt -w cmd internal
-go test ./...
-go test -race ./...
-go vet ./...
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/fluxvm-networkpolicy-controller
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/fluxvm-networkpolicy-controller
+go test ./... && go test -race ./... && go vet ./...
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/fluxvm-networkpolicy-controller   # also arm64
 ```
-
-The Set 14 release kit also supplies Rust/eBPF CI gates for the changed FluxVM
-network crate and both VM-edge BPF objects.
 
 ## Deploy
 
@@ -116,7 +90,7 @@ the FluxVM daemon's responsibility, not the controller Pod's.
 | `--interval` | `RECONCILE_INTERVAL` | `5s` |
 | `--fluxvm-url` | `FLUXVM_URL` | `http://127.0.0.1:7788` |
 | `--fluxvm-token-file` | `FLUXVM_TOKEN_FILE` | empty |
-| `--max-rules` | `MAX_RULES` | `64` (kernel verifier cap for Set 14 `fluxvm_prules`) |
+| `--max-rules` | `MAX_RULES` | `64` (kernel verifier cap for `fluxvm_prules`) |
 | `--max-addresses` | `MAX_ADDRESSES` | `12000` (legacy compatibility) |
 | `--include-service-clusterips` | `INCLUDE_SERVICE_CLUSTERIPS` | `false` |
 | `--audit` | `POLICY_AUDIT` | `false` |
@@ -126,21 +100,17 @@ Kubernetes API URL/token/CA default to the standard in-cluster ServiceAccount
 values. Kubernetes and FluxVM HTTPS verify certificates by default; insecure
 skip is explicit opt-in only.
 
-## Production gate
+## Before production
 
-Set 14 closes NetworkPolicy representation gaps from Set 13; Set 15 adds
-directional attachment health and the read-only Policy Observer. This source
-handoff does **not** claim live multi-node Kubernetes NetworkPolicy
-conformance. Before production enablement, run the live gates on a Linux KVM
-node with the real FluxVM TC objects, CNI, dual-stack traffic and policy
-transitions. See `docs/secure-containers-set14.md`,
-`docs/secure-containers-set15.md`, and `docs/NEXT-FEATURES.md`.
+Live multi-node NetworkPolicy conformance is **not** claimed. Run the live gates on a Linux KVM node with the real TC
+objects, your CNI, dual-stack traffic and policy changes first. Background:
+[Set 14](../../docs/secure-containers-set14.md), [Set 15](../../docs/secure-containers-set15.md) (attachment health and the
+[Policy Observer](../../tools/fluxvm-policy-observer/README.md)).
 
 <!-- FLUXVM_SECURE_CONTAINERS_SET18 -->
-### EndpointSlice-aware Service ClusterIPs
+## EndpointSlice-aware Service ClusterIPs
 
-`--include-service-clusterips` remains explicit opt-in. Set 18 changes its
-safety proof: a Service VIP is emitted only when discovery/v1 EndpointSlices
+`--include-service-clusterips` is opt-in. A Service VIP is emitted only when discovery/v1 EndpointSlices
 show at least one potentially routable backend for that IP family and every
 such backend resolves to a non-terminal Pod already selected by the
 NetworkPolicy peer. The endpoint address must also belong to that Pod and the

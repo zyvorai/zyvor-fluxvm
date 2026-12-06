@@ -809,7 +809,6 @@ pub fn restore_virtio(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::devices::virtio_mmio::{VIRTIO_ID_BLOCK, VIRTIO_ID_NET};
 
     fn snapshot_header(version: u32, ncpus: u32) -> Vec<u8> {
         let mut bytes = MAGIC.to_vec();
@@ -899,12 +898,14 @@ mod tests {
         assert!(load_cpu(&path).is_err());
     }
 
+    #[cfg(target_os = "linux")]
     fn page_pattern(pages: usize, seed: u8) -> Vec<u8> {
         (0..pages * 4096)
             .map(|i| ((i / 4096) as u8).wrapping_mul(17) ^ seed ^ (i as u8))
             .collect()
     }
 
+    #[cfg(target_os = "linux")]
     fn write_delta_over(
         dir: &Path,
         name: &str,
@@ -931,6 +932,8 @@ mod tests {
 
     /// base.mem <- d1 (relative parent) <- d2: restore of d2 is the base
     /// with d1's pages and then d2's pages on top.
+    // GuestMemory maps guest RAM with the Linux mmap flag values, so this only runs where the hypervisor does.
+    #[cfg(target_os = "linux")]
     #[test]
     fn restores_a_delta_chain() {
         let dir = tempfile::tempdir().unwrap();
@@ -1070,11 +1073,24 @@ mod tests {
             let log = kvm.get_dirty_log().unwrap();
             assert_eq!(log.len(), dirty_log::bitmap_words(2 << 20));
             let ranges = dirty_log::bitmap_to_ranges(&log, 512);
-            assert_eq!(ranges, vec![(3, 1)], "only the incremented page");
+            // Page 3 was written. Some kernels (seen on 7.0) also log the page the code was fetched from (1) and
+            // the page that was only read (2): a safe superset. No page the guest never touched may be logged.
+            let logged: Vec<u64> = ranges.iter().flat_map(|&(g, n)| g..g + n).collect();
+            assert!(logged.contains(&3), "written page missing: {ranges:?}");
+            assert!(
+                logged.iter().all(|g| (1..=3).contains(g)),
+                "untouched pages logged: {ranges:?}"
+            );
             assert_eq!(mem.as_slice()[0x3000], 1);
-            // The log was cleared by the read.
+            // The log was cleared by the read...
             let again = kvm.get_dirty_log().unwrap();
             assert!(again.iter().all(|w| *w == 0));
+            // ...and the next write to the same page is logged again.
+            assert_eq!(run_until_out(&kvm, 0x10), 0x42);
+            run_until_out(&kvm, 0x11);
+            let next = kvm.get_dirty_log().unwrap();
+            assert_ne!(next[0] & (1 << 3), 0, "second write not logged: {next:?}");
+            assert_eq!(mem.as_slice()[0x3000], 2);
             kvm.set_dirty_logging(false).unwrap();
             assert!(!kvm.dirty_logging());
         }

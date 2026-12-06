@@ -17,6 +17,12 @@ interface Fwd {
   guest_port: string;
 }
 
+/** Catalog entries first, then the built-in images whose names the catalog does not take. */
+export const imageChoices = (catalog: CatalogEntry[], builtins: string[]): { name: string; label: string }[] => [
+  ...catalog.map((c) => ({ name: c.name, label: c.distro ? `${c.name} — ${c.distro}${c.version ? ' ' + c.version : ''}` : c.name })),
+  ...builtins.filter((b) => !catalog.some((c) => c.name === b)).map((b) => ({ name: b, label: `${b} — built-in` })),
+];
+
 export const SIZES = [
   { id: 'small', label: 'Small', vcpus: 1, memory_mib: 1024, disk: 10 },
   { id: 'medium', label: 'Medium', vcpus: 2, memory_mib: 4096, disk: 20 },
@@ -35,13 +41,47 @@ export interface Draft {
   disk: number;
   net: NetMode;
   forwards: Fwd[];
+  /** Linux hosts: let other machines reach the forwards, which otherwise listen on 127.0.0.1. */
+  openForwards: boolean;
   bridge: string;
   hostname: string;
   user: string;
   ssh: string;
+  mac: MacOptions;
 }
 
-export const emptyDraft = (): Draft => ({ name: '', image: '', size: 'medium', vcpus: 2, memory_mib: 4096, disk: 20, net: 'user', forwards: [], bridge: '', hostname: '', user: '', ssh: '' });
+export interface MacOptions {
+  secureBoot: boolean;
+  rosetta: boolean;
+  nested: boolean;
+  microphone: boolean;
+  customVirtio: boolean;
+  asifOverlay: boolean;
+}
+
+export const noMacOptions = (): MacOptions => ({ secureBoot: false, rosetta: false, nested: false, microphone: false, customVirtio: false, asifOverlay: false });
+
+/** What `GET /v1/host/apple` says about this Mac; the route fails on other hosts. */
+export interface MacHost {
+  efiSecureBoot?: boolean;
+  customVirtio?: boolean;
+  nestedVirtualization?: boolean;
+  rosetta?: string;
+}
+
+const MAC_CHOICES: { key: keyof MacOptions; label: string; hint: string; offered: (h: MacHost) => boolean }[] = [
+  { key: 'rosetta', label: 'Run x86-64 Linux programs (Rosetta)', hint: 'Set up inside the guest at first boot, with translation caching.', offered: (h) => h.rosetta === 'installed' },
+  { key: 'secureBoot', label: 'EFI Secure Boot', hint: 'Default keys; the image must be signed (stock Debian is).', offered: (h) => h.efiSecureBoot === true },
+  { key: 'nested', label: 'Nested virtualization', hint: 'Lets the guest run its own VMs.', offered: (h) => h.nestedVirtualization === true },
+  { key: 'asifOverlay', label: 'Sparse write overlay', hint: 'Guest writes go to a separate ASIF file.', offered: (h) => h.efiSecureBoot === true },
+  { key: 'customVirtio', label: 'virtio-flux device', hint: 'Needs the guest driver from guest/virtio-flux.', offered: (h) => h.customVirtio === true },
+  { key: 'microphone', label: 'Share the microphone', hint: 'macOS asks for permission.', offered: () => true },
+];
+
+/** The choices this Mac can actually honour. */
+export const macChoices = (host: MacHost) => MAC_CHOICES.filter((c) => c.offered(host));
+
+export const emptyDraft = (): Draft => ({ name: '', image: '', size: 'medium', vcpus: 2, memory_mib: 4096, disk: 20, net: 'user', forwards: [], openForwards: false, bridge: '', hostname: '', user: '', ssh: '', mac: noMacOptions() });
 
 /** Maps the wizard state to the `POST /v1/vms` body. Pure so it can be unit-tested. */
 export function buildRequest(d: Draft): Record<string, unknown> {
@@ -51,13 +91,35 @@ export function buildRequest(d: Draft): Record<string, unknown> {
   else
     req.network = {
       mode: 'user',
-      forwards: d.forwards.filter((f) => f.host_port && f.guest_port).map((f) => ({ host_port: Number(f.host_port), guest_port: Number(f.guest_port), protocol: 'tcp' })),
+      forwards: d.forwards.filter((f) => f.host_port && f.guest_port).map((f) => ({ host_port: Number(f.host_port), guest_port: Number(f.guest_port), protocol: 'tcp', host_addr: d.openForwards ? '0.0.0.0' : '127.0.0.1' })),
     };
   const keys = d.ssh.split('\n').map((k) => k.trim()).filter(Boolean);
   if (d.hostname.trim() || d.user.trim() || keys.length) {
     req.cloud_init = { ...(d.hostname.trim() ? { hostname: d.hostname.trim() } : {}), ...(d.user.trim() ? { user: d.user.trim() } : {}), ssh_authorized_keys: keys };
   }
+  const m = d.mac;
+  if (Object.values(m).some(Boolean)) {
+    req.backend = 'vz';
+    if (m.secureBoot) req.secure_boot = true;
+    const apple = {
+      ...(m.rosetta ? { rosetta: true } : {}),
+      ...(m.nested ? { nested_virtualization: true } : {}),
+      ...(m.microphone ? { microphone: true } : {}),
+      ...(m.customVirtio ? { custom_virtio: true } : {}),
+      ...(m.asifOverlay ? { asif_overlay: true } : {}),
+    };
+    if (Object.keys(apple).length) req.apple = apple;
+  }
   return req;
+}
+
+/** What a stock built-in image still lacks for you to log in; empty when nothing, or for any other image. */
+export function loginGaps(d: Draft, builtins: string[], mac: boolean): string[] {
+  if (!builtins.includes(d.image.trim())) return [];
+  const gaps: string[] = [];
+  if (!d.ssh.trim()) gaps.push('Without an SSH public key you cannot log in: this image has no password. Add one under Network (the contents of ~/.ssh/id_ed25519.pub).');
+  if (!mac && d.net === 'user' && !d.forwards.some((f) => Number(f.guest_port) === 22 && f.host_port)) gaps.push('To reach SSH over NAT on this host, add a port forward to guest port 22.');
+  return gaps;
 }
 
 export function validate(d: Draft, step: number): string {
@@ -82,18 +144,25 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
   const [d, setD] = useState<Draft>(emptyDraft);
   const [step, setStep] = useState(0);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const [builtins, setBuiltins] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [host, setHost] = useState<MacHost | null>(null);
   useEffect(() => {
     if (!open) return;
     setD(emptyDraft());
     setStep(0);
     setErr('');
+    api.get<MacHost>('/v1/host/apple').then(setHost).catch(() => setHost(null));
     api.get<{ items: CatalogEntry[] }>('/v1/images/catalog').then((r) => setCatalog(r.items ?? [])).catch(() => setCatalog([]));
+    api.get<{ builtin?: string[] }>('/v1/host/images').then((r) => setBuiltins(r.builtin ?? [])).catch(() => setBuiltins([]));
   }, [open]);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const body = useMemo(() => buildRequest(d), [d]);
   const problem = validate(d, step);
+  const choices = useMemo(() => imageChoices(catalog, builtins), [catalog, builtins]);
+  const gaps = loginGaps(d, builtins, !!host);
+  const gapNote = gaps.map((g) => <p key={g} className="fx-error" role="status" style={{ marginTop: 12 }}>{g}</p>);
   // Don't greet an untouched form with an error: show it once the user has started filling it in.
   const showProblem = !!problem && (step > 0 || !!d.name || !!d.image);
 
@@ -118,17 +187,17 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
       <Steps steps={STEPS} index={step} />
       {step === 0 && (
         <>
-          <Field label="Name" hint="Used for the VM and its hostname by default.">{(id) => <input id={id} className="fx-input" autoFocus value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="web-01" />}</Field>
-          <Field label="Image" hint={catalog.length ? 'From the image catalog, or type a path / URL alias.' : 'No catalog entries found — enter an image path or alias.'}>
+          <Field label="Name" hint="Used for the VM, and as the hostname of a built-in image.">{(id) => <input id={id} className="fx-input" autoFocus value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="web-01" />}</Field>
+          <Field label="Image" hint={choices.length ? 'Pick a built-in or catalog image, or type a path. A built-in image is downloaded on first use.' : 'No catalog entries found — enter an image path or alias.'}>
             {(id) => (
               <>
-                {catalog.length ? (
-                  <select id={id} className="fx-input" value={catalog.some((c) => c.name === d.image) ? d.image : ''} onChange={(e) => set('image', e.target.value)}>
-                    <option value="">Choose from catalog…</option>
-                    {catalog.map((c) => <option key={c.name} value={c.name}>{c.name}{c.distro ? ` — ${c.distro}${c.version ? ' ' + c.version : ''}` : ''}</option>)}
+                {choices.length ? (
+                  <select id={id} className="fx-input" value={choices.some((c) => c.name === d.image) ? d.image : ''} onChange={(e) => set('image', e.target.value)}>
+                    <option value="">Choose an image…</option>
+                    {choices.map((c) => <option key={c.name} value={c.name}>{c.label}</option>)}
                   </select>
                 ) : null}
-                <input className="fx-input" style={{ marginTop: catalog.length ? 8 : 0 }} value={d.image} onChange={(e) => set('image', e.target.value)} placeholder="ubuntu-24.04 or /var/lib/fluxvm/images/base.qcow2" />
+                <input className="fx-input" style={{ marginTop: choices.length ? 8 : 0 }} value={d.image} onChange={(e) => set('image', e.target.value)} placeholder={host ? 'debian-13 or /Users/you/images/disk.raw' : 'ubuntu-24.04 or /var/lib/fluxvm/images/base.qcow2'} />
               </>
             )}
           </Field>
@@ -147,6 +216,17 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
           <Field label="vCPUs">{(id) => <input id={id} className="fx-input" type="number" min={1} max={255} value={d.vcpus} onChange={(e) => setD((x) => ({ ...x, size: 'custom', vcpus: Number(e.target.value) }))} />}</Field>
           <Field label="Memory (MiB)">{(id) => <input id={id} className="fx-input" type="number" min={256} step={256} value={d.memory_mib} onChange={(e) => setD((x) => ({ ...x, size: 'custom', memory_mib: Number(e.target.value) }))} />}</Field>
           <Field label="Disk (GiB)">{(id) => <input id={id} className="fx-input" type="number" min={1} value={d.disk} onChange={(e) => setD((x) => ({ ...x, size: 'custom', disk: Number(e.target.value) }))} />}</Field>
+          {host && (
+            <fieldset style={{ border: 0, padding: 0, margin: '14px 0 0', display: 'grid', gap: 8 }}>
+              <legend><b>Mac features</b> <span className="fx-muted">(Linux guest; optional)</span></legend>
+              {macChoices(host).map((c) => (
+                <label key={c.key} style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                  <input type="checkbox" checked={d.mac[c.key]} onChange={(e) => set('mac', { ...d.mac, [c.key]: e.target.checked })} />
+                  <span>{c.label}<br /><small className="fx-muted">{c.hint}</small></span>
+                </label>
+              ))}
+            </fieldset>
+          )}
         </>
       )}
       {step === 2 && (
@@ -157,7 +237,7 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
             )}
           </Field>
           {d.net === 'user' && (
-            <Field label="Port forwards" hint="Expose guest ports on the host. Outbound access is governed by the egress policy.">
+            <Field label="Port forwards" hint="Publish guest ports on the host, on 127.0.0.1 only unless you open them below. Outbound access is governed by the egress policy.">
               {() => (
                 <div style={{ display: 'grid', gap: 8 }}>
                   {d.forwards.map((f, i) => (
@@ -168,6 +248,12 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
                     </div>
                   ))}
                   <div><Button size="sm" onClick={() => set('forwards', [...d.forwards, { host_port: '', guest_port: '' }])}><Plus size={14} />Add forward</Button></div>
+                  {!host && d.forwards.length > 0 && (
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                      <input type="checkbox" checked={d.openForwards} onChange={(e) => set('openForwards', e.target.checked)} />
+                      <span>Let other machines reach these ports<br /><small className="fx-muted">Listens on every interface (0.0.0.0). The guest's egress policy can still keep callers out.</small></span>
+                    </label>
+                  )}
                 </div>
               )}
             </Field>
@@ -176,12 +262,14 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
           <Field label="Hostname" hint="Optional cloud-init.">{(id) => <input id={id} className="fx-input" value={d.hostname} onChange={(e) => set('hostname', e.target.value)} />}</Field>
           <Field label="User">{(id) => <input id={id} className="fx-input" value={d.user} onChange={(e) => set('user', e.target.value)} placeholder="ubuntu" />}</Field>
           <Field label="SSH public keys" hint="One per line.">{(id) => <textarea id={id} className="fx-input" value={d.ssh} onChange={(e) => set('ssh', e.target.value)} />}</Field>
+          {gapNote}
         </>
       )}
       {step === 3 && (
         <>
           <p className="fx-muted">This is exactly what will be sent to <code>POST /v1/vms</code>.</p>
           <pre className="fx-code">{JSON.stringify(body, null, 2)}</pre>
+          {gapNote}
         </>
       )}
       {(showProblem && step < 3) || err ? <div className="fx-error" role="alert" style={{ marginTop: 12 }}>{err || problem}</div> : null}

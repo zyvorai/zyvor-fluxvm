@@ -14,11 +14,18 @@ Wants=network-online.target
 [Service]
 Type=simple
 # RuntimeDirectory/StateDirectory create paths before ProtectSystem mount
-# namespaces are applied. A plain ExecStartPre mkdir races and fails with
-# status 226/NAMESPACE when ReadWritePaths points at missing dirs.
+# namespaces are applied.
 RuntimeDirectory=fluxvm
 StateDirectory=fluxvm
-ExecStartPre=/usr/bin/mkdir -p /run/netns
+# /run/netns (gone after every boot) and /var/lib/kubelet (absent without
+# Kubernetes) may not exist yet. systemd builds the mount namespace before it
+# runs a command, ExecStartPre included, and fails with status 226/NAMESPACE on
+# a missing ReadWritePaths entry. So both are listed there as optional ("-"),
+# and created here outside the sandbox ("+"); ExecStart gets a new namespace
+# that includes them. "+" without "-" still fails (systemd 255). Do not use
+# RuntimeDirectory=netns: stopping the unit would delete /run/netns, including
+# namespaces that belong to other programs.
+ExecStartPre=+/usr/bin/mkdir -p /run/netns /var/lib/kubelet
 ExecStart=/usr/local/bin/fluxctl --config /etc/fluxvm.toml serve
 Restart=on-failure
 RestartSec=2
@@ -81,7 +88,7 @@ PrivateTmp=true
 # location, not something fluxvm can relocate.
 # /var/lib/kubelet: Secure Containers shim exports the current Pod's
 # volume roots (emptyDir/PVC) as extra virtiofs shares (fs1/fs2).
-ReadWritePaths=/var/lib/fluxvm /run/fluxvm /var/lock /run/netns /sys/fs/bpf /var/lib/kubelet
+ReadWritePaths=/var/lib/fluxvm /run/fluxvm /var/lock -/run/netns /sys/fs/bpf -/var/lib/kubelet
 
 [Install]
 WantedBy=multi-user.target

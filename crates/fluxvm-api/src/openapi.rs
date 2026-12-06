@@ -646,6 +646,26 @@ fn ops() -> Vec<Op> {
         .body("VzDisplayResize"),
         op(
             "get",
+            "/v1/vms/{id}/vz/network",
+            "The network link of a vz guest: the stored override (default, off, nat, bridge) and, while it runs, what is attached",
+            VMS,
+        ),
+        op(
+            "post",
+            "/v1/vms/{id}/vz/network",
+            "Unplug (off), reconnect (on) or move (nat, bridge) a vz guest's network without a reboot (admin); kept across restarts until on",
+            VMS,
+        )
+        .body("VzNetworkSet"),
+        op(
+            "post",
+            "/v1/vms/{id}/vz/recovery",
+            "Choose macOS Recovery for the next starts of a stopped macOS vz guest (admin)",
+            VMS,
+        )
+        .body("VzRecoverySet"),
+        op(
+            "get",
             "/v1/vms/{id}/vz/attestation",
             "Signed boot manifest of the vz guest's last launch and the host public key (a host claim, not hardware attestation)",
             VMS,
@@ -824,6 +844,11 @@ fn schemas() -> Value {
             "height": {"type": "integer", "minimum": 600, "maximum": 2880},
             "display": {"type": "integer", "minimum": 0, "maximum": 7, "default": 0},
             "ppi": {"type": "integer", "minimum": 72, "maximum": 300, "description": "macOS guests only"}
+        }},
+        "VzRecoverySet": {"type": "object", "required": ["enabled"], "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}}},
+        "VzNetworkSet": {"type": "object", "required": ["mode"], "additionalProperties": false, "properties": {
+            "mode": {"type": "string", "enum": ["on", "default", "off", "nat", "bridge"]},
+            "interface": {"type": "string", "description": "host interface, for mode bridge"}
         }},
         "VmPatch": {"type": "object", "properties": {
             "name": {"type": "string"},

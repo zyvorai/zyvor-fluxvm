@@ -186,6 +186,9 @@ pub fn install(
         ),
         None => None,
     };
+    let state_dir = state_dir_override
+        .map(crate::agent_env::absolute)
+        .transpose()?;
     let plist = plist_path(&home);
     let log = log_path(&home);
     for dir in [plist.parent(), log.parent()].into_iter().flatten() {
@@ -197,7 +200,7 @@ pub fn install(
             &exe,
             config.as_deref(),
             listen_override,
-            state_dir_override,
+            state_dir.as_deref(),
             &log,
         ),
     )

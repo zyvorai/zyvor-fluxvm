@@ -1150,15 +1150,41 @@ pub fn with_shared_folder_mounts(mut ci: CloudInitSpec, shares: &[SharedFolder])
     ci
 }
 
+/// Where the setting that only newer sshd knows goes: a file of its own, written only when the guest's sshd accepts it.
+const SSHD_PENALTIES_CONF: &str = "/etc/ssh/sshd_config.d/11-fluxvm-penalties.conf";
+
+/// `PerSourcePenalties` needs OpenSSH 9.8. An older sshd (Ubuntu 24.04, Debian 12) rejects a configuration that has it and does
+/// not start, and where sshd is socket activated every connection then counts towards the socket's start limit until the guest
+/// stops listening for good. So no file ever names the option before this sshd has accepted it on its command line (an unknown
+/// one is refused by name there, even before host keys exist).
+fn sshd_penalties_script() -> String {
+    format!(
+        "[ -x /usr/sbin/sshd ] || exit 0; f={SSHD_PENALTIES_CONF}; if /usr/sbin/sshd -t -o PerSourcePenalties=no 2>&1 | grep -q PerSourcePenalties; then rm -f $f; else mkdir -p ${{f%/*}} && echo 'PerSourcePenalties no' > $f; fi"
+    )
+}
+
+/// systemd 256 and later serve sshd on vsock through a socket unit of their own, which stops being polled for the rest of 30 s
+/// after 50 connections. Every command the daemon runs is a connection, and only this Mac can connect to the port, so the limits
+/// are lifted. (The trigger limit goes too: without the poll limit a burst would trip it, and that stops the socket for good.)
+const VSOCK_SSH_LIMITS_CONF: &str = "/etc/systemd/system/sshd-vsock.socket.d/10-fluxvm.conf";
+
+fn vsock_ssh_limits_script() -> String {
+    format!(
+        "f={VSOCK_SSH_LIMITS_CONF}; [ -e $f ] && exit 0; mkdir -p ${{f%/*}} && printf '[Socket]\\nPollLimitIntervalSec=0\\nTriggerLimitIntervalSec=0\\n' > $f && systemctl daemon-reload && systemctl --no-block try-restart sshd-vsock.socket; true"
+    )
+}
+
 /// Adds what the Apple backend needs from the guest: a service that prints `VELORA-IP <addr>` on the serial
 /// console (the host cannot read DHCP leases or ARP on macOS), and an sshd setting that stops OpenSSH's per-source
 /// penalties from locking out the host that manages these local VMs.
 pub fn with_guest_reporting(mut ci: CloudInitSpec) -> CloudInitSpec {
     ci.write_files.push(CloudInitFile {
         path: "/etc/ssh/sshd_config.d/10-fluxvm.conf".into(),
-        content: "# Local, host-only VMs: do not throttle the host that manages them.\nPerSourcePenalties no\nMaxStartups 100:30:200\n".into(),
+        content: "# Local, host-only VMs: do not throttle the host that manages them.\nMaxStartups 100:30:200\n".into(),
         permissions: Some("0644".into()),
     });
+    ci.bootcmd.push(sshd_penalties_script());
+    ci.bootcmd.push(vsock_ssh_limits_script());
     ci.write_files.push(CloudInitFile {
         path: "/usr/local/sbin/fluxvm-report-ip".into(),
         content: concat!(
@@ -1180,16 +1206,52 @@ pub fn with_guest_reporting(mut ci: CloudInitSpec) -> CloudInitSpec {
         content: "[Unit]\nDescription=Report IP address to the FluxVM host\n[Service]\nExecStart=/usr/local/sbin/fluxvm-report-ip\nRestart=always\n[Install]\nWantedBy=multi-user.target\n".into(),
         permissions: Some("0644".into()),
     });
-    // `PerSourcePenalties` needs OpenSSH 9.8. An older sshd (Ubuntu 24.04, Debian 12) rejects the whole
-    // configuration and does not start, so drop that one line where sshd names it, then restart: a reload
-    // does nothing for a service that failed to start.
+    // An sshd that started before cloud-init wrote these settings picks them up now.
     ci.runcmd.insert(
         0,
-        "if /usr/sbin/sshd -t 2>&1 | grep -q PerSourcePenalties; then sed -i '/^PerSourcePenalties/d' /etc/ssh/sshd_config.d/10-fluxvm.conf; fi; systemctl restart ssh || systemctl restart sshd || true".into(),
+        "systemctl restart ssh || systemctl restart sshd || true".into(),
     );
     ci.runcmd.insert(
         1,
         "systemctl daemon-reload && systemctl enable --now fluxvm-report-ip.service".into(),
+    );
+    ci
+}
+
+/// For `apple.rosetta`: mounts the Mac's Rosetta share, registers it for x86-64 binaries at every boot, and runs
+/// `rosettad` (translation caching, `apple.rosetta_cache: "default"`) where the share provides it. A guest whose
+/// cloud-init already carries the script (`fluxctl kube up --rosetta`) is left alone.
+pub fn with_rosetta_setup(mut ci: CloudInitSpec) -> CloudInitSpec {
+    const SCRIPT: &str = "/usr/local/sbin/fluxvm-rosetta";
+    if ci.write_files.iter().any(|f| f.path == SCRIPT) {
+        return ci;
+    }
+    let binfmt = r":rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/mnt/rosetta/rosetta:CF";
+    ci.write_files.push(CloudInitFile {
+        path: SCRIPT.into(),
+        content: format!(
+            "#!/bin/sh\n# Mounts the Mac's Rosetta share and registers it for x86-64 binaries.\nset -e\n\
+             mkdir -p /mnt/rosetta\n\
+             mountpoint -q /mnt/rosetta || mount -t virtiofs rosetta /mnt/rosetta\n\
+             [ -e /proc/sys/fs/binfmt_misc/register ] || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc\n\
+             [ -e /proc/sys/fs/binfmt_misc/rosetta ] || printf '%s' '{binfmt}' > /proc/sys/fs/binfmt_misc/register\n"
+        ),
+        permissions: Some("0755".into()),
+    });
+    ci.write_files.push(CloudInitFile {
+        path: "/etc/systemd/system/fluxvm-rosetta.service".into(),
+        content: format!(
+            "[Unit]\nDescription=Rosetta for x86-64 Linux binaries\nAfter=local-fs.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={SCRIPT}\n[Install]\nWantedBy=multi-user.target\n"
+        ),
+        permissions: Some("0644".into()),
+    });
+    ci.write_files.push(CloudInitFile {
+        path: "/etc/systemd/system/fluxvm-rosettad.service".into(),
+        content: "[Unit]\nDescription=Rosetta translation cache\nRequires=fluxvm-rosetta.service\nAfter=fluxvm-rosetta.service\nConditionPathExists=/mnt/rosetta/rosettad\n[Service]\nExecStart=/mnt/rosetta/rosettad daemon /var/cache/rosettad\nRestart=on-failure\nRestartSec=5\n[Install]\nWantedBy=multi-user.target\n".into(),
+        permissions: Some("0644".into()),
+    });
+    ci.runcmd.push(
+        "systemctl daemon-reload && systemctl enable --now fluxvm-rosetta.service && systemctl enable --now fluxvm-rosettad.service || true".into(),
     );
     ci
 }
@@ -1250,12 +1312,24 @@ fn push_vsock_forwarder(ci: &mut CloudInitSpec, name: &str, description: &str, p
 /// host (vsock CID 2), and the proxy settings that make shells, apt and curl use it. The host decides what gets through.
 pub fn with_egress_forwarder(mut ci: CloudInitSpec) -> CloudInitSpec {
     let port = crate::runner::EGRESS_PORT;
+    // Applied by the sandbox and again for any machine with `egress_allow`: once is enough.
+    if ci
+        .write_files
+        .iter()
+        .any(|f| f.path == "/usr/local/sbin/fluxvm-egress")
+    {
+        return ci;
+    }
     push_vsock_forwarder(
         &mut ci,
         "fluxvm-egress",
         "Forward to the FluxVM host's egress proxy",
         port,
     );
+    // It is the only way out, so it starts before the caller's own first-boot commands.
+    if let Some(start) = ci.runcmd.pop() {
+        ci.runcmd.insert(0, start);
+    }
     let url = format!("http://127.0.0.1:{port}");
     ci.write_files.push(CloudInitFile {
         path: "/etc/environment".into(),
@@ -1307,6 +1381,21 @@ pub fn with_host_gpu_forwarder(mut ci: CloudInitSpec) -> CloudInitSpec {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rosetta_setup_is_added_once() {
+        let ci = super::with_rosetta_setup(Default::default());
+        let script = &ci.write_files[0].content;
+        assert!(script.contains("mount -t virtiofs rosetta") && script.contains(r"\x7fELF"));
+        assert!(
+            ci.write_files
+                .iter()
+                .any(|f| f.content.contains("rosettad daemon"))
+        );
+        let again = super::with_rosetta_setup(ci.clone());
+        assert_eq!(again.write_files.len(), ci.write_files.len());
+        assert_eq!(again.runcmd, ci.runcmd);
+    }
+
     use super::*;
 
     fn host(os: &str, nested: bool) -> crate::host_caps::AppleHostCapabilities {
@@ -2055,7 +2144,7 @@ mod tests {
         assert!(
             ci.write_files
                 .iter()
-                .any(|f| f.content.contains("PerSourcePenalties no"))
+                .any(|f| f.content.contains("MaxStartups"))
         );
         assert!(
             ci.runcmd
@@ -2064,18 +2153,78 @@ mod tests {
         );
     }
 
-    /// An sshd older than 9.8 rejects `PerSourcePenalties` and does not start: the first command must
-    /// drop that line and restart, before anything waits for SSH.
+    /// An sshd older than 9.8 rejects `PerSourcePenalties` and does not start, so no file may name it before the guest's
+    /// sshd has accepted it, and that must be settled early in the boot, not at its end.
     #[test]
-    fn guest_reporting_repairs_ssh_on_older_openssh() {
+    fn guest_reporting_never_gives_an_older_sshd_an_option_it_rejects() {
         let ci = with_guest_reporting(CloudInitSpec::default());
-        let first = &ci.runcmd[0];
         assert!(
-            first.contains("sshd -t 2>&1 | grep -q PerSourcePenalties"),
-            "{first}"
+            !ci.write_files
+                .iter()
+                .any(|f| f.content.contains("PerSourcePenalties"))
         );
-        assert!(first.contains("sed -i '/^PerSourcePenalties/d'"), "{first}");
-        assert!(first.contains("systemctl restart ssh"), "{first}");
+        assert_eq!(ci.bootcmd.len(), 2);
+        assert!(ci.runcmd[0].starts_with("systemctl restart ssh"));
+    }
+
+    /// The boot script, run by a real `sh` with a stand-in `systemctl`.
+    #[cfg(unix)]
+    #[test]
+    fn the_vsock_socket_limits_are_lifted_once() {
+        let d = tempfile::tempdir().unwrap();
+        let conf = d.path().join("sshd-vsock.socket.d/10-fluxvm.conf");
+        let calls = d.path().join("calls");
+        let script = vsock_ssh_limits_script()
+            .replace(VSOCK_SSH_LIMITS_CONF, &conf.display().to_string())
+            .replace("systemctl", &format!("echo >> {}", calls.display()));
+        for _ in 0..2 {
+            let ok = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+        }
+        assert_eq!(
+            std::fs::read_to_string(&conf).unwrap(),
+            "[Socket]\nPollLimitIntervalSec=0\nTriggerLimitIntervalSec=0\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap(),
+            "daemon-reload\n--no-block try-restart sshd-vsock.socket\n"
+        );
+    }
+
+    /// The boot script, run by a real `sh` against a stand-in for each kind of sshd.
+    #[cfg(unix)]
+    #[test]
+    fn the_penalties_file_exists_only_for_an_sshd_that_accepts_the_option() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let conf = d.path().join("sshd_config.d/11-fluxvm-penalties.conf");
+        let sshd = d.path().join("sshd");
+        let run = |says: &str| {
+            std::fs::write(&sshd, format!("#!/bin/sh\necho '{says}' >&2\nexit 1\n")).unwrap();
+            std::fs::set_permissions(&sshd, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let script = sshd_penalties_script()
+                .replace("/usr/sbin/sshd", &sshd.display().to_string())
+                .replace(SSHD_PENALTIES_CONF, &conf.display().to_string());
+            let ok = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+        };
+        // 9.8 and later, before cloud-init has made host keys.
+        run("sshd: no hostkeys available -- exiting.");
+        assert_eq!(
+            std::fs::read_to_string(&conf).unwrap(),
+            "PerSourcePenalties no\n"
+        );
+        // 9.6 (Ubuntu 24.04): also removes a file left by a newer sshd.
+        run("command-line: line 0: Bad configuration option: PerSourcePenalties");
+        assert!(!conf.exists());
     }
 
     #[test]

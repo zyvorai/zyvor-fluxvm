@@ -188,7 +188,8 @@ fluxctl docker agent uninstall
 ```
 
 `supervise` checks every 30 seconds (`--every`) that the VM is running and the socket answers, and repairs either. It never
-deletes anything. The agent logs to `~/Library/Logs/fluxvm-docker-engine.log`.
+deletes anything. The agent logs to `~/Library/Logs/fluxvm-docker-engine.log`. It is given the `--config`, `--state-dir`,
+`--server` and `--context` you install it with, never a token ([what an installed agent is told](apple-k3s.md#what-an-installed-agent-is-told)).
 
 ## How it works
 

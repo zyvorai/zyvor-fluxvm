@@ -26,6 +26,16 @@ pub struct CreateArgs {
     /// Disk image or, for a macOS guest, the IPSW.
     #[arg(long)]
     pub image: Option<PathBuf>,
+    /// Login user written by cloud-init. With a built-in image and no spec file the default is your user name.
+    #[arg(long, value_name = "NAME")]
+    pub user: Option<String>,
+    /// File holding an SSH public key for that user, repeatable. With a built-in image and no spec file the default
+    /// is your first `~/.ssh` key (one is generated if you have none).
+    #[arg(long = "ssh-key", value_name = "FILE")]
+    pub ssh_key: Vec<PathBuf>,
+    /// Guest host name (default for a built-in image: the VM name).
+    #[arg(long, value_name = "NAME")]
+    pub hostname: Option<String>,
     #[arg(long)]
     pub vcpus: Option<u8>,
     #[arg(long)]
@@ -70,9 +80,19 @@ pub struct CreateArgs {
     /// Nested virtualization for a Linux guest (macOS 15+ host).
     #[arg(long)]
     pub nested_virtualization: bool,
+    /// EFI Secure Boot with the default keys for a Linux guest (macOS 27+).
+    #[arg(long)]
+    pub secure_boot: bool,
+    /// The `virtio-flux` custom Virtio device for a Linux guest (macOS 27+; see guest/virtio-flux).
+    #[arg(long)]
+    pub custom_virtio: bool,
     /// Add an XHCI controller so USB devices can be hot-attached.
     #[arg(long)]
     pub usb_controller: bool,
+    /// No USB keyboard and pointer behind a Linux guest's screen (`apple.usb_input`): needed to restore memory
+    /// snapshots of a guest whose kernel has no USB drivers. Already the default for the built-in `kali` image.
+    #[arg(long)]
+    pub no_usb_input: bool,
     /// Number of XHCI controllers (USB buses, 1-4); implies --usb-controller.
     #[arg(long, value_name = "N")]
     pub usb_controllers: Option<u8>,
@@ -117,8 +137,84 @@ fn parse_display(s: &str) -> Result<(u32, u32, Option<u32>)> {
     ))
 }
 
+/// The user name and public key a built-in image gets when none are named: yours.
+fn own_login() -> Result<(String, String)> {
+    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
+    let user = std::env::var("USER")
+        .ok()
+        .filter(|u| !u.is_empty() && u != "root")
+        .unwrap_or_else(|| "fluxvm".into());
+    let (key, _) = crate::run::ssh_key(&home)?;
+    Ok((user, key))
+}
+
+/// `--user`, `--ssh-key` and `--hostname` as `cloud_init` fields. A stock built-in Linux image has no way in without
+/// them, so a flags-only create of one fills in your own user and key.
+fn apply_login(
+    obj: &mut serde_json::Map<String, Value>,
+    a: &CreateArgs,
+    own: impl FnOnce() -> Result<(String, String)>,
+) -> Result<()> {
+    let builtin = a.spec.is_none()
+        && !matches!(a.guest, Some(GuestOs::Macos))
+        && a.image
+            .as_ref()
+            .and_then(|i| i.to_str())
+            .is_some_and(|i| fluxvm_image::builtin::find(i).is_some());
+    let mut keys = Vec::new();
+    for f in &a.ssh_key {
+        let k = std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
+        if !k.trim_start().starts_with(['s', 'e']) {
+            bail!("--ssh-key {}: not an SSH public key", f.display());
+        }
+        keys.extend(
+            k.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    let mut user = a.user.clone();
+    if builtin && (user.is_none() || keys.is_empty()) {
+        let (own_user, own_key) = own()?;
+        user.get_or_insert(own_user);
+        if keys.is_empty() {
+            keys.push(own_key);
+        }
+    }
+    if user.is_none() && keys.is_empty() && a.hostname.is_none() {
+        return Ok(());
+    }
+    let ci = obj
+        .entry("cloud_init")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("cloud_init must be an object")?;
+    if let Some(u) = user {
+        ci.insert("user".into(), json!(u));
+    }
+    if !keys.is_empty() {
+        ci.insert("ssh_authorized_keys".into(), json!(keys));
+    }
+    if let Some(h) = a
+        .hostname
+        .clone()
+        .or_else(|| a.name.clone().filter(|_| builtin))
+    {
+        ci.insert("hostname".into(), json!(h));
+    }
+    Ok(())
+}
+
 /// The REST create body: the spec file (or a fresh `vz` request) with every flag that was given applied on top.
 pub fn create_body(a: &CreateArgs) -> Result<Value> {
+    create_body_for(a, own_login)
+}
+
+fn create_body_for(
+    a: &CreateArgs,
+    own: impl FnOnce() -> Result<(String, String)>,
+) -> Result<Value> {
     let mut body = match &a.spec {
         Some(p) => serde_json::from_slice::<Value>(
             &std::fs::read(p).with_context(|| format!("reading {}", p.display()))?,
@@ -137,6 +233,7 @@ pub fn create_body(a: &CreateArgs) -> Result<Value> {
     if a.spec.is_none() && (!obj.contains_key("name") || !obj.contains_key("image")) {
         bail!("without --spec both --name and --image are required");
     }
+    apply_login(obj, a, own)?;
     if let Some(v) = a.vcpus {
         obj.insert("vcpus".into(), json!(v));
     }
@@ -151,6 +248,10 @@ pub fn create_body(a: &CreateArgs) -> Result<Value> {
     }
     if let Some(v) = a.disk_size_gib {
         obj.insert("disk_size_gib".into(), json!(v));
+    }
+
+    if a.secure_boot {
+        obj.insert("secure_boot".into(), json!(true));
     }
 
     let mut apple = serde_json::Map::new();
@@ -185,6 +286,7 @@ pub fn create_body(a: &CreateArgs) -> Result<Value> {
         (a.nested_virtualization, "nested_virtualization"),
         (a.usb_controller, "usb_controller"),
         (a.asif_overlay, "asif_overlay"),
+        (a.custom_virtio, "custom_virtio"),
         (a.install, "install"),
         (a.recovery, "recovery"),
         (a.provision_auto_login, "provision_auto_login"),
@@ -196,6 +298,9 @@ pub fn create_body(a: &CreateArgs) -> Result<Value> {
     }
     if a.mute {
         apple.insert("audio_output".into(), json!(false));
+    }
+    if a.no_usb_input {
+        apple.insert("usb_input".into(), json!(false));
     }
     if !a.vsock_service.is_empty() {
         let list = a
@@ -272,6 +377,57 @@ mod tests {
         assert_eq!(b["apple"]["install"], true);
         assert_eq!(b["apple"]["audio_output"], false);
         assert!(b["apple"].get("rosetta").is_none());
+    }
+
+    #[test]
+    fn a_builtin_image_gets_your_user_and_key() {
+        let own = || Ok(("me".to_owned(), "ssh-ed25519 AAAA me".to_owned()));
+        let mut a = args();
+        a.image = Some("debian-13".into());
+        let b = create_body_for(&a, own).unwrap();
+        assert_eq!(b["cloud_init"]["user"], "me");
+        assert_eq!(
+            b["cloud_init"]["ssh_authorized_keys"][0],
+            "ssh-ed25519 AAAA me"
+        );
+        assert_eq!(b["cloud_init"]["hostname"], "mac");
+        a.user = Some("ops".into());
+        a.hostname = Some("box".into());
+        let b = create_body_for(&a, own).unwrap();
+        assert_eq!(
+            (&b["cloud_init"]["user"], &b["cloud_init"]["hostname"]),
+            (&json!("ops"), &json!("box"))
+        );
+        // Any other disk is left as it is.
+        let none = || -> Result<(String, String)> { panic!("no key is read for other images") };
+        assert!(
+            create_body_for(&args(), none)
+                .unwrap()
+                .get("cloud_init")
+                .is_none()
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("id");
+        std::fs::write(&bad, "-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap();
+        let mut a = args();
+        a.ssh_key = vec![bad];
+        assert!(
+            create_body_for(&a, none)
+                .unwrap_err()
+                .to_string()
+                .contains("not an SSH public key")
+        );
+    }
+
+    #[test]
+    fn secure_boot_and_custom_virtio_flags() {
+        let mut a = args();
+        a.secure_boot = true;
+        a.custom_virtio = true;
+        let b = create_body(&a).unwrap();
+        assert_eq!(b["secure_boot"], true);
+        assert_eq!(b["apple"]["custom_virtio"], true);
+        assert!(create_body(&args()).unwrap().get("secure_boot").is_none());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 pub mod agent_density;
+pub mod agent_token;
 pub mod backend;
 pub mod bench_report;
 pub mod cheatsheet;
@@ -40,6 +41,7 @@ pub mod security;
 pub mod self_test;
 pub mod setup_doctor;
 pub mod signing;
+pub mod sockets;
 pub mod spec_lint;
 pub mod stack_templates;
 pub mod support_bundle;
@@ -48,4 +50,5 @@ pub mod topology;
 pub mod up;
 pub mod usage;
 pub mod virtiofs;
+pub mod vmm_http;
 pub mod vmm_seccomp;

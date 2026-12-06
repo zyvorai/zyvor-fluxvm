@@ -17,6 +17,7 @@ mod qcow2;
 pub mod qga;
 pub mod raw_ext4;
 pub mod sbom;
+mod selinux;
 pub mod storage;
 pub mod supply;
 pub mod tart;
@@ -123,6 +124,18 @@ pub(crate) fn verify_sha256(path: &Path, wanted: &str) -> Result<()> {
     Ok(())
 }
 
+/// A raw disk can only grow; say how large it has to be.
+fn check_not_shrinking(size_gib: u64, source_bytes: u64) -> Result<()> {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    if size_gib.saturating_mul(GIB) < source_bytes {
+        bail!(
+            "requested disk size of {size_gib} GiB is smaller than the source image ({source_bytes} bytes): ask for at least {} GiB",
+            source_bytes.div_ceil(GIB)
+        );
+    }
+    Ok(())
+}
+
 pub async fn build_image(cfg: &Config, req: &BuildImageRequest) -> Result<BuildImageResult> {
     let src = fetch_if_needed(cfg, &req.source).await?;
     if let Some(hash) = &req.sha256 {
@@ -139,9 +152,7 @@ pub async fn build_image(cfg: &Config, req: &BuildImageRequest) -> Result<BuildI
                 .checked_mul(1024 * 1024 * 1024)
                 .context("disk size overflow")?;
             let output = fs::OpenOptions::new().write(true).open(&req.output)?;
-            if new_len < output.metadata()?.len() {
-                bail!("requested disk size is smaller than the source image");
-            }
+            check_not_shrinking(size, output.metadata()?.len())?;
             output.set_len(new_len)?;
         } else {
             run_checked(
@@ -378,6 +389,10 @@ fn customize_image_blocking(image: &Path, req: &BuildImageRequest) -> Result<()>
     if let Some(key) = &req.ssh_key {
         inject_ssh_key(&mut g, key)?;
     }
+
+    // Last, so it covers everything written above. The host does not run the guest's SELinux policy.
+    let written: Vec<&str> = req.copy_in.iter().map(|f| f.dest.as_str()).collect();
+    selinux::label(&mut g, &written, selinux::Scope::NamedAndUnlabeled)?;
 
     let _ = g.umount_all();
     g.shutdown().context("shutting down guestfs")?;
@@ -714,15 +729,10 @@ fn inject_guest_agent_token_blocking(disk: &Path, token: &str) -> Result<()> {
         .with_context(|| format!("writing {TOKEN_FILE_PATH}"))?;
     g.chmod(0o600, TOKEN_FILE_PATH)
         .context("chmod guest-agent token file")?;
-    // Fedora/RHEL enforcing guests reject unlabeled files; restorecon so the
-    // guest-agent can read the token and bind AF_VSOCK under SELinux.
-    let _ = g.command(&[
-        "bash",
-        "-c",
-        &format!(
-            "restorecon -F {TOKEN_FILE_PATH} 2>/dev/null || chcon -t etc_t {TOKEN_FILE_PATH} 2>/dev/null || true"
-        ),
-    ]);
+    // Fedora/RHEL enforcing guests reject unlabeled files. Not fatal here: the image may relabel at boot.
+    if let Err(e) = selinux::label(&mut g, &[TOKEN_FILE_PATH], selinux::Scope::Named) {
+        tracing::warn!("the guest agent may be unable to read its token: {e:#}");
+    }
 
     let _ = g.umount_all();
     g.shutdown().context("shutting down guestfs")?;
@@ -915,9 +925,7 @@ pub async fn clone_for_vm(
             .context("disk size overflow")?;
         if backend != BackendKind::Qemu {
             let file = fs::OpenOptions::new().write(true).open(out)?;
-            if new_len < file.metadata()?.len() {
-                bail!("requested disk size is smaller than the source image");
-            }
+            check_not_shrinking(size, file.metadata()?.len())?;
             file.set_len(new_len)?;
         } else {
             run_checked(
@@ -989,6 +997,14 @@ async fn clone_raw_for_apple(base: &Path, out: &Path) -> Result<()> {
 #[cfg(test)]
 mod qemu_free_raw_tests {
     use super::*;
+
+    #[test]
+    fn a_shrinking_disk_size_says_what_to_ask_for() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert!(check_not_shrinking(3, 3 * GIB).is_ok());
+        let e = check_not_shrinking(2, 3 * GIB + 1).unwrap_err().to_string();
+        assert!(e.contains("2 GiB") && e.contains("at least 4 GiB"), "{e}");
+    }
 
     #[tokio::test]
     async fn clones_named_raw_image_without_qemu_img() {

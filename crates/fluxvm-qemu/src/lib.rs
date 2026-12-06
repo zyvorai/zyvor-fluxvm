@@ -34,6 +34,11 @@ const QMP_TIMEOUT: Duration = Duration::from_secs(10);
 const QMP_BOOT_TIMEOUT: Duration = Duration::from_secs(30);
 /// `savevm` writes guest RAM+device state into the qcow2 — can take well over
 /// 10s on multi-GB cloud images, so use a longer budget than other QMP ops.
+/// How long a new QEMU may take to answer QMP, which it does once its devices
+/// are set up. Generous: preallocating a large guest's memory is part of it.
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+/// Same for a launch that first loads a snapshot's memory from disk.
+const STARTUP_LOADVM_TIMEOUT: Duration = Duration::from_secs(600);
 const QMP_SAVEVM_TIMEOUT: Duration = Duration::from_secs(120);
 /// DIMM slots reserved for memory hotplug when `req.max_memory_mib` isn't
 /// set. Each `device_add pc-dimm` (one per hotplug-memory call) consumes
@@ -540,6 +545,23 @@ fn kill_pids(pids: &[u32]) {
     terminate_virtiofsd_pids(pids);
 }
 
+/// Waits until the QEMU in `child` answers a QMP command, which its main loop
+/// does only after every device and port forward was set up (and after
+/// `-loadvm`). `child` is gone on every `Err` return.
+async fn wait_for_qemu(
+    child: &mut tokio::process::Child,
+    qmp_sock: &Path,
+    log: &Path,
+    log_start: u64,
+    timeout: Duration,
+) -> Result<()> {
+    let ready = async {
+        qmp::execute(qmp_sock, "query-status", None, timeout).await?;
+        Ok(())
+    };
+    fluxvm_core::process::wait_for_vmm(child, "QEMU", ready, log, log_start, timeout).await
+}
+
 #[async_trait]
 impl VmBackend for QemuBackend {
     fn kind(&self) -> BackendKind {
@@ -630,6 +652,10 @@ impl VmBackend for QemuBackend {
 
         let args = build_args(cfg, req, ctx, &virtiofs_sockets)?;
         reset_balloon_target(&ctx.workspace);
+        let qmp = qmp_socket_path(cfg, ctx.id);
+        // A socket left by an earlier run must not be what answers below.
+        let _ = std::fs::remove_file(&qmp);
+        let log_start = fluxvm_core::process::log_len(&ctx.log_path);
         let spawned = fluxvm_core::process::spawn_vmm(
             &cfg.qemu_binary,
             &args,
@@ -640,7 +666,7 @@ impl VmBackend for QemuBackend {
         // The child inherits the tap fds across exec (or spawn failed and
         // there's nothing to inherit); either way the parent's copies are done.
         ctx.network.close_launch_fds();
-        let child = match spawned {
+        let mut child = match spawned {
             Ok(c) => c,
             Err(e) => {
                 kill_pids(&sidecar_pids);
@@ -651,7 +677,16 @@ impl VmBackend for QemuBackend {
             kill_pids(&sidecar_pids);
             anyhow::bail!("QEMU exited before PID was available");
         };
-        let qmp = qmp_socket_path(cfg, ctx.id);
+        let timeout = if req.loadvm_tag.is_some() {
+            STARTUP_LOADVM_TIMEOUT
+        } else {
+            STARTUP_TIMEOUT
+        };
+        if let Err(e) = wait_for_qemu(&mut child, &qmp, &ctx.log_path, log_start, timeout).await {
+            kill_pids(&sidecar_pids);
+            let _ = std::fs::remove_file(&qmp);
+            return Err(e);
+        }
         if let Err(e) = disks::apply_boot_throttles(
             &qmp,
             &ctx.workspace,
@@ -931,31 +966,81 @@ pub async fn hotplug_nic_fd(
 /// Pause, save an internal snapshot tagged `name`, then resume if the VM was
 /// running. Pairs with `-loadvm` / [`VmManager::start_from_snapshot`].
 ///
-/// The resume (`cont`) result is never discarded: this used to be a bare
-/// `let _ = ...`, so a `cont` failure after a *successful* `savevm` still
-/// returned `Ok(())` -- the caller believed the snapshot fully succeeded
-/// with the VM still running, when it was actually left paused with no
-/// error surfaced anywhere. Both failure combinations are now reported
-/// explicitly, since a caller acting on `Ok(())` here has no other way to
-/// learn the VM didn't come back up.
+/// A VM that was running is not left paused behind the caller's back: a slow
+/// `savevm` is given time to finish, the resume waits for a QEMU that is still
+/// busy, and the work goes on if the caller stops waiting (a dropped request).
+/// A resume that still fails is reported, together with a save failure.
 pub async fn snapshot_save(_cfg: &Config, vm: &VmRecord, name: &str) -> Result<()> {
+    let save = fluxvm_core::process::snapshot_write_timeout(vm.request.memory_mib);
+    let timeouts = SnapshotTimeouts {
+        command: QMP_TIMEOUT,
+        save,
+    };
     let sock = qmp_socket(vm);
     let was_running = vm.status == fluxvm_core::model::VmStatus::Running;
-    if was_running {
-        qmp::execute(&sock, "stop", None, QMP_TIMEOUT).await?;
+    let (pid, name) = (vm.pid, name.to_string());
+    tokio::spawn(async move { save_paused(&sock, pid, was_running, &name, timeouts).await })
+        .await
+        .context("snapshot task")?
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SnapshotTimeouts {
+    /// `stop` and `cont` on an idle QEMU.
+    command: Duration,
+    /// `savevm`, and a `cont` waiting behind work QEMU has not finished.
+    save: Duration,
+}
+
+async fn save_paused(
+    sock: &Path,
+    pid: Option<u32>,
+    was_running: bool,
+    name: &str,
+    timeouts: SnapshotTimeouts,
+) -> Result<()> {
+    if was_running && let Err(e) = qmp::execute(sock, "stop", None, timeouts.command).await {
+        // `stop` flushes the disks, and still takes effect after we gave up on it.
+        return match resume_when_able(sock, pid, timeouts).await {
+            Ok(()) => Err(e.context(format!("snapshot '{name}' was not taken"))),
+            Err(resume_err) => Err(e.context(format!(
+                "snapshot '{name}' was not taken, and the VM may be paused (resume it with `fluxctl resume`): {resume_err:#}"
+            ))),
+        };
     }
-    let save_result = qmp::savevm(&sock, name, QMP_SAVEVM_TIMEOUT).await;
-    if was_running && let Err(resume_err) = qmp::execute(&sock, "cont", None, QMP_TIMEOUT).await {
+    let save_result = qmp::savevm(sock, name, timeouts.save).await;
+    if was_running && let Err(resume_err) = resume_when_able(sock, pid, timeouts).await {
         return match save_result {
             Ok(_) => Err(resume_err).context(format!(
-                "snapshot '{name}' saved, but the VM failed to resume afterward and is now paused, not running"
+                "snapshot '{name}' saved, but the VM failed to resume afterward and is now paused, not running (resume it with `fluxctl resume`)"
             )),
             Err(save_err) => Err(save_err.context(format!(
-                "snapshot '{name}' failed, and the VM also failed to resume afterward: {resume_err}"
+                "snapshot '{name}' failed, and the VM also failed to resume afterward (resume it with `fluxctl resume`): {resume_err:#}"
             ))),
         };
     }
     save_result?;
+    Ok(())
+}
+
+/// `cont`. A QEMU still writing a snapshot or flushing its disks answers nothing
+/// until it is done, so while it lives a timed-out `cont` is sent again with
+/// that much longer to wait. Sending `cont` twice is harmless.
+async fn resume_when_able(sock: &Path, pid: Option<u32>, timeouts: SnapshotTimeouts) -> Result<()> {
+    let Err(e) = qmp::execute(sock, "cont", None, timeouts.command).await else {
+        return Ok(());
+    };
+    let timed_out = e
+        .chain()
+        .any(|cause| cause.is::<tokio::time::error::Elapsed>());
+    let alive = match pid {
+        Some(pid) => fluxvm_core::process::process_alive(pid).await,
+        None => false,
+    };
+    if !(timed_out && alive) {
+        return Err(e);
+    }
+    qmp::execute(sock, "cont", None, timeouts.save).await?;
     Ok(())
 }
 
@@ -1115,6 +1200,95 @@ mod tests {
         Config {
             run_dir: std::env::temp_dir().join("fluxvm-qemu-tests"),
             ..Config::default()
+        }
+    }
+
+    /// A stand-in VMM: an executable shell script.
+    fn script(dir: &Path, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("fake-qemu");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_qemu_that_exits_at_once_fails_the_launch_with_its_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            run_dir: dir.path().join("run"),
+            qemu_binary: script(
+                dir.path(),
+                "echo \"Could not set up host forwarding rule 'tcp::22-:22'\" >&2; exit 1",
+            ),
+            ..Config::default()
+        };
+        let mut ctx = ctx();
+        ctx.workspace = dir.path().to_path_buf();
+        ctx.log_path = dir.path().join("vm.log");
+        std::fs::write(&ctx.log_path, "from an earlier boot\n").unwrap();
+        let err = QemuBackend
+            .launch(&cfg, &req(512), &ctx)
+            .await
+            .expect_err("a dead QEMU is not a launched VM")
+            .to_string();
+        assert!(err.contains("QEMU exited during startup"), "{err}");
+        assert!(
+            err.contains("Could not set up host forwarding rule"),
+            "{err}"
+        );
+        assert!(!err.contains("earlier boot"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_qemu_that_never_answers_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("vm.log");
+        let program = script(dir.path(), "exec sleep 30");
+        let mut child = fluxvm_core::process::spawn_logged(&program, &[], &log)
+            .await
+            .unwrap();
+        let err = wait_for_qemu(
+            &mut child,
+            &dir.path().join("qmp.sock"),
+            &log,
+            0,
+            Duration::from_millis(300),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("did not start and was killed"), "{err}");
+        assert!(child.try_wait().unwrap().is_some(), "child must be reaped");
+    }
+
+    #[tokio::test]
+    async fn an_answer_on_qmp_means_launched() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sock, log) = (dir.path().join("qmp.sock"), dir.path().join("vm.log"));
+        let program = script(dir.path(), "exec sleep 30");
+        let mut child = fluxvm_core::process::spawn_logged(&program, &[], &log)
+            .await
+            .unwrap();
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let server = tokio::spawn(serve_query_status(listener));
+        wait_for_qemu(&mut child, &sock, &log, 0, Duration::from_secs(10))
+            .await
+            .unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().await.unwrap();
+        server.await.unwrap();
+    }
+
+    async fn serve_query_status(listener: tokio::net::UnixListener) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        write.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+        for expected in ["qmp_capabilities", "query-status"] {
+            assert!(lines.next_line().await.unwrap().unwrap().contains(expected));
+            write.write_all(b"{\"return\":{}}\n").await.unwrap();
         }
     }
 
@@ -1864,6 +2038,138 @@ mod snapshot_save_tests {
                 .await
                 .unwrap();
         }
+    }
+
+    /// A QEMU whose monitor is busy: each connection gets the greeting, and its
+    /// command the reply scripted for it, or none at all (`None`).
+    fn serve_busy(
+        listener: UnixListener,
+        steps: Vec<(&'static str, Option<Value>)>,
+    ) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            let mut unanswered = Vec::new();
+            for (expect_command, reply) in steps {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (read_half, mut write_half) = stream.into_split();
+                let mut reader = BufReader::new(read_half);
+                write_half.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                write_half.write_all(b"{\"return\":{}}\n").await.unwrap();
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+                assert!(line.contains(expect_command), "{expect_command}: {line}");
+                match reply {
+                    Some(reply) => {
+                        let resp = format!("{}\n", json!({"return": reply}));
+                        write_half.write_all(resp.as_bytes()).await.unwrap();
+                    }
+                    None => unanswered.push((reader, write_half)),
+                }
+            }
+        })
+    }
+
+    const SHORT: SnapshotTimeouts = SnapshotTimeouts {
+        command: Duration::from_millis(200),
+        save: Duration::from_millis(600),
+    };
+
+    #[tokio::test]
+    async fn a_save_that_times_out_still_resumes_a_busy_qemu() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("qmp.sock");
+        let server = serve_busy(
+            UnixListener::bind(&sock).unwrap(),
+            vec![
+                ("stop", Some(json!({}))),
+                ("savevm", None),
+                ("cont", None),
+                ("cont", Some(json!({}))),
+            ],
+        );
+        let err = save_paused(&sock, Some(std::process::id()), true, "tag1", SHORT)
+            .await
+            .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("timed out"), "{msg}");
+        assert!(!msg.contains("resume"), "the VM was resumed: {msg}");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_stop_that_times_out_is_followed_by_a_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("qmp.sock");
+        let server = serve_busy(
+            UnixListener::bind(&sock).unwrap(),
+            vec![("stop", None), ("cont", Some(json!({})))],
+        );
+        let err = save_paused(&sock, Some(std::process::id()), true, "tag1", SHORT)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("was not taken"), "{err:#}");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_caller_that_gives_up_does_not_leave_the_vm_paused() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("qmp.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (saving, started) = tokio::sync::oneshot::channel();
+        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read_half, mut write_half) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            write_half.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+            let mut line = String::new();
+            for _ in 0..2 {
+                reader.read_line(&mut line).await.unwrap();
+                write_half.write_all(b"{\"return\":{}}\n").await.unwrap();
+            }
+            assert!(line.contains("\"stop\""), "{line}");
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read_half, mut write_half) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            write_half.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+            write_half.write_all(b"{\"return\":{}}\n").await.unwrap();
+            reader.read_line(&mut line).await.unwrap();
+            saving.send(()).unwrap();
+            finished.await.unwrap();
+            write_half.write_all(b"{\"return\":\"\"}\n").await.unwrap();
+            serve_steps(listener, vec![("cont", Ok(json!({})))]).await;
+        });
+        let mut vm = vm_record(dir.path().to_path_buf(), VmStatus::Running);
+        vm.control_socket = Some(sock);
+        let config = Config::default();
+        tokio::select! {
+            r = snapshot_save(&config, &vm, "tag1") => panic!("saved too soon: {r:?}"),
+            r = started => r.unwrap(),
+        }
+        finish.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("no `cont` after the caller gave up")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_error_savevm_prints_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("qmp.sock");
+        let server = serve_busy(
+            UnixListener::bind(&sock).unwrap(),
+            vec![("savevm", Some(json!("Error: No space left on device\r\n")))],
+        );
+        let err = save_paused(&sock, None, false, "tag1", SHORT)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("No space left"), "{err:#}");
+        server.await.unwrap();
     }
 
     #[tokio::test]

@@ -1,4 +1,4 @@
-SC live remaining gates — 20260925T214000Z — 175.110.122.71
+SC live remaining gates — 20260925T214000Z — 192.0.2.30
 Branch work: feat/sc-live-remaining (agent userns + shim mountLabel + e2e fixes)
 
 == seccomp NOTIFY ==

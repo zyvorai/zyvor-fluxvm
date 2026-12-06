@@ -15,8 +15,9 @@ permissions:
   contents: read
 jobs:
   build:
-    # Hosted-runner jobs for this org have sat queued for hours, so this runs on the Mac mini runner (same labels as macos.yml).
-    runs-on: [self-hosted, macOS, ARM64, fluxvm-mac]
+    # Nothing here needs macOS (Node build, Pages upload and deploy), and the Mac mini runner is often offline, which left deploys queued for days.
+    # Same Linux runner labels as site-check.yml, which builds this site on every docs pull request.
+    runs-on: [self-hosted, Linux, X64, zyvor-build]
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-node@v7
@@ -27,8 +28,9 @@ jobs:
       with: {path: website/build}
   deploy:
     needs: build
-    # Hosted-runner jobs for this org have sat queued for hours, so this runs on the Mac mini runner (same labels as macos.yml).
-    runs-on: [self-hosted, macOS, ARM64, fluxvm-mac]
+    # Nothing here needs macOS (Node build, Pages upload and deploy), and the Mac mini runner is often offline, which left deploys queued for days.
+    # Same Linux runner labels as site-check.yml, which builds this site on every docs pull request.
+    runs-on: [self-hosted, Linux, X64, zyvor-build]
     environment: {name: github-pages, url: "${{ steps.deployment.outputs.page_url }}"}
     permissions: {pages: write, id-token: write}
     steps:

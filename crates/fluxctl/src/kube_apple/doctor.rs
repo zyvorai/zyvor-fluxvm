@@ -104,7 +104,8 @@ pub fn verdicts(x: &Facts) -> Vec<Finding> {
                 "",
             ));
         }
-        if x.servers_joined.is_multiple_of(2) {
+        // None joined yet (a create that stopped early) is zero, not an even count to warn about.
+        if x.servers_joined > 0 && x.servers_joined.is_multiple_of(2) {
             v.push(f(
                 "server-count",
                 Level::Warn,
@@ -499,6 +500,17 @@ mod tests {
     fn a_healthy_ha_cluster_has_no_warning() {
         let v = verdicts(&healthy());
         assert!(v.iter().all(|f| f.level == Level::Ok), "{v:#?}");
+    }
+
+    #[test]
+    fn a_cluster_with_no_joined_server_is_reported_without_a_panic() {
+        let mut x = healthy();
+        x.servers_wanted = 3;
+        x.servers_joined = 0;
+        x.servers_ready = None;
+        let v = verdicts(&x);
+        assert_eq!(level_of(&v, "servers"), Level::Fail);
+        assert!(v.iter().all(|f| f.name != "server-count"), "{v:#?}");
     }
 
     #[test]

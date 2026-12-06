@@ -38,7 +38,7 @@ images — not only the dataplane.
 - [ ] Optional `FLUXVM_VMM_SECCOMP=1` for QEMU/Cloud Hypervisor children (log mode by default; set kill mode only after validating the allowlist) — Firecracker/jailer is not covered yet
 - [ ] AppArmor (`deploy/apparmor`) or SELinux reference module (`deploy/selinux`) loaded for the `fluxvm` unit when you want MAC confinement
 - [ ] Windows + QGA on QEMU or Cloud Hypervisor (CH QGA over `--serial socket=qga.sock`; named virtio-serial stays QEMU-only — [ch-windows-qga.md](ch-windows-qga.md)); `fluxvm_engine=kvm` lab-only (H2 virtio-win boot unproven)
-- [x] Capability figures: Track A isolation checklist done; Track B density archive productized next to SC sizing — [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) capacity table + [benchmarks/evidence/density-20260918-80.79.5.173.txt](benchmarks/evidence/density-20260918-80.79.5.173.txt) (not an FC Track B SLA)
+- [x] Capability figures: Track A isolation checklist done; Track B density archive productized next to SC sizing — [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) capacity table + [benchmarks/evidence/density-20260918-192.0.2.10.txt](benchmarks/evidence/density-20260918-192.0.2.10.txt) (not an FC Track B SLA)
 
 ## 3. Images & storage
 
@@ -53,7 +53,7 @@ images — not only the dataplane.
 - [ ] Merge `configs/network-fabric-prod.toml` when VMs have a host edge
 - [ ] Threat-containment egress barrier: Fabric policy **or** `network.mode=none` for every untrusted guest (Firecracker does not filter egress inside the VMM)
 - [ ] Optional per-VM virtio caps on Firecracker: `net_mbit_limit` / `net_pps_limit` / `blk_mbit_limit` / `blk_ops_limit` on create (VMM-side token buckets; complementary to Fabric `max_egress_mbps`/`max_egress_pps`)
-- [ ] `fluxvm dataplane health` ok
+- [ ] `fluxctl dataplane health` ok
 - [ ] CNP/groups for tenant labels; `fluxctl observe`
 - [ ] Packet flow: `fluxctl hubble observe --output color` and `--output plain`; UI `/v1/network/hubble/ui` ([packet-flow.md](packet-flow.md))
 - [ ] Cilium coexistence (`mode=cilium`) only if sock/bpffs present — not Cilium-native endpoints
@@ -105,7 +105,7 @@ components, unrelated to `fluxvm-agent`'s VM-placement fleet.
       ([sentinel-ga-certification.md](sentinel-ga-certification.md),
       [sentinel-ga-release-checklist.md](sentinel-ga-release-checklist.md))
 - [ ] `fluxvm-migrate` (Set 13E): crash-resumable per-VM migration
-      transactions wrapping the real `fluxvm dataplane migration-*` CLI —
+      transactions wrapping the real `fluxctl dataplane migration-*` CLI —
       real CLI integration and real failure/rollback proven; live attached
       migration (schema-11 cilium-mode fabric) cleared on the lab —
       [sc-live-s11-migration-20260926.txt](benchmarks/evidence/sc-live-s11-migration-20260926.txt)

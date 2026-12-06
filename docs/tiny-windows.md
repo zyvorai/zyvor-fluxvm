@@ -49,7 +49,8 @@ fluxctl list
 fluxctl get <id>
 ```
 
-RDP to host port 3389 (user-mode forward). For a known guest IP use
+RDP to host port 3389 (user-mode forward; the example listens on 127.0.0.1, so set the forward's `host_addr` to
+`0.0.0.0` to connect from another machine). For a known guest IP use
 `examples/tiny11-tap.json` after `vmbr0` exists.
 
 ## Live QGA

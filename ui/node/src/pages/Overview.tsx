@@ -19,6 +19,9 @@ const pick = (o: unknown, ...keys: string[]): string => {
   return '';
 };
 
+/** Machines that failed or carry an error. Warnings about the host itself are the Home page's business. */
+export const failedVms = <T extends Pick<Vm, 'status' | 'error'>>(vms: T[]): T[] => vms.filter((v) => v.status === 'failed' || v.error);
+
 export function Overview({ vms, setVms }: { vms: Vm[]; setVms: (v: Vm[]) => void }) {
   const list = usePoll(() => api.get<{ items: Vm[] }>('/v1/vms'), 5000);
   const density = usePoll(() => api.get<Density>('/v1/sandboxes/density').catch(() => null), 10000);
@@ -47,9 +50,9 @@ export function Overview({ vms, setVms }: { vms: Vm[]; setVms: (v: Vm[]) => void
 
   const c = useMemo(() => {
     const n = (s: string) => vms.filter((v) => v.status === s).length;
-    return { total: vms.length, running: n('running'), stopped: n('stopped'), paused: n('paused'), failed: n('failed') };
+    return { total: vms.length, running: n('running'), stopped: n('stopped'), paused: n('paused') };
   }, [vms]);
-  const attention = vms.filter((v) => v.status === 'failed' || v.error);
+  const failed = failedVms(vms);
   const pressure = density.data?.host_pressure_level;
 
   return (
@@ -64,7 +67,7 @@ export function Overview({ vms, setVms }: { vms: Vm[]; setVms: (v: Vm[]) => void
             <Reveal><Stat label="Machines" value={c.total} tone="info" /></Reveal>
             <Reveal delay={60}><Stat label="Running" value={c.running} tone="ok" /></Reveal>
             <Reveal delay={120}><Stat label="Stopped / paused" value={c.stopped + c.paused} tone="idle" /></Reveal>
-            <Reveal delay={180}><Stat label="Needs attention" value={c.failed} tone={c.failed ? 'bad' : 'idle'} hint={pressure ? `Host memory pressure: ${pressure}` : undefined} /></Reveal>
+            <Reveal delay={180}><Stat label="Failed machines" value={failed.length} tone={failed.length ? 'bad' : 'idle'} hint={pressure ? `Host memory pressure: ${pressure}` : undefined} /></Reveal>
           </>
         )}
       </div>
@@ -86,10 +89,10 @@ export function Overview({ vms, setVms }: { vms: Vm[]; setVms: (v: Vm[]) => void
           </Card>
         </Reveal>
         <Reveal delay={80}>
-          <Card title="Needs attention">
-            {attention.length === 0 ? <p className="fx-muted">Nothing is failing. Everything on this node looks healthy.</p> : (
+          <Card title="Failed machines" action={<a className="fx-muted" href="#/home">Host health</a>}>
+            {failed.length === 0 ? <p className="fx-muted">No machine on this node is failing. Host warnings, such as a missing backup, are on Home.</p> : (
               <ul className="fx-feed">
-                {attention.map((v) => (
+                {failed.map((v) => (
                   <li key={v.id} onClick={() => navigate('/machines?q=' + encodeURIComponent(v.name))} style={{ cursor: 'pointer' }}>
                     <Pill tone={statusTone(v.status)}>{v.status}</Pill>
                     <span>{v.name}<div className="vm-err">{v.error}</div></span>

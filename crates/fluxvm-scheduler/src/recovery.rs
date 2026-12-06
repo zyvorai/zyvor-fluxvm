@@ -409,6 +409,29 @@ impl VmManager {
         }
     }
 
+    /// Rolls back the creates of `pool`'s members that nobody is working on any more. `delete_pool` calls this: such a
+    /// VM is in no pool's member list, and otherwise stays in `creating` until a daemon starts.
+    pub(crate) async fn roll_back_abandoned_pool_members(&self, pool: &str) {
+        let state_dir = &self.cfg.state_dir;
+        for intent in journal::pending_ops(state_dir) {
+            if intent.op != OpKind::Create
+                || journal::owner_alive(intent.owner_pid, intent.owner_start)
+            {
+                continue;
+            }
+            let Some(vm) = self.store.get(intent.vm_id).await else {
+                continue;
+            };
+            if vm.status != VmStatus::Creating || !is_pool_member_name(pool, &vm.name) {
+                continue;
+            }
+            tracing::warn!(%pool, vm = %vm.id, "removing a pool member whose creation was interrupted");
+            if self.rollback_create(&intent).await {
+                let _ = journal::finish_op(state_dir, intent.op, intent.op_id);
+            }
+        }
+    }
+
     /// Returns true when nothing is left to retry.
     async fn rollback_create(&self, intent: &OpIntent) -> bool {
         let state_dir = &self.cfg.state_dir;
@@ -662,6 +685,13 @@ impl VmManager {
             tracing::info!(purged, "expired idempotency records removed");
         }
     }
+}
+
+/// True for the names `backfill_pool` gives members of `pool`: `<pool>-pool-<uuid>`.
+fn is_pool_member_name(pool: &str, vm: &str) -> bool {
+    vm.strip_prefix(pool)
+        .and_then(|s| s.strip_prefix("-pool-"))
+        .is_some_and(|s| Uuid::parse_str(s).is_ok())
 }
 
 #[cfg(test)]
@@ -982,6 +1012,43 @@ mod tests {
         assert!(!ws.exists());
         assert!(m.store.get(id).await.is_none());
         assert!(journal::pending_ops(&sd).is_empty());
+    }
+
+    #[tokio::test]
+    async fn deleting_a_pool_removes_the_member_its_dead_creator_left() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        m.pools
+            .insert(fluxvm_core::model::PoolRecord {
+                name: "web".into(),
+                size: 1,
+                template: req(serde_json::json!({"mode": "none"}), "default", "/img"),
+                members: vec![],
+                claimed_total: 1,
+            })
+            .await
+            .unwrap();
+        // The orphan, and one of another pool whose name starts the same way.
+        let mut ids = Vec::new();
+        for (cid, name) in [
+            (3, format!("web-pool-{}", Uuid::new_v4())),
+            (4, format!("web-pool-2-pool-{}", Uuid::new_v4())),
+        ] {
+            let id = Uuid::new_v4();
+            let ws = sd.join("instances").join(id.to_string());
+            fs::create_dir_all(&ws).unwrap();
+            let mut rec = creating_record(id, &ws, 1);
+            rec.name = name;
+            m.store.insert_with_cid(rec, false, cid).await.unwrap();
+            let resources = vec![Resource::Workspace { path: ws }];
+            drop(journal::OpGuard::begin(&sd, OpKind::Create, id, id, resources).unwrap());
+            ids.push(id);
+        }
+        m.delete_pool("web").await.unwrap();
+        assert!(m.store.get(ids[0]).await.is_none());
+        assert!(m.store.get(ids[1]).await.is_some());
+        assert_eq!(journal::pending_ops(&sd).len(), 1);
     }
 
     #[tokio::test]
@@ -1347,5 +1414,408 @@ mod tests {
         m.reconcile().await.unwrap();
         assert!(m.store.get(id).await.is_some());
         assert!(ws.exists());
+    }
+
+    /// A stopped VM whose `delete()` journaled its intent and went no further.
+    async fn interrupted_delete(m: &VmManager, labels: &[(&str, &str)]) -> (Uuid, PathBuf) {
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        let mut rec = creating_record(id, &ws, 1);
+        rec.status = VmStatus::Stopped;
+        for (k, v) in labels {
+            rec.labels.insert(k.to_string(), v.to_string());
+        }
+        m.store.insert_with_cid(rec, false, 3).await.unwrap();
+        drop(journal::begin_delete(&m.cfg.state_dir, &delete_intent(id, &ws)).unwrap());
+        (id, ws)
+    }
+
+    fn delete_intent(id: Uuid, ws: &Path) -> journal::DeleteIntent {
+        journal::DeleteIntent {
+            vm_id: id,
+            workspace: ws.to_path_buf(),
+            jail_path: None,
+            lvm_lv: None,
+            vm: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delete_interrupted_before_the_record_was_removed_is_finished() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (id, ws) = interrupted_delete(&m, &[]).await;
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_none());
+        assert!(!ws.exists());
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_running_delete_is_left_to_finish() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (id, ws) = interrupted_delete(&m, &[]).await;
+        let running = journal::begin_delete(&m.cfg.state_dir, &delete_intent(id, &ws)).unwrap();
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(ws.exists());
+        assert!(journal::delete_pending(&m.cfg.state_dir, id));
+        drop(running);
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_delete_of_a_since_protected_vm_is_dropped() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (id, ws) = interrupted_delete(&m, &[(fluxvm_core::protect::LABEL, "true")]).await;
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(ws.exists());
+        assert!(!journal::delete_pending(&m.cfg.state_dir, id));
+    }
+
+    #[tokio::test]
+    async fn a_delete_that_reported_failure_is_not_replayed_but_an_interrupted_one_stays() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        let (id, ws) = interrupted_delete(&m, &[]).await;
+        // A directory where the store writes its temp file makes `remove` fail.
+        let block = sd.join("vms.json.tmp");
+        fs::create_dir(&block).unwrap();
+
+        // Replaying the interrupted delete fails: it is still owed.
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(journal::delete_pending(&sd, id));
+
+        // A first-time delete that fails leaves nothing to replay.
+        journal::finish_delete(&sd, id).unwrap();
+        assert!(m.delete(id).await.is_err());
+        assert!(!journal::delete_pending(&sd, id));
+        fs::remove_dir(&block).unwrap();
+        m.replay_pending_deletes().await;
+        assert!(m.store.get(id).await.is_some());
+        assert!(ws.exists());
+    }
+
+    #[tokio::test]
+    async fn a_vm_is_not_imported_while_its_delete_is_unfinished() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        drop(journal::begin_delete(&m.cfg.state_dir, &delete_intent(id, &ws)).unwrap());
+        let err = m.import_hibernated(id).await.unwrap_err();
+        assert!(err.to_string().contains("has not finished"), "{err:#}");
+    }
+
+    /// After a reboot, or once the export has died, `nbd_pid` is free for any
+    /// other process.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_does_not_signal_a_reused_nbd_pid() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let mut stranger = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        let mut rec = creating_record(id, &ws, 1);
+        rec.status = VmStatus::Stopped;
+        rec.request.storage = StorageBackend::Nbd;
+        rec.nbd_pid = Some(stranger.id());
+        m.store.insert_with_cid(rec, false, 3).await.unwrap();
+        m.delete(id).await.unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let exited = stranger.try_wait().unwrap();
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        assert!(
+            exited.is_none(),
+            "delete signalled a process that is not this VM's qemu-nbd: {exited:?}"
+        );
+    }
+
+    /// Stands in for a VMM or sidecar: a process with `arg` on its command line,
+    /// reaped as soon as it exits.
+    #[cfg(unix)]
+    fn process_naming(arg: &str) -> (u32, tokio::task::JoinHandle<()>) {
+        let mut child = tokio::process::Command::new("sh")
+            .args(["-c", "while :; do sleep 1; done", arg])
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let pid = child.id().unwrap();
+        let reaper = tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+        (pid, reaper)
+    }
+
+    /// After a reboot, or once a process has died, its recorded pid is free for
+    /// any other process.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_and_kill_signal_only_processes_that_are_still_the_vms() {
+        for hard in [false, true] {
+            for ours in [false, true] {
+                let td = tempfile::tempdir().unwrap();
+                let m = manager(td.path());
+                let id = Uuid::new_v4();
+                let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+                fs::create_dir_all(&ws).unwrap();
+                let dir = if ours {
+                    ws.clone()
+                } else {
+                    td.path().join("somebody-else")
+                };
+                let spawned: Vec<_> = ["api.sock", "virtiofs-0.sock", "swtpm.sock"]
+                    .iter()
+                    .map(|f| process_naming(&dir.join(f).display().to_string()))
+                    .collect();
+                // Let each shell finish its exec.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let mut rec = creating_record(id, &ws, 1);
+                rec.status = VmStatus::Running;
+                rec.pid = Some(spawned[0].0);
+                rec.virtiofsd_pids = vec![spawned[1].0];
+                rec.swtpm_pid = Some(spawned[2].0);
+                m.store.insert_with_cid(rec, false, 3).await.unwrap();
+                let stopped = if hard {
+                    m.kill(id).await.unwrap()
+                } else {
+                    m.stop_with(id, false).await.unwrap()
+                };
+                assert_eq!(stopped.status, VmStatus::Stopped);
+                assert!(stopped.pid.is_none() && stopped.swtpm_pid.is_none());
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                for (pid, reaper) in spawned {
+                    assert_eq!(reaper.is_finished(), ours, "hard={hard} pid={pid}");
+                    if !reaper.is_finished() {
+                        fluxvm_core::process::terminate_pid(pid).await.unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The same for a migration receiver's recorded pid.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn deleting_a_receiver_does_not_signal_a_reused_pid() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (pid, reaper) = process_naming("somebody-else");
+        let id = Uuid::new_v4();
+        let rec: fluxvm_core::model::MigrationReceiver =
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "uri": "tcp:127.0.0.1:4444",
+                "listen_uri": "",
+                "token": "t",
+                "expires_at_unix": 0,
+                "pid": pid,
+                "qmp_socket": td.path().join("mr/qmp.sock"),
+                "workspace": td.path().join("mr"),
+                "disk": "/srv/shared/m1.raw",
+                "vcpus": 0,
+                "memory_mib": 0,
+            }))
+            .unwrap();
+        m.write_receiver(&rec).unwrap();
+        m.delete_migration_receiver(id).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!reaper.is_finished(), "an unrelated process was signalled");
+        fluxvm_core::process::terminate_pid(pid).await.unwrap();
+    }
+
+    /// A `delete()` of a stopped VM that died right after removing the record.
+    async fn crash_after_record_removed(m: &VmManager, rec: fluxvm_core::model::VmRecord) {
+        let intent = journal::DeleteIntent::of(&rec);
+        m.store
+            .insert_with_cid(rec.clone(), false, 3)
+            .await
+            .unwrap();
+        drop(journal::begin_delete(&m.cfg.state_dir, &intent).unwrap());
+        m.store.remove(rec.id).await.unwrap();
+    }
+
+    fn stopped_record(m: &VmManager) -> fluxvm_core::model::VmRecord {
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        let mut rec = creating_record(id, &ws, 1);
+        rec.status = VmStatus::Stopped;
+        rec
+    }
+
+    /// A VM on a shared disk, with a Pod identity, policies and a clone base.
+    async fn deletable_with_everything(
+        m: &VmManager,
+        dir: &Path,
+        pod: &str,
+    ) -> (fluxvm_core::model::VmRecord, PathBuf, PathBuf) {
+        let mut rec = stopped_record(m);
+        let disk = dir.join(format!("{}.raw", rec.id));
+        fs::write(&disk, [0u8; 512]).unwrap();
+        let base = m
+            .cfg
+            .state_dir
+            .join("images/clones")
+            .join(format!("{}.qcow2", rec.id));
+        fs::create_dir_all(base.parent().unwrap()).unwrap();
+        fs::write(&base, b"base").unwrap();
+        let jail = dir.join(format!("jail-{}", rec.id));
+        fs::create_dir_all(&jail).unwrap();
+        rec.disk = disk.clone();
+        rec.jail_path = Some(jail);
+        rec.request.storage = StorageBackend::Shared;
+        rec.request.image = base.clone();
+        rec.request.pod_uid = Some(pod.to_string());
+        m.claim_shared_disk(&disk, rec.id, &[]).await.unwrap();
+        fluxvm_network::pod_identity::pod_id_for(&m.cfg, pod).unwrap();
+        fluxvm_network::qemu_egress::save_vm_policy(&m.cfg.state_dir, rec.id, &Default::default())
+            .unwrap();
+        (rec, disk, base)
+    }
+
+    fn pod_ids(m: &VmManager) -> String {
+        fs::read_to_string(m.cfg.state_dir.join("network-groups/pod-ids.json")).unwrap()
+    }
+
+    fn egress_policy(m: &VmManager, id: Uuid) -> bool {
+        fluxvm_network::qemu_egress::load_vm_policy(&m.cfg.state_dir, id)
+            .unwrap()
+            .is_some()
+    }
+
+    #[tokio::test]
+    async fn replay_reclaims_what_delete_would_after_the_record_is_gone() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (rec, disk, base) = deletable_with_everything(&m, td.path(), "pod-gone").await;
+        let (id, ws, jail) = (
+            rec.id,
+            rec.workspace.clone(),
+            rec.jail_path.clone().unwrap(),
+        );
+        crash_after_record_removed(&m, rec).await;
+
+        m.replay_pending_deletes().await;
+
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
+        assert!(!ws.exists() && !jail.exists());
+        assert_eq!(crate::shared_disk::read_lock(&disk), None);
+        assert!(!pod_ids(&m).contains("pod-gone"));
+        assert!(!egress_policy(&m, id));
+        assert!(!base.exists());
+        assert!(disk.exists(), "a shared disk is never removed");
+        // Replaying nothing, or the same delete again, is harmless.
+        m.replay_pending_deletes().await;
+    }
+
+    #[tokio::test]
+    async fn replay_leaves_what_now_belongs_to_another_vm() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (rec, disk, base) = deletable_with_everything(&m, td.path(), "pod-retried").await;
+        let (id, ws) = (rec.id, rec.workspace.clone());
+        crash_after_record_removed(&m, rec).await;
+        // Before the replay another VM was created for the same Pod, from the
+        // same base, and took the disk.
+        let mut next = stopped_record(&m);
+        next.request.pod_uid = Some("pod-retried".into());
+        next.request.image = base.clone();
+        let next_id = next.id;
+        m.store.insert_with_cid(next, false, 3).await.unwrap();
+        m.claim_shared_disk(&disk, next_id, &[]).await.unwrap();
+
+        m.replay_pending_deletes().await;
+
+        assert!(!ws.exists() && !egress_policy(&m, id));
+        assert_eq!(crate::shared_disk::read_lock(&disk).unwrap().vm_id, next_id);
+        assert!(pod_ids(&m).contains("pod-retried"));
+        assert!(base.exists());
+    }
+
+    #[tokio::test]
+    async fn replay_leaves_a_claim_the_same_vm_holds_on_another_node() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (rec, disk, _) = deletable_with_everything(&m, td.path(), "pod-moved").await;
+        let id = rec.id;
+        crash_after_record_removed(&m, rec).await;
+        let lock =
+            serde_json::json!({"vm_id": id, "host": "another-node", "acquired_at": Utc::now()});
+        fs::write(crate::shared_disk::lock_path(&disk), lock.to_string()).unwrap();
+
+        m.replay_pending_deletes().await;
+
+        assert_eq!(
+            crate::shared_disk::read_lock(&disk).unwrap().host,
+            "another-node"
+        );
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
+    }
+
+    /// A process that looks like the `qemu-nbd` export of `ws`, reaped when it
+    /// exits. It lives until the returned stdin is dropped.
+    #[cfg(target_os = "linux")]
+    fn fake_qemu_nbd(
+        ws: &Path,
+    ) -> (
+        std::process::ChildStdin,
+        std::sync::mpsc::Receiver<std::process::ExitStatus>,
+        u32,
+    ) {
+        use std::os::unix::process::CommandExt;
+        let mut child = std::process::Command::new("/bin/sh")
+            .arg0("qemu-nbd")
+            .args(["-c", "read x"])
+            .arg(format!("--socket={}", ws.join("nbd.sock").display()))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (stdin, pid) = (child.stdin.take().unwrap(), child.id());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(child.wait().unwrap()));
+        (stdin, rx, pid)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn replay_stops_the_qemu_nbd_export_even_for_an_older_intent() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+
+        let mut rec = stopped_record(&m);
+        rec.request.storage = StorageBackend::Nbd;
+        let (_stdin, exited, pid) = fake_qemu_nbd(&rec.workspace);
+        rec.nbd_pid = Some(pid);
+        crash_after_record_removed(&m, rec).await;
+        m.replay_pending_deletes().await;
+        exited.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // An intent as the previous version wrote it: workspace only.
+        let old = stopped_record(&m);
+        let (_stdin, exited, _) = fake_qemu_nbd(&old.workspace);
+        fluxvm_network::qemu_egress::save_vm_policy(&m.cfg.state_dir, old.id, &Default::default())
+            .unwrap();
+        drop(
+            journal::begin_delete(&m.cfg.state_dir, &delete_intent(old.id, &old.workspace))
+                .unwrap(),
+        );
+        m.replay_pending_deletes().await;
+        exited.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!old.workspace.exists() && !egress_policy(&m, old.id));
+        assert!(journal::pending_deletes(&m.cfg.state_dir).is_empty());
     }
 }

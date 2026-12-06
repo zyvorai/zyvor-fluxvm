@@ -31,6 +31,7 @@ pub mod backup_verify;
 pub mod branch;
 pub mod cbt;
 pub mod changes;
+mod clone_ports;
 pub mod confidential;
 pub mod container_sandbox;
 pub mod density;
@@ -53,6 +54,7 @@ pub mod node_stats;
 pub mod oci_images;
 mod oci_policy;
 mod oci_pool;
+mod pool_boot;
 pub use oci_pool::{WARM_LABEL as OCI_WARM_LABEL, listed as vm_listed};
 pub mod macos_pool;
 pub mod oci_sandbox;
@@ -64,6 +66,7 @@ mod sandbox;
 pub mod sandbox_density;
 mod sandbox_pool;
 pub mod shared_disk;
+mod snapshot_disk;
 pub mod speculate;
 pub mod storage_report;
 pub mod supervisor;
@@ -643,6 +646,19 @@ pub(crate) fn restore_blocked_hint() -> Option<String> {
     fluxvm_core::login_session::LoginSession::current().restore_hint()
 }
 
+/// The last steps of a delete, once everything it reclaims is gone.
+fn delete_finished(intent: &journal::DeleteIntent) {
+    let vm_id = intent.vm_id.to_string();
+    fluxvm_core::grants::global().remove_sandbox(&vm_id);
+    let (name, tenant) = intent.vm.as_ref().map_or(("", ""), |v| {
+        (v.name.as_str(), v.tenant.as_deref().unwrap_or_default())
+    });
+    audit_event(
+        "vm.delete",
+        &[("vm_id", &vm_id), ("name", name), ("tenant", tenant)],
+    );
+}
+
 pub fn audit_event(event: &str, pairs: &[(&str, &str)]) {
     let record = fluxvm_core::policy::format_audit_record(event, pairs);
     tracing::info!(target: "fluxvm_audit", record = %record, "audit");
@@ -821,6 +837,56 @@ fn validate_netns_extras(req: &CreateVmRequest) -> Result<()> {
         bail!("extra NICs on a netns VM (network.netns=true) need backend qemu");
     }
     Ok(())
+}
+
+/// A new `vz` Linux guest made from a built-in image without USB drivers gets no USB keyboard and pointer: it could not
+/// use them, and with them its memory snapshots could not be restored. An explicit `apple.usb_input` is kept.
+fn default_usb_input(cfg: &Config, req: &mut CreateVmRequest) {
+    if req.backend != BackendKind::Vz || !fluxvm_image::builtin::lacks_usb_drivers(cfg, &req.image)
+    {
+        return;
+    }
+    let apple = req.apple.get_or_insert_with(Default::default);
+    if apple.guest_os == fluxvm_core::model::AppleGuest::Linux && apple.usb_input.is_none() {
+        apple.usb_input = Some(false);
+    }
+}
+
+/// A built-in image is a stock cloud image: without a seed it boots as "localhost", and on `vz` never reports its
+/// address. A request that gave no `cloud_init` gets one naming the guest after the VM. It adds no user or key.
+fn default_builtin_cloud_init(cfg: &Config, req: &mut CreateVmRequest) {
+    if req.cloud_init.is_some()
+        || !matches!(req.backend, BackendKind::Vz | BackendKind::Qemu)
+        || !fluxvm_image::builtin::is_copy(cfg, &req.image)
+        || req.apple.as_ref().is_some_and(|a| {
+            a.guest_os != fluxvm_core::model::AppleGuest::Linux || a.init_config.is_some()
+        })
+    {
+        return;
+    }
+    req.cloud_init = Some(CloudInitSpec {
+        hostname: Some(guest_hostname(&req.name)),
+        ..Default::default()
+    });
+}
+
+/// A VM name as a DNS label.
+fn guest_hostname(name: &str) -> String {
+    let label: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .take(63)
+        .collect();
+    match label.trim_matches('-') {
+        "" => "fluxvm".to_owned(),
+        l => l.to_owned(),
+    }
 }
 
 fn validate_policy(req: &CreateVmRequest, cfg: &Config) -> Result<()> {
@@ -1028,6 +1094,31 @@ fn validate_tenant_policy(
         }
     }
     Ok(())
+}
+
+/// True while `vm` is paused and the VMM that holds it is still there.
+async fn paused_with_a_vmm(vm: &VmRecord) -> bool {
+    match vm.pid {
+        Some(pid) if vm.status == VmStatus::Paused => vmm_alive(vm, pid).await,
+        _ => false,
+    }
+}
+
+/// True while `vm`'s VMM is still the process recorded as `pid`. Every backend
+/// names the VM's id, workspace or control socket on its command line.
+pub(crate) async fn vmm_alive(vm: &VmRecord, pid: u32) -> bool {
+    let mut needles = vec![vm.id.to_string(), vm.workspace.display().to_string()];
+    needles.extend(vm.control_socket.iter().map(|s| s.display().to_string()));
+    process::process_alive_matching(pid, &needles).await
+}
+
+/// Stops a `virtiofsd`, `swtpm` or `qemu-storage-daemon` recorded for the VM in
+/// `workspace`, unless its pid now belongs to a process that does not use it.
+async fn terminate_sidecar(workspace: &std::path::Path, pid: u32) {
+    let needle = format!("{}/", workspace.display());
+    if process::process_alive_matching(pid, &[needle]).await {
+        let _ = process::terminate_pid(pid).await;
+    }
 }
 
 pub struct VmManager {
@@ -1421,9 +1512,19 @@ impl VmManager {
             // cloud-init even when the caller gave none.
             let self_control = req.apple.as_ref().is_some_and(|a| a.self_control);
             let host_gpu = req.apple.as_ref().is_some_and(|a| a.host_gpu);
+            // Rosetta sets itself up in a Linux guest that boots its own distribution.
+            let rosetta = req
+                .apple
+                .as_ref()
+                .is_some_and(|a| a.rosetta && a.init_config.is_none());
+            // So does the in-guest side of the egress proxy: a guest with no card has no other way out.
+            let egress = req
+                .apple
+                .as_ref()
+                .is_some_and(|a| !a.egress_allow.is_empty() && a.init_config.is_none());
             let ci = match (
                 &req.cloud_init,
-                req.shared_folders.is_empty() && !self_control && !host_gpu,
+                req.shared_folders.is_empty() && !self_control && !host_gpu && !rosetta && !egress,
             ) {
                 (None, true) => return None,
                 (ci, _) => ci.clone().unwrap_or_default(),
@@ -1437,6 +1538,12 @@ impl VmManager {
             }
             if host_gpu {
                 ci = fluxvm_apple::with_host_gpu_forwarder(ci);
+            }
+            if rosetta {
+                ci = fluxvm_apple::with_rosetta_setup(ci);
+            }
+            if egress {
+                ci = fluxvm_apple::with_egress_forwarder(ci);
             }
             return Some(ci);
         }
@@ -1756,15 +1863,12 @@ impl VmManager {
     /// while another VM still carries the same Pod UID -- a Pod's failed sandbox create is retried on a new
     /// VM, which may already be running when the old one's delete finishes -- because releasing the id would
     /// let a different Pod be minted the same one.
-    async fn release_pod_identity(&self, deleted: &VmRecord) {
-        let Some(uid) = deleted.request.pod_uid.as_deref() else {
-            return;
-        };
+    async fn release_pod_identity(&self, deleted: Uuid, uid: &str) {
         if self
             .list()
             .await
             .iter()
-            .any(|v| v.id != deleted.id && v.request.pod_uid.as_deref() == Some(uid))
+            .any(|v| v.id != deleted && v.request.pod_uid.as_deref() == Some(uid))
         {
             return;
         }
@@ -1773,7 +1877,7 @@ impl VmManager {
             tokio::task::spawn_blocking(move || fluxvm_network::pod_identity::forget(&cfg, &uid))
                 .await;
         if !matches!(released, Ok(Ok(()))) {
-            tracing::warn!(vm = %deleted.id, "releasing the Pod identity failed: {released:?}");
+            tracing::warn!(vm = %deleted, "releasing the Pod identity failed: {released:?}");
         }
     }
 
@@ -2753,6 +2857,8 @@ impl VmManager {
         let image_sha256 = resolved.sha256.clone().unwrap_or_default();
         let signed_by = resolved.signed_by.clone().unwrap_or_default();
         req.image = resolved.path;
+        default_usb_input(&self.cfg, &mut req);
+        default_builtin_cloud_init(&self.cfg, &mut req);
         validate_policy(&req, &self.cfg)?;
         validate_native_kvm_profile(&req, &self.cfg)?;
         validate_netns_extras(&req)?;
@@ -2852,6 +2958,7 @@ impl VmManager {
         }
         let id = Uuid::new_v4();
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
+        fluxvm_core::sockets::check_socket_paths(&self.cfg, &req, id, &workspace)?;
         // Names everything this create may allocate before it allocates any
         // of it; `reconcile()` rolls it back if this process dies mid-way.
         let op = journal::OpGuard::begin(
@@ -3237,6 +3344,17 @@ impl VmManager {
             record.guest_ip = network.guest_ip.clone();
 
             let effective_cloud_init = Self::effective_cloud_init(&req);
+            // The daemon chooses a Linux vz guest's SSH host key, so that over the shared NAT it can tell that guest apart.
+            if req.backend == BackendKind::Vz
+                && effective_cloud_init.is_some()
+                && !req
+                    .apple
+                    .as_ref()
+                    .is_some_and(|a| a.guest_os == fluxvm_core::model::AppleGuest::Macos)
+            {
+                fluxvm_apple::ssh::ensure_host_key(&workspace)
+                    .context("creating the guest's SSH host key")?;
+            }
             let static_net = network
                 .guest_cidr
                 .as_deref()
@@ -3399,8 +3517,8 @@ impl VmManager {
             if let Some(lv) = &record.lvm_lv {
                 let _ = fluxvm_image::storage::cleanup_lvm_lv(lv).await;
             }
-            if let Some(pid) = record.nbd_pid {
-                let _ = fluxvm_image::storage::cleanup_nbd(pid).await;
+            if record.nbd_pid.is_some() {
+                let _ = fluxvm_image::storage::cleanup_nbd(&record.workspace).await;
             }
             if req.storage == StorageBackend::Shared {
                 self.release_shared_disk(&req.image, id);
@@ -3594,6 +3712,18 @@ impl VmManager {
         if let Some(e) = snapshot_backend_error(vm.backend) {
             bail!(e);
         }
+        // A snapshot is loaded by a new VMM: answering for a live one would claim a restore that did not happen.
+        if vm.status == VmStatus::Running || paused_with_a_vmm(&vm).await {
+            return Err(vm_restore::RestoreError::Conflict(format!(
+                "VM {id} is {}; stop it before starting it from a snapshot",
+                if vm.status == VmStatus::Running {
+                    "running"
+                } else {
+                    "paused"
+                }
+            ))
+            .into());
+        }
         match vm.backend {
             BackendKind::Firecracker => self.start_firecracker_from_snapshot(id, tag).await,
             BackendKind::FluxVm => self.start_fluxvm_from_snapshot(id, tag).await,
@@ -3608,9 +3738,6 @@ impl VmManager {
     ) -> Result<VmRecord> {
         let started = std::time::Instant::now();
         let mut vm = self.get(id).await?;
-        if vm.status == VmStatus::Running {
-            return Ok(vm);
-        }
         let dest = vm.workspace.join("snapshots").join(tag);
         fluxvm_firecracker::snapshot::assert_snapshot_dir(&dest)?;
 
@@ -3666,9 +3793,6 @@ impl VmManager {
     async fn start_fluxvm_from_snapshot(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<VmRecord> {
         let started = std::time::Instant::now();
         let mut vm = self.get(id).await?;
-        if vm.status == VmStatus::Running {
-            return Ok(vm);
-        }
         let dest = vm.workspace.join("snapshots").join(tag);
         let meta = dest.join("snap");
         if !meta.exists() {
@@ -3678,25 +3802,124 @@ impl VmManager {
             );
         }
 
-        let network = fluxvm_network::prepare(&self.cfg, id, &vm.request.network).await?;
+        // The disk is about to be replaced, so a shared one must be this VM's.
+        let shared = vm.request.storage == StorageBackend::Shared;
+        if shared {
+            self.claim_shared_disk(&vm.disk, id, &[]).await?;
+        }
+        let network = match fluxvm_network::prepare(&self.cfg, id, &vm.request.network).await {
+            Ok(network) => network,
+            Err(e) => {
+                if shared {
+                    self.release_shared_disk(&vm.disk, id);
+                }
+                return Err(e);
+            }
+        };
         vm.tap_name = network.tap_name.clone();
         vm.netns = network.netns.clone();
         vm.dhcp_leasefile = network.dhcp_leasefile.clone();
         vm.guest_ip = network.guest_ip.clone();
 
         let api = vm.workspace.join("fluxvm.sock");
-        let _ = tokio::fs::remove_file(&api).await;
         let log_path = vm.workspace.join("vm.log");
+        let mut disk = None;
+        let restored: Result<()> = async {
+            // A crash mid-copy leaves only this file, which `reconcile()` removes.
+            let op = journal::OpGuard::begin(
+                &self.cfg.state_dir,
+                journal::OpKind::Restore,
+                Uuid::new_v4(),
+                id,
+                vec![journal::Resource::TempFile {
+                    path: vm.disk.with_extension("restore.tmp"),
+                }],
+            )
+            .context("journaling restore intent")?;
+            let placed = snapshot_disk::SnapshotDisk::put_in_place(&meta, &vm.disk).await;
+            op.finish();
+            let metadata = disk.insert(placed?).metadata().to_path_buf();
+            let mut child = self
+                .restore_in_new_hypervisor(network.netns.as_deref(), &api, &log_path, metadata)
+                .await?;
+            let pid = child
+                .id()
+                .context("fluxvm-hypervisor exited after the restore")?;
+            vm.pid = Some(pid);
+            vm.control_socket = Some(api.clone());
+            let vfio = vm.request.vfio_devices.clone();
+            self.attach_cgroup(id, pid, &mut vm, &vfio);
+            vm.status = VmStatus::Running;
+            vm.error = None;
+            if let Err(e) = self.store.update(vm.clone()).await {
+                process::kill_tree(&mut child).await;
+                return Err(e);
+            }
+            Ok(())
+        }
+        .await;
+
+        if let Err(mut e) = restored {
+            // The hypervisor is gone by now, so nothing runs on the new disk.
+            if let Some(Err(undo)) = disk.take().map(snapshot_disk::SnapshotDisk::undo) {
+                e = e.context(format!("{undo:#}"));
+            }
+            if shared {
+                self.release_shared_disk(&vm.disk, id);
+            }
+            if let Some(cgroup_path) = vm.cgroup_path.take() {
+                let _ = fluxvm_network::qemu_cgroup::detach(
+                    &self.cfg.sandbox.dataplane,
+                    id,
+                    &cgroup_path,
+                );
+                if let Ok(mgr) = fluxvm_cgroup::CgroupManager::from_path(cgroup_path) {
+                    let _ = mgr.remove();
+                }
+            }
+            if let Some(tap) = &vm.tap_name
+                && let Err(cleanup) = fluxvm_network::cleanup(
+                    &self.cfg.state_dir,
+                    id,
+                    &vm.request.network,
+                    tap,
+                    vm.netns.as_deref(),
+                )
+                .await
+            {
+                tracing::warn!(vm = %id, error = %format!("{cleanup:#}"), "removing the network after a failed snapshot start");
+            }
+            vm.netns = None;
+            vm.pid = None;
+            vm.control_socket = None;
+            vm.status = VmStatus::Failed;
+            vm.error = Some(format!("{e:#}"));
+            self.store.update(vm.clone()).await?;
+            return Err(e);
+        }
+        if let Some(disk) = disk {
+            disk.keep();
+        }
+        metrics::record_vm_start(started.elapsed().as_millis() as u64);
+        Ok(vm)
+    }
+
+    /// Starts a `fluxvm-hypervisor` and loads the snapshot described by `meta` into it. On `Err` neither the
+    /// hypervisor nor anything it started is left running.
+    async fn restore_in_new_hypervisor(
+        &self,
+        netns: Option<&str>,
+        api: &std::path::Path,
+        log_path: &std::path::Path,
+        meta: std::path::PathBuf,
+    ) -> Result<tokio::process::Child> {
+        let _ = tokio::fs::remove_file(api).await;
         let args = vec!["--api-sock".into(), api.display().to_string()];
-        let (program, args) = fluxvm_core::process::netns_wrap(
-            network.netns.as_deref(),
-            &self.cfg.fluxvm_hypervisor_binary,
-            &args,
-        );
-        let child = fluxvm_core::process::spawn_logged_with_env(
+        let (program, args) = process::netns_wrap(netns, &self.cfg.fluxvm_hypervisor_binary, &args);
+        let mut child = process::spawn_logged_with_env(
             &program,
             &args,
-            &log_path,
+            log_path,
             &[
                 (
                     "FLUXVM_FIRECRACKER_BINARY",
@@ -3712,40 +3935,41 @@ impl VmManager {
             ],
         )
         .await?;
-        let pid = child
-            .id()
-            .context("fluxvm-hypervisor exited before PID was available")?;
 
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-        loop {
-            if tokio::time::Instant::now() > deadline {
-                bail!("fluxvm-hypervisor API not ready for snapshot restore");
+        let loaded: Result<()> = async {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+            loop {
+                if let Some(status) = child.try_wait()? {
+                    bail!(
+                        "fluxvm-hypervisor exited before the snapshot restore ({status}); see {}",
+                        log_path.display()
+                    );
+                }
+                if tokio::time::Instant::now() > deadline {
+                    bail!("fluxvm-hypervisor API not ready for snapshot restore");
+                }
+                match fluxvm_hypervisor::control::request(api, &fluxvm_hypervisor::ApiRequest::Ping)
+                    .await
+                {
+                    Ok(_) => break,
+                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                }
             }
-            match fluxvm_hypervisor::control::request(&api, &fluxvm_hypervisor::ApiRequest::Ping)
-                .await
-            {
-                Ok(_) => break,
-                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+            let req = fluxvm_hypervisor::ApiRequest::SnapshotRestore { path: meta };
+            match fluxvm_hypervisor::control::request(api, &req).await? {
+                fluxvm_hypervisor::ApiResponse::Ok { .. } => Ok(()),
+                fluxvm_hypervisor::ApiResponse::Error { message } => bail!("{message}"),
+                other => bail!("unexpected restore response: {other:?}"),
             }
         }
+        .await;
 
-        let req = fluxvm_hypervisor::ApiRequest::SnapshotRestore { path: meta };
-        let resp = fluxvm_hypervisor::control::request(&api, &req).await?;
-        match resp {
-            fluxvm_hypervisor::ApiResponse::Ok { .. } => {}
-            fluxvm_hypervisor::ApiResponse::Error { message } => bail!("{message}"),
-            other => bail!("unexpected restore response: {other:?}"),
+        if let Err(e) = loaded {
+            process::kill_tree(&mut child).await;
+            let _ = tokio::fs::remove_file(api).await;
+            return Err(e);
         }
-
-        vm.pid = Some(pid);
-        vm.control_socket = Some(api);
-        let vfio = vm.request.vfio_devices.clone();
-        self.attach_cgroup(id, pid, &mut vm, &vfio);
-        vm.status = VmStatus::Running;
-        vm.error = None;
-        self.store.update(vm.clone()).await?;
-        metrics::record_vm_start(started.elapsed().as_millis() as u64);
-        Ok(vm)
+        Ok(child)
     }
 
     // ZYVOR_RUNTIME_BOUNDARY_V1: FluxVM performs the VMM transport; Fabric chooses hosts/policy.
@@ -4096,7 +4320,13 @@ impl VmManager {
         let mut workspace = self.cfg.run_dir.join("mr").join(id.to_string());
         if let Ok(rec) = self.read_receiver(id) {
             workspace = rec.workspace.clone();
-            if let Err(e) = process::terminate_pid(rec.pid).await {
+            let needles = [
+                rec.workspace.display().to_string(),
+                rec.qmp_socket.display().to_string(),
+            ];
+            if process::process_alive_matching(rec.pid, &needles).await
+                && let Err(e) = process::terminate_pid(rec.pid).await
+            {
                 tracing::warn!(receiver = %id, error = %e, "stopping migration receiver");
             }
             if rec.source_id.is_some()
@@ -4291,9 +4521,17 @@ impl VmManager {
             BackendKind::Qemu => fluxvm_qemu::snapshot_save(&self.cfg, &vm, tag).await,
             BackendKind::Vz => fluxvm_apple::snapshot_save(&vm, tag).await,
             BackendKind::CloudHypervisor => {
+                // Refuse before a snapshot directory exists: a directory left by a
+                // failed snapshot is listed as a snapshot of size 0.
+                fluxvm_cloud_hypervisor::check_ch_remote(&self.cfg)?;
                 let dest = vm.workspace.join("snapshots").join(tag);
+                let created = !dest.exists();
                 tokio::fs::create_dir_all(&dest).await?;
-                fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest).await
+                let result = fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest).await;
+                if result.is_err() && created {
+                    let _ = tokio::fs::remove_dir_all(&dest).await;
+                }
+                result
             }
             BackendKind::Firecracker => {
                 let dest = vm.workspace.join("snapshots").join(tag);
@@ -4337,6 +4575,14 @@ impl VmManager {
         if vm.status == VmStatus::Running {
             return Ok(vm);
         }
+        // A second VMM would take over the paused one's record and network, and leak it.
+        if paused_with_a_vmm(&vm).await {
+            return Err(vm_restore::RestoreError::Conflict(format!(
+                "VM {id} is paused; resume it, or stop it first"
+            ))
+            .into());
+        }
+        fluxvm_core::sockets::check_socket_paths(&self.cfg, &vm.request, id, &vm.workspace)?;
         // A record restored or cloned from another VM's request could name an overlay file that VM still owns.
         if vm.backend == BackendKind::Vz
             && let Some(a) = vm.request.apple.as_ref()
@@ -4533,15 +4779,23 @@ impl VmManager {
             if vm.request.storage == StorageBackend::Shared {
                 self.release_shared_disk(&vm.disk, id);
             }
-            // A failed resume keeps the saved state so it can be retried.
-            vm.status = if resume_state.is_some() {
+            // A failed resume keeps the saved state so it can be retried. A failed vz snapshot restore leaves the disk
+            // as it was, so the VM is merely still stopped.
+            vm.status = if resume_state.is_some()
+                || (loadvm_tag.is_some() && vm.backend == BackendKind::Vz)
+            {
                 VmStatus::Stopped
             } else {
                 VmStatus::Failed
             };
             vm.error = Some(format!("{e:#}"));
             self.store.update(vm.clone()).await?;
-            return Err(e);
+            return Err(match loadvm_tag {
+                Some(tag) if vm.backend == BackendKind::Vz => e.context(format!(
+                    "restoring snapshot {tag:?} failed; the VM's disk is as it was before and the snapshot is kept, so the VM can be started normally"
+                )),
+                _ => e,
+            });
         }
         if let Some(h) = vm.hibernation.take() {
             hibernate::remove_state_dir(&h.dir);
@@ -4569,7 +4823,7 @@ impl VmManager {
             return self.container_stop(vm, &m, !graceful).await;
         }
         if let Some(pid) = vm.pid {
-            if process::process_alive(pid).await {
+            if vmm_alive(&vm, pid).await {
                 // Ask the VMM to shut the guest down cleanly first; only
                 // force-kill if it doesn't exit within the grace period (or
                 // the VMM's control channel didn't respond at all).
@@ -4584,7 +4838,7 @@ impl VmManager {
                         (GRACEFUL_SHUTDOWN_WAIT.as_millis() / 100) as u32,
                     )
                     .await;
-                if !exited && process::process_alive(pid).await {
+                if !exited && vmm_alive(&vm, pid).await {
                     process::terminate_pid(pid).await?;
                 }
             }
@@ -4604,18 +4858,14 @@ impl VmManager {
         // virtiofsd instances aren't reattachable the way qemu-nbd's export
         // is (see the Nbd comment in `start`) — a fresh set gets spawned on
         // the next `start`, so tear these down unconditionally here.
-        for pid in vm.virtiofsd_pids.drain(..) {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+        for pid in std::mem::take(&mut vm.virtiofsd_pids) {
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         // swtpm isn't reattachable either, same reasoning as virtiofsd
         // above -- a fresh instance gets spawned on the next `start`. Its
         // *state* (workspace/tpm/) is untouched here, only the process.
         if let Some(pid) = vm.swtpm_pid.take() {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         // cgroup v2 requires a cgroup to be empty (no PIDs left in
         // cgroup.procs) before rmdir succeeds — safe here since the process
@@ -4867,6 +5117,7 @@ impl VmManager {
             bail!(why);
         }
         let root_format = backup::root_disk_format(&vm);
+        let root_disk = backup::root_disk(&vm)?;
         let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
         // Linked images and block devices belong to someone else, the same
         // reason restore skips them.
@@ -4893,7 +5144,7 @@ impl VmManager {
             let dir = dest.unwrap_or(default_base);
             let mut t = vec![(
                 fluxvm_qemu::disks::ROOT_DISK.to_string(),
-                vm.disk.clone(),
+                root_disk,
                 dir.join("root.qcow2"),
             )];
             t.extend(
@@ -4905,11 +5156,7 @@ impl VmManager {
             let file = dest.unwrap_or_else(|| default_base.with_extension("qcow2"));
             (
                 file.clone(),
-                vec![(
-                    fluxvm_qemu::disks::ROOT_DISK.to_string(),
-                    vm.disk.clone(),
-                    file,
-                )],
+                vec![(fluxvm_qemu::disks::ROOT_DISK.to_string(), root_disk, file)],
             )
         };
         if dest.exists() {
@@ -4940,7 +5187,15 @@ impl VmManager {
                     tracing::error!(vm=%id, "thawing guest filesystems after backup snapshot failed: {thawed:?}");
                 }
             }
-            snap?;
+            if let Err(e) = snap {
+                // A save that outlived its caller's patience may have completed: it must not stay on the disk.
+                if vm.backend == BackendKind::Qemu
+                    && let Err(e) = fluxvm_qemu::snapshot_delete(&self.cfg, &vm, &tag).await
+                {
+                    tracing::debug!(vm=%id, tag, error=?e, "no backup snapshot to drop");
+                }
+                return Err(e);
+            }
         }
         let mut result: Result<Vec<serde_json::Value>> = Ok(Vec::new());
         for (name, src, dst) in &targets {
@@ -5475,7 +5730,7 @@ impl VmManager {
             return self.container_stop(vm, &m, true).await;
         }
         if let Some(pid) = vm.pid {
-            if process::process_alive(pid).await {
+            if vmm_alive(&vm, pid).await {
                 process::terminate_pid(pid).await?;
             }
         }
@@ -5491,15 +5746,11 @@ impl VmManager {
             .await;
         }
         vm.netns = None;
-        for pid in vm.virtiofsd_pids.drain(..) {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+        for pid in std::mem::take(&mut vm.virtiofsd_pids) {
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         if let Some(pid) = vm.swtpm_pid.take() {
-            if process::process_alive(pid).await {
-                let _ = process::terminate_pid(pid).await;
-            }
+            terminate_sidecar(&vm.workspace, pid).await;
         }
         if let Some(cgroup_path) = vm.cgroup_path.take() {
             let _ =
@@ -5742,24 +5993,55 @@ impl VmManager {
         diagnostics::remove_vm_dir(&self.cfg, id);
         // Record what must be reclaimed *before* the record that names it is
         // removed; `reconcile()` rolls a leftover intent forward after a crash.
-        journal::begin_delete(
-            &self.cfg.state_dir,
-            &journal::DeleteIntent {
-                vm_id: id,
-                workspace: vm.workspace.clone(),
-                jail_path: vm.jail_path.clone(),
-                lvm_lv: vm.lvm_lv.clone(),
-            },
-        )
-        .context("journaling delete intent")?;
-        let vm = self.store.remove(id).await?.context("VM vanished")?;
+        // The lock held in `_in_flight` keeps it away while this call runs.
+        let resuming = journal::delete_pending(&self.cfg.state_dir, id);
+        let _in_flight =
+            journal::begin_delete(&self.cfg.state_dir, &journal::DeleteIntent::of(&vm))
+                .context("journaling delete intent")?;
+        let vm = match self.store.remove(id).await {
+            Ok(vm) => vm.context("VM vanished")?,
+            Err(e) => {
+                // The caller is told the delete failed and the VM is still
+                // listed: do not remove it later. An earlier interrupted
+                // delete (`resuming`) stays pending.
+                if !resuming && self.store.get(id).await.is_some() {
+                    let _ = journal::finish_delete(&self.cfg.state_dir, id);
+                }
+                return Err(e);
+            }
+        };
+        let intent = journal::DeleteIntent::of(&vm);
+        self.reclaim_deleted(&intent, false).await?;
+        journal::finish_delete(&self.cfg.state_dir, id)?;
+        delete_finished(&intent);
+        Ok(())
+    }
+
+    /// Everything a delete reclaims once the VM record is gone, from `delete()`
+    /// itself or (`replay`) from the intent a crashed one left. Every step is
+    /// idempotent, and nothing another VM record names is touched. A failure to
+    /// remove a directory is returned, which keeps the intent pending.
+    async fn reclaim_deleted(&self, intent: &journal::DeleteIntent, replay: bool) -> Result<()> {
+        let id = intent.vm_id;
+        // `None`: an intent from an older version, which did not say.
+        let known = intent.vm.as_ref();
+        let others: Vec<VmRecord> = self
+            .store
+            .list()
+            .await
+            .into_iter()
+            .filter(|v| v.id != id)
+            .collect();
         let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
         let _ = fluxvm_network::dataplane::delete_policy(&self.cfg, id);
         let _ = fluxvm_network::qemu_egress::delete_vm_policy(&self.cfg.state_dir, id);
         let _ = fluxvm_network::edge_contract::delete(&self.cfg, id);
-        self.release_pod_identity(&vm).await;
+        if let Some(uid) = known.and_then(|v| v.pod_uid.as_deref()) {
+            self.release_pod_identity(id, uid).await;
+        }
         self.activity.lock().await.remove(&id);
-        if vm.backend == BackendKind::Vz && cfg!(target_os = "macos") {
+        let may_be_vz = known.is_none_or(|v| v.backend == BackendKind::Vz);
+        if may_be_vz && cfg!(target_os = "macos") {
             if let Err(e) = self.delete_vm_signin(id).await {
                 tracing::warn!(vm = %id, error = %e, "failed to remove the stored sign-in");
             }
@@ -5769,53 +6051,57 @@ impl VmManager {
         // that only `delete` ever reclaims — `stop` deliberately leaves them
         // alone, same as it leaves the disk file itself alone, so a stopped
         // VM can be `start`ed again without reprovisioning storage.
-        if let Some(lv) = &vm.lvm_lv {
-            if let Err(e) = fluxvm_image::storage::cleanup_lvm_lv(lv).await {
-                tracing::warn!(vm = %id, error = %e, "failed to remove LVM thin snapshot");
-            }
-        }
-        if let Some(pid) = vm.nbd_pid {
-            if let Err(e) = fluxvm_image::storage::cleanup_nbd(pid).await {
-                tracing::warn!(vm = %id, error = %e, "failed to stop qemu-nbd export");
-            }
-        }
-        // CephRbdInPlace and Shared disks belong to whoever created them;
-        // never removed here (a Shared disk is outside `workspace`).
-        if vm.request.storage == StorageBackend::Shared {
-            self.release_shared_disk(&vm.disk, id);
-        }
-        if vm.request.storage == StorageBackend::CephRbd {
-            if let Some(pool_image) = fluxvm_image::storage::ceph_rbd_ref(&vm.disk) {
-                if let Err(e) =
-                    fluxvm_image::storage::cleanup_ceph_rbd(&self.cfg, &pool_image).await
-                {
-                    tracing::warn!(vm = %id, error = %e, "failed to remove Ceph RBD clone (unverified backend)");
+        if let Some(lv) = &intent.lvm_lv {
+            if !others.iter().any(|v| v.lvm_lv.as_ref() == Some(lv)) {
+                if let Err(e) = fluxvm_image::storage::cleanup_lvm_lv(lv).await {
+                    tracing::warn!(vm = %id, error = %e, "failed to remove LVM thin snapshot");
                 }
             }
         }
-        if vm.workspace.exists() {
-            if vm.backend == BackendKind::Vz {
-                fluxvm_apple::release_mac(&vm.workspace);
+        let workspace_shared = others.iter().any(|v| v.workspace == intent.workspace);
+        if !workspace_shared && known.is_none_or(|v| v.storage == StorageBackend::Nbd) {
+            if let Err(e) = fluxvm_image::storage::cleanup_nbd(&intent.workspace).await {
+                tracing::warn!(vm = %id, error = %e, "failed to stop qemu-nbd export");
             }
-            fs::remove_dir_all(vm.workspace)?;
+        }
+        if let Some(v) = known {
+            // CephRbdInPlace and Shared disks belong to whoever created them;
+            // never removed here (a Shared disk is outside `workspace`).
+            if v.storage == StorageBackend::Shared {
+                // By the time of a replay the same VM id may have resumed from
+                // hibernation on another node and claimed the disk there.
+                let elsewhere = replay
+                    && shared_disk::read_lock(&v.disk)
+                        .is_some_and(|l| l.host != shared_disk::local_host());
+                if !elsewhere {
+                    self.release_shared_disk(&v.disk, id);
+                }
+            }
+            if v.storage == StorageBackend::CephRbd && !others.iter().any(|o| o.disk == v.disk) {
+                if let Some(pool_image) = fluxvm_image::storage::ceph_rbd_ref(&v.disk) {
+                    if let Err(e) =
+                        fluxvm_image::storage::cleanup_ceph_rbd(&self.cfg, &pool_image).await
+                    {
+                        tracing::warn!(vm = %id, error = %e, "failed to remove Ceph RBD clone (unverified backend)");
+                    }
+                }
+            }
+        }
+        if !workspace_shared && intent.workspace.exists() {
+            if may_be_vz && (known.is_some() || cfg!(target_os = "macos")) {
+                fluxvm_apple::release_mac(&intent.workspace);
+            }
+            journal::remove_tree(&intent.workspace)?;
         }
         // Firecracker-jailer VMs place resources under a separate chroot
         // tree (`cfg.jailer.chroot_base_dir`, not `state_dir`) that
         // `workspace` above never covers.
-        if let Some(jail_path) = &vm.jail_path {
-            if jail_path.exists() {
-                fs::remove_dir_all(jail_path)?;
-            }
+        if let Some(jail_path) = &intent.jail_path {
+            journal::remove_tree(jail_path)?;
         }
-        self.remove_unreferenced_clone_base(&vm.request.image).await;
-        journal::finish_delete(&self.cfg.state_dir, id)?;
-        let vm_id = id.to_string();
-        fluxvm_core::grants::global().remove_sandbox(&vm_id);
-        let tenant = vm.request.tenant.clone().unwrap_or_default();
-        audit_event(
-            "vm.delete",
-            &[("vm_id", &vm_id), ("name", &vm.name), ("tenant", &tenant)],
-        );
+        if let Some(v) = known {
+            self.remove_unreferenced_clone_base(&v.image).await;
+        }
         Ok(())
     }
 
@@ -5947,8 +6233,9 @@ impl VmManager {
     }
 
     /// Copy a stopped VM into a new VM: flatten its disk (backing chain
-    /// included) into `images/clones/`, then `create` from that with the
-    /// source's spec, a fresh MAC, and the source's labels.
+    /// included) into `images/clones/`, then `create` (which starts it) from
+    /// that with the source's spec, a fresh MAC, free host ports for its port
+    /// forwards, and the source's labels.
     pub async fn clone_vm(
         self: &Arc<Self>,
         id: Uuid,
@@ -5990,7 +6277,7 @@ impl VmManager {
                         src.status
                     );
                 }
-                src.disk.clone()
+                backup::root_disk(&src)?
             }
         };
         if src.request.storage != StorageBackend::Default || !disk.is_file() {
@@ -6065,8 +6352,15 @@ impl VmManager {
             }
         } else {
             let out = tokio::process::Command::new(&self.cfg.qemu_img_binary)
-                .args(["convert", "-O", "qcow2"])
-                .arg(&src.disk)
+                // Named, not probed: a guest can write an image header to its raw disk.
+                .args([
+                    "convert",
+                    "-f",
+                    &backup::root_disk_format(&src),
+                    "-O",
+                    "qcow2",
+                ])
+                .arg(&disk)
                 .arg(&base)
                 .output()
                 .await
@@ -6108,8 +6402,17 @@ impl VmManager {
         if let Some(a) = req.apple.as_mut() {
             a.install = false;
         }
-        let before: std::collections::HashSet<Uuid> =
-            self.store.list().await.iter().map(|v| v.id).collect();
+        let records = self.store.list().await;
+        // Held until `create` has put the clone's record, which names the ports, in the store.
+        let _ports =
+            match clone_ports::give_own_ports(&mut req, &records, &clone_ports::host_port_free) {
+                Ok(r) => r,
+                Err(e) => {
+                    discard_base(&base);
+                    return Err(e);
+                }
+            };
+        let before: std::collections::HashSet<Uuid> = records.iter().map(|v| v.id).collect();
         let clone_name = req.name.clone();
         let created = match self.create(req).await {
             Ok(vm) => vm,
@@ -6179,27 +6482,35 @@ impl VmManager {
         Ok(vm)
     }
 
-    /// Rolls forward deletes that crashed after the record was removed.
+    /// Rolls forward deletes that were interrupted by a crash.
     async fn replay_pending_deletes(&self) {
         for intent in journal::pending_deletes(&self.cfg.state_dir) {
-            // A record that is back in the store means the delete never got
-            // past the journal write; the intent is stale, not pending.
-            if self.store.get(intent.vm_id).await.is_some() {
-                let _ = journal::finish_delete(&self.cfg.state_dir, intent.vm_id);
+            if !journal::delete_abandoned(&self.cfg.state_dir, intent.vm_id) {
+                continue;
+            }
+            // The record is still there: the crash came before it was removed.
+            // The delete was asked for, so run all of it again.
+            if let Some(vm) = self.store.get(intent.vm_id).await {
+                if fluxvm_core::protect::is_protected(&vm.labels) {
+                    tracing::warn!(vm = %vm.id, "dropping an interrupted delete: the VM has since been protected");
+                    let _ = journal::finish_delete(&self.cfg.state_dir, vm.id);
+                    continue;
+                }
+                tracing::warn!(vm = %vm.id, "completing a delete interrupted by a crash");
+                if let Err(e) = Box::pin(self.delete(vm.id)).await {
+                    tracing::warn!(vm = %vm.id, error = %e, "completing an interrupted delete failed");
+                }
                 continue;
             }
             tracing::warn!(vm = %intent.vm_id, "completing a delete interrupted by a crash");
-            if let Some(lv) = &intent.lvm_lv {
-                if let Err(e) = fluxvm_image::storage::cleanup_lvm_lv(lv).await {
-                    tracing::warn!(vm = %intent.vm_id, error = %e, "failed to remove LVM thin snapshot");
+            match self.reclaim_deleted(&intent, true).await {
+                Ok(()) => {
+                    let _ = journal::finish_delete(&self.cfg.state_dir, intent.vm_id);
+                    delete_finished(&intent);
                 }
-            }
-            let mut ok = journal::remove_tree(&intent.workspace).is_ok();
-            if let Some(jail) = &intent.jail_path {
-                ok &= journal::remove_tree(jail).is_ok();
-            }
-            if ok {
-                let _ = journal::finish_delete(&self.cfg.state_dir, intent.vm_id);
+                Err(e) => {
+                    tracing::warn!(vm = %intent.vm_id, error = %e, "completing an interrupted delete failed");
+                }
             }
         }
     }
@@ -6269,6 +6580,10 @@ impl VmManager {
                     // while TC pins/filters are missing or on an older schema.
                     if self.cfg.sandbox.dataplane.mode != fluxvm_core::config::DataplaneMode::Legacy
                         && vm.backend != BackendKind::Vz
+                        && has_dataplane_edge(
+                            &vm.request.network,
+                            vm.netns.is_some() || vm.tap_name.is_some(),
+                        )
                     {
                         let needs_repair = fluxvm_network::dataplane::status(&self.cfg, vm.id)
                             .map(|s| !s.attached || !s.schema_compatible || !s.policy_synced)
@@ -6470,6 +6785,8 @@ impl VmManager {
         for id in record.members {
             let _ = self.delete(id).await;
         }
+        // A member whose creator died mid-way (a one-shot CLI that exited) never joined the list.
+        self.roll_back_abandoned_pool_members(name).await;
         Ok(())
     }
 
@@ -6682,6 +6999,10 @@ impl VmManager {
                     return Err(e)
                         .context("waiting for new pool member's guest agent to become ready");
                 }
+            } else if pool_boot::wait_for_boot(&vm.log_path, pool_boot::SETTLE).await
+                == pool_boot::Boot::Unknown
+            {
+                tracing::warn!(pool = %name, vm = %vm.id, "the serial console does not show whether this pool member has booted; pausing it anyway (enable the guest agent in the template to wait for it)");
             }
 
             let paused = match self.pause(vm.id).await {
@@ -6954,6 +7275,30 @@ mod tests {
     fn effective_cloud_init_returns_none_without_seed_or_shares() {
         let r = req(BackendKind::Qemu, None, None);
         assert!(VmManager::effective_cloud_init(&r).is_none());
+    }
+
+    #[test]
+    fn a_vz_machine_with_egress_allow_gets_the_proxy_forwarder_once() {
+        let mut r: CreateVmRequest = serde_json::from_str(
+            r#"{"name":"e","backend":"vz","image":"x","network":{"mode":"none"},"apple":{"egress_allow":["example.com"]}}"#,
+        )
+        .unwrap();
+        let count = |ci: &CloudInitSpec| {
+            ci.write_files
+                .iter()
+                .filter(|f| f.path == "/usr/local/sbin/fluxvm-egress")
+                .count()
+        };
+        r.cloud_init = Some(CloudInitSpec {
+            runcmd: vec!["curl https://example.com".into()],
+            ..CloudInitSpec::default()
+        });
+        let ci = VmManager::effective_cloud_init(&r).unwrap();
+        assert_eq!(count(&ci), 1);
+        assert!(ci.runcmd[0].contains("fluxvm-egress.service"));
+        // A sandbox has already added it.
+        r.cloud_init = Some(ci);
+        assert_eq!(count(&VmManager::effective_cloud_init(&r).unwrap()), 1);
     }
 
     #[test]
@@ -7549,9 +7894,66 @@ mod tests {
         assert!(validate_tenant_policy(&r, &cfg, &other_tenant_only).is_ok());
     }
 
+    #[tokio::test]
+    async fn a_state_dir_too_long_for_unix_sockets_is_refused_before_anything_is_made() {
+        let dir = std::env::temp_dir().join(format!("fluxvm-long-{}", Uuid::new_v4()));
+        let cfg = Config {
+            state_dir: dir.join("s".repeat(90)),
+            run_dir: dir.join("run"),
+            ..Config::default()
+        };
+        let manager = VmManager::new(cfg.clone()).unwrap();
+        let mut r = req(BackendKind::Qemu, None, None);
+        r.image = dir.join("base.img");
+        std::fs::write(&r.image, "").unwrap();
+        let err = format!("{:#}", manager.create(r).await.unwrap_err());
+        assert!(err.contains("state_dir is too long"), "{err}");
+        assert!(manager.list().await.is_empty());
+        let instances = cfg.state_dir.join("instances");
+        assert_eq!(std::fs::read_dir(instances).map_or(0, |d| d.count()), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     mod resize_pool_tests {
         use super::*;
         use std::path::PathBuf;
+
+        #[tokio::test]
+        async fn a_live_vm_is_not_started_again_from_a_snapshot_or_otherwise() {
+            let manager = manager();
+            let mut running = paused_member("running");
+            running.status = VmStatus::Running;
+            let id = running.id;
+            manager.store.insert(running).await.unwrap();
+            let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+            assert!(
+                format!("{err:#}").contains("is running; stop it"),
+                "{err:#}"
+            );
+
+            // A stand-in VMM that names the VM on its command line, as every backend does.
+            let mut paused = paused_member("paused");
+            let id = paused.id;
+            let mut vmm = std::process::Command::new("sh")
+                .args(["-c", "while :; do sleep 1; done", &id.to_string()])
+                .spawn()
+                .unwrap();
+            paused.pid = Some(vmm.id());
+            manager.store.insert(paused).await.unwrap();
+            let from_snapshot = manager.start_from_snapshot(id, "t").await;
+            let plain = manager.start(id).await;
+            let after = manager.get(id).await.unwrap();
+            vmm.kill().unwrap();
+            vmm.wait().unwrap();
+            let err = format!("{:#}", from_snapshot.unwrap_err());
+            assert!(err.contains("is paused; stop it"), "{err}");
+            let err = format!("{:#}", plain.unwrap_err());
+            assert!(err.contains("is paused; resume it"), "{err}");
+            assert_eq!(
+                (after.status, after.pid),
+                (VmStatus::Paused, Some(vmm.id()))
+            );
+        }
 
         fn manager() -> Arc<VmManager> {
             // fluxvm-scheduler has no `tempfile` dev-dependency (unlike
@@ -7716,6 +8118,205 @@ mod tests {
                 "growing must leave existing members untouched (backfill tops up separately)"
             );
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod fluxvm_snapshot_start_tests {
+    use super::*;
+    use std::path::Path;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// A manager whose "hypervisor" runs `script`, and a stopped flux-vm record with a snapshot tagged `t`.
+    async fn setup(script: &str) -> (Arc<VmManager>, Uuid, std::path::PathBuf) {
+        let id = Uuid::new_v4();
+        let dir = std::env::temp_dir().join(format!("fxsnap-{}", &id.simple().to_string()[..8]));
+        let workspace = dir.join("ws");
+        std::fs::create_dir_all(workspace.join("snapshots/t")).unwrap();
+        let snap_disk = workspace.join("snapshots/t/snap.rootfs");
+        std::fs::write(&snap_disk, "snapshot").unwrap();
+        std::fs::write(workspace.join("root.raw"), "current").unwrap();
+        let metadata = serde_json::json!({"disk_path": snap_disk, "boot": {"rootfs": snap_disk}});
+        std::fs::write(workspace.join("snapshots/t/snap"), metadata.to_string()).unwrap();
+        let binary = dir.join("hypervisor");
+        // Written by another process: executing a file this one still has open for writing fails with ETXTBSY.
+        let wrote = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+                "sh",
+            ])
+            .arg(script.replace("DIR", dir.to_str().unwrap()))
+            .arg(&binary)
+            .status()
+            .unwrap();
+        assert!(wrote.success());
+        let cfg = Config {
+            state_dir: dir.join("state"),
+            run_dir: dir.join("run"),
+            fluxvm_hypervisor_binary: binary.display().to_string(),
+            ..Config::default()
+        };
+        let manager = VmManager::new(cfg).unwrap();
+        let record: VmRecord = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "name": "snap",
+            "backend": "flux-vm",
+            "status": "stopped",
+            "pid": null,
+            "created_at": Utc::now(),
+            "expires_at": null,
+            "workspace": workspace,
+            "disk": workspace.join("root.raw"),
+            "seed_disk": null,
+            "tap_name": null,
+            "control_socket": null,
+            "log_path": workspace.join("vm.log"),
+            "error": null,
+            "request": {
+                "name": "snap",
+                "backend": "flux-vm",
+                "image": "/nonexistent",
+                "vcpus": 1,
+                "memory_mib": 128,
+                "network": {"mode": "none"},
+            },
+        }))
+        .unwrap();
+        manager.store.insert(record).await.unwrap();
+        (manager, id, dir)
+    }
+
+    fn running(pid: &str) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|s| !s.rsplit(')').next().unwrap().trim_start().starts_with('Z'))
+    }
+
+    async fn assert_failed(manager: &VmManager, id: Uuid, why: &str) {
+        let vm = manager.get(id).await.unwrap();
+        assert_eq!(vm.status, VmStatus::Failed);
+        assert_eq!(vm.pid, None);
+        assert!(
+            vm.error.as_deref().unwrap_or_default().contains(why),
+            "{:?}",
+            vm.error
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_restore_leaves_no_process() {
+        let (manager, id, dir) =
+            setup("sleep 60 &\necho $! > DIR/grandchild\necho $$ > DIR/pid\nexec sleep 60").await;
+        serve(
+            &dir,
+            fluxvm_hypervisor::ApiResponse::Error {
+                message: "restore refused".into(),
+            },
+        );
+
+        let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+        assert!(format!("{err:#}").contains("restore refused"), "{err:#}");
+        for name in ["pid", "grandchild"] {
+            let pid = std::fs::read_to_string(dir.join(name)).unwrap();
+            assert!(!running(pid.trim()), "{name} {pid} is still running");
+        }
+        assert!(!Path::new(&dir.join("ws/fluxvm.sock")).exists());
+        assert_failed(&manager, id, "restore refused").await;
+        assert_eq!(read(&dir, "ws/root.raw"), "current");
+        assert_eq!(read(&dir, "ws/disk-at-restore"), "snapshot");
+        assert_no_spare_disk(&dir);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_restored_vm_runs_on_its_own_disk() {
+        let (manager, id, dir) = setup("echo $$ > DIR/pid\nexec sleep 60").await;
+        serve(
+            &dir,
+            fluxvm_hypervisor::ApiResponse::Ok {
+                message: "restored".into(),
+            },
+        );
+        let vm = manager.start_from_snapshot(id, "t").await.unwrap();
+        assert_eq!(vm.status, VmStatus::Running);
+        assert_eq!(read(&dir, "ws/disk-at-restore"), "snapshot");
+        std::fs::write(dir.join("ws/root.raw"), "guest write").unwrap();
+        assert_eq!(read(&dir, "ws/snapshots/t/snap.rootfs"), "snapshot");
+        assert_no_spare_disk(&dir);
+        let pid = vm.pid.unwrap();
+        // SAFETY: plain kill(2) on the stand-in this test started.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn read(dir: &Path, file: &str) -> String {
+        std::fs::read_to_string(dir.join(file)).unwrap()
+    }
+
+    fn assert_no_spare_disk(dir: &Path) {
+        for entry in std::fs::read_dir(dir.join("ws")).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(
+                !name.contains("before-restore") && !name.contains("restore.tmp"),
+                "{name} left behind"
+            );
+        }
+    }
+
+    /// Stands in for the hypervisor's API once it is up: it answers the ping, and the restore with `restore`
+    /// after noting what the VM's disk holds and which disk the metadata it was given boots from.
+    fn serve(dir: &Path, restore: fluxvm_hypervisor::ApiResponse) {
+        let dir = dir.to_path_buf();
+        tokio::spawn(async move {
+            let started = dir.join("pid");
+            while std::fs::read_to_string(&started).map_or(true, |s| s.is_empty()) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let listener = tokio::net::UnixListener::bind(dir.join("ws/fluxvm.sock")).unwrap();
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (reader, mut write) = stream.into_split();
+                let line = BufReader::new(reader)
+                    .lines()
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let reply = if request["action"] == "ping" {
+                    fluxvm_hypervisor::ApiResponse::Ok {
+                        message: "pong".into(),
+                    }
+                } else {
+                    let metadata = read(Path::new(""), request["path"].as_str().unwrap());
+                    let spec: serde_json::Value = serde_json::from_str(&metadata).unwrap();
+                    let disk = read(Path::new(""), spec["boot"]["rootfs"].as_str().unwrap());
+                    assert_eq!(
+                        spec["boot"]["rootfs"],
+                        serde_json::json!(dir.join("ws/root.raw"))
+                    );
+                    std::fs::write(dir.join("ws/disk-at-restore"), disk).unwrap();
+                    restore.clone()
+                };
+                let mut reply = serde_json::to_vec(&reply).unwrap();
+                reply.push(b'\n');
+                write.write_all(&reply).await.unwrap();
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn a_hypervisor_that_exits_is_reported_at_once() {
+        let (manager, id, dir) = setup("exit 3").await;
+        let began = std::time::Instant::now();
+        let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("exited before the snapshot restore"),
+            "{err:#}"
+        );
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+        assert_failed(&manager, id, "exited before").await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
@@ -8289,6 +8890,13 @@ mod migration_tls_validation_tests {
     }
 }
 
+/// User-mode networking is emulated inside the VMM: without a namespace veth or
+/// tap there is nothing for TC to attach to or for reconcile to repair. Other
+/// VMs missing an interface are still reported.
+fn has_dataplane_edge(network: &fluxvm_core::model::NetworkSpec, has_host_iface: bool) -> bool {
+    has_host_iface || !matches!(network, fluxvm_core::model::NetworkSpec::User { .. })
+}
+
 #[cfg(test)]
 mod scheduled_snapshot_tests {
     use super::*;
@@ -8353,4 +8961,93 @@ fn qemu_disk_paths(vm: &VmRecord) -> Vec<std::path::PathBuf> {
                 .map(|(_, p)| p),
         )
         .collect()
+}
+
+#[cfg(test)]
+mod dataplane_edge_tests {
+    use super::has_dataplane_edge;
+    use fluxvm_core::model::NetworkSpec;
+
+    #[test]
+    fn user_mode_networking_has_nothing_to_repair() {
+        let user = NetworkSpec::User { forwards: vec![] };
+        assert!(!has_dataplane_edge(&user, false));
+        assert!(has_dataplane_edge(&user, true));
+    }
+}
+
+#[cfg(test)]
+mod builtin_cloud_init_tests {
+    use super::*;
+
+    fn defaulted(
+        cfg: &Config,
+        image: &std::path::Path,
+        extra: serde_json::Value,
+    ) -> Option<CloudInitSpec> {
+        let mut body = serde_json::json!({
+            "name": "Web_1.test", "backend": "vz", "image": image, "vcpus": 1, "memory_mib": 512,
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap_or_default());
+        let mut req: CreateVmRequest = serde_json::from_value(body).unwrap();
+        default_builtin_cloud_init(cfg, &mut req);
+        req.cloud_init
+    }
+
+    #[test]
+    fn a_builtin_image_without_cloud_init_is_named_after_the_vm() {
+        let cfg = Config::default();
+        let builtin = cfg.state_dir.join("images/debian-13-0123456789ab.raw");
+        let none = serde_json::json!({});
+        let ci = defaulted(&cfg, &builtin, none.clone()).unwrap();
+        assert_eq!(ci.hostname.as_deref(), Some("web-1-test"));
+        assert!(ci.user.is_none() && ci.ssh_authorized_keys.is_empty());
+        // The request's own cloud_init wins, and nothing is added to a disk we know nothing about.
+        let own = serde_json::json!({"cloud_init": {"user": "me"}});
+        assert_eq!(defaulted(&cfg, &builtin, own).unwrap().hostname, None);
+        assert!(defaulted(&cfg, std::path::Path::new("/img/disk.raw"), none).is_none());
+        let mac = serde_json::json!({"apple": {"guest_os": "macos"}});
+        assert!(defaulted(&cfg, &builtin, mac).is_none());
+        assert_eq!(guest_hostname("__"), "fluxvm");
+    }
+}
+
+#[cfg(test)]
+mod usb_input_tests {
+    use super::*;
+
+    fn defaulted(
+        cfg: &Config,
+        backend: &str,
+        image: &std::path::Path,
+        apple: serde_json::Value,
+    ) -> Option<bool> {
+        let mut req: CreateVmRequest = serde_json::from_value(serde_json::json!({
+            "name": "u", "backend": backend, "image": image, "vcpus": 1, "memory_mib": 512, "apple": apple,
+        }))
+        .unwrap();
+        default_usb_input(cfg, &mut req);
+        req.apple.and_then(|a| a.usb_input)
+    }
+
+    #[test]
+    fn only_a_new_vz_guest_without_usb_drivers_loses_the_usb_input_devices() {
+        let cfg = Config::default();
+        let images = cfg.state_dir.join("images");
+        let kali = images.join("kali-0123456789ab.raw");
+        let debian = images.join("debian-13-0123456789ab.raw");
+        let none = serde_json::Value::Null;
+        assert_eq!(defaulted(&cfg, "vz", &kali, none.clone()), Some(false));
+        let empty = serde_json::json!({});
+        assert_eq!(defaulted(&cfg, "vz", &kali, empty), Some(false));
+        let asked = serde_json::json!({"usb_input": true});
+        assert_eq!(defaulted(&cfg, "vz", &kali, asked), Some(true));
+        assert_eq!(defaulted(&cfg, "vz", &debian, none.clone()), None);
+        // A file of the user's own that happens to be called the same is not the built-in image.
+        let own = std::path::Path::new("/x/kali-1.raw");
+        assert_eq!(defaulted(&cfg, "vz", own, none.clone()), None);
+        assert_eq!(defaulted(&cfg, "qemu", &kali, none), None);
+    }
 }

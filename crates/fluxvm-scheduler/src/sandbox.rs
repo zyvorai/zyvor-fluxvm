@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use crate::VmManager;
 
+/// An unknown field is an error: a misspelled `ttl_seconds` or `offline` must not give a sandbox without them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SandboxCreateRequest {
     /// Optional human name (defaults to sandbox-<uuid>).
     #[serde(default)]
@@ -142,6 +144,7 @@ fn apply_resources(
 
 /// A persistent host directory shared into a sandbox over virtiofs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SandboxVolume {
     /// Lowercase `[a-z0-9._-]`, at most 63 characters, starting with a letter or digit.
     pub name: String,
@@ -567,13 +570,13 @@ impl VmManager {
         timeout: std::time::Duration,
     ) -> Result<fluxvm_apple::ssh::GuestSsh> {
         let started = std::time::Instant::now();
-        let guest = loop {
+        loop {
             let vm = self.get(id).await?;
             // An offline guest never reports an address; it is reached over vsock as soon as it has booted.
             if vm.guest_ip.is_some()
                 || matches!(vm.request.network, fluxvm_core::model::NetworkSpec::None)
             {
-                break self.vz_guest(&vm)?;
+                break;
             }
             if started.elapsed() > timeout {
                 bail!(
@@ -582,9 +585,31 @@ impl VmManager {
                 );
             }
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        };
-        fluxvm_apple::ssh::wait_ready(&guest, timeout).await?;
-        Ok(guest)
+        }
+        // How to reach it is worked out again on every try: its vsock sshd may come up after the network one.
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let problem = match self.vz_guest(&self.get(id).await?).await {
+                Ok(guest) => {
+                    let probe =
+                        fluxvm_apple::ssh::exec(&guest, "true", std::time::Duration::from_secs(10))
+                            .await;
+                    match probe {
+                        Ok(o) if o.exit_code == 0 => return Ok(guest),
+                        Ok(o) => o.stderr.trim().to_owned(),
+                        Err(e) => format!("{e:#}"),
+                    }
+                }
+                Err(e) => format!("{e:#}"),
+            };
+            if std::time::Instant::now() > deadline {
+                bail!(
+                    "the guest did not accept an SSH login within {}s: {problem}",
+                    timeout.as_secs()
+                );
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
     }
 
     /// Choose `count` free GPUs and add them to `create.vfio_devices`. The caller holds
@@ -1218,6 +1243,32 @@ mod gpu_tests {
             "name": "x", "backend": "flux-vm", "image": "/x", "vcpus": 1,
             "memory_mib": 128, "network": {"mode": "none"}
         })
+    }
+
+    #[test]
+    fn a_misspelled_field_is_refused_not_ignored() {
+        for (body, field) in [
+            (serde_json::json!({"ttl_second": 60}), "ttl_second"),
+            (serde_json::json!({"offlin": true}), "offlin"),
+            (
+                serde_json::json!({"volumes": [{"name": "d", "guest_path": "/mnt/d", "readonly": true}]}),
+                "readonly",
+            ),
+            (
+                serde_json::json!({"procbox": {"max_memory_mb": 64}}),
+                "max_memory_mb",
+            ),
+            (
+                serde_json::json!({"oci": {"image": "alpine", "port": []}}),
+                "port",
+            ),
+            (serde_json::json!({"container": {"pid": 5}}), "pid"),
+        ] {
+            let err = serde_json::from_value::<SandboxCreateRequest>(body)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(&format!("unknown field `{field}`")), "{err}");
+        }
     }
 
     fn req(v: serde_json::Value) -> SandboxCreateRequest {

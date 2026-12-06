@@ -104,7 +104,6 @@ const config: Config = {
           title: 'Docs',
           items: [
             {label: 'Install FluxVM', to: '/docs/install'},
-            {label: 'Install with Homebrew', to: '/docs/install-macos'},
             {label: 'Agent sessions guide', to: '/docs/agent-sessions-guide'},
             {label: 'FluxVM on Mac', to: '/mac'},
             {label: 'Kubernetes on a Mac', to: '/kubernetes'},

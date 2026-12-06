@@ -94,6 +94,12 @@ pub fn root_disk_format(vm: &VmRecord) -> String {
     fluxvm_image::storage::disk_format(vm.backend, vm.request.storage)
 }
 
+/// The file that holds the VM's root disk. It is not `vm.disk` for a jailed
+/// Firecracker VM whose jail is on another filesystem and so took a copy.
+pub(crate) fn root_disk(vm: &VmRecord) -> Result<PathBuf> {
+    fluxvm_firecracker::disk_in_use(&vm.disk, vm.jail_path.as_deref())
+}
+
 /// A data disk's format, from its file name.
 pub fn data_disk_format(path: &Path) -> &'static str {
     if path.extension().is_some_and(|x| x == "qcow2") {
@@ -267,7 +273,7 @@ impl VmManager {
         let mut skipped = Vec::new();
         for (disk, src) in backup_disks(&path)? {
             let dst = if disk == fluxvm_qemu::disks::ROOT_DISK {
-                self.copy_backup_disk(&src, &vm.disk, &root_disk_format(&vm))
+                self.copy_backup_disk(&src, &root_disk(&vm)?, &root_disk_format(&vm))
                     .await?;
                 restored.push(disk);
                 continue;
@@ -323,6 +329,14 @@ impl VmManager {
         let mut tmp = dst.as_os_str().to_owned();
         tmp.push(".restore");
         let tmp = PathBuf::from(tmp);
+        // `dst` may be inside a jail, where the jailed uid can leave a symlink
+        // for `qemu-img` to write through.
+        match fs::remove_file(&tmp) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(e).with_context(|| format!("removing {}", tmp.display()));
+            }
+            _ => {}
+        }
         let out = tokio::process::Command::new(&self.cfg.qemu_img_binary)
             .args(["convert", "-f", "qcow2", "-O", format])
             .arg(src)

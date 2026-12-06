@@ -1,8 +1,12 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-mod http;
+mod jail;
 pub mod snapshot;
+mod startup;
+
+pub use jail::disk_in_use;
+use jail::link_or_copy;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
@@ -12,6 +16,7 @@ use fluxvm_core::{
     model::{BackendKind, CreateVmRequest, NetworkSpec, VmRecord},
     process::{run_checked, spawn_logged},
 };
+use fluxvm_core::{process::log_len, vmm_http as http};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -359,10 +364,19 @@ async fn launch_direct(
         &cfg.firecracker_binary,
         &args,
     );
-    let child = spawn_logged(&program, &args, &ctx.log_path).await?;
+    let log_start = log_len(&ctx.log_path);
+    let mut child = spawn_logged(&program, &args, &ctx.log_path).await?;
     let pid = child
         .id()
         .context("Firecracker exited before PID was available")?;
+    startup::wait_for_microvm(
+        &mut child,
+        &api,
+        &ctx.log_path,
+        log_start,
+        startup::STARTUP_TIMEOUT,
+    )
+    .await?;
     Ok(LaunchResult {
         pid,
         control_socket: Some(api),
@@ -410,17 +424,21 @@ async fn launch_jailed(
         .context("firecracker_binary has no file name component")?;
 
     // jailer's own convention: <chroot_base_dir>/<exec-file basename>/<id>/root/
-    let chroot_root = cfg
+    let jail_dir = cfg
         .jailer
         .chroot_base_dir
         .join(exec_file_name)
-        .join(ctx.id.to_string())
-        .join("root");
+        .join(ctx.id.to_string());
+    let chroot_root = jail_dir.join("root");
+    // A jail made by this launch is removed again if Firecracker does not
+    // come up: no VM record names it yet, so `delete` would not.
+    let new_jail = !jail_dir.exists();
     fs::create_dir_all(&chroot_root)
         .with_context(|| format!("creating jail chroot dir {}", chroot_root.display()))?;
 
-    link_or_copy(kernel, &chroot_root.join("vmlinux")).context("placing kernel in jail")?;
-    link_or_copy(&ctx.disk, &chroot_root.join("rootfs")).context("placing rootfs in jail")?;
+    jail::clear_previous_run(&chroot_root, Path::new(exec_file_name)).await?;
+
+    jail::place_root_disk(&ctx.disk, &chroot_root).context("placing rootfs in jail")?;
     let seed_in_jail = match &ctx.seed_disk {
         Some(seed) => {
             link_or_copy(seed, &chroot_root.join("seed"))
@@ -453,9 +471,9 @@ async fn launch_jailed(
         vsock_uds: vsock_in_jail.clone(),
     };
     let cfg_json_path = chroot_root.join("config.json");
-    fs::write(
+    jail::write_new(
         &cfg_json_path,
-        serde_json::to_vec_pretty(&config_json(req, ctx, &paths, true)?)?,
+        &serde_json::to_vec_pretty(&config_json(req, ctx, &paths, true)?)?,
     )?;
 
     // Everything placed above is root-owned by default; Firecracker runs as
@@ -472,6 +490,9 @@ async fn launch_jailed(
     )
     .await
     .context("chowning jail contents to the jailer uid/gid")?;
+    // Last, so that the chown above does not reach a hard-linked kernel.
+    jail::place_kernel(kernel, &chroot_root, jail_uid, jail_gid)
+        .context("placing kernel in jail")?;
 
     let jailer_args = vec![
         "--id".into(),
@@ -495,42 +516,38 @@ async fn launch_jailed(
         &cfg.jailer.jailer_binary,
         &jailer_args,
     );
-    let child = spawn_logged(&program, &jailer_args, &ctx.log_path).await?;
+    let api = chroot_root.join("run/firecracker.socket");
+    let log_start = log_len(&ctx.log_path);
+    let mut child = spawn_logged(&program, &jailer_args, &ctx.log_path).await?;
     let pid = child
         .id()
         .context("jailer exited before PID was available")?;
+    if let Err(e) = startup::wait_for_microvm(
+        &mut child,
+        &api,
+        &ctx.log_path,
+        log_start,
+        startup::STARTUP_TIMEOUT,
+    )
+    .await
+    {
+        if new_jail {
+            let _ = fs::remove_dir_all(&jail_dir);
+        }
+        return Err(e);
+    }
 
     let vsock_socket_host = vsock_in_jail
         .as_ref()
         .map(|_| chroot_root.join("vsock.sock"));
     Ok(LaunchResult {
         pid,
-        control_socket: Some(chroot_root.join("run/firecracker.socket")),
+        control_socket: Some(api),
         vsock_socket: vsock_socket_host,
         jail_path: Some(chroot_root),
         virtiofsd_pids: Vec::new(),
         swtpm_pid: None,
     })
-}
-
-/// Hardlinks `src` into `dst` (instant, no extra disk space — the common
-/// case, since `jailer.chroot_base_dir` is expected on the same filesystem
-/// as `state_dir`) and falls back to a real copy if that's not possible
-/// (`EXDEV`, a chroot base on a different mount), matching the same
-/// reflink-then-copy-fallback pattern `fluxvm_image::clone_for_vm` already
-/// uses for the same underlying reason.
-fn link_or_copy(src: &Path, dst: &Path) -> Result<()> {
-    if fs::hard_link(src, dst).is_ok() {
-        return Ok(());
-    }
-    fs::copy(src, dst).with_context(|| {
-        format!(
-            "copying {} to {} (hardlink failed, likely a cross-device chroot_base_dir)",
-            src.display(),
-            dst.display()
-        )
-    })?;
-    Ok(())
 }
 
 fn control_socket(vm: &VmRecord) -> Result<&Path> {
@@ -592,6 +609,70 @@ mod tests {
             nbd_export: None,
             machine_type: None,
         }
+    }
+
+    /// `false` stands in for a Firecracker that dies while building the VM.
+    #[tokio::test]
+    async fn launch_fails_when_firecracker_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            firecracker_binary: "false".into(),
+            ..Config::default()
+        };
+        let mut req = bare_req();
+        req.kernel = Some("/nonexistent/vmlinux".into());
+        let mut ctx = bare_ctx();
+        ctx.workspace = dir.path().to_path_buf();
+        ctx.log_path = dir.path().join("vm.log");
+        let err = match FirecrackerBackend.launch(&cfg, &req, &ctx).await {
+            Ok(launched) => panic!("reported as launched, pid {}", launched.pid),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("exited during startup"), "{err}");
+    }
+
+    /// What a restart finds: the previous run's jail, with the disk linked
+    /// into it and the device nodes `jailer` made.
+    #[tokio::test]
+    async fn relaunching_a_jailed_vm_keeps_its_disk_and_kernel() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let me = fs::metadata(dir.path()).unwrap();
+        let (kernel, disk) = (dir.path().join("vmlinux"), dir.path().join("root.raw"));
+        fs::write(&kernel, "kernel").unwrap();
+        fs::write(&disk, "disk").unwrap();
+        let mut cfg = Config {
+            state_dir: dir.path().join("state"),
+            firecracker_binary: "/bin/false".into(),
+            ..Config::default()
+        };
+        cfg.jailer.enabled = true;
+        cfg.jailer.jailer_binary = "false".into();
+        cfg.jailer.uid = me.uid();
+        cfg.jailer.gid = me.gid();
+        cfg.jailer.chroot_base_dir = dir.path().join("jails");
+        let mut req = bare_req();
+        req.kernel = Some(kernel.clone());
+        let mut ctx = bare_ctx();
+        ctx.workspace = dir.path().to_path_buf();
+        ctx.disk = disk.clone();
+        ctx.log_path = dir.path().join("vm.log");
+        let jail = cfg
+            .jailer
+            .chroot_base_dir
+            .join("false")
+            .join(ctx.id.to_string())
+            .join("root");
+        fs::create_dir_all(jail.join("dev/net")).unwrap();
+        fs::write(jail.join("dev/net/tun"), "").unwrap();
+        fs::hard_link(&kernel, jail.join("vmlinux")).unwrap();
+        fs::hard_link(&disk, jail.join("rootfs")).unwrap();
+
+        assert!(FirecrackerBackend.launch(&cfg, &req, &ctx).await.is_err());
+        assert_eq!(fs::read_to_string(&disk).unwrap(), "disk");
+        assert_eq!(fs::read_to_string(&kernel).unwrap(), "kernel");
+        assert!(jail.join("rootfs").exists(), "an existing jail is kept");
+        assert!(!jail.join("dev").exists());
     }
 
     #[test]

@@ -1,10 +1,6 @@
-> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21, so the `brew install` steps below no longer work for new installs. Build from source (see the README Quickstart) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
+> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21, so the `brew install` steps below no longer work for new installs. Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
 
 # Install FluxVM on a Mac with Homebrew
-
-> **Prefer one command and no Homebrew formula?** `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash`
-> downloads and verifies the same release package into `~/.local` (no sudo), with `--service` and `--client` options.
-> See [install.md](install.md). This page is the Homebrew route.
 
 The quickest way to a working FluxVM on Apple silicon: one `brew install`, the daemon as a background service, and
 an AI agent client wired to it over MCP. The latest release is **0.4.21**; `brew info zyvorai/tap/fluxvm` shows the version the tap serves (`fluxctl agent`, `host_gpu` /
@@ -12,6 +8,14 @@ an AI agent client wired to it over MCP. The latest release is **0.4.21**; `brew
 Apple M4 mini (macOS 27.2) against earlier 0.4.x packages from the tap; notes below that name `0.4.4` / `0.4.5` are
 historical (for example `/readyz` and Homebrew `opt` paths). A local model path was verified with the
 agent-sandbox demo (`examples/agent-sandbox-demo/local-model.sh`).
+
+## FluxVM for Mac (the app): uninstall
+
+If the app started the daemon, stop it in the app, then quit and delete the app from Applications. Virtual machines and images belong to the FluxVM engine and are not removed with the app, so delete the ones you no longer want first. To remove the app's own files, delete:
+
+- `~/Library/Application Support/FluxVM for Mac/` and `~/Library/Logs/FluxVM for Mac/`
+- `~/Library/Preferences/dev.zyvor.fluxvm-mac.plist`
+- the Keychain items `dev.zyvor.fluxvm-mac.admin-token` and `dev.zyvor.fluxvm.licence`, if you saved a token or licence key
 
 ## Before you start
 

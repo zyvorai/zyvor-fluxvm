@@ -28,7 +28,7 @@ throwaway VM use `fluxctl run`.)
 | | macOS, Apple silicon (`vz`) | Linux x86-64 with KVM (`qemu`) |
 |---|---|---|
 | `debian`, `build` | yes | yes |
-| `ubuntu` | yes, but see the known problem below | yes |
+| `ubuntu` | yes | yes |
 | `amd64` | yes: needs Rosetta for Linux (`fluxvm-vz-runner install-rosetta`) | **no**: Rosetta is an Apple technology. Guests there are already x86-64, so use `build` |
 | `kvm` | Apple M3 or later, macOS 15 or later | the host's `kvm_intel` or `kvm_amd` module needs `nested` on |
 | `--network` (private VM-to-VM network) | yes | **no**: only the `vz` backend has it |
@@ -38,8 +38,9 @@ throwaway VM use `fluxctl run`.)
 Other hosts (ARM64 Linux, Intel Macs, other systems) are refused with the reason: the QEMU backend builds an x86 `q35`
 machine, and `vz` needs Apple silicon.
 
-**Known problem:** with FluxVM 0.4.x on a Mac, the setting `PerSourcePenalties no` that FluxVM writes into the guest's
-sshd configuration stops sshd on Ubuntu 24.04, so `ubuntu` does not become ready there until that is fixed.
+FluxVM 0.4.x on a Mac could leave sshd on Ubuntu 24.04 unable to start (the setting `PerSourcePenalties`, which its OpenSSH does
+not know). A VM created by such a version keeps the problem: delete it and create it again. The fix has unit tests with a
+stand-in sshd; a live Ubuntu 24.04 boot with it has not been recorded.
 
 macOS guests are not an environment (they need an installed image of your own): use `fluxctl mac run`
 ([macos-containers.md](macos-containers.md)). A Docker engine is `fluxctl docker up` and Kubernetes is

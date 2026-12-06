@@ -53,6 +53,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   linux-tools-generic       bpftool: ubuntu 24.04 has no `bpftool` package, the binary ships in the kernel tools
 #                             package, so it is linked into PATH below (vnet.rs loads its programs with it)
 #   util-linux                chroot/nsenter for the host-prep init container
+#   kmod                      lsmod/modprobe: guestkit checks for the nbd module before it writes into a guest disk
+#                             (the agent token of an agent-enabled QEMU VM, build-image)
 RUN case "${TARGETARCH}" in \
       amd64) QEMU=qemu-system-x86 ;; \
       arm64) QEMU=qemu-system-arm ;; \
@@ -62,7 +64,7 @@ RUN case "${TARGETARCH}" in \
     && apt-get install -y --no-install-recommends \
          "${QEMU}" qemu-utils cloud-image-utils \
          iproute2 dnsmasq-base nftables linux-tools-generic \
-         libhivex0 libsystemd0 ca-certificates util-linux \
+         libhivex0 libsystemd0 ca-certificates util-linux kmod \
     && ln -s "$(ls /usr/lib/linux-tools/*/bpftool | head -n1)" /usr/local/bin/bpftool \
     && rm -rf /var/lib/apt/lists/*
 

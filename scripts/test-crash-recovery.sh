@@ -25,14 +25,17 @@
 # SKIP for that point (the race was lost), not a failure.
 #
 # Needs a Linux/KVM host, root, curl and python3. The daemon runs against a
-# private state dir and port; it never touches /var/lib/fluxvm VMs.
+# private state dir, port and eBPF pin and metadata directories; it never
+# touches /var/lib/fluxvm VMs or another daemon's eBPF state.
 #
 # Usage:
 #   sudo ./scripts/test-crash-recovery.sh [--image PATH] [--fork-spec FILE]
 #                                         [--port N] [--keep]
 #
 # Env:
-#   FLUXVM_BIN   path to the fluxctl binary (default: PATH or target/release)
+#   FLUXVM_BIN          path to the fluxctl binary (default: PATH or target/release)
+#   FLUXVM_HYPERVISOR   with --fork-spec: path to fluxvm-hypervisor (default:
+#                       next to the fluxctl binary, else PATH)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,7 +53,7 @@ while [ $# -gt 0 ]; do
         --port)      PORT="$2"; shift 2 ;;
         --keep)      KEEP=1; shift ;;
         -h|--help)
-            sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *) echo "unknown argument: $1" >&2; exit 1 ;;
@@ -96,6 +99,12 @@ LOG="${TMP}/daemon.log"
 API="http://127.0.0.1:${PORT}"
 DAEMON_PID=""
 mkdir -p "$STATE" "$RUN"
+# A daemon removes the eBPF pins and metadata of every VM it has no record of.
+# With the default directories this daemon would do that to the VMs of a
+# fluxvm service on the same host, and that service to the VMs booted here.
+PIN_ROOT="/sys/fs/bpf/fluxvm-crash-test-$$"
+export FLUXVM_BPF_PIN_ROOT="$PIN_ROOT"
+export FLUXVM_BPF_META_ROOT="${RUN}/bpf-meta"
 
 cat > "$CFG" <<TOML
 listen = "127.0.0.1:${PORT}"
@@ -103,6 +112,15 @@ state_dir = "${STATE}"
 run_dir = "${RUN}"
 reaper_interval_secs = 2
 TOML
+# A fork parent is a flux-vm VM on the in-tree KVM engine; the default engine (Firecracker) cannot serve its spec.
+if [ -n "$FORK_SPEC" ]; then
+    echo 'fluxvm_engine = "kvm"' >> "$CFG"
+    HYPERVISOR="${FLUXVM_HYPERVISOR:-}"
+    [ -n "$HYPERVISOR" ] || { [ -x "$(dirname "$EPH")/fluxvm-hypervisor" ] && HYPERVISOR="$(dirname "$EPH")/fluxvm-hypervisor"; } || true
+    [ -z "$HYPERVISOR" ] || echo "fluxvm_hypervisor_binary = \"${HYPERVISOR}\"" >> "$CFG"
+fi
+# A table goes after the top-level keys above.
+printf '\n[sandbox.dataplane]\npin_root = "%s"\n' "$PIN_ROOT" >> "$CFG"
 
 cleanup() {
     [ -n "$DAEMON_PID" ] && kill -9 "$DAEMON_PID" 2>/dev/null || true
@@ -112,7 +130,7 @@ cleanup() {
     for ns in $(type new_netns >/dev/null 2>&1 && new_netns || true); do
         ip netns del "$ns" 2>/dev/null || true
     done
-    if [ "$KEEP" -eq 0 ]; then rm -rf "$TMP"; else echo "kept ${TMP}"; fi
+    if [ "$KEEP" -eq 0 ]; then rm -rf "$TMP" "$PIN_ROOT"; else echo "kept ${TMP} ${PIN_ROOT}"; fi
 }
 trap cleanup EXIT
 

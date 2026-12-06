@@ -5,6 +5,7 @@
 //! See `fluxvm_core::spec_lint` for the rules. Read-only; needs no daemon, VM or privileges.
 
 use anyhow::{Context, Result};
+use fluxvm_core::config::Config;
 use fluxvm_core::config_lint::{Finding, Severity};
 use fluxvm_core::spec_lint::{SpecEnv, lint_str};
 use serde_json::json;
@@ -34,23 +35,23 @@ pub struct CheckArgs {
     pub json: bool,
 }
 
-pub fn run(cmd: &VmSpecCommand) -> Result<i32> {
+pub fn run(cmd: &VmSpecCommand, config: Option<&Path>) -> Result<i32> {
     let VmSpecCommand::Check(args) = cmd;
-    let (out, code) = render(args)?;
+    // The config only supplies the catalog; a broken one is for `config check` to report.
+    let cfg = Config::load(config).unwrap_or_default();
+    let (out, code) = render(args, &cfg)?;
     print!("{out}");
     Ok(code)
 }
 
-pub fn render(args: &CheckArgs) -> Result<(String, i32)> {
+pub fn render(args: &CheckArgs, cfg: &Config) -> Result<(String, i32)> {
     let raw = std::fs::read_to_string(&args.file)
         .with_context(|| format!("reading {}", args.file.display()))?;
     let host = |p: &Path| p.exists();
-    let env = if args.offline {
-        SpecEnv::OFFLINE
-    } else {
-        SpecEnv {
-            exists: Some(&host),
-        }
+    let image_name = |name: &str| fluxvm_image::catalog::is_image_name(cfg, name);
+    let env = SpecEnv {
+        exists: (!args.offline).then_some(&host as &dyn Fn(&Path) -> bool),
+        image_name: Some(&image_name),
     };
     let findings = lint_str(&raw, &env);
     let count = |s: Severity| findings.iter().filter(|f| f.severity == s).count();
@@ -120,7 +121,7 @@ mod tests {
     #[test]
     fn clean_spec_exits_0() {
         let (d, p) = write("clean", GOOD);
-        let (out, code) = render(&args(p, true, false)).unwrap();
+        let (out, code) = render(&args(p, true, false), &Config::default()).unwrap();
         assert_eq!(code, 0, "{out}");
         assert!(out.contains("0 errors, 0 warnings"), "{out}");
         std::fs::remove_dir_all(d).ok();
@@ -132,7 +133,7 @@ mod tests {
             "err",
             r#"{"name":"t","backend":"qemu","image":"/a","vcpus":4,"max_vcpus":2}"#,
         );
-        let (out, code) = render(&args(p, false, false)).unwrap();
+        let (out, code) = render(&args(p, false, false), &Config::default()).unwrap();
         assert_eq!(code, 1);
         assert!(out.contains("error   max_vcpus"), "{out}");
         assert!(out.contains("fix: set max_vcpus to 4 or more"), "{out}");
@@ -145,8 +146,16 @@ mod tests {
             "warn",
             r#"{"name":"t","backend":"qemu","image":"/a","memory_mb":1024}"#,
         );
-        assert_eq!(render(&args(p.clone(), false, false)).unwrap().1, 0);
-        assert_eq!(render(&args(p, true, false)).unwrap().1, 1);
+        assert_eq!(
+            render(&args(p.clone(), false, false), &Config::default())
+                .unwrap()
+                .1,
+            0
+        );
+        assert_eq!(
+            render(&args(p, true, false), &Config::default()).unwrap().1,
+            1
+        );
         std::fs::remove_dir_all(d).ok();
     }
 
@@ -156,7 +165,7 @@ mod tests {
             "json",
             r#"{"name":"t","backend":"qemu","image":"/a","bogus":1}"#,
         );
-        let (out, code) = render(&args(p, false, true)).unwrap();
+        let (out, code) = render(&args(p, false, true), &Config::default()).unwrap();
         assert_eq!(code, 0);
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v["warnings"], 1);
@@ -167,7 +176,8 @@ mod tests {
 
     #[test]
     fn missing_file_is_an_error_not_a_finding() {
-        let e = render(&args(PathBuf::from("/nonexistent/spec.json"), false, false)).unwrap_err();
+        let missing = args(PathBuf::from("/nonexistent/spec.json"), false, false);
+        let e = render(&missing, &Config::default()).unwrap_err();
         assert!(format!("{e:#}").contains("reading /nonexistent/spec.json"));
     }
 
@@ -176,9 +186,39 @@ mod tests {
         let (d, p) = write("host", GOOD);
         let mut a = args(p, false, false);
         a.offline = false;
-        let (out, code) = render(&a).unwrap();
+        let (out, code) = render(&a, &Config::default()).unwrap();
         assert_eq!(code, 0);
         assert!(out.contains("warning image"), "{out}");
         std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn built_in_and_catalog_image_names_are_not_missing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = dir.path().join("catalog.json");
+        std::fs::write(
+            &catalog,
+            r#"[{"name":"my-golden","source":"/x","sha256":"00","format":"raw"}]"#,
+        )
+        .unwrap();
+        let mut cfg = Config::default();
+        cfg.catalog.path = Some(catalog);
+        for (image, warned) in [("debian-13", false), ("my-golden", false), ("nosuch", true)] {
+            let spec = dir.path().join("vm.json");
+            std::fs::write(
+                &spec,
+                format!(r#"{{"name":"t","backend":"qemu","image":"{image}"}}"#),
+            )
+            .unwrap();
+            let args = CheckArgs {
+                file: spec,
+                offline: false,
+                strict: true,
+                json: false,
+            };
+            let (out, code) = render(&args, &cfg).unwrap();
+            assert_eq!(out.contains("warning image"), warned, "{image}: {out}");
+            assert_eq!(code, i32::from(warned), "{image}: {out}");
+        }
     }
 }

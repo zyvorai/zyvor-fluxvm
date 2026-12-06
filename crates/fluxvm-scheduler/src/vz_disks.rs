@@ -447,11 +447,6 @@ fn grow_root_disk(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo
             vm.status
         );
     }
-    if vm.request.apple.as_ref().is_some_and(|a| a.asif_overlay) {
-        bail!(
-            "root disk resize is not supported with apple.asif_overlay: the overlay layer is sized separately"
-        );
-    }
     if vm.request.storage != StorageBackend::Default || !vm.disk.is_file() {
         bail!("root disk resize needs a local file-backed disk");
     }
@@ -651,16 +646,24 @@ mod tests {
     }
 
     #[test]
-    fn grow_is_refused_while_running_for_data_disks_and_with_an_asif_overlay() {
+    fn grow_is_refused_while_running_and_for_data_disks() {
         let (_d, mut v) = grow_fixture(VmStatus::Running, 1);
         let err = grow_root_disk(&v, "root", 2).unwrap_err().to_string();
         assert!(err.contains("stop the VM first"), "{err}");
         v.status = VmStatus::Stopped;
         let err = grow_root_disk(&v, "data", 2).unwrap_err().to_string();
         assert!(err.contains("only the root disk"), "{err}");
-        v.request.apple.as_mut().unwrap().asif_overlay = true;
-        let err = grow_root_disk(&v, "root", 2).unwrap_err().to_string();
-        assert!(err.contains("asif_overlay"), "{err}");
         assert_eq!(std::fs::metadata(&v.disk).unwrap().len(), 1 << 30);
+    }
+
+    #[test]
+    fn a_root_disk_under_an_asif_overlay_grows_too() {
+        // The base grows here; the runner grows the overlay to match when it next opens it.
+        let (_d, mut v) = grow_fixture(VmStatus::Stopped, 1);
+        v.request
+            .apple
+            .get_or_insert_with(Default::default)
+            .asif_overlay = true;
+        assert_eq!(grow_root_disk(&v, "root", 2).unwrap().size_bytes, 2 << 30);
     }
 }

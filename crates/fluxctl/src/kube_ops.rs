@@ -604,6 +604,7 @@ fn set_key(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn remove(
     c: &Cluster,
     resource: &str,

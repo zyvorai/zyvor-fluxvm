@@ -39,14 +39,17 @@ have not all been green; see the pull requests for their state.
 ## Quick start
 
 **Build from source** (Apple silicon, macOS 14 or later). Prebuilt tarballs and the Homebrew formula were withdrawn after
-0.4.21; [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) is the packaged alternative.
+0.4.21; [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is the packaged alternative.
 
 ```bash
 xcode-select --install          # compiler for the Swift runner
 brew install hivex              # linked by guestkit's registry support
-cargo build -p fluxctl          # also builds and ad-hoc signs target/*/build/fluxvm-apple-*/out/fluxvm-vz-runner
+cargo build -p fluxctl -p fluxvm-usernet   # also builds and ad-hoc signs fluxvm-vz-runner under target/*/build/
 ./scripts/macos-live-test.sh    # boots a real Debian VM through the API (downloads the built-in debian-13, about 300 MB)
 ```
+
+The runner is at `target/debug/build/fluxvm-apple/<hash>/out/fluxvm-vz-runner` (older cargo versions:
+`target/debug/build/fluxvm-apple-<hash>/out/`). `fluxvm-usernet` is needed for `apple.usernet` guests.
 
 Before the first VM, `fluxctl vz doctor` checks this Mac (Apple silicon, macOS 14 or newer, a signed runner, Rosetta, free disk, the daemon), prints a fix for each problem and exits 1 when something fails; `--json` for scripts. It runs locally and needs no daemon.
 
@@ -72,7 +75,8 @@ in use by another run, or the restore fails (for example on a locked screen, see
 instead. Remove a template with `fluxctl delete warm-<hash>`, for example after a new image version.
 
 Measured on an Apple M4: cold boot about 10 s, warm run 2 to 3 s, snapshot 0.7 s, restore to SSH 1.4 s, sandbox create 8 s cold and
-about 2 s from the warm pool.
+about 2 s from the warm pool. The restore times were measured before a restore on the Mac's NAT also replugged the guest's
+card ([Which guest the daemon talks to](#which-guest-the-daemon-talks-to)), which can add several seconds.
 
 A project that needs several VMs can describe them in a `fluxvm.toml` and use `fluxctl up` / `down`; see [stacks](macos-stacks.md).
 
@@ -108,6 +112,11 @@ to the VM log, and records the guest's NAT address.
   FluxVM itself (no qemu-img needed), and every image is kept sparse. `kali` follows Kali's current rolling build. Vendor root
   disks are small (Ubuntu's is about 3.5 GiB), so set `disk_size_gib` for real work. A file of the same name, or a catalog entry, wins. Named images are not catalog images, so `policy.require_catalog_names` rejects them.
 - **Cloud-init:** a NoCloud ISO built with `hdiutil`, with a MAC-based DHCP identity so the address stays stable.
+- **Network after a restart (netplan 1.2):** such a guest writes its network configuration at every boot from
+  `netplan-configure.service`, which Kali's cloud image ships disabled, leaving no network after a stop and start. FluxVM's
+  cloud-init enables the unit in the first boot where it exists and is disabled (a masked one is left alone). A Kali VM
+  created by an earlier version needs `sudo systemctl enable netplan-configure.service` in the guest and a restart, or
+  create it again.
 - **Offline injection (Linux guests, private raw clone, never a running VM):** the guest agent token is written straight into the
   root disk's ext4 filesystem by `fluxvm-diskinject` (no seed ISO needed for it), and the request's SSH public keys
   (`cloud_init.ssh_authorized_keys`) are appended to `/root/.ssh/authorized_keys` the same way. Both are skipped, and the
@@ -118,8 +127,9 @@ to the VM log, and records the guest's NAT address.
   ext4 round trip in `fluxvm-diskinject`; booted once on Debian 13 with a clean ext4 (see the hardware log).
 - **Guest address:** macOS offers no usable DHCP-lease or ARP view to a spawned process, so FluxVM adds a small systemd
   service to the cloud-init (when a `cloud_init` is given) that prints `VELORA-IP <addr>` on the serial console; the runner
-  parses it and `GET /v1/vms/{id}` reports it as `guest_ip`. It also turns off OpenSSH's per-source penalties inside the
-  guest so the managing host is never throttled.
+  parses it and `GET /v1/vms/{id}` reports it as `guest_ip`. So that the managing host is not throttled, it also turns off
+  OpenSSH's per-source penalties where the guest's sshd knows that option (OpenSSH 9.8 and later), and lifts the connection
+  rate limit of systemd's vsock sshd socket.
 - **Networking:** Virtualization.framework NAT only (`network.mode = "user"`), or `"none"`, which attaches no network card at all (see [sandboxes](macos-sandboxes.md)). The guest is reachable at its address
   from the Mac. TCP `forwards` listen on `127.0.0.1:<host_port>` (ports 1024 and up) and relay to the guest's address. Guests on this NAT cannot reach
   each other; a forward with `"guests": true` also listens on the NAT gateway address (the Mac, as guests see it) so other guests can use it
@@ -146,6 +156,19 @@ state with Virtualization.framework (`saveMachineStateTo`), FluxVM clones the di
 
 `POST /v1/vms/{id}/restore {"tag": "s1"}` on a **stopped** VM puts the cloned disk back and resumes the saved state: processes that
 were running keep running, nothing reboots, and the guest address is reported again. A running VM must be stopped first.
+
+If a restore fails, the files it was about to overwrite are put back: the VM stays `stopped` with the disk it had, can be
+started normally, the snapshot is kept, and the error says so.
+
+**A guest without USB drivers needs `apple.usb_input: false`.** A Linux guest normally gets a USB keyboard and pointer for
+its screen, and with them a USB (xHCI) controller. If the guest's kernel never starts that controller, saving works but
+every restore fails with "invalid argument" (seen with Kali, whose cloud kernel is built without USB, and with Debian 13
+with `xhci_pci` and `xhci_hcd` blocked; macOS 27.3). A new VM from the built-in `kali` image therefore gets no USB
+keyboard or pointer; set `apple.usb_input: false` (`fluxctl create --no-usb-input`) for other guests like that, and leave
+`apple.usb_controller` off, which adds the same kind of controller. Such a VM takes no input through its screen
+(console and SSH work as usual). Snapshots taken with the controller present cannot be restored, and a Kali VM created
+before this default keeps it, so create it again. If you install a kernel with USB support in such a guest and want the
+keyboard, create the VM with `apple.usb_input: true`.
 
 - Needs macOS 14 or later, Apple silicon, and Linux guests.
 - **Restoring needs an unlocked login session.** Virtualization.framework encrypts the saved state with a Secure Enclave key that is
@@ -205,6 +228,51 @@ fails, the others are deleted.
 - A parent on the Mac's NAT cannot be forked: restoring its saved state onto a usernet NIC was tried on hardware and the child
   runs but its NIC comes up disconnected ("Internal Network Error"). Create the guest with `apple.usernet` to make it forkable.
 - Needs the same unlocked login session as `restore`.
+
+## Which guest the daemon talks to
+
+Guests on the Mac's NAT can end up with one address: a guest that resumes saved memory still uses the address it had, which the NAT
+may have given to another machine meanwhile. The daemon's SSH key opens every sandbox, so it does not trust an address:
+
+- **After every restore of saved memory** (snapshot restore, rewind, warm sandbox, hibernated sandbox, macOS pool) the runner unplugs
+  and replugs the guest's card, and the guest asks for its address again. A guest that has only just resumed often misses this,
+  so the card is unplugged again until the NAT records a request (a guest that asked by itself is left alone); the restore returns
+  then, usually within a second or two and sometimes after about ten. A guest that never asks is logged as a warning after about
+  25 s. The same happens on `resume` when the lease ran out during the pause. Between the resume and the new request two guests can
+  still hold one address.
+- **Exec, files and terminals go through the VM's own runner** (the guest's sshd on vsock port 22) when the guest listens there,
+  which systemd 256 and later set up by itself (seen on Debian 13; not on Ubuntu 24.04 or Debian 12). An address plays no part.
+  systemd's socket there accepts 50 connections per 30 s; FluxVM lifts that limit early in the guest's boot.
+- **Otherwise SSH over the network accepts only that VM's host key.** The daemon chooses an ed25519 host key for each Linux `vz` VM
+  with cloud-init and puts it in the seed. If another machine answers at the address, nothing is run and the request fails.
+  A fork with a unique identity gets a key of its own.
+- **A stopped VM is not dialled**, and neither is a usernet VM's private `10.0.2.15`: the request fails and says what to do.
+
+What changes with this:
+
+- A clone counts as a new cloud-init instance, so its first boot configuration (`packages`, `runcmd`) runs again.
+- Existing warm sandboxes are rebuilt.
+- **Recreate VMs made by an earlier version.** They keep their old cloud-init seed, so the vsock socket keeps its limit
+  (the 51st command within 30 s fails with `Connection timed out during banner exchange`), and an Ubuntu 24.04 guest can
+  keep an sshd setting it rejects (`PerSourcePenalties`), which can leave SSH unavailable for good.
+
+What has been run on real VMs: a stopped VM's address taken by a new VM was refused for the stopped one; after the repeated
+replug, restored guests had distinct addresses in every reproduction run; 150 of 150 sequential commands succeeded. Not
+recorded as run: the host key check between two running guests, `resume`, fork, clone, rewind, the warm pool and hibernation
+with these changes, the `vz` live scripts and `scripts/macos-live-test.sh`. The sshd setting for older guests has unit tests
+with a stand-in sshd only, not a live Ubuntu 24.04 boot.
+
+What this does not cover:
+
+- VMs created before the daemon chose host keys, and macOS guests: the first key seen is recorded and enforced afterwards. The first
+  connection is refused only when this daemon or the NAT's lease database knows of another holder of the address.
+- Fork children with `identity: preserve` (or a failed `best-effort` reset) have their parent's key, and on the NAT its card
+  address. The daemon refuses network SSH when both report one address; traffic from other programs can reach either.
+- Anything that connects to the address itself is not checked: `fluxctl ssh` and `fluxctl run`, `fluxctl mac exec` and
+  `fluxctl mac cp`, [stacks](macos-stacks.md) (`fluxctl up`), port forwards, proxies, tunnels and your own tools.
+- An image that ignores cloud-init `ssh_keys` never holds the chosen key, so the daemon refuses it over the network.
+- VMs on a `vmnet` network (`apple.vmnet`) are not replugged.
+- A VM started by an older runner keeps the network path until it is restarted.
 
 ## macOS guests
 
@@ -357,7 +425,9 @@ fluxctl create --name mac --image ~/ipsw/UniversalMac.ipsw --guest macos --insta
 fluxctl create --name dev --image debian-13 --rosetta --clipboard --mute --vcpus 4
 ```
 
-`--spec FILE` can be combined with these flags; a flag overrides the file's field. `--provision-full-name`,
+`--spec FILE` can be combined with these flags; a flag overrides the file's field. Without a spec file, a built-in Linux image
+gets your user name, your first `~/.ssh` public key (one is generated if you have none) and the VM name as hostname;
+`--user`, `--ssh-key FILE` (repeatable) and `--hostname` replace them. `--provision-full-name`,
 `--provision-username` and `--provision-password-file` set the macOS 27 first-boot account.
 
 - **Display:** `display_width` 800 to 5120 (default 2560), `display_height` 600 to 2880 (default 1600), `display_ppi` 72 to 300 (default 220).
@@ -516,6 +586,23 @@ Verified on macOS 27.2 with a Debian 13 guest: a file changed after `self_snapsh
   the gateway's DHCP and, above 1500, now also sets the attachment's `maximumTransmissionUnit`; before that the guest kept 1500
   and every jumbo frame was dropped. Private networks (`apple.networks[].mtu`, 1280 to 9000) carry jumbo frames too: see
   "Private networks between guests".
+
+### Network link: unplug, reconnect or move without a reboot
+
+`fluxctl vz network <vm> off|on|nat|bridge [--interface en0]`, `GET|POST /v1/vms/{id}/vz/network` with
+`{"mode": "off"}` (admin to change), and the machine's **Network** tab in Studio. With no mode, the CLI shows the link.
+
+- `off` unplugs every network card and cuts the vsock egress proxy. The guest agent (vsock) keeps working, so commands
+  and files still reach a machine that has no network.
+- `on` goes back to the configured network. `nat` and `bridge` move the primary card; they are refused for machines
+  whose configuration has no network, `usernet` or an egress allowlist, because moving would escape that restriction.
+  Bridging needs the `com.apple.vm.networking` entitlement, as at create time, and is refused without it.
+- The choice is kept in the VM's workspace (`vz-network.json`) and applies at every later start, restore and fork until
+  `on`. It can be set on a stopped machine. A damaged file is an error, so a machine never reconnects by accident.
+- A stored mode is applied the moment the machine has started, before its OS has loaded a network driver (a restored
+  machine gets it while still paused). It cannot be put into the machine's configuration instead: on macOS 27.3 a card
+  that starts without its attachment can never get its network back. If the stored mode cannot be applied (a missing
+  bridge interface), the machine stays unplugged.
 
 ### Host-side accounting and memory pressure
 
@@ -761,7 +848,10 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
   `{"cmd":"virtio-status"}` (driver state and counters) and `{"cmd":"virtio-reset"}` (host-initiated reset: the device sets DEVICE_NEEDS_RESET, which Linux ignores unless the
   driver handles it; `virtio_flux` resets the device, aborts requests still queued with `EIO`, and sets the queues up again. Needs
   `CONFIG_PM_SLEEP`. **Verified** on the M4: after two resets in a row, `ping` and `bulk-test` worked);
-  `fluxvm_apple::vz27` wraps both.
+  `fluxvm_apple::vz27` wraps both. The device also has a configuration space (protocol version, queue count, shared
+  memory size; little-endian `u32`, `u32`, `u64`) and, behind optional feature bit 0, a 4 MiB shared memory region (id 1)
+  that the guest maps from `/dev/fluxvm-shm`; `shm-fill` and `shm-crc32` on the control queue work on it, and
+  `fluxvm-virtioctl shm-test` checks both directions. The region's contents are not part of a snapshot. Turn the device on with `fluxctl create --custom-virtio`.
 - **EFI Secure Boot (macOS 27+, Linux EFI guests):** top-level `secure_boot: true` enrolls Microsoft's KEK, UEFI CA and revocation list
   and enables Secure Boot with Apple's platform key, so Microsoft-signed shims boot. `apple.efi_secure_boot` customises it:
   `platform_key` (X.509, DER or PEM), `kek`/`db`/`dbx` (certificates, SHA-256 hashes or EFI signature lists),
@@ -771,8 +861,11 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
   module such as `virtio_flux.ko` must be signed with an enrolled key (for example a MOK) to load under Secure Boot. While the VM runs,
   Virtualization keeps `efi.bin` locked, so `secure-boot-status` returns the state read just before start, marked `"as_of": "boot"`;
   with the VM stopped it reads the store.
-- **Recovery (macOS guests):** `recovery: true` starts the guest in macOS Recovery.
-- **Rosetta cache (Linux guests):** with `rosetta: true`, `rosetta_cache` is `"default"`, a guest socket path or an abstract socket name for
+- **Recovery (macOS guests):** `recovery: true` starts the guest in macOS Recovery. For an existing, stopped machine:
+  `fluxctl vz recovery <vm> on|off`, `POST /v1/vms/{id}/vz/recovery {"enabled": true}`, or Studio's machine page.
+- **Rosetta (Linux guests):** `rosetta: true` (`fluxctl create --rosetta`, or the checkbox in Studio) is set up for
+  you unless the guest uses `init_config`: cloud-init mounts the share, registers Rosetta with `binfmt_misc` and starts
+  `rosettad`, so x86-64 programs just run. `rosetta_cache` then defaults to `"default"`; it also takes a guest socket path or an abstract socket name for
   `rosettad`'s AOT cache. A Mac without Rosetta fails at boot with a pointer to `fluxvm-vz-runner install-rosetta`.
 - **Disk serials:** an `extra_disks` entry on the virtio controller can set `block_device_id` (1-20 ASCII), shown in the guest as
   `/dev/disk/by-id/virtio-<id>`.
@@ -799,7 +892,9 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
 - **Share swap:** `{"cmd":"share-set","tag":"fluxvm-vol0","path":"/dir","read_only":false}` points a running guest's virtiofs share at
   another directory. The container sandbox warm pool ([oci-sandboxes.md](oci-sandboxes.md#warm-pool)) uses it with USB hot-attach
   to hand a pre-booted VM its rootfs and volumes.
-- **ASIF overlay (macOS 27+):** `asif_overlay: true` keeps the base disk read-only and writes to a sparse `disk-overlay.asif`, which
+- **ASIF overlay (macOS 27+):** the root disk of a stopped machine can be grown (`fluxctl disk resize <vm> root --size-gib N`);
+  the overlay is grown to match at the next start.
+  `asif_overlay: true` keeps the base disk read-only and writes to a sparse `disk-overlay.asif`, which
   snapshots include. Verified on a Linux guest by `scripts/vz-asif-overlay-live-test.sh` (guest writes grow the overlay, the base is
   byte-identical afterwards); not run with a macOS guest. A plain APFS clone (`cp -c`) is already instant and copy-on-write, so
   layering several overlays over a shared base is not built: it would save little over what `clone` does today.
@@ -818,6 +913,7 @@ These compile against the macOS 27 SDK and are validated at admission. Except fo
 
 | Supported | Not supported |
 | --- | --- |
+| network link changed while running (`vz network`: off, on, nat, bridge) | |
 | vCPUs, memory, raw disk, cloud-init, direct kernel boot (Linux guests) | tap / macvtap / netns / eBPF networking, UDP port forwards |
 | NAT networking, TCP port forwards, no-network mode, serial console | NUMA, hugepages, cpuset, VFIO / GPU passthrough |
 | shared folders (virtiofs), VM snapshots (memory + disk, Linux and macOS guests), pause / resume, graceful shutdown, force stop, EFI Secure Boot (macOS 27+, Linux) | TPM, confidential profiles; virtio-input devices, a GDB debug stub, a guest battery and macOS guest clipboard (no public API in the macOS 27 SDK) |
@@ -842,6 +938,8 @@ What has actually been run, and what has not. One Apple M4, macOS 27.2, 16 GiB, 
 
 | Item | Result |
 | --- | --- |
+| Runtime network link (`scripts/vz-network-link-live-test.sh`) | **Verified (2026-12-04, M4, macOS 27.3).** Linux guests on NAT, `usernet` and `egress_allow`: `off` cuts the card and the egress proxy while the agent answers, holds across stop/start, `on` and `nat` reconnect without a reboot; a snapshot taken connected and restored while off came back unplugged. `bridge` is refused without the entitlement (a bridged link was **not** run). Found and fixed: a card configured without an attachment at launch could never be reconnected, and a bridge request without the entitlement ended the runner. |
+| Rosetta set up by itself, virtio-flux shared memory, growth under `asif_overlay`, `--secure-boot` (`scripts/vz-mac-features-live-test.sh`) | **Verified (2026-12-04, M4, macOS 27.3, Debian 13, kernel 6.12.118).** With `--rosetta` and no manual step an x86-64 busybox ran and `rosettad` was active. `shm-test` passed both ways up to 4 MiB - 8 KiB, also after a device reset, and a memory snapshot of the guest succeeded. A root disk under `asif_overlay` grown from 8 to 10 GiB was seen by the guest. `create --secure-boot` booted with `SecureBoot=1`. **Not run:** restoring a snapshot of a guest with the shared region (the Mac's session was locked). |
 | Offline token injection (`fluxvm-diskinject`) | **Verified.** The seed ISO carried no token, `/etc/fluxvm-guest-agent.token` was on the disk (0600, root), the guest booted in about 25 s with a clean `tune2fs` state and no ext4 errors across two boots, and with the agent installed it answered `ping`/`exec` over vsock with that token and refused a wrong one. The image had no SELinux; AppArmor was enabled and did not interfere. The SSH key stayed in cloud-init because `cloud_init.user` was not `root`, as designed. |
 | `overlay` extra disk against VZ's NBD client | **Verified.** The runner logged `nbd-connected`; the guest saw a 256 MiB `virtio_blk` disk; a 32 MiB random write read back with the same sha256 (also after `drop_caches`); the disk's sha256 was identical across stop and start; the base file stayed byte-identical; `fluxvm-blockd branch` worked. |
 | Frozen overlay as an attached disk | Found: served as writable, so guest writes got EIO. Fixed and **re-verified on hardware**: the guest sees `/sys/block/vdX/ro` = 1, mounts it read-only, reads the parent's data (hash matches), gets `Read-only file system` on writes and `EPERM` on raw writes, with no I/O error or journal abort; an overlay branched from it is writable and reads the parent's data. |
@@ -901,7 +999,7 @@ Two things seen in the same runs that matter when you write guest-side tooling o
   `fluxvm.oci-warm`. A sandbox claimed from a warm slot is not hibernated until it restarts, because its root disk is a hot-attached
   USB disk.
 - The Mac's DHCP server keeps one lease per MAC for a day, so a deleted VM's MAC is handed to the next new VM (and with it the old
-  address), rather than filling the lease file.
+  address), rather than filling the lease file. A MAC that a fork child still uses is not reused when its parent is deleted.
 - A sandbox that has a network card is on an unfiltered NAT; only offline and allow-listed sandboxes are isolated.
 - Private networks (`apple.networks`) are IPv4 /24s with static addresses and an optional per-network MTU up to 9000: no DHCP, DNS or routing between networks. The switch runs
   in user space, so it is slower than the NAT card.

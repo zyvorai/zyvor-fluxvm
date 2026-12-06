@@ -32,10 +32,12 @@ On an Apple M4 mini (16 GB, macOS 27.2), `debian-13` guest, daemon on loopback, 
 - **Only a sandbox with no NAT can be forked.** A default sandbox sits on the Mac's NAT, and its children would share the
   parent's MAC and address, so the daemon refuses (`400`). `offline: true` (or `apple.usernet` with no port forwards) is
   forkable. That is also the safer shape for an agent.
-- **The children keep the parent's identity.** The demo forks with `"identity": "best-effort"`, which applied nothing: an
-  offline sandbox has no guest agent over SSH, so the daemon cannot reset the hostname, machine-id or SSH host keys. All
-  four copies carry the parent's (the fork reply says `identity.via: none, applied: []` for every child). That is fine
-  for throwaway attempts and wrong for anything that must be distinct (anything that registers itself somewhere).
+- **Check the children's identity.** The demo forks with `"identity": "best-effort"`, which keeps a child even when a reset
+  fails. In the measured runs above nothing was reset (`identity.via: none, applied: []`), so all four copies carried the
+  parent's hostname, machine ID and SSH host keys. Since then an offline sandbox can be reset over SSH through vsock where
+  the guest listens there (systemd 256+, such as Debian 13), and each child gets its own machine ID; the demo has not been
+  re-measured. Read `identity.applied` in the fork reply, and use the default `identity: unique` when copies must be
+  distinct ([child identity reset](../../docs/fork-and-restore.md#child-identity-reset)).
 - **The first sandbox on a fresh daemon was slow:** 61 s with an empty state directory (image preparation and a cold
   boot), against 4.5 s afterwards. Warm the daemon (or `fluxctl sandbox warm --count N`) before timing anything.
 - Memory per sandbox is measured separately: [docs/agent-density.md](../../docs/agent-density.md).

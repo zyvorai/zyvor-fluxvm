@@ -474,11 +474,11 @@ async fn rotating_the_agent_token_goes_servers_first_one_at_a_time_then_the_agen
     assert_eq!(new.len(), 64);
     assert_ne!(new, TOKEN);
     for n in ["ha-s2", "ha-s3"] {
-        assert_eq!(stdin_of(&f, n, "agent-token"), [new.clone()]);
+        assert_eq!(stdin_of(&f, n, "agent-token"), std::slice::from_ref(&new));
     }
     assert_eq!(
         stdin_of(&f, "ha-a1", "token"),
-        [new.clone()],
+        std::slice::from_ref(&new),
         "the agent's own token file gets the same value"
     );
     assert!(no_script_contains(&f, &new));

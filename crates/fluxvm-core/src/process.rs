@@ -12,6 +12,100 @@ use tokio::process::{Child, Command};
 /// `fluxvm-qemu`'s `virtiofsd` spawn loop) to appear before giving up.
 const SIDECAR_SOCKET_TIMEOUT: Duration = Duration::from_secs(15);
 
+const LOG_TAIL: u64 = 2048;
+
+/// Length of `log` now, so that an error can quote what this launch wrote.
+pub fn log_len(log: &Path) -> u64 {
+    std::fs::metadata(log).map(|m| m.len()).unwrap_or(0)
+}
+
+/// The last lines written to `log` after `start`, as a suffix for an error.
+pub fn log_tail(log: &Path, start: u64) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let read = || -> std::io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(log)?;
+        let end = file.metadata()?.len();
+        file.seek(SeekFrom::Start(start.max(end.saturating_sub(LOG_TAIL))))?;
+        let mut bytes = Vec::new();
+        file.take(LOG_TAIL).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    let bytes = read().unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(":\n{}", lines[lines.len().saturating_sub(6)..].join("\n"))
+}
+
+/// Waits for a just-spawned VMM to report itself started (`ready`) while
+/// watching the process. A pid alone says nothing: a VMM that cannot set up a
+/// device or a port forward exits after it was spawned. On `Err` the process is
+/// gone and the message quotes what this launch wrote to `log` after
+/// `log_start`.
+pub async fn wait_for_vmm(
+    child: &mut Child,
+    what: &str,
+    ready: impl std::future::Future<Output = Result<()>>,
+    log: &Path,
+    log_start: u64,
+    timeout: Duration,
+) -> Result<()> {
+    // How long a process that broke off the conversation gets to finish exiting.
+    const EXIT_GRACE: Duration = Duration::from_secs(2);
+    let ready = tokio::time::timeout(timeout, ready);
+    let answer = tokio::select! {
+        biased;
+        status = child.wait() => Err(status),
+        answer = ready => Ok(answer),
+    };
+    let (exited, failure) = match answer {
+        Err(status) => (Some(status?), None),
+        Ok(Ok(Ok(()))) => (child.try_wait()?, None),
+        Ok(Ok(Err(e))) => (
+            tokio::time::timeout(EXIT_GRACE, child.wait())
+                .await
+                .ok()
+                .transpose()?,
+            Some(e),
+        ),
+        Ok(Err(_)) => (
+            child.try_wait()?,
+            Some(anyhow::anyhow!("no answer within {timeout:?}")),
+        ),
+    };
+    let tail = || log_tail(log, log_start);
+    if let Some(status) = exited {
+        bail!(
+            "{what} exited during startup ({status}); see {}{}",
+            log.display(),
+            tail()
+        );
+    }
+    if let Some(e) = failure {
+        let _ = child.kill().await;
+        bail!(
+            "{what} did not start and was killed: {e:#}; see {}{}",
+            log.display(),
+            tail()
+        );
+    }
+    Ok(())
+}
+
+/// `tokio::time::sleep` for crates that don't depend on tokio themselves.
+pub async fn delay(duration: Duration) {
+    tokio::time::sleep(duration).await;
+}
+
+/// How long writing (or loading) a paused guest's memory may take. Minutes on
+/// a slow or busy disk; giving up early does not stop the VMM, it only leaves
+/// nobody to resume it.
+pub fn snapshot_write_timeout(memory_mib: u64) -> Duration {
+    Duration::from_secs(600 + memory_mib / 8)
+}
+
 /// `Command::output` with a short retry on Linux ETXTBSY (os error 26).
 /// Freshly written shell-script fixtures on GitHub-hosted runners can race
 /// the first exec against a still-busy text inode; one or two retries clear it.
@@ -258,6 +352,80 @@ pub async fn terminate_pid(pid: u32) -> Result<()> {
     bail!("pid {pid} did not exit after SIGTERM/SIGKILL");
 }
 
+/// Kills `child` and everything descended from it, and reaps `child`. A VMM that supervises another
+/// (`fluxvm-hypervisor` runs Firecracker, in a process group of its own) would otherwise leave that one running.
+/// Descendants are found through `/proc`, so elsewhere only `child` is killed.
+pub async fn kill_tree(child: &mut Child) {
+    let Some(root) = child.id() else {
+        return;
+    };
+    let signal = |pid: u32, sig: libc::c_int| {
+        // SAFETY: plain kill(2) on a pid.
+        unsafe { libc::kill(pid as libc::pid_t, sig) };
+    };
+    // Stopped, it can neither start another process nor reap one, so the pids listed stay theirs.
+    signal(root, libc::SIGSTOP);
+    let mut tree = vec![root];
+    let mut next = 0;
+    while next < tree.len() {
+        for pid in children_of(tree[next]) {
+            signal(pid, libc::SIGSTOP);
+            tree.push(pid);
+        }
+        next += 1;
+    }
+    for &pid in &tree[1..] {
+        signal(pid, libc::SIGKILL);
+    }
+    let _ = child.kill().await;
+    // Gone, not merely signalled, before the caller takes their devices away.
+    for &pid in &tree[1..] {
+        let _ = wait_for_exit(pid, 50).await;
+    }
+}
+
+fn children_of(parent: u32) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            // "pid (comm) state ppid ...": comm may hold spaces and parentheses.
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+                stat.rsplit_once(')')
+                    .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+                    .and_then(|ppid| ppid.parse::<u32>().ok())
+                    == Some(parent)
+            })
+        })
+        .collect()
+}
+
+/// True while `pid` is running. `kill(pid, 0)` alone also succeeds for a child
+/// that has exited and not been reaped yet, which is what a sidecar that died
+/// during startup is while its caller still holds the `Child`. The `waitid`
+/// look leaves the child for its owner to reap (`WNOWAIT`).
+fn still_running(pid: u32) -> bool {
+    // SAFETY: `info` is a zeroed siginfo_t owned by this frame; `waitid` with
+    // WNOHANG | WNOWAIT neither blocks nor consumes the child's status.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let rc = libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        );
+        if rc == 0 {
+            // si_pid stays 0 while the child has not exited.
+            return info.si_pid() == 0;
+        }
+        // Not our child (ECHILD): only existence can be checked.
+        libc::kill(pid as libc::pid_t, 0) == 0
+    }
+}
+
 /// Polls `socket` for a listening child process (`pid`) to become ready --
 /// existence + liveness, then a brief settle-then-recheck once it appears
 /// (a virtiofsd/swtpm-shaped subprocess can create the socket and still
@@ -290,8 +458,7 @@ pub async fn wait_for_socket_ready(
                 log.display()
             );
         }
-        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) == 0 };
-        if !alive {
+        if !still_running(pid) {
             anyhow::bail!(
                 "{what}: exited before socket was ready; see {}",
                 log.display()
@@ -302,8 +469,7 @@ pub async fn wait_for_socket_ready(
             // then re-check liveness — the child can create the socket and
             // still exit right after.
             tokio::time::sleep(Duration::from_millis(250)).await;
-            let still_alive = unsafe { libc::kill(pid as libc::pid_t, 0) == 0 };
-            if !still_alive {
+            if !still_running(pid) {
                 anyhow::bail!(
                     "{what}: exited right after creating socket; see {}",
                     log.display()
@@ -361,6 +527,60 @@ pub fn close_fd(fd: i32) {
     }
 }
 
+/// True while `pid` is running and has not visibly passed to another process:
+/// its command line still mentions one of `needles` (a VM's id, or a path under
+/// its workspace). A pid in a record outlives its process, across a reboot too,
+/// so check this before signalling one. A command line that cannot be read
+/// counts as a match, so a process that may be ours is never abandoned.
+pub async fn process_alive_matching(pid: u32, needles: &[String]) -> bool {
+    process_alive(pid).await && may_reference(pid, needles)
+}
+
+#[cfg(target_os = "linux")]
+fn may_reference(pid: u32, needles: &[String]) -> bool {
+    match std::fs::read(format!("/proc/{pid}/cmdline")) {
+        Ok(raw) if raw.is_empty() => {
+            // A VMM part way through exiting has none; nor has a kernel thread.
+            !std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|s| is_kernel_thread(&s))
+        }
+        Ok(raw) => mentions(&String::from_utf8_lossy(&raw), needles),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// `PF_KTHREAD` in field 9 of a `/proc/<pid>/stat` line.
+#[cfg(any(target_os = "linux", test))]
+fn is_kernel_thread(stat: &str) -> bool {
+    stat.rfind(')')
+        .and_then(|i| stat[i + 1..].split_whitespace().nth(6))
+        .and_then(|f| f.parse::<u64>().ok())
+        .is_some_and(|flags| flags & 0x0020_0000 != 0)
+}
+
+/// There is no `/proc` outside Linux; ask `ps`.
+#[cfg(not(target_os = "linux"))]
+fn may_reference(pid: u32, needles: &[String]) -> bool {
+    let Ok(out) = std::process::Command::new("/bin/ps")
+        .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
+        .output()
+    else {
+        return true;
+    };
+    let command = String::from_utf8_lossy(&out.stdout);
+    let command = command.trim();
+    // `ps` prints `(name)` or `<defunct>` for a process that is exiting.
+    out.status.success()
+        && (command.is_empty()
+            || command.starts_with('(')
+            || command == "<defunct>"
+            || mentions(command, needles))
+}
+
+fn mentions(command: &str, needles: &[String]) -> bool {
+    needles.iter().any(|n| command.contains(n.as_str()))
+}
+
 pub async fn process_alive(pid: u32) -> bool {
     // A dead pid is an expected, common result (e.g. while polling for exit
     // in terminate_pid), so capture output rather than let `kill`'s "No such
@@ -377,6 +597,76 @@ pub async fn process_alive(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_tail_quotes_only_what_this_launch_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("vm.log");
+        std::fs::write(&log, "from an earlier boot\n").unwrap();
+        let start = log_len(&log);
+        assert_eq!(log_tail(&log, start), "");
+        let mut text = std::fs::read_to_string(&log).unwrap();
+        text.push_str("could not set up host forwarding rule\n\n");
+        std::fs::write(&log, text).unwrap();
+        assert_eq!(
+            log_tail(&log, start),
+            ":\ncould not set up host forwarding rule"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_pid_matches_only_while_its_command_line_names_us() {
+        let mut child = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "while :; do sleep 1; done",
+                "/srv/vm-7/virtiofs-0.sock",
+            ])
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let ours = ["/srv/vm-7/".to_string()];
+        let theirs = ["/srv/vm-8/".to_string()];
+        assert!(process_alive_matching(pid, &ours).await);
+        assert!(!process_alive_matching(pid, &theirs).await);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!process_alive_matching(pid, &ours).await);
+    }
+
+    #[test]
+    fn kernel_threads_are_told_apart_by_their_flags() {
+        assert!(is_kernel_thread("2 (kthreadd) S 0 0 0 0 -1 2129984 0"));
+        assert!(!is_kernel_thread("9 (a) b) Z 1 9 9 0 -1 4194560 0"));
+    }
+
+    /// The caller still holds the `Child`, so the dead sidecar is a zombie.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sidecar_that_exited_is_not_ready_even_with_its_socket_left() {
+        let dir = std::env::temp_dir().join(format!("fluxvm-sidecar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (socket, log) = (dir.join("s.sock"), dir.join("s.log"));
+        for leave_socket in [false, true] {
+            let _ = std::fs::remove_file(&socket);
+            if leave_socket {
+                std::fs::write(&socket, "").unwrap();
+            }
+            let child = spawn_logged("sh", &["-c".into(), "exit 1".into()], &log)
+                .await
+                .unwrap();
+            let pid = child.id().unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let err = wait_for_socket_ready(pid, &socket, Duration::from_secs(5), "sidecar", &log)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("exited"), "{err}");
+            drop(child);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn netns_wrap_passes_through_unchanged_when_no_namespace() {

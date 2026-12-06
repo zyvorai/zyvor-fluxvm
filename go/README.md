@@ -2,12 +2,12 @@
 
 A standard-library-only Go client for the FluxVM agent-sandbox API
 (`/v1/sandboxes`). It mirrors the [Python SDK](../python/README.md): same
-surface, same semantics, Go 1.21+.
+surface, same semantics, Go 1.21+. You need a running daemon (`fluxctl serve`, `127.0.0.1:7788` by default).
 
 ```go
 import "github.com/zyvorai/fluxvm/go"
 
-c := fluxvm.NewClient("http://127.0.0.1:8080",
+c := fluxvm.NewClient("http://127.0.0.1:7788",
     fluxvm.WithToken(os.Getenv("FLUXVM_TOKEN")),
     fluxvm.WithTimeout(30*time.Second))
 
@@ -122,9 +122,9 @@ cd go && go vet ./... && go test ./... -race
 
 The tests run against an in-process `httptest` server that copies the real
 handlers' status codes, auth rules and body shapes (a port of the Python SDK's
-`tests/mock_server.py`). Nothing here has run against a live FluxVM server.
+`tests/mock_server.py`). They do not exercise a live server; the `live` tests below do.
 
-## Procbox, dry-run and live tests
+### Procbox, dry-run and live tests
 
 `CreateSandboxRequest.Procbox` selects a rootless process sandbox (the server needs
 `[sandbox.procbox] enabled = true`); `Sandbox.DryRun` runs a command on a throwaway

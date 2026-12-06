@@ -58,6 +58,8 @@ struct Fake {
     fail: RefCell<Vec<(String, String)>>,
     fail_wait: RefCell<Vec<String>>,
     fail_create_vm: Cell<bool>,
+    /// The daemon provisions the VM, keeps it as `failed` and answers the create with an error.
+    fail_start_vm: Cell<bool>,
     fail_power_delete: RefCell<Vec<String>>,
     version: RefCell<String>,
     new_version: RefCell<String>,
@@ -65,6 +67,7 @@ struct Fake {
     boot: Cell<u32>,
     canary: RefCell<String>,
     lose_canary: Cell<bool>,
+    tunnel: Cell<bool>,
     seq: Cell<u32>,
     stuck_after_swap: RefCell<Vec<String>>,
     /// Every script run, as `(node, script)`.
@@ -97,6 +100,7 @@ impl Fake {
             fail: RefCell::default(),
             fail_wait: RefCell::default(),
             fail_create_vm: Cell::new(false),
+            fail_start_vm: Cell::new(false),
             fail_power_delete: RefCell::default(),
             version: RefCell::new("v1.31.4+k3s1".into()),
             new_version: RefCell::new("v1.31.5+k3s1".into()),
@@ -104,6 +108,7 @@ impl Fake {
             boot: Cell::new(1),
             canary: RefCell::default(),
             lose_canary: Cell::new(false),
+            tunnel: Cell::new(false),
             seq: Cell::new(0),
             stuck_after_swap: RefCell::default(),
             scripts: RefCell::default(),
@@ -282,6 +287,10 @@ impl Host for Fake {
         ));
         if self.fail_create_vm.get() {
             bail!("daemon refused");
+        }
+        if self.fail_start_vm.get() {
+            self.add_vm(&name, "failed", None);
+            bail!("the VM did not start");
         }
         Ok(self.add_vm(&name, "running", None))
     }
@@ -548,7 +557,7 @@ impl Host for Fake {
         Ok(out)
     }
     fn tunnel_up(&self, _st: &State) -> bool {
-        false
+        self.tunnel.get()
     }
     async fn start_tunnel(&self, _st: &State) -> Result<u32> {
         self.log("tunnel start");
@@ -763,6 +772,7 @@ async fn crash_after_vm_creation_is_adopted_by_owner_label_on_rerun() {
         snapshots: None,
         agent_secret_rotated: None,
         server_secret_rotated: None,
+        distro: Default::default(),
     };
     st.nodes.push(Node {
         name: "dev".into(),
@@ -823,6 +833,29 @@ async fn failed_vm_creation_leaves_a_resumable_journal_and_no_vm() {
     assert!(create(&f, &s, &create_req("dev")).await.is_err());
     assert!(f.vms.borrow().is_empty());
     assert_eq!(s.require("dev").unwrap().phase, Phase::Creating);
+}
+
+#[tokio::test]
+async fn a_cluster_whose_first_vm_did_not_start_can_be_deleted() {
+    let (_d, s, f) = setup();
+    f.fail_start_vm.set(true);
+    let e = create(&f, &s, &create_req("dev")).await.unwrap_err();
+    assert!(format!("{e:#}").contains("the VM did not start"), "{e:#}");
+    assert!(s.require("dev").unwrap().node("dev").unwrap().id.is_some());
+    let r = delete(&f, &s, "dev", true).await.unwrap();
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert!(r.journal_removed);
+    assert!(f.vms.borrow().is_empty());
+}
+
+#[tokio::test]
+async fn a_rerun_starts_the_vm_that_did_not_start_instead_of_making_another() {
+    let (_d, s, f) = setup();
+    f.fail_start_vm.set(true);
+    assert!(create(&f, &s, &create_req("dev")).await.is_err());
+    f.fail_start_vm.set(false);
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    assert_eq!(f.vms.borrow().len(), 1);
 }
 
 #[tokio::test]
@@ -1145,6 +1178,23 @@ async fn persistence_cycle_passes_and_catches_a_lost_canary_or_no_reboot() {
     let same = persist_verify(&f, &s, "dev", false).await.unwrap();
     assert!(!same.ok && same.checks[0].name == "rebooted");
     assert!(persist_verify(&f, &s, "dev", true).await.unwrap().ok);
+}
+
+#[tokio::test]
+async fn a_persist_cycle_brings_back_a_tunnel_that_was_up() {
+    let (_d, s, f) = setup();
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    f.clear();
+    persist_cycle(&f, &s, "dev").await.unwrap();
+    assert!(
+        !f.lines().iter().any(|l| l.contains("tunnel start")),
+        "no tunnel before, none after"
+    );
+    f.tunnel.set(true);
+    f.clear();
+    persist_cycle(&f, &s, "dev").await.unwrap();
+    let l = f.lines();
+    assert!(pos(&l, "tunnel stop") < pos(&l, "tunnel start"), "{l:?}");
 }
 
 #[tokio::test]
@@ -1777,19 +1827,20 @@ fn script_helpers_used_by_the_fake_stay_in_sync() {
 async fn agents_join_with_their_own_token_that_is_never_the_server_token() {
     let (_d, s, f) = setup();
     create(&f, &s, &create_req("dev")).await.unwrap();
-    let seen = f.stdin_seen.borrow();
-    let at = seen
-        .iter()
-        .find(|(n, t, _)| n == "dev" && t == "agent-token")
-        .unwrap();
-    let tok = String::from_utf8_lossy(&at.2).into_owned();
-    assert_eq!(tok.len(), 64);
-    assert!(token_ok(&tok));
-    // It is not in the VM request, the journal or the log; the server unit reads it from a file.
-    let journal = std::fs::read_to_string(s.path("dev")).unwrap();
-    assert!(!journal.contains(&tok));
-    assert!(!f.lines().join("\n").contains(&tok));
-    drop(seen);
+    {
+        let seen = f.stdin_seen.borrow();
+        let at = seen
+            .iter()
+            .find(|(n, t, _)| n == "dev" && t == "agent-token")
+            .unwrap();
+        let tok = String::from_utf8_lossy(&at.2).into_owned();
+        assert_eq!(tok.len(), 64);
+        assert!(token_ok(&tok));
+        // It is not in the VM request, the journal or the log; the server unit reads it from a file.
+        let journal = std::fs::read_to_string(s.path("dev")).unwrap();
+        assert!(!journal.contains(&tok));
+        assert!(!f.lines().join("\n").contains(&tok));
+    }
     f.clear();
     join(&f, &s, &join_req("dev")).await.unwrap();
     let l = f.lines();

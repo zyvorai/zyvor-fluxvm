@@ -325,7 +325,8 @@ impl<A: VmApi> Host for RealHost<'_, A> {
     ) -> Result<Vec<u8>> {
         let ep = self.endpoint(st, node).await?;
         let mut cmd = std::process::Command::new("ssh");
-        cmd.args(self.base_args(st, node, &ep)).arg(script);
+        cmd.args(self.base_args(st, node, &ep))
+            .arg(st.distro.adapt_units(script).as_ref());
         cmd.stdin(if stdin.is_some() {
             Stdio::piped()
         } else {
@@ -378,6 +379,7 @@ impl<A: VmApi> Host for RealHost<'_, A> {
             let child =
                 std::process::Command::new(std::env::current_exe().context("locating fluxctl")?)
                     .args(["kube", "apple", "tunnel", &st.name, "--foreground"])
+                    .envs(super::vm_source())
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
@@ -562,12 +564,16 @@ impl<A: VmApi> Host for RealHost<'_, A> {
         }
         let home = crate::docker_host::home()?;
         let exe = crate::stable_exe::stable_exe().context("locating fluxctl")?;
-        let root = std::env::var_os("FLUXVM_APPLE_K3S_HOME").map(PathBuf::from);
+        let root = std::env::var_os("FLUXVM_APPLE_K3S_HOME")
+            .map(|r| crate::agent_env::absolute(std::path::Path::new(&r)))
+            .transpose()?;
+        let env = crate::agent_env::carried_env()?;
         super::agent::install(
             &home,
             &exe,
             &st.name,
             root.as_deref(),
+            &env,
             &super::agent::real_launchctl,
         )
     }

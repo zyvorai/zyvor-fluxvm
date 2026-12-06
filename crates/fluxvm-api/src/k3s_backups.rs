@@ -387,10 +387,15 @@ pub(crate) fn start_scheduler() {
                     "--json".into(),
                 ];
                 match run_fluxctl(args, Duration::from_secs(60 * 60)) {
-                    Ok(out) if out.contains("\"backed up\"") => {
-                        tracing::info!("scheduled k3s backup taken")
+                    Ok(out) => {
+                        // With --json a failed backup still exits 0; it is only in the report.
+                        if out.contains("\"failed\"") {
+                            tracing::warn!(report = %out.trim(), "scheduled k3s backup failed");
+                        }
+                        if out.contains("\"backed up\"") {
+                            tracing::info!("scheduled k3s backup taken");
+                        }
                     }
-                    Ok(_) => {}
                     Err((_, m)) => tracing::warn!(error = %m, "scheduled k3s backup"),
                 }
             })

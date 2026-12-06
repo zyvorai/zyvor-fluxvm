@@ -6,7 +6,7 @@
 # scripts/deploy-remote.sh against a real host, from the control machine: --help, --dry-run (changes nothing),
 # --preflight-only, --verify-only, then a real --quick deploy twice. The second deploy is the idempotency check:
 # same binary, service still active, no new failed units. Restarts the host's fluxvm.service (that is what a deploy is).
-#   scripts/e2e/deploy-remote.sh sus@212.8.248.187
+#   scripts/e2e/deploy-remote.sh user@host
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 TARGET="${1:?user@host}"; HOST="${TARGET#*@}"; USER_="${TARGET%@*}"

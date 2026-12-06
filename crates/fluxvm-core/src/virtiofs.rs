@@ -18,6 +18,33 @@ use crate::process::{spawn_logged, wait_for_socket_ready};
 
 const VIRTIOFSD_SOCKET_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The default `virtiofsd_binary`.
+const DEFAULT_NAME: &str = "virtiofsd";
+
+/// Where distributions install virtiofsd, which they leave off `PATH`:
+/// Debian, Ubuntu, Fedora and openSUSE, then Arch.
+const DISTRO_PATHS: [&str; 2] = ["/usr/libexec/virtiofsd", "/usr/lib/virtiofsd"];
+
+/// The program to run for `configured` (`virtiofsd_binary`). The default name
+/// falls back to where distributions install it when it is not on `PATH`; any
+/// other value is used as written.
+pub fn resolve_virtiofsd(configured: &str) -> String {
+    resolve_in(configured, std::env::var_os("PATH"), &DISTRO_PATHS)
+}
+
+fn resolve_in(configured: &str, path: Option<std::ffi::OsString>, fallbacks: &[&str]) -> String {
+    let on_path =
+        || path.is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(configured).is_file()));
+    if configured != DEFAULT_NAME || on_path() {
+        return configured.to_string();
+    }
+    fallbacks
+        .iter()
+        .find(|f| Path::new(f).is_file())
+        .map_or(configured, |f| f)
+        .to_string()
+}
+
 /// One ready virtiofsd: guest tag + Unix socket path.
 pub type VirtiofsSocket = (String, PathBuf);
 
@@ -49,14 +76,13 @@ pub async fn spawn_virtiofsd_one(
         path_arg(host_path),
     ];
     let log = workspace.join(format!("virtiofsd-{index}.log"));
-    let child = spawn_logged(&cfg.virtiofsd_binary, &args, &log)
-        .await
-        .with_context(|| {
-            format!(
-                "spawning virtiofsd for shared_folders[{index}] ({})",
-                host_path.display()
-            )
-        })?;
+    let binary = resolve_virtiofsd(&cfg.virtiofsd_binary);
+    let child = spawn_logged(&binary, &args, &log).await.with_context(|| {
+        format!(
+            "spawning virtiofsd for shared_folders[{index}] ({}); install virtiofsd or set virtiofsd_binary",
+            host_path.display()
+        )
+    })?;
     let Some(pid) = child.id() else {
         anyhow::bail!("virtiofsd for shared_folders[{index}] exited before PID was available");
     };
@@ -102,4 +128,31 @@ pub async fn spawn_virtiofsd_instances(
 /// SIGKILL every pid in `pids` (best-effort).
 pub fn terminate_virtiofsd_pids(pids: &[u32]) {
     kill_pids(pids);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_name_is_found_off_path_where_distributions_put_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let libexec = dir.path().join("virtiofsd");
+        std::fs::write(&libexec, "").unwrap();
+        let libexec = libexec.to_str().unwrap();
+        let fallbacks = ["/nonexistent/virtiofsd", libexec];
+        let path = Some(bin.clone().into_os_string());
+
+        assert_eq!(resolve_in("virtiofsd", path.clone(), &fallbacks), libexec);
+        // Nowhere to be found: the name stays, and spawning it says so.
+        assert_eq!(resolve_in("virtiofsd", path.clone(), &[]), "virtiofsd");
+        // A configured value is never second-guessed.
+        for own in ["/opt/virtiofsd", "my-virtiofsd"] {
+            assert_eq!(resolve_in(own, path.clone(), &fallbacks), own);
+        }
+        std::fs::write(bin.join("virtiofsd"), "").unwrap();
+        assert_eq!(resolve_in("virtiofsd", path, &fallbacks), "virtiofsd");
+    }
 }

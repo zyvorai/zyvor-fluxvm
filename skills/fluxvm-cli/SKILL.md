@@ -10,7 +10,7 @@ Reference: `README.md` (quick start), `docs/api.md`, `docs/getting-started.md`.
 ```bash
 sudo fluxctl create --spec examples/qemu.json   # boot a VM from a JSON spec
 fluxctl list                                    # every VM, every backend
-fluxctl exec <id> -- hostname                   # run a command over vsock, no SSH
+fluxctl exec <id> -- hostname                   # run a command over vsock, no SSH; exits with its status
 fluxctl pause <id> && fluxctl resume <id>
 fluxctl delete <id>                             # or set ttl_seconds in the spec
 ```
@@ -22,5 +22,7 @@ fluxctl delete <id>                             # or set ttl_seconds in the spec
 ## Rules
 
 - `create` needs root on the host. Say so before running it, and do not run it on a machine the user did not name.
+- A guest on user-mode networking starts with loopback-only egress where the filter attaches. If it needs the network, set a
+  policy (`fluxctl network egress-set <id> --mode allowlist --allow …`, `docs/qemu-egress.md`) and say that you did.
 - Do not delete a VM you did not create in this session without asking.
 - Do not print tokens or keys from the config file.

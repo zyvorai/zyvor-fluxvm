@@ -842,8 +842,11 @@ acts on it: each pass it starts instances whose policy says so (`always`; `unles
 back-off per instance (5 s doubling to 5 min, reset once the instance runs; a failed start such as a 409 is reported and retried later), runs due healthchecks, and reaps
 expired TTLs. `on-failure:N` is accepted, the count is not enforced. A transient daemon error does not end the loop.
 `mac supervise --install [--daemon URL] [--daemon-context NAME] [--interval S]` writes `~/Library/LaunchAgents/dev.zyvor.fluxvm.mac-supervise.plist` (RunAtLoad, KeepAlive, log
-`~/Library/Logs/fluxvm-mac-supervise.log`) and loads it; `--status` and `--uninstall` complete it. No sudo. The plist never holds a token: use a context, or the
-agent inherits only `$FLUXVM_URL`.
+`~/Library/Logs/fluxvm-mac-supervise.log`) and loads it; `--status` and `--uninstall` complete it. No sudo. The plist never holds a token: use a context. It is given the
+daemon you install it with ([what an installed agent is told](apple-k3s.md#what-an-installed-agent-is-told)). With no `--server`, no `--context` and no current context it is given this Mac's daemon
+(`listen` in the config or `--listen`, normally `http://127.0.0.1:7788`), and the loop run by hand uses that one too; `mac schedule install`, `tick` and `run-now`
+behave the same. The install is refused if that daemon requires a token (save it in a context and install through it), and `--state-dir` without `--listen`,
+`--config` or `--server` is refused, since it does not say which daemon serves that folder. The daemon itself must be running (`fluxctl service install`).
 
 ### TTL and ownership: `mac run --ttl`, `mac reap`, `mac ttl`
 

@@ -113,7 +113,7 @@ pub fn tag_config_bytes(tag: &str) -> Result<[u8; FS_TAG_LEN]> {
 }
 
 fn spawn_virtiofsd(bin: &str, host: &Path, socket: &Path) -> Result<u32> {
-    let child = Command::new(bin)
+    let child = Command::new(fluxvm_core::virtiofs::resolve_virtiofsd(bin))
         .args([
             "--sandbox",
             "none",

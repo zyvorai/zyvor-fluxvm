@@ -180,6 +180,10 @@ fn encode_device_rules(rules: &[DevRule]) -> Vec<u8> {
 /// is defense-in-depth layered on top of the cgroup, not the cgroup/VM
 /// launch itself, so a failure should be logged, not fail the VM.
 ///
+/// The two halves are separate: the device allowlist is attached first, and a
+/// kernel that will not load or attach the egress filter still leaves the
+/// device allowlist in force. The egress failure is returned all the same.
+///
 /// `disks` are the VM's root and data disk paths; those that are host block
 /// devices are allowed read-write.
 pub fn attach(
@@ -195,115 +199,23 @@ pub fn attach(
         .bpf_object
         .parent()
         .context("dataplane bpf_object path has no parent directory")?;
-    let device_obj = obj_dir.join("fluxvm_qemu_device.bpf.o");
-    let egress_obj = obj_dir.join("fluxvm_qemu_egress.bpf.o");
-    if !device_obj.exists() || !egress_obj.exists() {
-        bail!(
-            "Set 7S eBPF objects not found next to {} (expected fluxvm_qemu_device.bpf.o and fluxvm_qemu_egress.bpf.o)",
-            cfg.bpf_object.display()
-        );
-    }
-
     let pin_dir = qemu_pin_dir(&cfg.pin_root, id);
     // Best-effort cleanup of a stale prior attach (e.g. a crashed daemon
     // reattaching on reconcile) before creating fresh pins.
     let _ = detach_inner(&pin_dir, cgroup_path);
-    let prog_dir = pin_dir.join("progs");
-    let map_dir = pin_dir.join("maps");
-    fs::create_dir_all(&prog_dir).with_context(|| format!("creating {}", prog_dir.display()))?;
-    fs::create_dir_all(&map_dir).with_context(|| format!("creating {}", map_dir.display()))?;
 
-    let device_pin = prog_dir.join("fluxvm_qemu_device");
-    if let Err(e) = run(
-        "bpftool",
-        &[
-            "prog".into(),
-            "load".into(),
-            device_obj.display().to_string(),
-            device_pin.display().to_string(),
-            "type".into(),
-            "cgroup/dev".into(),
-            "pinmaps".into(),
-            map_dir.display().to_string(),
-        ],
-    ) {
-        let _ = fs::remove_dir_all(&pin_dir);
-        return Err(e).context("loading fluxvm_qemu_device");
-    }
-
-    let rules = match collect_device_rules(vfio_devices, disks) {
-        Ok(rules) => rules,
-        Err(e) => {
-            let _ = fs::remove_dir_all(&pin_dir);
-            return Err(e);
-        }
-    };
-    if let Err(e) = bpftool_map_update(
-        &map_dir.join("fluxvm_qemu_dev"),
-        &0u32.to_ne_bytes(),
-        &encode_device_rules(&rules),
-    ) {
-        let _ = fs::remove_dir_all(&pin_dir);
-        return Err(e).context("populating fluxvm_qemu_dev");
-    }
-
-    let egress_pin = prog_dir.join("fluxvm_qemu_egress");
-    if let Err(e) = run(
-        "bpftool",
-        &[
-            "prog".into(),
-            "load".into(),
-            egress_obj.display().to_string(),
-            egress_pin.display().to_string(),
-            "type".into(),
-            "cgroup_skb/egress".into(),
-            "pinmaps".into(),
-            map_dir.display().to_string(),
-        ],
-    ) {
-        let _ = fs::remove_dir_all(&pin_dir);
-        return Err(e).context("loading fluxvm_qemu_egress");
-    }
-
-    if let Err(e) = run(
-        "bpftool",
-        &[
-            "cgroup".into(),
-            "attach".into(),
-            cgroup_path.display().to_string(),
-            "device".into(),
-            "pinned".into(),
-            device_pin.display().to_string(),
-        ],
-    ) {
-        let _ = fs::remove_dir_all(&pin_dir);
-        return Err(e).context("attaching fluxvm_qemu_device to cgroup");
-    }
-    if let Err(e) = run(
-        "bpftool",
-        &[
-            "cgroup".into(),
-            "attach".into(),
-            cgroup_path.display().to_string(),
-            "egress".into(),
-            "pinned".into(),
-            egress_pin.display().to_string(),
-        ],
-    ) {
-        let _ = run(
-            "bpftool",
-            &[
-                "cgroup".into(),
-                "detach".into(),
-                cgroup_path.display().to_string(),
-                "device".into(),
-                "pinned".into(),
-                device_pin.display().to_string(),
-            ],
-        );
-        let _ = fs::remove_dir_all(&pin_dir);
-        return Err(e).context("attaching fluxvm_qemu_egress to cgroup");
-    }
+    attach_halves(
+        || {
+            attach_device(obj_dir, &pin_dir, cgroup_path, vfio_devices, disks).inspect_err(|_| {
+                let _ = fs::remove_dir_all(&pin_dir);
+            })
+        },
+        || {
+            attach_egress(obj_dir, &pin_dir, cgroup_path).inspect_err(|_| {
+                remove_egress_pins(&pin_dir);
+            })
+        },
+    )?;
 
     // The program starts in loopback-only mode (an unset map reads as mode 0), so a
     // failure here leaves the VM at the safe default rather than open.
@@ -312,6 +224,101 @@ pub fn attach(
     }
 
     Ok(())
+}
+
+/// Run the two halves of [`attach`] in order. A device failure is returned as it
+/// is and the egress half is not tried; an egress failure leaves the device half
+/// attached and says so.
+fn attach_halves(
+    device: impl FnOnce() -> Result<()>,
+    egress: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    device()?;
+    egress().map_err(|e| {
+        // Only `e`'s own message: its causes hold bpftool's whole verifier log.
+        let msg =
+            format!("QEMU egress filter not attached (the device allowlist stays attached): {e}");
+        e.context(msg)
+    })
+}
+
+fn require_object(obj_dir: &Path, name: &str) -> Result<PathBuf> {
+    let obj = obj_dir.join(name);
+    if !obj.exists() {
+        bail!("Set 7S eBPF object not found at {}", obj.display());
+    }
+    Ok(obj)
+}
+
+/// Load `obj`, pin the program as `progs/{name}` with its maps under `maps/`.
+fn load_pinned(obj: &Path, pin_dir: &Path, name: &str, prog_type: &str) -> Result<PathBuf> {
+    let prog_dir = pin_dir.join("progs");
+    let map_dir = pin_dir.join("maps");
+    fs::create_dir_all(&prog_dir).with_context(|| format!("creating {}", prog_dir.display()))?;
+    fs::create_dir_all(&map_dir).with_context(|| format!("creating {}", map_dir.display()))?;
+    let pin = prog_dir.join(name);
+    run(
+        "bpftool",
+        &[
+            "prog".into(),
+            "load".into(),
+            obj.display().to_string(),
+            pin.display().to_string(),
+            "type".into(),
+            prog_type.into(),
+            "pinmaps".into(),
+            map_dir.display().to_string(),
+        ],
+    )
+    .with_context(|| format!("loading {name}"))?;
+    Ok(pin)
+}
+
+fn cgroup_attach(cgroup_path: &Path, attach_type: &str, pin: &Path) -> Result<()> {
+    run(
+        "bpftool",
+        &[
+            "cgroup".into(),
+            "attach".into(),
+            cgroup_path.display().to_string(),
+            attach_type.into(),
+            "pinned".into(),
+            pin.display().to_string(),
+        ],
+    )
+}
+
+fn attach_device(
+    obj_dir: &Path,
+    pin_dir: &Path,
+    cgroup_path: &Path,
+    vfio_devices: &[String],
+    disks: &[PathBuf],
+) -> Result<()> {
+    let obj = require_object(obj_dir, "fluxvm_qemu_device.bpf.o")?;
+    let pin = load_pinned(&obj, pin_dir, "fluxvm_qemu_device", "cgroup/dev")?;
+    let rules = collect_device_rules(vfio_devices, disks)?;
+    bpftool_map_update(
+        &pin_dir.join("maps").join("fluxvm_qemu_dev"),
+        &0u32.to_ne_bytes(),
+        &encode_device_rules(&rules),
+    )
+    .context("populating fluxvm_qemu_dev")?;
+    cgroup_attach(cgroup_path, "device", &pin).context("attaching fluxvm_qemu_device to cgroup")
+}
+
+fn attach_egress(obj_dir: &Path, pin_dir: &Path, cgroup_path: &Path) -> Result<()> {
+    let obj = require_object(obj_dir, "fluxvm_qemu_egress.bpf.o")?;
+    let pin = load_pinned(&obj, pin_dir, "fluxvm_qemu_egress", "cgroup_skb/egress")?;
+    cgroup_attach(cgroup_path, "egress", &pin).context("attaching fluxvm_qemu_egress to cgroup")
+}
+
+/// Drop whatever the egress half pinned, leaving the device half's pins alone.
+fn remove_egress_pins(pin_dir: &Path) {
+    let _ = fs::remove_file(pin_dir.join("progs").join("fluxvm_qemu_egress"));
+    for map in ["fluxvm_qemu_cfg", "fluxvm_qemu_allow4", "fluxvm_qemu_seen"] {
+        let _ = fs::remove_file(pin_dir.join("maps").join(map));
+    }
 }
 
 /// Re-program a running VM's egress policy. Errors if the VM's egress program has no policy
@@ -428,6 +435,61 @@ mod tests {
         );
         // Unused trailing slots are zeroed.
         assert!(value[36..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn egress_failure_keeps_the_device_half_and_is_reported() {
+        let mut device_ran = false;
+        let err = attach_halves(
+            || {
+                device_ran = true;
+                Ok(())
+            },
+            || Err(anyhow::anyhow!("E2BIG").context("loading fluxvm_qemu_egress")),
+        )
+        .unwrap_err();
+        assert!(device_ran);
+        // The scheduler logs only the outermost message, so it names the step.
+        let shown = err.to_string();
+        assert!(shown.contains("device allowlist stays attached"), "{shown}");
+        assert!(shown.contains("loading fluxvm_qemu_egress"), "{shown}");
+        assert_eq!(err.root_cause().to_string(), "E2BIG");
+    }
+
+    #[test]
+    fn device_failure_stops_before_the_egress_half() {
+        let mut egress_ran = false;
+        let err = attach_halves(
+            || Err(anyhow::anyhow!("no device program")),
+            || {
+                egress_ran = true;
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert!(!egress_ran);
+        assert_eq!(err.to_string(), "no device program");
+    }
+
+    #[test]
+    fn removing_egress_pins_leaves_device_pins() {
+        let dir = std::env::temp_dir().join(format!("qemu-pins-{}", Uuid::new_v4()));
+        let pins = [
+            "progs/fluxvm_qemu_device",
+            "progs/fluxvm_qemu_egress",
+            "maps/fluxvm_qemu_dev",
+            "maps/fluxvm_qemu_cfg",
+            "maps/fluxvm_qemu_allow4",
+            "maps/fluxvm_qemu_seen",
+        ];
+        for pin in pins {
+            fs::create_dir_all(dir.join(pin).parent().unwrap()).unwrap();
+            fs::write(dir.join(pin), b"").unwrap();
+        }
+        remove_egress_pins(&dir);
+        let left: Vec<&str> = pins.into_iter().filter(|p| dir.join(p).exists()).collect();
+        assert_eq!(left, ["progs/fluxvm_qemu_device", "maps/fluxvm_qemu_dev"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

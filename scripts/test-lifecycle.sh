@@ -181,7 +181,7 @@ else
 fi
 eph resume "$ID" >/dev/null
 sleep 2
-if eph exec "$ID" -- pkill -f 'while true' >/dev/null 2>&1; then
+if eph exec "$ID" -- "pkill -f '[w]hile true'; echo alive" >/dev/null 2>&1; then
     pass "exec works again after resume"
 else
     fail "exec failed after resume"

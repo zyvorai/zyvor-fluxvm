@@ -41,6 +41,7 @@ fn default_true() -> bool {
 
 /// `SandboxCreateRequest.oci`: run a container image as the sandbox.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OciSandboxSpec {
     /// e.g. `alpine:3.22`, `ghcr.io/org/app:1.2`, `nginx@sha256:…`.
     pub image: String,

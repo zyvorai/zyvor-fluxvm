@@ -13,6 +13,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+StateDirectory=fluxvm
 ReadWritePaths=/sys/fs/bpf /var/lib/fluxvm
 
 [Install]

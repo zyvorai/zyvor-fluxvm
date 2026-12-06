@@ -6,8 +6,9 @@ Clone, build, install and run your first VM, plus the day-2 verbs and the networ
 
 ## Quick start
 
-**Prebuilt (Linux):** not available yet. No Linux release is published, so build from source
-([install.md](install.md) describes the installer for when one is).
+**Prebuilt (Linux):** [v0.4.27](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.27):
+`curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.27`
+([install.md](install.md)). To build from source instead:
 
 ```bash
 git clone https://github.com/zyvorai/zyvor-fluxvm.git
@@ -37,12 +38,14 @@ sudo mkdir -p /usr/lib/fluxvm/bpf && sudo cp dist/bpf/*.o /usr/lib/fluxvm/bpf/
 ./scripts/preflight.sh                    # now that fluxctl is installed, check the host
 
 # 3. Run a VM — edit examples/qemu.json to point at your base image + SSH pubkey (worked example: the README quickstart).
-sudo fluxctl --config /etc/fluxvm.toml create --spec examples/qemu.json
+# On AppArmor hosts (Ubuntu), `sudo fluxctl` cannot read a spec owned by you under /home, so copy it first.
+sudo install -m 0644 examples/qemu.json /var/lib/fluxvm/qemu.json
+sudo fluxctl --config /etc/fluxvm.toml create --spec /var/lib/fluxvm/qemu.json
 
 # Day-2
 fluxctl list
 fluxctl get <id>                 # includes guest_ip for netns mode
-fluxctl exec <id> -- hostname
+fluxctl exec <id> -- hostname    # prints JSON, exits with the command's status (124 timed out, 128+n signal n)
 fluxctl ping <id>                            # health-check the vsock guest agent
 fluxctl copy-to <id> ./local.txt /etc/app.cfg
 fluxctl copy-from <id> /etc/app.cfg ./local.txt
@@ -71,11 +74,15 @@ Day-2 details (scheduled snapshots, disks, backup, templates, contexts):
 `cargo build --release` also produces `fluxvm-kube`, `fluxvm-agent`, `containerd-shim-fluxvm-v2`,
 and `fluxvm-container-agent` — see [Feature highlights](index.md#feature-highlights) for what each is.
 
+> **User-mode guests start with loopback-only egress.** Where the filter is attached, a guest on `"mode": "user"` cannot
+> reach the network (so `cloud_init.packages` fails) and its port forwards answer only from this host. Add
+> `"egress": {"mode": "open"}` or an allow list to the spec: [QEMU egress](qemu-egress.md).
+
 **Pick a network mode:**
 
 | Mode | Spec sketch | Guest IP |
 |------|-------------|----------|
-| Lab / SSH | `"network": {"mode":"user","forwards":[{"host_port":2222,"guest_port":22}]}` | QEMU SLIRP DHCP; SSH via `localhost:2222` |
+| Lab / SSH | `"network": {"mode":"user","forwards":[{"host_addr":"127.0.0.1","host_port":2222,"guest_port":22}]}` | QEMU SLIRP DHCP; SSH via `localhost:2222` (without `host_addr` the forward listens on 0.0.0.0) |
 | LAN DHCP | `"network": {"mode":"tap","bridge":"vmbr0","mac":"06:…"}` | Your bridge's DHCP |
 | Known IP | `"network": {"mode":"tap","netns":true,"mac":"06:…"}` | FluxVM dnsmasq; see `fluxctl get` |
 | L2 macvtap | `"network": {"mode":"macvtap","parent":"eth0","mac":"06:…"}` | Your L2 / static via cloud-init |

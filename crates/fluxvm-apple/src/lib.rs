@@ -17,7 +17,9 @@ pub mod host_health;
 pub mod host_infer;
 pub mod ipsw;
 pub mod keepawake;
+pub mod lease;
 pub mod macos_install;
+pub mod netlink;
 mod runner;
 pub mod screen;
 pub mod ssh;
@@ -34,7 +36,8 @@ pub use capability::{
     CAPABILITIES, Capability, CapabilityStatus, RUNNER_MIN_MACOS, capability_report,
     current_host_capabilities, macos_major, set_host_capabilities, validate_disk, validate_request,
     validate_request_with_host, wire_host_gpu, with_egress_forwarder, with_guest_reporting,
-    with_host_gpu_forwarder, with_self_control_forwarder, with_shared_folder_mounts,
+    with_host_gpu_forwarder, with_rosetta_setup, with_self_control_forwarder,
+    with_shared_folder_mounts,
 };
 pub use control::{ControlReply, call as control_call, call_with as control_call_with};
 pub use display::{
@@ -221,6 +224,22 @@ pub async fn warm_claim(
 /// How long `launch` waits for the runner to report a running guest.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// What to add to a failed memory restore that looks like the guest never started its USB controller: the framework
+/// only says "invalid argument".
+fn usb_restore_hint(conf: &RunnerConfig, log: &str) -> &'static str {
+    let has_controller = conf.usb_input || conf.usb_controller;
+    if conf.restore_state.is_some()
+        && conf.guest_os == "linux"
+        && has_controller
+        && log.contains("restore failed")
+        && log.contains("invalid argument")
+    {
+        " (a likely cause: the guest's kernel has no USB (xHCI) driver, as with Kali's cloud kernel, and Virtualization.framework cannot load saved state for a USB controller the guest never started. This memory snapshot cannot be restored; for snapshots that can, create the VM with apple.usb_input = false (fluxctl create --no-usb-input) and no apple.usb_controller)"
+    } else {
+        ""
+    }
+}
+
 pub struct AppleBackend;
 
 #[async_trait]
@@ -240,7 +259,11 @@ impl VmBackend for AppleBackend {
             loadvm_tag: None,
             ..req.clone()
         })?;
+        // A restore replaces the disk before the runner can say whether it will load the saved memory: every failure
+        // below puts the previous files back (see `FilesBeforeRestore`).
+        let mut before = None;
         if let Some(tag) = &req.loadvm_tag {
+            before = Some(FilesBeforeRestore::keep(&ctx.workspace, &ctx.disk)?);
             restore_files(&ctx.workspace, &ctx.disk, tag)?;
         }
         let guest = req.apple.as_ref().map(|a| a.guest_os).unwrap_or_default();
@@ -349,6 +372,7 @@ impl VmBackend for AppleBackend {
         {
             let _ = std::fs::remove_file(ip_file(&ctx.workspace));
         }
+        let last_request = lease::last_request(&ctx.workspace);
         let log = runner::open_runner_log(&ctx.workspace)?;
         let mut cmd = tokio::process::Command::new(&runner);
         cmd.args(["run", "--config"]).arg(&conf_path);
@@ -381,9 +405,10 @@ impl VmBackend for AppleBackend {
         let deadline = tokio::time::Instant::now() + START_TIMEOUT;
         loop {
             if let Ok(Some(status)) = child.try_wait() {
+                let log = runner::tail_runner_log(&ctx.workspace);
                 bail!(
-                    "the Apple runner exited ({status}): {}",
-                    runner::tail_runner_log(&ctx.workspace)
+                    "the Apple runner exited ({status}): {log}{}",
+                    usb_restore_hint(&conf, &log)
                 );
             }
             if let Ok(reply) = control_call(&conf.control_socket, "status").await
@@ -406,6 +431,20 @@ impl VmBackend for AppleBackend {
             let _ = child.wait().await;
             drop(gateway_stop);
         });
+        // A resumed guest still uses the address it was saved with, which the NAT may since have given to another machine.
+        if req
+            .loadvm_tag
+            .as_deref()
+            .is_some_and(|tag| snapshot_has_state(&ctx.workspace, tag))
+            && lease::uses_dhcp(req, &ctx.workspace)
+            && let Err(e) = lease::renew(&ctx.workspace, &conf.control_socket, last_request).await
+        {
+            // The guest runs; without this its address is only unconfirmed, and SSH still checks who answers.
+            tracing::warn!(vm = %ctx.id, error = %format!("{e:#}"), "could not renew the resumed guest's address");
+        }
+        if let Some(before) = before {
+            before.discard();
+        }
         Ok(LaunchResult {
             pid,
             control_socket: Some(conf.control_socket.clone()),
@@ -421,7 +460,16 @@ impl VmBackend for AppleBackend {
     }
 
     async fn resume(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
-        send(vm, "resume").await
+        let last_request = lease::last_request(&vm.workspace);
+        send(vm, "resume").await?;
+        if lease::uses_dhcp(&vm.request, &vm.workspace)
+            && lease::lease_lapsed(&vm.workspace)
+            && let Some(socket) = vm.control_socket.as_deref()
+            && let Err(e) = lease::renew(&vm.workspace, socket, last_request).await
+        {
+            tracing::warn!(vm = %vm.id, error = %format!("{e:#}"), "could not renew the resumed guest's address");
+        }
+        Ok(())
     }
 
     async fn graceful_shutdown(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
@@ -444,6 +492,65 @@ async fn send(vm: &VmRecord, cmd: &str) -> Result<()> {
             "runner refused `{cmd}`: {}",
             reply.error().unwrap_or("unknown error")
         )
+    }
+}
+
+const BEFORE_RESTORE_DIR: &str = "before-restore";
+
+/// Copy-on-write clones of the files a restore overwrites, put back when dropped unless [`FilesBeforeRestore::discard`]ed.
+struct FilesBeforeRestore {
+    dir: std::path::PathBuf,
+    files: Vec<(std::path::PathBuf, std::path::PathBuf)>,
+    armed: bool,
+}
+
+impl FilesBeforeRestore {
+    fn keep(workspace: &std::path::Path, disk: &std::path::Path) -> Result<Self> {
+        let dir = workspace.join(BEFORE_RESTORE_DIR);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        let mut kept = Self {
+            dir,
+            files: Vec::new(),
+            armed: false,
+        };
+        for name in SNAPSHOT_FILES {
+            let live = if *name == "disk.raw" {
+                disk.to_path_buf()
+            } else {
+                workspace.join(name)
+            };
+            if live.is_file() {
+                let copy = kept.dir.join(name);
+                clone_file(&live, &copy).context("keeping the disk as it is before the restore")?;
+                kept.files.push((copy, live));
+            }
+        }
+        kept.armed = true;
+        Ok(kept)
+    }
+
+    fn discard(mut self) {
+        self.armed = false;
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Drop for FilesBeforeRestore {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut all = true;
+        for (copy, live) in &self.files {
+            if let Err(e) = std::fs::rename(copy, live) {
+                all = false;
+                tracing::error!(file = %live.display(), kept = %copy.display(), error = %e, "could not put a file back after a failed restore");
+            }
+        }
+        if all {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 }
 
@@ -660,6 +767,34 @@ mod snapshot_tests {
     use super::*;
 
     #[test]
+    fn a_failed_restore_puts_the_disk_back() {
+        let ws = tempfile::tempdir().unwrap();
+        let disk = ws.path().join("root.raw");
+        std::fs::write(&disk, "now").unwrap();
+        std::fs::write(ws.path().join("efi.bin"), "vars").unwrap();
+        let snap = snapshot_dir(ws.path(), "s1");
+        std::fs::create_dir_all(&snap).unwrap();
+        std::fs::write(snap.join("disk.raw"), "then").unwrap();
+
+        let before = FilesBeforeRestore::keep(ws.path(), &disk).unwrap();
+        restore_files(ws.path(), &disk, "s1").unwrap();
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), "then");
+        drop(before);
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), "now");
+        assert_eq!(
+            std::fs::read_to_string(ws.path().join("efi.bin")).unwrap(),
+            "vars"
+        );
+        assert!(!ws.path().join(BEFORE_RESTORE_DIR).exists());
+
+        // A restore that worked keeps the snapshot's disk.
+        let before = FilesBeforeRestore::keep(ws.path(), &disk).unwrap();
+        restore_files(ws.path(), &disk, "s1").unwrap();
+        before.discard();
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), "then");
+    }
+
+    #[test]
     fn save_support_replies_decode() {
         let r = ControlReply;
         let no = serde_json::json!({"ok": true, "supported": false, "reason": "Unsupported graphics device in configuration"});
@@ -804,5 +939,33 @@ mod snapshot_tests {
         let ws = tempfile::tempdir().unwrap();
         let err = restore_files(ws.path(), &ws.path().join("disk.raw"), "nope").unwrap_err();
         assert!(err.to_string().contains("no saved state"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod usb_restore_hint_tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_is_only_for_an_invalid_argument_restore_with_a_usb_controller() {
+        let log = "fluxvm-vz-runner: restore failed: it failed to restore with error \u{201c}invalid argument\u{201d}.";
+        let mut conf = RunnerConfig {
+            guest_os: "linux",
+            usb_input: true,
+            restore_state: Some("/s/state.bin".into()),
+            ..RunnerConfig::default()
+        };
+        assert!(usb_restore_hint(&conf, log).contains("apple.usb_input = false"));
+        assert_eq!(
+            usb_restore_hint(&conf, "restore failed: permission denied"),
+            ""
+        );
+        conf.usb_input = false;
+        assert_eq!(usb_restore_hint(&conf, log), "");
+        // An extra controller for hot-plugged disks is a controller too.
+        conf.usb_controller = true;
+        assert_ne!(usb_restore_hint(&conf, log), "");
+        conf.restore_state = None;
+        assert_eq!(usb_restore_hint(&conf, log), "");
     }
 }

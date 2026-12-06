@@ -25,6 +25,8 @@ pub enum Install {
     Preinstalled,
     /// Copy the server's binary (checked against the digest recorded when the cluster was created).
     FromServer,
+    /// Zyvor Kubeza from a verified release bundle on this host.
+    Kubeza(std::sync::Arc<super::kubeza::Bundle>),
 }
 
 impl std::fmt::Debug for Install {
@@ -33,6 +35,7 @@ impl std::fmt::Debug for Install {
             Install::Binary { data, sha256 } => write!(f, "Binary({} bytes, {sha256})", data.len()),
             Install::Preinstalled => write!(f, "Preinstalled"),
             Install::FromServer => write!(f, "FromServer"),
+            Install::Kubeza(_) => write!(f, "Kubeza"),
         }
     }
 }
@@ -197,11 +200,38 @@ async fn ensure_vm<H: Host>(h: &H, store: &Store, st: &mut State, node: &str) ->
         &h.ssh_pub(),
         &key,
     );
-    let id = h.create_vm(spec).await?;
+    let id = match h.create_vm(spec).await {
+        Ok(id) => id,
+        Err(e) => {
+            if let Err(claim) = claim_failed_vm(h, store, st, &n).await {
+                return Err(e.context(format!(
+                    "the failed VM {} could not be recorded ({claim:#}); run `fluxctl kube cluster recover {} --adopt-unlabelled`",
+                    n.vm_name, st.name
+                )));
+            }
+            return Err(e);
+        }
+    };
     st.node_mut(node).unwrap().id = Some(id.clone());
     store.save(st)?;
     h.label_vm(&id, &st.name, n.role, node, &st.owner).await?;
     Ok(true)
+}
+
+/// The daemon keeps a `failed` record when a VM is provisioned but does not start, and the create call returns only the
+/// error. The caller has just seen that no VM had this name, so that record is its own: it is journaled and labelled, so
+/// that `delete` can remove it and a rerun can try to start it.
+async fn claim_failed_vm<H: Host>(h: &H, store: &Store, st: &mut State, n: &Node) -> Result<()> {
+    let Some(vm) = h.find_vm(&n.vm_name).await? else {
+        return Ok(());
+    };
+    if vm.status != "failed" {
+        return Ok(());
+    }
+    st.node_mut(&n.name).unwrap().id = Some(vm.id.clone());
+    store.save(st)?;
+    h.label_vm(&vm.id, &st.name, n.role, &n.name, &st.owner)
+        .await
 }
 
 fn new_node(name: &str, role: Role) -> Node {
@@ -234,7 +264,16 @@ async fn bootstrap_node<H: Host>(
         &script::preflight_script_for(h.backend().guest_arch()),
     )
     .await?;
+    if st.distro == Distro::Kubeza {
+        let Install::Kubeza(bundle) = install else {
+            bail!("a node of a Kubeza cluster needs --kubeza-bundle DIR");
+        };
+        return super::kubeza::bootstrap(h, st, node, bundle, token, agent_token, unit).await;
+    }
     match install {
+        Install::Kubeza(_) => {
+            bail!("--kubeza-bundle is only for a cluster created with --distro kubeza")
+        }
         Install::Binary { data, sha256 } => {
             h.ssh(
                 st,
@@ -414,7 +453,22 @@ pub async fn create<H: Host>(h: &H, store: &Store, req: &CreateReq) -> Result<Cr
     {
         bail!("--vip is only for --endpoint kube-vip");
     }
+    let distro = if matches!(req.install, Install::Kubeza(_)) {
+        Distro::Kubeza
+    } else {
+        Distro::K3s
+    };
     let _lock = store.lock(&req.name)?;
+    if let Some(s) = store.load(&req.name)?
+        && s.distro != distro
+    {
+        bail!(
+            "{} is a {} cluster; use `--distro {}` to resume it, or another name",
+            req.name,
+            s.distro.as_str(),
+            s.distro.as_str()
+        )
+    }
     let (mut st, resumed) = match store.load(&req.name)? {
         Some(s) if s.phase == Phase::Ready => {
             if joined_servers(&s) >= usize::from(s.servers_wanted) {
@@ -460,6 +514,7 @@ pub async fn create<H: Host>(h: &H, store: &Store, req: &CreateReq) -> Result<Cr
                 snapshots: None,
                 agent_secret_rotated: None,
                 server_secret_rotated: None,
+                distro,
             };
             if let Install::Binary { sha256, .. } = &req.install {
                 s.k3s_sha256 = Some(sha256.clone());
@@ -583,6 +638,7 @@ async fn add_servers<H: Host>(
             .map(|n| n.name.clone());
         let install = match install {
             Install::Preinstalled => Install::Preinstalled,
+            Install::Kubeza(b) => Install::Kubeza(b.clone()),
             _ => Install::FromServer,
         };
         let req = JoinReq {
@@ -694,6 +750,7 @@ async fn join_inner<H: Host>(h: &H, store: &Store, req: &JoinReq) -> Result<Join
                     snapshots: None,
                     agent_secret_rotated: None,
                     server_secret_rotated: None,
+                    distro: Default::default(),
                 },
             };
             (st, url.clone(), token, None)
@@ -764,6 +821,11 @@ async fn join_inner<H: Host>(h: &H, store: &Store, req: &JoinReq) -> Result<Join
         .is_some_and(|n| !n.joined && n.role == req.role);
     if st.node(&node).is_some() && !retry {
         bail!("{} already has a node named {node}", st.name);
+    }
+    if req.external.is_some()
+        && (st.distro == Distro::Kubeza || matches!(req.install, Install::Kubeza(_)))
+    {
+        bail!("joining a Kubeza cluster that runs on another machine is not supported yet");
     }
     if let Install::FromServer = req.install
         && req.external.is_some()
@@ -903,8 +965,9 @@ pub(super) async fn remove_node_vm<H: Host>(h: &H, st: &State, node: &str) -> Re
             .any(|l| l.id == vm.id && l.owner == st.owner);
         if !ours {
             bail!(
-                "{} is not owned by this cluster; leaving it alone",
-                n.vm_name
+                "{} is not owned by this cluster; leaving it alone (if this cluster's create made it, run `fluxctl kube cluster recover {} --adopt-unlabelled`, then delete again)",
+                n.vm_name,
+                st.name
             );
         }
     }
@@ -1208,8 +1271,10 @@ pub async fn persist_verify<H: Host>(
 /// mark, stop, start, verify.
 pub async fn persist_cycle<H: Host>(h: &H, store: &Store, name: &str) -> Result<PersistReport> {
     persist_mark(h, store, name).await?;
+    // The cycle stops the tunnel with the VMs; one that was up comes back, so the check leaves the cluster as it found it.
+    let tunnel = h.tunnel_up(&store.require(name)?);
     stop(h, store, name).await?;
-    start(h, store, name, false).await?;
+    start(h, store, name, tunnel).await?;
     persist_verify(h, store, name, false).await
 }
 
@@ -1380,6 +1445,7 @@ pub async fn upgrade<H: Host>(
     req: &UpgradeReq,
 ) -> Result<UpgradeReport> {
     let mut st = store.require(name)?;
+    st.distro.require_k3s("upgrade")?;
     if st.external_url.is_some() {
         bail!("upgrade the nodes of a cluster that another Mac owns from that Mac");
     }

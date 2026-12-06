@@ -174,7 +174,10 @@ pub enum AgentCommand {
     /// List sessions. REST: `GET /v1/agents/sessions`.
     Ls,
     /// One session with its capabilities, policy and checkpoints. REST: `GET /v1/agents/sessions/{id}`.
-    Get { id: Uuid },
+    Get {
+        /// Session id, or at least 4 characters of it (sessions have no names).
+        id: String,
+    },
     /// Run a command in the session. REST: `POST /v1/agents/sessions/{id}/exec`.
     Exec {
         id: Uuid,
@@ -401,7 +404,10 @@ pub enum AgentCommand {
         name: Option<String>,
     },
     /// Delete the session and its sandbox. REST: `DELETE /v1/agents/sessions/{id}`.
-    Rm { id: Uuid },
+    Rm {
+        /// Session id, or at least 4 characters of it (sessions have no names).
+        id: String,
+    },
     /// Try several candidate fixes in isolated forks, test each, rank them and keep the winner:
     /// forks one child per `--candidate`, runs the candidate and then `--test` in it, scores every
     /// result, deletes the losers and prints the winner. Review and apply it with
@@ -916,7 +922,7 @@ async fn decide_approval(
     )
 }
 
-fn parse_octal(s: &str) -> Result<u32, String> {
+pub(crate) fn parse_octal(s: &str) -> Result<u32, String> {
     u32::from_str_radix(s.trim_start_matches("0o"), 8)
         .ok()
         .filter(|m| *m <= 0o7777)
@@ -1218,10 +1224,13 @@ pub async fn run(r: &Remote, cmd: AgentCommand) -> Result<()> {
             )
         }
         AgentCommand::Ls => show(&r.call(Method::GET, "/v1/agents/sessions", None).await?),
-        AgentCommand::Get { id } => show(
-            &r.call(Method::GET, &format!("/v1/agents/sessions/{id}"), None)
-                .await?,
-        ),
+        AgentCommand::Get { id } => {
+            let id = session_id(r, &id).await?;
+            show(
+                &r.call(Method::GET, &format!("/v1/agents/sessions/{id}"), None)
+                    .await?,
+            )
+        }
         AgentCommand::Approvals { id } => show(
             &r.call(
                 Method::GET,
@@ -1265,6 +1274,11 @@ pub async fn run(r: &Remote, cmd: AgentCommand) -> Result<()> {
                 )
                 .await?;
             // Mirror the guest command: relay its output and exit with its code.
+            if v["result"] == "error" {
+                let message = v["message"].as_str().unwrap_or_default();
+                eprintln!("error: {message}");
+                std::process::exit(crate::guest_exit::of_error(message));
+            }
             if let Some(s) = v["stdout"].as_str() {
                 print!("{s}");
             }
@@ -2024,12 +2038,23 @@ pub async fn run(r: &Remote, cmd: AgentCommand) -> Result<()> {
             Ok(())
         }
         AgentCommand::Rm { id } => {
+            let id = session_id(r, &id).await?;
             r.call(Method::DELETE, &format!("/v1/agents/sessions/{id}"), None)
                 .await?;
             println!("{}", json!({"ok": true, "deleted": id}));
             Ok(())
         }
     }
+}
+
+/// The session `wanted` names on the daemon.
+async fn session_id(r: &Remote, wanted: &str) -> Result<Uuid> {
+    if let Ok(id) = wanted.parse() {
+        return Ok(id);
+    }
+    let list = r.call(Method::GET, "/v1/agents/sessions", None).await?;
+    let items = list["items"].as_array().cloned().unwrap_or_default();
+    crate::named_ref::pick("agent session", "fluxctl agent ls", &items, wanted)
 }
 
 async fn read_guest_file(r: &Remote, id: Uuid, path: &str) -> Result<Value> {
@@ -2121,8 +2146,8 @@ pub(crate) fn pty_url(base: &str, id: Uuid, cols: u16, rows: u16, command: Optio
     url
 }
 
-/// An OpenSSH `Host` block from `GET .../ssh`. The guest is new every session, so host keys are
-/// not recorded; a vsock guest goes through this binary's `vsock-proxy`. Pure, so it is unit-tested.
+/// An OpenSSH `Host` block from `GET .../ssh`. A vsock guest goes through this binary's `vsock-proxy`; over the network the
+/// daemon says how to check that the machine answering is the guest (`ssh_options`). Pure, so it is unit-tested.
 pub(crate) fn ssh_config_block(alias: &str, v: &Value) -> Result<String> {
     if alias.is_empty()
         || !alias
@@ -2149,8 +2174,21 @@ pub(crate) fn ssh_config_block(alias: &str, v: &Value) -> Result<String> {
         (None, None) => anyhow::bail!("the daemon returned neither an address nor a vsock socket"),
     }
     out.push_str(&format!(
-        "  User {user}\n  IdentityFile {key}\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n"
+        "  User {user}\n  IdentityFile {key}\n  IdentitiesOnly yes\n  LogLevel ERROR\n"
     ));
+    let options: Vec<&str> = v["ssh_options"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if options.is_empty() {
+        out.push_str("  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n");
+    }
+    for o in options {
+        if o.contains('\n') {
+            anyhow::bail!("the daemon returned an ssh option with a line break");
+        }
+        out.push_str(&format!("  {o}\n"));
+    }
     Ok(out)
 }
 
