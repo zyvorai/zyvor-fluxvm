@@ -28,7 +28,7 @@ GET    /v1/vms/{uuid}
 PATCH  /v1/vms/{uuid}                    # {"name": "...", "labels": {"k": "v", "gone": null}}
 POST   /v1/vms/{uuid}/start
 POST   /v1/vms/{uuid}/restart
-POST   /v1/vms/{uuid}/clone              # {"name": "..."}; source must be stopped
+POST   /v1/vms/{uuid}/clone              # {"name": "..."}; source must be stopped; the clone is started, its port forwards moved to free host ports
 POST   /v1/vms/{uuid}/fork               # {"count": 1-32, "namePrefix": "..."}; admin; running flux-vm source; 201 {"items": [...], "elapsed_ms": n}; ?ready=exec; Idempotency-Key honored
 POST   /v1/vms/{uuid}/backup             # {"name": "...", "compress": bool, "all_disks": bool, "quiesce": "auto"|"required"|"never"}
 POST   /v1/vms/{uuid}/restore-backup     # {"name": "..."}; VM must be stopped

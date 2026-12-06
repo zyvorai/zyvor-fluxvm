@@ -29,7 +29,7 @@ and this host. Builds up to 0.4.26-rc.2 print `FluxVM: OK` with no daemon runnin
 | `network policy ... NOT enforced` (warning) | user NAT | use `tap` with a working dataplane if you need policy |
 | `state_dir is too long` on create or start | `state_dir` is longer than 48 characters (43 for Firecracker) | use a shorter `state_dir` |
 | VM `running`, SSH never answers | still booting, or QEMU exited later | `ps -p <pid>`, `fluxctl logs`, `fluxctl serial` |
-| `QEMU exited during startup` ... `Could not set up host forwarding rule` | host port in use (often by a clone) | stop the other VM or change the port |
+| `QEMU exited during startup` ... `Could not set up host forwarding rule` | host port in use (up to 0.4.26-rc.2 often by a clone) | stop the other VM or change the port |
 | `qemu-img: Use the --shrink option` on create | `disk_size_gib` below the image size | raise it |
 | `launching guestfs: I/O error: Permission denied` | guest agent injection without root | remove `agent`, or use an image that has it and a root daemon |
 | `spawning virtiofsd ... No such file` | `virtiofsd` not installed, or installed in an unusual place | install it, or set `virtiofsd_binary` |

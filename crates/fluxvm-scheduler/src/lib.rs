@@ -31,6 +31,7 @@ pub mod backup_verify;
 pub mod branch;
 pub mod cbt;
 pub mod changes;
+mod clone_ports;
 pub mod confidential;
 pub mod container_sandbox;
 pub mod density;
@@ -6224,8 +6225,9 @@ impl VmManager {
     }
 
     /// Copy a stopped VM into a new VM: flatten its disk (backing chain
-    /// included) into `images/clones/`, then `create` from that with the
-    /// source's spec, a fresh MAC, and the source's labels.
+    /// included) into `images/clones/`, then `create` (which starts it) from
+    /// that with the source's spec, a fresh MAC, free host ports for its port
+    /// forwards, and the source's labels.
     pub async fn clone_vm(
         self: &Arc<Self>,
         id: Uuid,
@@ -6392,8 +6394,17 @@ impl VmManager {
         if let Some(a) = req.apple.as_mut() {
             a.install = false;
         }
-        let before: std::collections::HashSet<Uuid> =
-            self.store.list().await.iter().map(|v| v.id).collect();
+        let records = self.store.list().await;
+        // Held until `create` has put the clone's record, which names the ports, in the store.
+        let _ports =
+            match clone_ports::give_own_ports(&mut req, &records, &clone_ports::host_port_free) {
+                Ok(r) => r,
+                Err(e) => {
+                    discard_base(&base);
+                    return Err(e);
+                }
+            };
+        let before: std::collections::HashSet<Uuid> = records.iter().map(|v| v.id).collect();
         let clone_name = req.name.clone();
         let created = match self.create(req).await {
             Ok(vm) => vm,

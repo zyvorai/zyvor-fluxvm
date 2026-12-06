@@ -69,9 +69,9 @@ fluxctl clone-vm dev dev-copy          # or: fluxctl vm clone dev dev-copy
 A clone is a new machine with the same disk contents, booted cold. Two things to know:
 
 - **The clone comes back already running.**
-- **It keeps the source's port forwards.** If `dev` publishes 18080, the clone takes that port and `fluxctl start dev`
-  then fails with `port forward 127.0.0.1:18080: Address already in use`, leaving `dev` in `failed`. Delete or stop the
-  clone, then start `dev` again.
+- **Its port forwards get host ports of their own.** If `dev` publishes 18080, the clone publishes the next free port
+  above it (see `request.network.forwards` in `fluxctl get dev-copy`), and `dev` can run beside it. Up to 0.4.26-rc.2
+  the clone kept 18080 and `fluxctl start dev` failed with `Address already in use`.
 
 A running VM cannot be cloned from its live disk. You can clone from one of its snapshots instead (REST; the CLI
 `clone-vm` has no flag for it):
