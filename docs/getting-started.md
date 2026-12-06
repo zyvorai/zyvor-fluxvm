@@ -82,7 +82,7 @@ and `fluxvm-container-agent` — see [Feature highlights](index.md#feature-highl
 
 | Mode | Spec sketch | Guest IP |
 |------|-------------|----------|
-| Lab / SSH | `"network": {"mode":"user","forwards":[{"host_port":2222,"guest_port":22}]}` | QEMU SLIRP DHCP; SSH via `localhost:2222` |
+| Lab / SSH | `"network": {"mode":"user","forwards":[{"host_addr":"127.0.0.1","host_port":2222,"guest_port":22}]}` | QEMU SLIRP DHCP; SSH via `localhost:2222` (without `host_addr` the forward listens on 0.0.0.0) |
 | LAN DHCP | `"network": {"mode":"tap","bridge":"vmbr0","mac":"06:…"}` | Your bridge's DHCP |
 | Known IP | `"network": {"mode":"tap","netns":true,"mac":"06:…"}` | FluxVM dnsmasq; see `fluxctl get` |
 | L2 macvtap | `"network": {"mode":"macvtap","parent":"eth0","mac":"06:…"}` | Your L2 / static via cloud-init |

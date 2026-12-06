@@ -185,9 +185,9 @@ State lives in the daemon's VM labels, so it also works with `--server` and does
   all-interfaces behaviour). If something else already listens on that port, creating the VM fails.
 - **Service names** resolve in each VM through the same `/etc/hosts` block as on a Mac, pointing at QEMU's gateway
   `10.0.2.2`, which reaches the host's loopback; so list the ports other services use in `expose`.
-- **`ports = ["127.0.0.1:443:8443"]`** names the host address (`[ADDR:]HOST:GUEST`, an IP literal); use it to keep a service off the network and reach it through an SSH tunnel.
-- **`ports` without an address listen on all interfaces** here (not 127.0.0.1 as on a Mac) and the guest sees every inbound connection as coming
-  from QEMU's gateway `10.0.2.2`. Anything in the guest that decides by client address (an allow-list) cannot tell callers
+- **`ports` and `expose` listen on 127.0.0.1**, as on a Mac. `ports = ["0.0.0.0:443:8443"]` names another host address
+  (`[ADDR:]HOST:GUEST`, an IP literal) to let other machines in; up to 0.4.26-rc.2 a port without an address listened on all interfaces.
+- The guest sees every inbound connection as coming from QEMU's gateway `10.0.2.2`. Anything in the guest that decides by client address (an allow-list) cannot tell callers
   apart; put such a check on the host, or use a tap network.
 - Shared folders need `virtiofsd` installed. The usual `/usr/libexec/virtiofsd` is found without being on `PATH`.
 - Creating VMs writes to the root-owned state directory, so run `fluxctl up` as root (`sudo env PATH=$PATH fluxctl up`).

@@ -350,8 +350,8 @@ impl VmApi for crate::remote::Remote {
 
 /// `8080:80` -> a TCP forward from 127.0.0.1:8080 to guest port 80.
 pub fn parse_port(s: &str) -> Result<Value> {
-    // `[ADDR:]HOST:GUEST`. ADDR (an IP literal) chooses which host address QEMU listens on; without it the
-    // forward keeps the backend's default.
+    // `[ADDR:]HOST:GUEST`. ADDR (an IP literal) chooses which host address QEMU listens on; callers that publish for
+    // a user add 127.0.0.1 when there is none (`publish_on_loopback`).
     let parts: Vec<&str> = s.split(':').collect();
     let (addr, h, g) = match parts.as_slice() {
         [h, g] => (None, *h, *g),
@@ -591,6 +591,16 @@ pub(crate) fn ssh_base_keys(
     c
 }
 
+/// A published port stays on the host's loopback unless its `-p` named an address: QEMU user networking listens on
+/// every interface when `host_addr` is unset. `vz` ignores the field (it always listens on 127.0.0.1).
+pub(crate) fn publish_on_loopback(forwards: &mut [Value]) {
+    for f in forwards {
+        if f.get("host_addr").is_none() {
+            f["host_addr"] = json!("127.0.0.1");
+        }
+    }
+}
+
 pub fn build_spec(
     o: &RunOptions,
     name: &str,
@@ -599,11 +609,12 @@ pub fn build_spec(
     volumes: Vec<Value>,
 ) -> Result<Value> {
     let image = o.image.clone().unwrap_or_else(|| "debian-13".into());
-    let forwards = o
+    let mut forwards = o
         .ports
         .iter()
         .map(|p| parse_port(p))
         .collect::<Result<Vec<_>>>()?;
+    publish_on_loopback(&mut forwards);
     Ok(json!({
         "name": name,
         "backend": "auto",
@@ -625,6 +636,14 @@ pub fn warm_name(spec: &Value) -> String {
     let mut s = spec.clone();
     s["name"] = json!("");
     s["cloud_init"]["hostname"] = json!("");
+    // The loopback default is not part of the setup: templates built before `-p` named it keep their name.
+    if let Some(forwards) = s["network"]["forwards"].as_array_mut() {
+        for f in forwards {
+            if f["host_addr"] == "127.0.0.1" {
+                f.as_object_mut().map(|f| f.remove("host_addr"));
+            }
+        }
+    }
     let digest = Sha256::digest(s.to_string().as_bytes());
     format!(
         "warm-{}",
@@ -1016,6 +1035,37 @@ mod tests {
         assert!(parse_port("127.0.0.1,restrict=off:1:2").is_err());
         assert!(parse_port("1:2:3:4").is_err());
         assert!(parse_port("80").is_err());
+    }
+
+    #[test]
+    fn published_ports_stay_on_loopback_unless_an_address_is_named() {
+        let o = RunOptions {
+            image: Some("img".into()),
+            name: None,
+            cpus: 1,
+            memory_mib: 512,
+            ports: vec!["8080:80".into(), "0.0.0.0:8443:443".into()],
+            volumes: vec![],
+            user: None,
+            keep: false,
+            no_warm: false,
+            command: vec![],
+        };
+        let s = build_spec(&o, "run-abc", "dev", "ssh-ed25519 AAA", vec![]).unwrap();
+        let forwards = s["network"]["forwards"].as_array().unwrap();
+        let addr = |guest: u64| {
+            let f = forwards.iter().find(|f| f["guest_port"] == guest).unwrap();
+            f["host_addr"].clone()
+        };
+        assert_eq!(addr(80), "127.0.0.1");
+        assert_eq!(addr(443), "0.0.0.0");
+        // Naming the default does not rename a warm template that was built without it.
+        let mut plain = s.clone();
+        plain["network"]["forwards"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("host_addr");
+        assert_eq!(warm_name(&s), warm_name(&plain));
     }
 
     #[test]
