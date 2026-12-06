@@ -58,6 +58,7 @@ mod agent_session_approvals;
 mod agent_session_auth;
 mod agent_session_transfer;
 mod agent_sessions;
+mod agent_tokens;
 mod agents_api;
 mod alerts_api;
 mod audit_api;
@@ -1124,7 +1125,8 @@ pub fn router(manager: Arc<VmManager>) -> Router {
         .layer(middleware::from_fn_with_state(
             manager.clone(),
             tenant_guard_middleware,
-        ));
+        ))
+        .layer(middleware::from_fn(agent_tokens::middleware));
     // Between tenant_guard (innermost) and auth (below): runs after auth
     // has resolved an AuditActor, before tenant scoping -- see
     // rate_limit_middleware's own doc comment.
@@ -8230,6 +8232,53 @@ mod tests {
             let resp = app.oneshot(b.body(body).unwrap()).await.unwrap();
             let status = resp.status();
             (status, body_string(resp).await)
+        }
+
+        /// The guest agent token is the guest's proof of authority: no answer carries it unless an admin asks.
+        #[tokio::test]
+        async fn vm_records_are_answered_without_the_guest_agent_token() {
+            let tok = |token: &str, role| ApiToken {
+                token: token.into(),
+                role,
+                name: Some(token.into()),
+                tenant: None,
+            };
+            let m = manager(AuthConfig {
+                tokens: vec![tok("adm", Role::Admin), tok("ro", Role::ReadOnly)],
+                ..Default::default()
+            });
+            let mut vm = fixture(BackendKind::Qemu, VmStatus::Running, true);
+            vm.request.agent.as_mut().unwrap().token = Some("canary-agent-token".into());
+            let id = vm.id;
+            m.store.insert(vm).await.unwrap();
+            let app = router(m);
+            let get = async |uri: String, bearer: &str, include: bool| {
+                let mut b = Request::builder()
+                    .uri(uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+                if include {
+                    b = b.header("X-Fluxvm-Include", "agent-token");
+                }
+                let resp = app
+                    .clone()
+                    .oneshot(b.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                assert_eq!(resp.status(), StatusCode::OK);
+                body_string(resp).await
+            };
+            for uri in ["/v1/vms".to_owned(), format!("/v1/vms/{id}")] {
+                for (bearer, include) in [("adm", false), ("ro", false), ("ro", true)] {
+                    let body = get(uri.clone(), bearer, include).await;
+                    assert!(body.contains(&id.to_string()), "{body}");
+                    assert!(
+                        !body.contains("canary-agent-token"),
+                        "{uri} {bearer} {include}: {body}"
+                    );
+                }
+                let body = get(uri.clone(), "adm", true).await;
+                assert!(body.contains("canary-agent-token"), "{uri}: {body}");
+            }
         }
 
         /// `fluxctl protect`: the label makes `DELETE /v1/vms/{id}` answer 409 with the fix, and removing it lets the

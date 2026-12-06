@@ -109,7 +109,7 @@ clone() { # name agent-json -> id
 CL="$(clone seed-clone '{"enabled":true}')" || bad "creating the clone"
 ok "clone created ($CL)"
 wait_ssh "$CL" && ok "clone is up at $IP" || bad "the clone never came up"
-RECORD_TOKEN="$(api "$B/$CL" | jget 'd["request"]["agent"]["token"]')"
+RECORD_TOKEN="$(api -H 'x-fluxvm-include: agent-token' "$B/$CL" | jget 'd["request"]["agent"]["token"]')"
 [[ -n "$RECORD_TOKEN" ]] || RECORD_TOKEN="$(cat "$T/state/vms.json" | jget '[v for v in d.get("vms", d) if v.get("id")=="'"$CL"'"][0]["request"]["agent"]["token"]')"
 [[ -n "$RECORD_TOKEN" ]] || bad "could not read the clone's agent token from the daemon"
 GOT=""
