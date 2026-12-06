@@ -31,7 +31,7 @@ still do, see [linux-package.md](linux-package.md)). Install what the node needs
 `dnsmasq`, `swtpm`, `cloud-image-utils` (or `xorriso` for the seed ISO). The config can point at each tool by path (`qemu_binary`,
 `qemu_img_binary`, `qemu_storage_daemon_binary` for incremental backups, `virtiofsd_binary` for `shared_folders`, `cloud_localds_binary`,
 `swtpm_binary`, `cloud_hypervisor_binary`, `ch_remote_binary`, `firecracker_binary`, `fluxvm_hypervisor_binary`); every default is the bare name, resolved through
-`$PATH`. The `qemu_binary` default is `qemu-system-x86_64` on every architecture: set `qemu_binary = "qemu-system-aarch64"` on an ARM host.
+`$PATH` (`virtiofsd` is also looked for in `/usr/libexec` and `/usr/lib`, where distributions install it). The `qemu_binary` default is `qemu-system-x86_64` on every architecture: set `qemu_binary = "qemu-system-aarch64"` on an ARM host.
 
 The native dataplane is the default: a config that omits `[sandbox.dataplane]` selects
 `mode = "ebpf"` with `required = true`. On such a host, VMs with a host-visible edge (TAP,

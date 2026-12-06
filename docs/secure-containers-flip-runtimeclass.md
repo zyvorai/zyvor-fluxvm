@@ -9,7 +9,7 @@ on RuntimeClass `fluxvm`. For the supported production matrix see
 - Linux with `/dev/kvm`, cgroup v2
 - Working `fluxctl serve` (or FluxVM DaemonSet) on `http://127.0.0.1:7788`
 - containerd **or** k3s
-- `virtiofsd` on PATH (QEMU/CH shares)
+- `virtiofsd` installed (QEMU/CH shares)
 - Guest image at `/var/lib/fluxvm/images/secure-container.qcow2` (or set
   `FLUXVM_CONTAINER_GUEST_IMAGE`) with `fluxvm-guest-agent` enabled
 

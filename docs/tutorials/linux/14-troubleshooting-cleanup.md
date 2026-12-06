@@ -32,7 +32,7 @@ and this host. Builds up to 0.4.26-rc.2 print `FluxVM: OK` with no daemon runnin
 | `Could not set up host forwarding rule` | host port in use (often by a clone) | stop the other VM or change the port |
 | `qemu-img: Use the --shrink option` on create | `disk_size_gib` below the image size | raise it |
 | `launching guestfs: I/O error: Permission denied` | guest agent injection without root | remove `agent`, or use an image that has it and a root daemon |
-| `spawning virtiofsd ... No such file` | `virtiofsd` not on `PATH` | set `virtiofsd_binary` |
+| `spawning virtiofsd ... No such file` | `virtiofsd` not installed, or installed in an unusual place | install it, or set `virtiofsd_binary` |
 | `spawning firecracker ... No such file` | backend not installed | install it, or use `qemu` |
 | `fluxctl run` stuck on `waiting for the guest's address` | no loopback SSH forward on Linux | add `-p 127.0.0.1:PORT:22` |
 | `guest agent is not enabled for this VM` | spec has no `agent` | use `ssh`, or see chapter 04 |

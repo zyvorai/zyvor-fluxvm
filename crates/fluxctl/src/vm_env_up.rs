@@ -810,7 +810,9 @@ impl World for RealWorld {
             kvm: probe.kvm,
             nested_kvm: nested_kvm(),
             missing_tools,
-            virtiofsd: installed(&cfg.virtiofsd_binary),
+            virtiofsd: installed(&fluxvm_core::virtiofs::resolve_virtiofsd(
+                &cfg.virtiofsd_binary,
+            )),
             disk_free_gib: probe.disk_free_gib,
             mem_total_mib: probe.mem_total_mib,
             image,
