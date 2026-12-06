@@ -12740,6 +12740,42 @@ mod kube_wiring_cli_tests {
     }
 
     #[test]
+    fn kube_cluster_takes_kubeza_as_an_opt_in() {
+        let ok: [&[&str]; 2] = [
+            &[
+                "kube",
+                "cluster",
+                "create",
+                "x",
+                "--distro",
+                "kubeza",
+                "--kubeza-bundle",
+                "/b",
+            ],
+            &["kube", "cluster", "join", "x", "--kubeza-bundle", "/b"],
+        ];
+        for args in ok {
+            assert!(parse(args).is_ok(), "{args:?}");
+        }
+        let bad: [&[&str]; 2] = [
+            &["kube", "cluster", "create", "x", "--distro", "rke2"],
+            &[
+                "kube",
+                "cluster",
+                "create",
+                "x",
+                "--kubeza-bundle",
+                "/b",
+                "--binary",
+                "/k3s",
+            ],
+        ];
+        for args in bad {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
     fn unwired_pieces_have_no_command() {
         for args in [
             &["kube", "provision"][..],
