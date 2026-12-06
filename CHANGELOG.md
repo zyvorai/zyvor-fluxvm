@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`fluxctl apple status` and `fluxctl mac-fleet init`.** `apple status` is one screen with this Mac's health, macOS instances (n of 2), templates, k3s clusters, the fleet and the next steps (`--json`); `apple quickstart` and `apple cheatsheet` run the `mac` commands of the same names. `mac-fleet init` writes `fleet.yaml` from the Macs you name, from `~/.ssh/config` (`--from-ssh-config`) or by asking on a terminal; it parses the text with the real inventory parser first and never writes a token. `fluxctl explain` also knows `MAC_SSH_HOSTKEY_UNKNOWN`, `MAC_SSH_KEY_REFUSED` and `KUBE_APPLE_NO_CLUSTER`. Ported from the unmerged `feat/mac-ux` branch (kept as `archive/mac-ux`); unit-tested with a fake command runner and a fake person, **not run against a real daemon, macOS guest, k3s cluster or fleet** ([docs/mac-ux.md](docs/mac-ux.md)).
+
 - **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).
 
 - **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.

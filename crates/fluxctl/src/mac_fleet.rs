@@ -18,6 +18,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(clap::Subcommand)]
 pub enum MacFleetCommand {
+    /// Write the inventory file for `apply`: from the Macs you name, from ~/.ssh/config (`--from-ssh-config`), or by asking on a
+    /// terminal. The file is checked by the real parser first and never holds a token.
+    Init(crate::mac_ux_init::InitArgs),
     /// Bring Macs into the fleet: check each (Apple silicon, macOS, disk, session), install a pinned and checksum-verified
     /// FluxVM, start the daemon, enroll the node with a join token, and with --k3s prepare a k3s guest. Safe to repeat:
     /// every step checks what is already done. See `add` for the same with a readiness check.
@@ -1071,6 +1074,7 @@ pub fn run(cmd: MacFleetCommand) -> Result<()> {
             let s = build_settings(&a.flags, inv.as_ref(), &mut targets, a.name.as_deref())?;
             do_up(&a.conn, inv.as_ref(), &targets, &s)
         }
+        MacFleetCommand::Init(a) => crate::mac_ux_init::run(&a, &crate::mac_ux_base::Tty),
         MacFleetCommand::Apply(a) => {
             let which = Which {
                 hosts: vec![],

@@ -195,6 +195,9 @@ mod mac_sysinfo;
 mod mac_tmpl;
 mod mac_trust;
 mod mac_ux;
+mod mac_ux_base;
+mod mac_ux_init;
+mod mac_ux_status;
 mod mac_volume;
 mod mcp;
 mod mcp_install;
@@ -1297,6 +1300,9 @@ enum Command {
         #[command(subcommand)]
         command: gateway::GatewayCommand,
     },
+    /// Everything Apple-silicon in one place: `apple status` (this Mac, macOS instances n of 2, templates, k3s, the fleet, and what
+    /// to do next), `apple quickstart`, `apple cheatsheet`. See docs/mac-ux.md.
+    Apple(mac_ux_status::AppleArgs),
     /// Several Macs as one fleet over SSH: `up user@host...` installs FluxVM (pinned, checksum-verified), starts the daemon,
     /// enrolls the node and optionally prepares k3s; plus `status`, `exec`, `upgrade`, `remove`, `doctor`, and `apply` for an
     /// inventory file. `--dry-run` shows the ssh commands. See docs/mac-fleet-quickstart.md.
@@ -6860,6 +6866,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         println!("{}", output::json_pretty(&out)?);
         return Ok(());
     }
+    if let Command::Apple(_) = &cli.command {
+        let Command::Apple(args) = cli.command else {
+            unreachable!()
+        };
+        return mac_ux_status::run(args).await;
+    }
     if let Command::MacFleet { .. } = &cli.command {
         let Command::MacFleet { command } = cli.command else {
             unreachable!()
@@ -7512,6 +7524,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         | Command::Agents { .. }
         | Command::Recipe { .. }
         | Command::Gateway { .. }
+        | Command::Apple(_)
         | Command::MacFleet { .. }
         | Command::Cluster { .. }
         | Command::Dashboard { .. }
