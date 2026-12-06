@@ -14,7 +14,9 @@ fluxctl get tut-web           # the full record
 fluxctl wait tut-web --for running --timeout 60
 ```
 
-`wait --for` accepts `running`, `stopped`, `paused`, `failed` or `agent`. It exits non-zero on timeout:
+`wait --for` accepts `running`, `stopped`, `paused`, `failed`, `ip` or `agent`. `running` only means the VMM runs: before
+`ssh`, wait for `ip` (running, with a guest address or a loopback forward of port 22). `ssh` refuses a paused or stopped
+VM and names the command that brings it back. Builds up to 0.4.26-rc.2 have neither. It exits non-zero on timeout:
 
 ```console
 $ fluxctl wait tut-web --for agent --timeout 5

@@ -1468,11 +1468,12 @@ enum Command {
     /// running copies from one saved state. REST: `POST /v1/vms/{id}/fork` `{"count": N}`.
     ForkVm(ForkArgs),
     /// Block until a VM reaches a state: `running`, `stopped`, `paused`,
-    /// `failed`, or `agent` (guest agent answers a ping).
+    /// `failed`, `ip` (running, with an address `ssh` can use), or `agent`
+    /// (guest agent answers a ping). `running` does not mean it has booted.
     Wait {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
-        #[arg(long = "for", default_value = "running", value_parser = ["running", "stopped", "paused", "failed", "agent"])]
+        #[arg(long = "for", default_value = "running", value_parser = ["running", "stopped", "paused", "failed", "ip", "agent"])]
         for_state: String,
         /// Give up after this many seconds (exit non-zero).
         #[arg(long, default_value_t = 120)]
@@ -5187,6 +5188,8 @@ async fn wait_for_vm(m: &VmManager, id: Uuid, state: &str, timeout: u64) -> Resu
             .to_string();
         let reached = if state == "agent" {
             status == "running" && m.agent_ping(id).await.is_ok()
+        } else if state == "ip" {
+            status == "running" && run::ssh_address(&serde_json::to_value(&vm)?).is_some()
         } else {
             status == state
         };
@@ -5989,7 +5992,12 @@ async fn run_remote(
             loop {
                 let vm = r.call(Method::GET, &format!("/v1/vms/{id}"), None).await?;
                 let status = vm["status"].as_str().unwrap_or_default().to_string();
-                if status == for_state {
+                let reached = if for_state == "ip" {
+                    status == "running" && run::ssh_address(&vm).is_some()
+                } else {
+                    status == for_state
+                };
+                if reached {
                     println!(
                         "{}",
                         json!({"id": id, "reached": for_state, "status": status})
@@ -6302,14 +6310,13 @@ async fn run_remote(
                 ssh_cwd::require_local_server(r.base())?;
             }
             let vm = r.call(Method::GET, &format!("/v1/vms/{id}"), None).await?;
+            run::require_ssh_able(vm["status"].as_str().unwrap_or_default(), id)?;
             if cwd {
                 ssh_args = ssh_cwd::ssh_args(&vm, &std::env::current_dir()?, &ssh_args)?;
             }
-            let ip = vm["guest_ip"]
-                .as_str()
-                .map(str::to_owned)
-                .or_else(|| run::loopback_ssh_endpoint(&vm["request"]))
-                .context("VM has no guest_ip yet — wait for it to boot")?;
+            let ip = run::ssh_address(&vm).with_context(|| {
+                format!("VM has no guest_ip yet; wait for it: fluxctl wait {id} --for ip")
+            })?;
             let user = user
                 .or_else(|| {
                     vm["request"]["cloud_init"]["user"]
@@ -8481,24 +8488,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             mut ssh_args,
         } => {
             let vm = m.get(id).await?;
+            let record = serde_json::to_value(&vm)?;
+            run::require_ssh_able(record["status"].as_str().unwrap_or_default(), id)?;
             if cwd {
-                ssh_args = ssh_cwd::ssh_args(
-                    &serde_json::to_value(&vm)?,
-                    &std::env::current_dir()?,
-                    &ssh_args,
-                )?;
+                ssh_args = ssh_cwd::ssh_args(&record, &std::env::current_dir()?, &ssh_args)?;
             }
-            let ip = vm
-                .guest_ip
-                .clone()
-                .or_else(|| {
-                    serde_json::to_value(&vm.request)
-                        .ok()
-                        .and_then(|r| run::loopback_ssh_endpoint(&r))
-                })
-                .context(
-                    "VM has no guest_ip yet — wait for DHCP/lease, or use `console`/`login` over vsock",
-                )?;
+            let ip = run::ssh_address(&record).with_context(|| {
+                format!(
+                    "VM has no guest_ip yet; wait for it (fluxctl wait {id} --for ip), or use `console`/`login` over vsock"
+                )
+            })?;
             let user = user
                 .or_else(|| vm.request.cloud_init.as_ref().and_then(|c| c.user.clone()))
                 .unwrap_or_else(|| "root".into());

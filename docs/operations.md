@@ -528,7 +528,7 @@ the command fails; local state is never searched instead.
 | Set / remove labels | `fluxctl label <vm> env=prod team-` | `PATCH /v1/vms/{id}` `{"labels": {"env": "prod", "team": null}}` |
 | List snapshots | `fluxctl snapshot-list <vm>` | `GET /v1/vms/{id}/snapshots` |
 | Delete a snapshot | `fluxctl snapshot-delete <vm> --tag <t>` | `DELETE /v1/vms/{id}/snapshots/{tag}` |
-| Wait for a state | `fluxctl wait <vm> --for running\|stopped\|paused\|failed\|agent --timeout 120` | poll `GET /v1/vms/{id}` |
+| Wait for a state | `fluxctl wait <vm> --for running\|stopped\|paused\|failed\|ip\|agent --timeout 120` (`ip`: running with an address `ssh` can use) | poll `GET /v1/vms/{id}` |
 | Events | `fluxctl events [--vm <vm>] [--event vm.] [--since RFC3339] [-f]` | `GET /v1/events?vm=&event=&since=&limit=`, `GET /v1/events/stream` (SSE) |
 | Token quota usage | `fluxctl quota [--token T \| --name N]` | `GET /v1/quotas/me` |
 | Shell completions | `fluxctl completions bash\|zsh\|fish` | — |
