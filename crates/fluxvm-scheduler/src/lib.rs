@@ -2949,6 +2949,7 @@ impl VmManager {
         }
         let id = Uuid::new_v4();
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
+        fluxvm_core::sockets::check_socket_paths(&self.cfg, &req, id, &workspace)?;
         // Names everything this create may allocate before it allocates any
         // of it; `reconcile()` rolls it back if this process dies mid-way.
         let op = journal::OpGuard::begin(
@@ -4559,6 +4560,7 @@ impl VmManager {
         if vm.status == VmStatus::Running {
             return Ok(vm);
         }
+        fluxvm_core::sockets::check_socket_paths(&self.cfg, &vm.request, id, &vm.workspace)?;
         // A record restored or cloned from another VM's request could name an overlay file that VM still owns.
         if vm.backend == BackendKind::Vz
             && let Some(a) = vm.request.apple.as_ref()
@@ -7850,6 +7852,26 @@ mod tests {
         r.tenant = Some("acme".into());
         r.vcpus = 2;
         assert!(validate_tenant_policy(&r, &cfg, &other_tenant_only).is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_state_dir_too_long_for_unix_sockets_is_refused_before_anything_is_made() {
+        let dir = std::env::temp_dir().join(format!("fluxvm-long-{}", Uuid::new_v4()));
+        let cfg = Config {
+            state_dir: dir.join("s".repeat(90)),
+            run_dir: dir.join("run"),
+            ..Config::default()
+        };
+        let manager = VmManager::new(cfg.clone()).unwrap();
+        let mut r = req(BackendKind::Qemu, None, None);
+        r.image = dir.join("base.img");
+        std::fs::write(&r.image, "").unwrap();
+        let err = format!("{:#}", manager.create(r).await.unwrap_err());
+        assert!(err.contains("state_dir is too long"), "{err}");
+        assert!(manager.list().await.is_empty());
+        let instances = cfg.state_dir.join("instances");
+        assert_eq!(std::fs::read_dir(instances).map_or(0, |d| d.count()), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     mod resize_pool_tests {
