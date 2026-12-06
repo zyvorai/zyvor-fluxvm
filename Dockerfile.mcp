@@ -1,0 +1,52 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# fluxvm-mcp: `fluxctl mcp serve` (stdio MCP server) packaged for the MCP
+# Registry (server.json). It holds no state and opens no listener; it drives a
+# FluxVM daemon over REST using FLUXVM_URL / FLUXVM_TOKEN. Write tools stay off:
+# --allow-write is not baked in (see docs/mcp.md).
+#
+# Like the main Dockerfile, fluxvm-image needs the sibling guestkit repo, so
+# supply it as a named build context from the FluxVM repo root:
+#
+#   docker buildx build -f Dockerfile.mcp \
+#     --build-context guestkit=../guestkit -t fluxvm-mcp:dev .
+
+# fluxvm-hypervisor's build.rs compiles x86_64-only guest code with gcc -m64, so
+# fluxctl builds for linux/amd64 only (an arm64 build fails there); the builder
+# stage is pinned to it and the image is amd64.
+FROM --platform=linux/amd64 docker.io/library/ubuntu:24.04 AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl build-essential pkg-config \
+    libsystemd-dev libhivex-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+WORKDIR /build
+COPY . ./fluxvm
+COPY --from=guestkit . ./guestkit
+
+WORKDIR /build/fluxvm
+RUN cargo build --locked --release -p fluxctl
+
+FROM --platform=linux/amd64 docker.io/library/ubuntu:24.04 AS runtime
+
+# Shared libraries fluxctl links against (same family as the builder's -dev packages).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates libhivex0 libsystemd0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# The MCP Registry verifies ownership of an OCI package by this label; it must
+# equal "name" in server.json.
+LABEL io.modelcontextprotocol.server.name="io.github.zyvorai/fluxvm"
+LABEL org.opencontainers.image.source="https://github.com/zyvorai/zyvor-fluxvm"
+LABEL org.opencontainers.image.licenses="LicenseRef-Zyvor-Production-2.0"
+
+COPY --from=builder /build/fluxvm/target/release/fluxctl /usr/local/bin/fluxctl
+
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/fluxctl", "mcp", "serve"]

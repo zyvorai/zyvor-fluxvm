@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **MCP Registry package.** `server.json` and `Dockerfile.mcp` package `fluxctl mcp serve` as the OCI/stdio server
+  `io.github.zyvorai/fluxvm` (read-only by default; `FLUXVM_URL`, `FLUXVM_TOKEN`). `publish-mcp.yml` is manual-only
+  (`workflow_dispatch`, `dry_run` on by default): no tag publishes anything. See `docs/mcp.md`.
+
 - **Three more Prometheus alerts for Macs and Apple k3s.** `FluxvmMacTemplateStoreGrowing` (over 50 GiB gained in a day), `FluxvmMacInstancesUnknownState` (instances in a state this `fluxctl` does not know, so the daemon is newer) and `FluxvmKubeAppleServerQuorumRisk` (two or more of 3 or more k3s servers down), taking `deploy/prometheus/fluxvm-mac-alerts.yaml` to 15 rules. Found while comparing the unmerged `feat/mac-fleet-ops` branch (kept as `archive/mac-fleet-ops`) with `main`; everything else in that branch is already on `main`. The file passes `promtool check rules`; the new expressions were not evaluated against live metrics.
 
 - **`fluxctl mac supervise --restart-unhealthy`.** The supervisor already ran healthchecks and recorded the result; with this flag it also restarts a running instance whose check turned `unhealthy`, when the instance's `--restart` policy is not `no`. Restarts back off like crash restarts (5 s doubling to 5 min, reset when the instance is healthy again), the health state starts over at `starting`, and `supervise --install` carries the flag into the LaunchAgent. Found while comparing the unmerged `feat/mac-docker-more` branch (kept as `archive/mac-docker-more`) with `main`; the rest of that branch is already on `main`. Unit-tested with a fake host, **not run against a real daemon or macOS VM** ([docs/macos-containers.md](docs/macos-containers.md)).

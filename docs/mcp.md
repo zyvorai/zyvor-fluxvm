@@ -57,7 +57,7 @@ Write tools are offered only with `--allow-write`:
 | `backup_list` | Backups with source VM, size and quiesced flag | `GET /v1/backups` |
 | `backup_restore` | Restore a backup into a stopped VM in place | `POST /v1/vms/{id}/restore-backup` |
 | `pool_claim` | Claim a booted VM from a warm `pool` (optional `name`, `ttl_seconds`) | `POST /v1/pools/{name}/claim` |
-| `sandbox_create` | Create an agent sandbox from a `template` (optional `name`, `ttl_seconds`, `offline`, `allow_hosts`, `host_gpu` for host Metal/MLX over vsock — [host-inference.md](host-inference.md)), or on a Mac from a container image with `oci_image` (plus `oci_platform`, `oci_command`, `oci_env`, `oci_ports`); see [oci-sandboxes.md](oci-sandboxes.md) | `POST /v1/sandboxes` |
+| `sandbox_create` | Create an agent sandbox from a `template` (optional `name`, `ttl_seconds`, `offline`, `allow_hosts`), or on a Mac from a container image with `oci_image` (plus `oci_platform`, `oci_command`, `oci_env`, `oci_ports`); see [oci-sandboxes.md](oci-sandboxes.md) | `POST /v1/sandboxes` |
 | `sandbox_exec` | Run `command` in a sandbox through the guest agent | `POST /v1/sandboxes/{id}/process` |
 | `sandbox_write_file` | Write UTF-8 `content` to `path` in a sandbox | `POST /v1/sandboxes/{id}/fs/write` |
 
@@ -67,69 +67,6 @@ Write tools are offered only with `--allow-write`:
 the process's `exit_code` or `init_error`) are read-only and always offered.
 
 Migrate, and edge or policy changes are not exposed.
-
-### Agent session tools
-
-Agent sessions ([agent-sessions.md](agent-sessions.md), practical walkthroughs in
-[agent-sessions-guide.md](agent-sessions-guide.md)) have their own tools, named `session_*`. Reads are always offered;
-tools marked *write* need `--allow-write`. Give an agent-facing server a **session token** (`FLUXVM_TOKEN=fxst_...`,
-minted with `fluxctl agent token`), not the admin token: then an agent cannot approve its own commands, grant itself
-credentials, or touch another session.
-
-| Tool | Effect | API (`/v1/agents/sessions/...`) |
-|---|---|---|
-| `session_create` *write* | Create a session: `policy` (network allow-list or `preset`, `filesystem`, `process` allow/deny/ask), `workspace`, `budget`, `confine` | `POST ` |
-| `session_exec` *write* | Run a command; a command matching `process.ask` returns `428` with an `approval_id` (`approval_id`, `approval_wait_seconds` params) | `POST {id}/exec` |
-| `session_approvals` | List approval requests and their state | `GET {id}/approvals` |
-| `session_approve` *write* | Approve or deny a request. **Admin credential only** | `POST {id}/approvals/{a}/approve\|deny` |
-| `session_job_start` *write* | Start a background job (`stdin`, `timeout_seconds`, `max_output_bytes`, approval params) | `POST {id}/jobs` |
-| `session_job_read` | Job output from offsets (stdout, stderr, `wait_ms`), state, exit code | `GET {id}/jobs/{job}` |
-| `session_job_stdin` *write* | Write to a job's stdin; `close: true` sends EOF | `POST {id}/jobs/{job}/stdin` |
-| `session_jobs`, `session_job_kill` *(kill: write)* | List jobs; stop one (`signal`) | `GET {id}/jobs`, `DELETE {id}/jobs/{job}` |
-| `session_files`, `session_file_read` | List a directory; read a file | `GET {id}/files`, `GET {id}/files/content` |
-| `session_file_write` *write* | Write a file (up to ~1.5 MB; use `fluxctl agent upload` for larger) | `PUT {id}/files/content` |
-| `session_git` | git status, diff, log; commit and branch with `--allow-write` | `GET\|POST {id}/git/*` |
-| `session_checkpoint`, `session_restore`, `session_fork` *write* | Snapshot, roll back, fork | `POST {id}/checkpoint\|restore\|fork` |
-| `session_rewind_points` | List the automatic checkpoints taken before each exec | `GET {id}/rewind` |
-| `session_rewind` *write* | `on`/`off`, `undo` (steps or a point), `pin`/`unpin`, `bisect` (find the command that broke it) | `POST {id}/rewind/config\|undo\|pin\|bisect` |
-| `session_rollout`, `session_evaluate` *write* | Run a command in N forks; try candidates, test and rank them, keep the winner | fork + exec |
-| `session_promote` *write* | Apply a fork child's workspace changes to its parent (`dry_run`, `plan_id`) | `POST {id}/promote` |
-| `session_grant`, `session_revoke_grants` *write* | Brokered credential limited to hosts, `methods`, `paths`; revoke | `POST\|DELETE {id}/grants` |
-| `session_token` *write* | Mint a scoped session token | `POST {id}/tokens` |
-| `session_preview` *write* | Expiring URL for a guest port | `POST {id}/preview` |
-| `session_probe` | What the guest image has, and what that enables | `GET {id}/probe` |
-| `session_screenshot` | The guest display of a vz session as an image (token scope `screen`); coordinates for `session_input` are its pixels | `GET /v1/agents/sessions/{id}/screenshot` |
-| `session_input` | Keyboard and mouse input for a vz session's display; same actions as `vm_input`; typed text is not ledgered | `POST /v1/agents/sessions/{id}/input` |
-| `session_wait_screen` | Block until a vz session's display changes or the timeout (≤ 60 s); returns `changed`, `waited_ms`, size; token scope `screen` | `POST /v1/agents/sessions/{id}/screen/wait` |
-
-### macOS workflow and Apple-native k3s tools
-
-Ten more tools cover `fluxctl mac` and `fluxctl kube cluster` ([mac-integrations.md](mac-integrations.md)). The two *write* tools need `--allow-write`; the rest are always offered.
-
-| Tool | Effect | Source |
-|---|---|---|
-| `mac_images` | Images in the local macOS template store: reference, digest, size, source | local store |
-| `mac_ps` | Instances with status, image, address, ports, and the macOS slots held (of 2); `all`, `status`, `name` | `GET /v1/vms?label=fluxvm.mac=instance` |
-| `mac_build_dry_run` | The build plan for Macfile **text** (`macfile`, `tag`, `build_args`); reads no file, builds nothing | none |
-| `mac_compose_ps` | A compose `project`'s instances with their service names | `GET /v1/vms?label=...` |
-| `mac_run` *write* | Start an instance from a local image (`image`, `name`, `publish`, `cpus`, `memory`, `restart`, `labels`); no command, volume or environment; returns name and id | `POST /v1/vms`, `PATCH`, `POST .../start` |
-| `mac_exec` *write* | Run `command` in a running instance (`timeout_seconds` ≤ 600) | `POST /v1/vms/{id}/agent` |
-| `kube_apple_list` | Clusters on this Mac: phase, datastore, API port, version, node roles | local journals |
-| `kube_apple_status` | Node VM state, ssh, service, Ready, version, `/readyz` and problems; connects to nodes over ssh | `kube cluster status` |
-| `kube_apple_snapshot_ls` | etcd snapshots (embedded-etcd clusters) with count and age of the newest | `kube cluster snapshot ls` |
-| `kube_apple_logs` | Last `lines` (≤ 500) of a node's k3s journal; credential-looking lines are withheld | `kube cluster logs` |
-
-`cluster` may be omitted when there is exactly one. The `kube_apple_*` tools run on the Mac that holds the cluster's journal and ssh key, so point the server at a daemon on that Mac.
-| `session_events`, `session_artifacts` | Ledger and VM events; workspace changes | `GET {id}/events\|artifacts` |
-| `session_delete` *write* | Delete the session | `DELETE {id}` |
-
-The review loop works on any sandbox, not only on a session ([speculative-execution.md](speculative-execution.md)):
-
-| Tool | Effect | API (`/v1/sandboxes/...`) |
-|---|---|---|
-| `sandbox_speculate` *write* | Run a `command` in an isolated copy of a sandbox and keep the result as a pending changeset; the sandbox is untouched until the changeset is approved and applied. `paths` bounds what is diffed; `timeout_seconds` 1-600; `ttl_seconds` | `POST {id}/speculate` |
-| `sandbox_changesets` | List a sandbox's changesets, newest first, or one with its file contents when `changeset` is given | `GET {id}/changesets[/{cs}]` |
-| `sandbox_changeset_decide` *write* | `approve`, `reject` or `apply` a changeset; apply needs it approved first and fails with a conflict if the files changed meanwhile | `POST {id}/changesets/{cs}/{action}` |
 
 `vm` accepts a VM name, a UUID or a unique UUID prefix. Unknown or missing
 required arguments are rejected with an error the model can read.
@@ -173,6 +110,38 @@ The daemon is chosen like any remote `fluxctl` command: `--server` or
 `auth.require` on, a `read-only` token covers the read tools except
 `vm_network` with `conntrack` or `capture`, which need `admin`; the write
 tools need `admin`.
+
+## MCP Registry
+
+`server.json` at the repository root describes this server for the
+[official MCP Registry](https://registry.modelcontextprotocol.io) as
+`io.github.zyvorai/fluxvm`, an OCI package (`ghcr.io/zyvorai/fluxvm-mcp`) on
+stdio. The image is built from `Dockerfile.mcp`; its entrypoint is
+`fluxctl mcp serve`, runs as a non-root user, and does not bake in
+`--allow-write`, so the write tools stay off. It needs only the daemon's REST
+URL:
+
+```sh
+docker run -i --rm -e FLUXVM_URL=http://host:7788 -e FLUXVM_TOKEN ghcr.io/zyvorai/fluxvm-mcp:0.4.8
+```
+
+The fixed entrypoint takes no extra flags, so write tools are enabled by
+overriding it (`--entrypoint fluxctl ... mcp serve --allow-write`), with a token
+whose role allows it. A container reaching a daemon on the host needs a URL the
+container can route to, not `127.0.0.1`.
+
+Build locally (guestkit is a sibling checkout, as for the main image):
+
+```sh
+docker buildx build -f Dockerfile.mcp --build-context guestkit=../guestkit -t fluxvm-mcp:dev .
+```
+
+The version in `server.json` (`version` and the image tag) must equal the
+`fluxctl` crate version; `.github/workflows/publish-mcp.yml` checks this
+before it pushes the image and publishes to the registry with GitHub OIDC.
+The workflow is manual-only (`gh workflow run publish-mcp.yml -f dry_run=false`);
+its default `dry_run=true` builds and validates without publishing, and no tag
+publishes anything.
 
 ## From inside a VM
 
