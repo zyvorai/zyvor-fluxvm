@@ -413,6 +413,20 @@ pub async fn ssh_to(
     ssh_to_agent(ip, user, port, local_nat_vm, false, args).await
 }
 
+/// The `fluxctl ssh` command itself: [`ssh_to`], except that `ssh`'s exit status (the remote command's, or 255 when ssh
+/// itself failed) becomes `fluxctl`'s own instead of an error.
+pub async fn ssh_session(
+    ip: &str,
+    user: &str,
+    port: u16,
+    local_nat_vm: bool,
+    args: &[String],
+) -> Result<()> {
+    let tty = crate::mac_exec::Tty::Force;
+    crate::guest_exit::set(ssh_to_code(ip, user, port, local_nat_vm, tty, args).await?);
+    Ok(())
+}
+
 /// [`ssh_to`], optionally forwarding this shell's SSH agent (`ssh -A`) so the guest can use the user's keys without holding them.
 pub async fn ssh_to_agent(
     ip: &str,

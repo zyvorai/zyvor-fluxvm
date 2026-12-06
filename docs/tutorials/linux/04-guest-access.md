@@ -25,9 +25,9 @@ Python 3.12.3
 `fluxctl` logs in as the user cloud-init created (override with `-l`) through the VM's loopback forward, without checking
 the host key. Arguments after `--` go to the OpenSSH client; leave out the command for an interactive shell.
 
-> `fluxctl ssh` currently exits **1** when the remote command fails (for example
-> `Error: ssh exited with exit status: 7`), although `fluxctl --help` says it passes the guest's status through. Scripts
-> that need the real status should call `ssh` directly.
+`fluxctl ssh` exits with the remote command's status (255 when `ssh` itself could not connect), so a script can branch on
+it. Builds up to 0.4.26-rc.2 exit **1** for any failure (`Error: ssh exited with exit status: 7`): there, call `ssh`
+directly.
 
 Copy files with `scp`:
 
