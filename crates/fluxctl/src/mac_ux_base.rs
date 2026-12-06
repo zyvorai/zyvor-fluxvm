@@ -5,9 +5,9 @@
 //! asking the person ([`Ask`]), finding the fleet inventory, and reading `mac doctor` output. The guided first run and the
 //! cheatsheet are in `mac_ux`; this module has no commands of its own. Both seams have fakes under `#[cfg(test)]`.
 
+use serde_json::Value;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
-use serde_json::Value;
 
 // ---- running commands ----------------------------------------------------------------------------------------------------
 
@@ -188,7 +188,6 @@ impl Ask for Tty {
     }
 }
 
-
 /// `./fleet.yaml|yml|json`, else the same under `~/.config/fluxvm/`.
 pub fn default_inventory() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -200,7 +199,6 @@ pub fn default_inventory() -> Option<PathBuf> {
     .flatten()
     .find(|p| crate::mac_fleet_inv::resolve_path(p).is_ok())
 }
-
 
 pub const DEFAULT_DAEMON: &str = "127.0.0.1:7788";
 #[derive(Debug, Clone)]
@@ -250,7 +248,6 @@ pub fn local_images(o: &Out) -> Vec<String> {
         .unwrap_or_default()
 }
 
-
 #[cfg(test)]
 pub mod fake {
     use super::*;
@@ -278,7 +275,11 @@ pub mod fake {
                             Out {
                                 code: *code,
                                 stdout: out.to_string(),
-                                stderr: if *code == 0 { String::new() } else { out.to_string() },
+                                stderr: if *code == 0 {
+                                    String::new()
+                                } else {
+                                    out.to_string()
+                                },
                             },
                         )
                     })
@@ -315,7 +316,8 @@ pub mod fake {
         }
         fn reachable(&self, _addr: &str) -> bool {
             self.daemon_up
-                || (self.up_after_install && self.installed.load(std::sync::atomic::Ordering::SeqCst))
+                || (self.up_after_install
+                    && self.installed.load(std::sync::atomic::Ordering::SeqCst))
         }
         fn has_server(&self) -> bool {
             self.has_server
@@ -360,4 +362,3 @@ pub mod fake {
         }
     }
 }
-

@@ -84,7 +84,14 @@ pub const CODES: &[MacCode] = &[
             "verify the key on the Mac (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), then compare with `ssh-keyscan -t ed25519 HOST | ssh-keygen -lf -`",
             "key legitimately changed: remove the old entry with `ssh-keygen -R HOST`, then connect again (a changed key is never accepted automatically)",
         ],
-        aliases: &["hostkey", "host-key", "host-key-mismatch", "known-hosts", "mac-ssh-hostkey-changed", "ssh-hostkey-changed"],
+        aliases: &[
+            "hostkey",
+            "host-key",
+            "host-key-mismatch",
+            "known-hosts",
+            "mac-ssh-hostkey-changed",
+            "ssh-hostkey-changed",
+        ],
         signatures: &[
             "host key verification failed",
             "remote host identification has changed",
@@ -172,13 +179,18 @@ pub const CODES: &[MacCode] = &[
             "Remote Login must be on: System Settings > General > Sharing",
         ],
         aliases: &["ssh-key-refused", "key-refused"],
-        signatures: &["permission denied (publickey", "too many authentication failures"],
+        signatures: &[
+            "permission denied (publickey",
+            "too many authentication failures",
+        ],
     },
     MacCode {
         code: "KUBE_APPLE_NO_CLUSTER",
         status: None,
         summary: "No Apple k3s cluster has that name on this Mac.",
-        causes: &["a typo, or the cluster was created on another Mac (the journal is per Mac, ~/.fluxvm/apple-k3s)"],
+        causes: &[
+            "a typo, or the cluster was created on another Mac (the journal is per Mac, ~/.fluxvm/apple-k3s)",
+        ],
         fixes: &[
             "list them: `fluxctl kube apple list` (or `fluxctl apple status`)",
             "create one: `fluxctl kube apple create NAME --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt`",
