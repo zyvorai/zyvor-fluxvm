@@ -99,6 +99,13 @@ pub async fn delay(duration: Duration) {
     tokio::time::sleep(duration).await;
 }
 
+/// How long writing (or loading) a paused guest's memory may take. Minutes on
+/// a slow or busy disk; giving up early does not stop the VMM, it only leaves
+/// nobody to resume it.
+pub fn snapshot_write_timeout(memory_mib: u64) -> Duration {
+    Duration::from_secs(600 + memory_mib / 8)
+}
+
 /// `Command::output` with a short retry on Linux ETXTBSY (os error 26).
 /// Freshly written shell-script fixtures on GitHub-hosted runners can race
 /// the first exec against a still-busy text inode; one or two retries clear it.

@@ -5178,7 +5178,15 @@ impl VmManager {
                     tracing::error!(vm=%id, "thawing guest filesystems after backup snapshot failed: {thawed:?}");
                 }
             }
-            snap?;
+            if let Err(e) = snap {
+                // A save that outlived its caller's patience may have completed: it must not stay on the disk.
+                if vm.backend == BackendKind::Qemu
+                    && let Err(e) = fluxvm_qemu::snapshot_delete(&self.cfg, &vm, &tag).await
+                {
+                    tracing::debug!(vm=%id, tag, error=?e, "no backup snapshot to drop");
+                }
+                return Err(e);
+            }
         }
         let mut result: Result<Vec<serde_json::Value>> = Ok(Vec::new());
         for (name, src, dst) in &targets {
