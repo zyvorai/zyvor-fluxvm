@@ -38,7 +38,7 @@ pub const CODES: &[MacCode] = &[
             "remove one you do not need: `fluxctl mac rm NAME`",
             "on a fleet, let the scheduler pick a free Mac: `fluxctl mac-fleet run -f hosts.yaml --template NAME:TAG -- CMD` (add `--queue-timeout 600` to wait for a slot)",
         ],
-        aliases: &["slot-limit", "slots", "409"],
+        aliases: &["slot-limit", "slots", "409", "slots-full", "mac-slots-full"],
         signatures: &[
             "slot limit",
             "2 macos",
@@ -84,7 +84,7 @@ pub const CODES: &[MacCode] = &[
             "verify the key on the Mac (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), then compare with `ssh-keyscan -t ed25519 HOST | ssh-keygen -lf -`",
             "key legitimately changed: remove the old entry with `ssh-keygen -R HOST`, then connect again (a changed key is never accepted automatically)",
         ],
-        aliases: &["hostkey", "host-key", "host-key-mismatch", "known-hosts"],
+        aliases: &["hostkey", "host-key", "host-key-mismatch", "known-hosts", "mac-ssh-hostkey-changed", "ssh-hostkey-changed"],
         signatures: &[
             "host key verification failed",
             "remote host identification has changed",
@@ -145,6 +145,46 @@ pub const CODES: &[MacCode] = &[
             "enospc",
             "out of disk",
         ],
+    },
+    MacCode {
+        code: "MAC_SSH_HOSTKEY_UNKNOWN",
+        status: None,
+        summary: "A Mac's ssh host key is not in known_hosts yet, so the connection was refused.",
+        causes: &["first connection to this Mac: host keys are pinned (StrictHostKeyChecking=yes)"],
+        fixes: &[
+            "check the fingerprint on the Mac, then `ssh-keyscan -t ed25519 HOST >> ~/.ssh/known_hosts`",
+            "or trust it on first use, knowingly: add `--accept-new-hostkey`",
+        ],
+        aliases: &["hostkey-unknown", "ssh-hostkey-unknown"],
+        signatures: &["not in known_hosts", "host key is unknown"],
+    },
+    MacCode {
+        code: "MAC_SSH_KEY_REFUSED",
+        status: None,
+        summary: "The Mac refused your ssh key (fluxctl never asks for a password).",
+        causes: &[
+            "your public key is not in the Mac's ~/.ssh/authorized_keys",
+            "Remote Login is on for other users only, or the wrong --identity is used",
+        ],
+        fixes: &[
+            "once: `ssh-copy-id USER@HOST`",
+            "or pass the key: `--identity ~/.ssh/id_ed25519`",
+            "Remote Login must be on: System Settings > General > Sharing",
+        ],
+        aliases: &["ssh-key-refused", "key-refused"],
+        signatures: &["permission denied (publickey", "too many authentication failures"],
+    },
+    MacCode {
+        code: "KUBE_APPLE_NO_CLUSTER",
+        status: None,
+        summary: "No Apple k3s cluster has that name on this Mac.",
+        causes: &["a typo, or the cluster was created on another Mac (the journal is per Mac, ~/.fluxvm/apple-k3s)"],
+        fixes: &[
+            "list them: `fluxctl kube apple list` (or `fluxctl apple status`)",
+            "create one: `fluxctl kube apple create NAME --binary ./k3s-arm64 --sha256-file ./sha256sum-arm64.txt`",
+        ],
+        aliases: &["no-cluster", "kube-no-cluster"],
+        signatures: &["no apple k3s cluster", "no such apple k3s cluster"],
     },
     MacCode {
         code: "MAC_TEMPLATE_SYNTAX",
