@@ -418,29 +418,46 @@ fn uplink_link(root: &Path, uplink: &str) -> PathBuf {
     root.join("links").join(format!("uplink-{uplink}"))
 }
 
+/// Marker kept in the state directory (bpffs cannot hold regular files) when
+/// the uplink program went on through legacy clsact/tc, which has no pinned
+/// link: without it nothing would remember that the filter must be removed
+/// with the last network.
+fn uplink_tc_marker(cfg: &Config, uplink: &str) -> PathBuf {
+    state_root(&cfg.state_dir).join("uplinks").join(uplink)
+}
+
+fn uplink_attached(cfg: &Config, root: &Path, uplink: &str) -> bool {
+    uplink_link(root, uplink).exists() || uplink_tc_marker(cfg, uplink).exists()
+}
+
 /// Detaches the uplink program from every interface no applied network
 /// names any more, so an uplink does not keep a program once the last
-/// network using it is gone.
+/// network using it is gone. Covers TCX (pinned link) and legacy tc (marker).
 fn release_uplinks(cfg: &Config, root: &Path) {
-    let Ok(links) = fs::read_dir(root.join("links")) else {
-        return;
-    };
     let in_use: BTreeSet<String> = list(cfg)
         .into_iter()
         .filter_map(|s| s.config.uplink)
         .collect();
-    for link in links.flatten() {
-        let name = link.file_name().to_string_lossy().into_owned();
-        let Some(iface) = name.strip_prefix("uplink-") else {
-            continue;
-        };
-        if !in_use.contains(iface) {
-            detach_prog(iface, &link.path());
-            info!(
-                uplink = iface,
-                "detached the virtual network uplink program"
-            );
+    let mut attached = BTreeSet::new();
+    if let Ok(links) = fs::read_dir(root.join("links")) {
+        for link in links.flatten() {
+            if let Some(iface) = link.file_name().to_string_lossy().strip_prefix("uplink-") {
+                attached.insert(iface.to_string());
+            }
         }
+    }
+    if let Ok(marks) = fs::read_dir(state_root(&cfg.state_dir).join("uplinks")) {
+        for m in marks.flatten() {
+            attached.insert(m.file_name().to_string_lossy().into_owned());
+        }
+    }
+    for iface in attached.difference(&in_use) {
+        detach_prog(iface, &uplink_link(root, iface));
+        let _ = fs::remove_file(uplink_tc_marker(cfg, iface));
+        info!(
+            uplink = iface.as_str(),
+            "detached the virtual network uplink program"
+        );
     }
 }
 
@@ -464,9 +481,15 @@ pub fn apply_config(cfg: &Config, c: &VnetConfig) -> Result<VnetStatus> {
             let ifindex = crate::ebpf::read_ifindex(name)
                 .with_context(|| format!("resolving uplink {name}"))?;
             let link = uplink_link(&root, name);
-            if !link.exists() {
+            if !uplink_attached(cfg, &root, name) {
                 attach_prog(name, &root.join("progs").join(PROG_UPLINK), &link, true)
                     .with_context(|| format!("attaching the uplink program to {name}"))?;
+                if !link.exists() {
+                    let mark = uplink_tc_marker(cfg, name);
+                    fs::create_dir_all(mark.parent().unwrap_or(Path::new(".")))?;
+                    fs::write(&mark, b"tc\n")
+                        .context("recording the legacy tc uplink attachment")?;
+                }
             }
             ifindex
         }

@@ -498,17 +498,24 @@ fn virtual_networks_route_isolate_and_translate() {
     {
         let _s = a.scope();
         vnet::detach_vm(&a.cfg.state_dir, g1.id);
-        let uplink = a
+        // TCX pins a link; legacy clsact/tc (no fluxvm-tcx helper, or an old
+        // kernel) has none, so ask the interface itself.
+        let pin = a
             .cfg
             .sandbox
             .dataplane
             .pin_root
             .join("vnet/links/uplink-wA");
-        assert!(uplink.exists(), "the uplink program is attached");
+        let uplink_attached = || {
+            pin.exists()
+                || ns_out(&a.ns, &["tc", "filter", "show", "dev", "wA", "ingress"])
+                    .contains("vnet_uplink")
+        };
+        assert!(uplink_attached(), "the uplink program is attached");
         assert!(vnet::remove_config(&a.cfg, 200).unwrap());
         assert!(vnet::remove_config(&a.cfg, 100).unwrap());
         assert!(
-            !uplink.exists(),
+            !uplink_attached(),
             "the uplink program is detached with its last network"
         );
         assert!(vnet::status(&a.cfg, 100).is_none());
