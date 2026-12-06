@@ -128,6 +128,9 @@ fluxctl delete micro
 fluxctl branch start <branch-id> -n 1 --prefix job             # works after the source is gone
 ```
 
+Instead of `<branch-id>`, `show`, `start`, `delete`, `diff` and `export` also take the name (`clean-base`) or the start of
+the id. Builds up to 0.4.26-rc.2 need the full id.
+
 ```console
 {
   "id": "<branch-id>",

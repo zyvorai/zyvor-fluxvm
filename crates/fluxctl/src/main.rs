@@ -198,6 +198,7 @@ mod mac_ux;
 mod mac_volume;
 mod mcp;
 mod mcp_install;
+mod named_ref;
 mod netobs;
 mod node_agent;
 mod output;
@@ -3511,6 +3512,30 @@ enum SandboxCommand {
     },
 }
 
+/// The branch `wanted` names on the daemon.
+async fn remote_branch(r: &remote::Remote, wanted: &str) -> Result<Uuid> {
+    if let Ok(id) = wanted.parse() {
+        return Ok(id);
+    }
+    let list = r.call(reqwest::Method::GET, "/v1/branches", None).await?;
+    let items = list["items"].as_array().cloned().unwrap_or_default();
+    named_ref::pick("branch", "fluxctl branch list", &items, wanted)
+}
+
+/// The branch `wanted` names in the local state directory.
+async fn local_branch(m: &fluxvm_scheduler::VmManager, wanted: &str) -> Result<Uuid> {
+    if let Ok(id) = wanted.parse() {
+        return Ok(id);
+    }
+    let items: Vec<serde_json::Value> = m
+        .list_branches(None)
+        .await?
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<std::result::Result<_, _>>()?;
+    named_ref::pick("branch", "fluxctl branch list", &items, wanted)
+}
+
 #[derive(Subcommand)]
 enum BranchCommand {
     /// Checkpoint a running vz guest (it keeps running; held briefly for the save).
@@ -3527,21 +3552,31 @@ enum BranchCommand {
         #[arg(value_parser = output::parse_vm_ref)]
         vm: Option<Uuid>,
     },
+    /// One branch. REST: `GET /v1/branches/{id}`.
     Show {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
     },
+    /// Delete a branch; VMs started from it keep running. REST: `DELETE /v1/branches/{id}`.
     Delete {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
     },
     /// Compare two branches: saved sizes, lineage and labels. REST: `GET /v1/branches/{a}/diff/{b}`.
     Diff {
-        a: Uuid,
-        b: Uuid,
+        /// Branch id, name, or id prefix.
+        a: String,
+        /// Branch id, name, or id prefix.
+        b: String,
     },
     /// Write a branch to a new directory on this host as a bundle. The bundle holds the guest's agent token like its
     /// disk does, so it is owner-only. REST: `POST /v1/branches/{id}/export`.
     Export {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
         /// Directory to create (must not exist).
         path: std::path::PathBuf,
     },
@@ -3574,7 +3609,9 @@ enum BranchCommand {
     },
     /// Start N new VMs from a branch, as `fork-vm` does (same identity, network and readiness flags).
     Start {
-        id: Uuid,
+        /// Branch id, name, or at least 4 characters of the id.
+        #[arg(value_name = "BRANCH")]
+        id: String,
         #[arg(short = 'n', long, default_value_t = 1)]
         count: u32,
         /// Names are `<prefix>-<n>` (default `<branch name>`).
@@ -5798,27 +5835,38 @@ async fn run_remote(
                 };
                 pretty(&r.call(Method::GET, &path, None).await?)?
             }
-            BranchCommand::Show { id } => pretty(
-                &r.call(Method::GET, &format!("/v1/branches/{id}"), None)
-                    .await?,
-            )?,
+            BranchCommand::Show { id } => {
+                let id = remote_branch(r, &id).await?;
+                pretty(
+                    &r.call(Method::GET, &format!("/v1/branches/{id}"), None)
+                        .await?,
+                )?
+            }
             BranchCommand::Delete { id } => {
+                let id = remote_branch(r, &id).await?;
                 r.call(Method::DELETE, &format!("/v1/branches/{id}"), None)
                     .await?;
                 println!("deleted {id}");
             }
-            BranchCommand::Diff { a, b } => pretty(
-                &r.call(Method::GET, &format!("/v1/branches/{a}/diff/{b}"), None)
+            BranchCommand::Diff { a, b } => {
+                let a = remote_branch(r, &a).await?;
+                let b = remote_branch(r, &b).await?;
+                pretty(
+                    &r.call(Method::GET, &format!("/v1/branches/{a}/diff/{b}"), None)
+                        .await?,
+                )?
+            }
+            BranchCommand::Export { id, path } => {
+                let id = remote_branch(r, &id).await?;
+                pretty(
+                    &r.call(
+                        Method::POST,
+                        &format!("/v1/branches/{id}/export"),
+                        Some(json!({"path": path})),
+                    )
                     .await?,
-            )?,
-            BranchCommand::Export { id, path } => pretty(
-                &r.call(
-                    Method::POST,
-                    &format!("/v1/branches/{id}/export"),
-                    Some(json!({"path": path})),
-                )
-                .await?,
-            )?,
+                )?
+            }
             BranchCommand::Import { path, name } => pretty(
                 &r.call(
                     Method::POST,
@@ -5857,23 +5905,26 @@ async fn run_remote(
                 ready,
                 ready_timeout,
                 hooks,
-            } => pretty(
-                &r.call(
-                    Method::POST,
-                    &format!("/v1/branches/{id}/start"),
-                    Some(fork_body(
-                        count,
-                        prefix,
-                        identity,
-                        network,
-                        parallel,
-                        ready,
-                        ready_timeout,
-                        &hooks,
-                    )?),
-                )
-                .await?,
-            )?,
+            } => {
+                let id = remote_branch(r, &id).await?;
+                pretty(
+                    &r.call(
+                        Method::POST,
+                        &format!("/v1/branches/{id}/start"),
+                        Some(fork_body(
+                            count,
+                            prefix,
+                            identity,
+                            network,
+                            parallel,
+                            ready,
+                            ready_timeout,
+                            &hooks,
+                        )?),
+                    )
+                    .await?,
+                )?
+            }
         },
         Command::VmTemplate { command } => match command {
             TemplateCommand::List => {
@@ -7555,13 +7606,17 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 );
             }
             BranchCommand::Show { id } => {
+                let id = local_branch(&m, &id).await?;
                 println!("{}", output::json_pretty(&m.get_branch(id).await?)?);
             }
             BranchCommand::Delete { id } => {
+                let id = local_branch(&m, &id).await?;
                 m.delete_branch(id, None).await?;
                 println!("deleted {id}");
             }
             BranchCommand::Diff { a, b } => {
+                let a = local_branch(&m, &a).await?;
+                let b = local_branch(&m, &b).await?;
                 let d = fluxvm_scheduler::branch::diff_branches(
                     &m.get_branch(a).await?,
                     &m.get_branch(b).await?,
@@ -7569,6 +7624,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 println!("{}", output::json_pretty(&d)?);
             }
             BranchCommand::Export { id, path } => {
+                let id = local_branch(&m, &id).await?;
                 let out = m.export_branch(id, &path, None).await?;
                 println!("exported {id} to {}", out.display());
             }
@@ -7603,6 +7659,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 ready_timeout,
                 hooks,
             } => {
+                let id = local_branch(&m, &id).await?;
                 let body = fork_body(
                     count,
                     prefix,

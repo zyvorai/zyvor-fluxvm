@@ -33,7 +33,7 @@ makes a new slot. In bulk: `fluxctl prune --older-than 0s` previews, `--yes` del
 **The delete commands in this section were not run while writing this.**
 
 ```bash
-fluxctl branch list                       # then: fluxctl branch delete <branch-id>
+fluxctl branch list                       # then: fluxctl branch delete <branch-id or name>
 fluxctl snapshot-delete NAME --tag TAG    # snapshots also go with their VM
 fluxctl mac volume ls                     # then: fluxctl mac volume rm NAME
 fluxctl mac backup ls                     # then: fluxctl mac backup rm ID
