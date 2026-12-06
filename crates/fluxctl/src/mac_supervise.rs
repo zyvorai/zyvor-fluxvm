@@ -3,7 +3,8 @@
 
 //! `fluxctl mac supervise`: enforce what `mac run --restart` only recorded. The daemon never restarts a macOS VM, so this loop does:
 //! each tick it lists the instances, starts those whose restart policy says they should be running (with a back-off so a VM that
-//! dies at boot is not restarted in a tight loop), runs the healthchecks that are due, and reaps instances whose TTL passed.
+//! dies at boot is not restarted in a tight loop), runs the healthchecks that are due, with `--restart-unhealthy` restarts a running instance whose check turned unhealthy
+//! (when its restart policy is not `no`), and reaps instances whose TTL passed.
 //! `supervise --install` writes a LaunchAgent (no sudo) that keeps the loop running; `--uninstall` and `--status` complete it.
 //!
 //! The tick is generic over [`Host`] and unit tested with a fake; the real host talks to the daemon. Never run against a real daemon.
@@ -25,6 +26,8 @@ pub(crate) trait Host {
     async fn delete(&mut self, vm: &Value) -> Result<()>;
     /// Run the healthcheck when it is due and record the result; `None` when there is none, it is not due, or the VM cannot be probed.
     async fn check_health(&mut self, vm: &Value, now: u64) -> Result<Option<Health>>;
+    /// Restart a running instance (`POST /v1/vms/{id}/restart`) and put its health back to `starting`.
+    async fn restart(&mut self, vm: &Value, now: u64) -> Result<()>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +36,8 @@ pub enum Event {
     StartFailed(String, String),
     Backoff(String, u64),
     Health(String, Status),
+    RestartedUnhealthy(String),
+    RestartUnhealthyFailed(String, String),
     Reaped(String),
     ReapFailed(String, String),
 }
@@ -44,6 +49,10 @@ impl std::fmt::Display for Event {
             Event::StartFailed(n, e) => write!(f, "could not start {n}: {e}"),
             Event::Backoff(n, s) => write!(f, "{n}: waiting {s}s before the next restart"),
             Event::Health(n, s) => write!(f, "{n}: {}", s.as_str()),
+            Event::RestartedUnhealthy(n) => write!(f, "restarted {n} (unhealthy)"),
+            Event::RestartUnhealthyFailed(n, e) => {
+                write!(f, "could not restart {n} (unhealthy): {e}")
+            }
             Event::Reaped(n) => write!(f, "reaped {n} (ttl passed)"),
             Event::ReapFailed(n, e) => write!(f, "could not reap {n}: {e}"),
         }
@@ -83,6 +92,8 @@ impl Backoff {
 pub struct TickOpts {
     pub dry_run: bool,
     pub reap: bool,
+    /// Restart a running instance whose healthcheck turned unhealthy, when its restart policy is not `no`.
+    pub restart_unhealthy: bool,
 }
 
 /// One pass over all instances.
@@ -128,7 +139,34 @@ pub(crate) async fn tick<H: Host>(
         {
             let before = mac_health::from_labels(&vm).map(|p| p.status);
             if before != Some(health.status) {
-                events.push(Event::Health(name, health.status));
+                events.push(Event::Health(name.clone(), health.status));
+            }
+            let key = format!("{name}#unhealthy");
+            if health.status == Status::Healthy {
+                backoff.reset(&key);
+            } else if health.status == Status::Unhealthy
+                && o.restart_unhealthy
+                && view::status(&vm) == "running"
+                && !matches!(
+                    vm["labels"][view::RESTART_LABEL]
+                        .as_str()
+                        .unwrap_or("no")
+                        .trim(),
+                    "" | "no"
+                )
+            {
+                // The same back-off as a restart after a crash: an instance that is unhealthy again right after a restart
+                // is not restarted in a tight loop.
+                let left = backoff.wait_left(&key, now);
+                if left > 0 {
+                    events.push(Event::Backoff(name, left));
+                } else {
+                    backoff.record_attempt(&key, now);
+                    events.push(match h.restart(&vm, now).await {
+                        Ok(()) => Event::RestartedUnhealthy(name),
+                        Err(e) => Event::RestartUnhealthyFailed(name, format!("{e:#}")),
+                    });
+                }
             }
         }
     }
@@ -180,6 +218,31 @@ impl Host for DaemonHost<'_> {
             .await?;
         Ok(Some(h))
     }
+
+    async fn restart(&mut self, vm: &Value, now: u64) -> Result<()> {
+        let id = vm["id"].as_str().context("no id")?;
+        self.r
+            .call(
+                reqwest::Method::POST,
+                &format!("/v1/vms/{id}/restart"),
+                None,
+            )
+            .await?;
+        // The restarted instance is booting: start over from `starting` so the start period and `retries` count again.
+        let fresh = Health {
+            status: Status::Starting,
+            streak: 0,
+            checked_unix: now,
+        };
+        self.r
+            .call(
+                reqwest::Method::PATCH,
+                &format!("/v1/vms/{id}"),
+                Some(mac_health::labels_patch(&fresh)),
+            )
+            .await?;
+        Ok(())
+    }
 }
 
 #[derive(clap::Args, Debug, Clone)]
@@ -196,6 +259,10 @@ pub struct SuperviseArgs {
     /// Do not reap instances whose TTL passed.
     #[arg(long)]
     pub no_reap: bool,
+    /// Also restart a running instance whose HEALTHCHECK turned unhealthy, when its `--restart` policy is not `no`. Restarts back
+    /// off like crash restarts (5 s, 10 s, ... up to 5 minutes) and start over when the instance is healthy again.
+    #[arg(long)]
+    pub restart_unhealthy: bool,
     /// Write and load a LaunchAgent that runs this loop at login and restarts it. It is given the `--config`, `--state-dir`,
     /// `--server` and `--context` of this command, never a token (use a context, which keeps its token in the keychain or
     /// a file). With no server and no context it is given this Mac's daemon (`listen`, 127.0.0.1:7788), which the loop
@@ -237,6 +304,9 @@ pub fn agent_args(exe: &std::path::Path, a: &SuperviseArgs) -> Vec<String> {
     v.extend(["--interval".into(), a.interval.to_string()]);
     if a.no_reap {
         v.push("--no-reap".into());
+    }
+    if a.restart_unhealthy {
+        v.push("--restart-unhealthy".into());
     }
     v
 }
@@ -343,6 +413,7 @@ fn ensure(r: &crate::remote::Remote, policy: &str, what: &str) {
                 once: false,
                 dry_run: false,
                 no_reap: false,
+                restart_unhealthy: false,
                 install: true,
                 uninstall: false,
                 status: false,
@@ -366,6 +437,7 @@ pub async fn run(r: &crate::remote::Remote, a: SuperviseArgs) -> Result<()> {
     let o = TickOpts {
         dry_run: a.dry_run,
         reap: !a.no_reap,
+        restart_unhealthy: a.restart_unhealthy,
     };
     loop {
         match tick(&mut host, &mut backoff, mac_health::now_unix(), o).await {
@@ -396,6 +468,8 @@ mod tests {
         deleted: Vec<String>,
         fail_start: bool,
         health: Option<Health>,
+        restarted: Vec<String>,
+        fail_restart: bool,
     }
 
     impl Host for Fake {
@@ -415,6 +489,13 @@ mod tests {
         }
         async fn check_health(&mut self, _: &Value, _: u64) -> Result<Option<Health>> {
             Ok(self.health.clone())
+        }
+        async fn restart(&mut self, vm: &Value, _: u64) -> Result<()> {
+            if self.fail_restart {
+                anyhow::bail!("500 boom");
+            }
+            self.restarted.push(vm["name"].as_str().unwrap().into());
+            Ok(())
         }
     }
 
@@ -490,6 +571,7 @@ mod tests {
         let o = TickOpts {
             dry_run: true,
             reap: true,
+            restart_unhealthy: false,
         };
         let ev = tick(&mut h, &mut Backoff::default(), 0, o).await.unwrap();
         assert_eq!(ev.len(), 1);
@@ -520,6 +602,93 @@ mod tests {
         assert!(ev.is_empty());
     }
 
+    fn unhealthy(now: u64) -> Option<Health> {
+        Some(Health {
+            status: Status::Unhealthy,
+            streak: 3,
+            checked_unix: now,
+        })
+    }
+
+    const RESTART_UNHEALTHY: TickOpts = TickOpts {
+        dry_run: false,
+        reap: false,
+        restart_unhealthy: true,
+    };
+
+    #[tokio::test]
+    async fn an_unhealthy_running_instance_is_restarted_only_with_the_flag_and_a_policy() {
+        let mut h = Fake {
+            vms: vec![vm("a", "running", "always"), vm("b", "running", "no")],
+            health: unhealthy(10),
+            ..Default::default()
+        };
+        // Flag off: the health change is reported, nothing restarts.
+        tick(&mut h, &mut Backoff::default(), 10, TickOpts::default())
+            .await
+            .unwrap();
+        assert!(h.restarted.is_empty());
+        // Flag on: only the instance whose policy is not `no`.
+        let ev = tick(&mut h, &mut Backoff::default(), 10, RESTART_UNHEALTHY)
+            .await
+            .unwrap();
+        assert_eq!(h.restarted, ["a"]);
+        assert!(ev.contains(&Event::RestartedUnhealthy("a".into())));
+        assert!(!ev.contains(&Event::RestartedUnhealthy("b".into())));
+    }
+
+    #[tokio::test]
+    async fn unhealthy_restarts_back_off_and_reset_when_healthy() {
+        let mut h = Fake {
+            vms: vec![vm("a", "running", "unless-stopped")],
+            health: unhealthy(10),
+            ..Default::default()
+        };
+        let mut b = Backoff::default();
+        tick(&mut h, &mut b, 10, RESTART_UNHEALTHY).await.unwrap();
+        assert_eq!(h.restarted.len(), 1);
+        // Still unhealthy inside the back-off window: not restarted again.
+        let ev = tick(&mut h, &mut b, 12, RESTART_UNHEALTHY).await.unwrap();
+        assert_eq!(h.restarted.len(), 1);
+        assert!(ev.contains(&Event::Backoff("a".into(), 3)));
+        // After the window it is.
+        tick(&mut h, &mut b, 15, RESTART_UNHEALTHY).await.unwrap();
+        assert_eq!(h.restarted.len(), 2);
+        // Healthy again: the back-off starts over.
+        h.health = Some(Health {
+            status: Status::Healthy,
+            streak: 0,
+            checked_unix: 20,
+        });
+        tick(&mut h, &mut b, 20, RESTART_UNHEALTHY).await.unwrap();
+        assert_eq!(b.wait_left("a#unhealthy", 20), 0);
+    }
+
+    #[tokio::test]
+    async fn a_failed_unhealthy_restart_is_reported_and_a_dry_run_changes_nothing() {
+        let mut h = Fake {
+            vms: vec![vm("a", "running", "always")],
+            health: unhealthy(10),
+            fail_restart: true,
+            ..Default::default()
+        };
+        let ev = tick(&mut h, &mut Backoff::default(), 10, RESTART_UNHEALTHY)
+            .await
+            .unwrap();
+        assert!(
+            matches!(&ev[..], [Event::Health(..), Event::RestartUnhealthyFailed(n, e)] if n == "a" && e.contains("500"))
+        );
+        let dry = TickOpts {
+            dry_run: true,
+            ..RESTART_UNHEALTHY
+        };
+        h.fail_restart = false;
+        tick(&mut h, &mut Backoff::default(), 10, dry)
+            .await
+            .unwrap();
+        assert!(h.restarted.is_empty());
+    }
+
     #[test]
     fn the_agent_args_carry_the_daemon_and_no_token() {
         let a = SuperviseArgs {
@@ -527,6 +696,7 @@ mod tests {
             once: false,
             dry_run: false,
             no_reap: true,
+            restart_unhealthy: false,
             install: true,
             uninstall: false,
             status: false,
