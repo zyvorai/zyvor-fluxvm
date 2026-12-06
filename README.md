@@ -135,12 +135,13 @@ git clone https://github.com/zyvorai/zyvor-fluxvm.git
 git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit     # the directory name matters
 git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"
 cd zyvor-fluxvm
-cargo build -p fluxctl                                              # also builds and ad hoc signs the vz runner
+cargo build -p fluxctl -p fluxvm-usernet                            # also builds and ad hoc signs the vz runner
 export PATH="$PWD/target/debug:$PATH"
 fluxctl vz doctor                                                   # checks this Mac and prints a fix for each problem
 ```
 
-The `fluxctl` commands elsewhere in this README assume it is on your `PATH`.
+The `fluxctl` commands elsewhere in this README assume it is on your `PATH`. `fluxvm-usernet` is the userspace network behind
+`apple.usernet` guests (egress policy, fork and branch); FluxVM looks for it next to `fluxctl`, or at `FLUXVM_USERNET`.
 
 ### First VM
 

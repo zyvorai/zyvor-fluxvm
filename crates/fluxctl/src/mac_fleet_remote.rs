@@ -504,7 +504,7 @@ pub fn install_script(s: &InstallSpec) -> String {
         return format!(
             r#"set -eu
 {PRELUDE}command -v brew >/dev/null || {{ echo "Homebrew is not installed on this Mac" >&2; exit 1; }}
-if brew list zyvorai/tap/fluxvm >/dev/null 2>&1; then brew upgrade zyvorai/tap/fluxvm || true; else brew install zyvorai/tap/fluxvm; fi
+if brew list zyvorai/tap/fluxvm >/dev/null 2>&1; then brew upgrade zyvorai/tap/fluxvm || true; else brew install zyvorai/tap/fluxvm || {{ echo "brew could not install zyvorai/tap/fluxvm: the tap was withdrawn after 0.4.21" >&2; exit 1; }}; fi
 echo "installed via Homebrew"
 "#
         );
@@ -528,8 +528,14 @@ if [ -x "$ROOT/$V/bin/fluxctl" ] && [ "$(readlink "$ROOT/current" 2>/dev/null)" 
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || {{ echo "not Apple silicon macOS" >&2; exit 2; }}
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 A="fluxvm-$V-macos-arm64.tar.gz"
-curl -fsSL --retry 3 -o "$T/$A" "$BASE/download/v$V/$A"
-curl -fsSL --retry 3 -o "$T/$A.sha256" "$BASE/download/v$V/$A.sha256"
+fetch() {{
+  curl -fsSL --retry 3 -o "$T/$1" "$BASE/download/v$V/$1" && [ -s "$T/$1" ] && return 0
+  echo "could not download $BASE/download/v$V/$1" >&2
+  echo "GitHub Releases has no FluxVM macOS package at present (withdrawn after 0.4.21): pass --release-base URL with your own mirror laid out as <base>/download/v<version>/<file>" >&2
+  exit 1
+}}
+fetch "$A"
+fetch "$A.sha256"
 got="$(shasum -a 256 "$T/$A" | awk '{{print $1}}')"
 want="$(awk '{{print $1}}' "$T/$A.sha256" | head -n1)"
 [ "${{#want}}" = 64 ] || {{ echo "the .sha256 file is not a SHA-256" >&2; exit 1; }}
@@ -806,6 +812,30 @@ mod tests {
             advertise_url: None,
             labels: vec!["zone=lab".into()],
         }
+    }
+
+    /// The script is run for real up to the download, which fails: it must say why, not just curl's exit status.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn a_missing_release_package_is_explained() {
+        let home = tempfile::tempdir().unwrap();
+        let script = install_script(&InstallSpec {
+            version: "0.0.0".into(),
+            sha256: None,
+            // Nothing listens on port 1, so the download fails at once (curl --retry exits 0 after failing to connect).
+            release_base: "http://127.0.0.1:1".into(),
+            via: Via::Release,
+        });
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", &script])
+            .env("HOME", home.path())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("--release-base"),
+            "{err}"
+        );
     }
 
     #[test]

@@ -127,7 +127,8 @@ pub struct UpFlags {
     /// Mirror of the releases layout (`<base>/download/v<ver>/<asset>`); default: GitHub Releases.
     #[arg(long, value_name = "URL")]
     pub release_base: Option<String>,
-    /// How to install.
+    /// How to install. `release` downloads a macOS package that GitHub Releases does not have at present, so it needs
+    /// `--release-base`; the Homebrew tap behind `brew` was withdrawn after 0.4.21.
     #[arg(long, value_enum, default_value = "release")]
     pub via: Via,
     /// The fleet registry to enroll into (`fluxvm-agent central`). Without it the Macs are installed, not enrolled.

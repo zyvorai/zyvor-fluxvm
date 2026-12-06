@@ -93,7 +93,8 @@ has been tested with simulated Macs and on loopback, not with a real multi-Mac f
 > **The default install step has nothing to download.** `mac-fleet up` installs a pinned release
 > (`--release`, default: your `fluxctl` version) by fetching `fluxvm-<version>-macos-arm64.tar.gz` from GitHub. No
 > published release currently has a macOS package ([01](01-install.md#what-is-actually-published)). You would need your
-> own mirror in the same layout, given with `--release-base`; `--via brew` relies on the withdrawn tap.
+> own mirror in the same layout, given with `--release-base`; `--via brew` relies on the withdrawn tap. Without a mirror
+> `up` stops at the download and says so.
 
 See exactly what would be sent:
 

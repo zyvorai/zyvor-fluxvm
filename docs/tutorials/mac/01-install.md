@@ -42,8 +42,8 @@ fluxctl --version
 | `fluxvm-vz-switch` | private networks between guests |
 | `fluxvm-agent` | the fleet (chapter 13) |
 
-The README builds only `fluxctl`. `fluxvm-usernet` is a separate binary that FluxVM looks for next to `fluxctl` (or at
-`FLUXVM_USERNET`), so build it too.
+`fluxvm-usernet` is a separate binary that FluxVM looks for next to `fluxctl` (or at `FLUXVM_USERNET`), so build it too
+(the README up to 0.4.26-rc.2 built only `fluxctl`).
 
 On the binaries used here:
 

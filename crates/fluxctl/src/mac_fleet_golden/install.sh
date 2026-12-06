@@ -10,8 +10,14 @@ if [ -x "$ROOT/$V/bin/fluxctl" ] && [ "$(readlink "$ROOT/current" 2>/dev/null)" 
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || { echo "not Apple silicon macOS" >&2; exit 2; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 A="fluxvm-$V-macos-arm64.tar.gz"
-curl -fsSL --retry 3 -o "$T/$A" "$BASE/download/v$V/$A"
-curl -fsSL --retry 3 -o "$T/$A.sha256" "$BASE/download/v$V/$A.sha256"
+fetch() {
+  curl -fsSL --retry 3 -o "$T/$1" "$BASE/download/v$V/$1" && [ -s "$T/$1" ] && return 0
+  echo "could not download $BASE/download/v$V/$1" >&2
+  echo "GitHub Releases has no FluxVM macOS package at present (withdrawn after 0.4.21): pass --release-base URL with your own mirror laid out as <base>/download/v<version>/<file>" >&2
+  exit 1
+}
+fetch "$A"
+fetch "$A.sha256"
 got="$(shasum -a 256 "$T/$A" | awk '{print $1}')"
 want="$(awk '{print $1}' "$T/$A.sha256" | head -n1)"
 [ "${#want}" = 64 ] || { echo "the .sha256 file is not a SHA-256" >&2; exit 1; }
