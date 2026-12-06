@@ -116,7 +116,9 @@ JSON
 OUT=$(eph create --spec "${TMP}/vm.json")
 ID=$(echo "$OUT" | json_field id)
 CID=$(echo "$OUT" | python3 -c "import json,sys;print(json.load(sys.stdin)['guest_cid'])")
-TOKEN=$(echo "$OUT" | python3 -c "import json,sys;print(json.load(sys.stdin)['request']['agent']['token'])")
+# Output never shows the token; the stored record has it.
+STATE_DIR=$(eph status | awk '/^State dir:/{print $3}')
+TOKEN=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]]['request']['agent']['token'])" "$STATE_DIR/vms.json" "$ID")
 [ -n "$TOKEN" ] && pass "a token was auto-generated for this agent-enabled VM" || fail "no token was generated"
 
 echo "waiting for guest agent to become reachable..."

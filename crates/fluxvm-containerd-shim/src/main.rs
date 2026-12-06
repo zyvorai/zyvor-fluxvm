@@ -645,6 +645,21 @@ struct Service {
     device_stats: Arc<Mutex<DeviceStats>>,
 }
 
+/// The client of the FluxVM API. The shim speaks to the guest agents itself, so it asks for their tokens, which the API
+/// otherwise leaves out of its answers.
+fn api_client() -> Client {
+    use fluxvm_core::agent_token::{INCLUDE_HEADER, INCLUDE_VALUE};
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        INCLUDE_HEADER,
+        reqwest::header::HeaderValue::from_static(INCLUDE_VALUE),
+    );
+    Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap_or_default()
+}
+
 #[async_trait]
 impl Shim for Service {
     type T = Service;
@@ -680,7 +695,7 @@ impl Shim for Service {
             group,
             own_id: args.id.clone(),
             cfg,
-            http: Client::new(),
+            http: api_client(),
             sandbox: Arc::new(Mutex::new(None)),
             tasks: Arc::new(RwLock::new(recovered.tasks)),
             execs: Arc::new(RwLock::new(recovered.execs)),
@@ -7261,5 +7276,30 @@ mod pod_teardown_tests {
         let rendered = serde_json::to_string(&state).unwrap();
         assert!(!rendered.contains("vm-1"));
         assert!(!rendered.contains("pod-uid"));
+    }
+}
+
+#[cfg(test)]
+mod api_client_tests {
+    use std::io::{Read, Write};
+
+    #[tokio::test]
+    async fn the_shim_asks_the_api_for_agent_tokens() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/vms", l.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            let _ =
+                s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+        });
+        super::api_client().get(url).send().await.unwrap();
+        let request = server.join().unwrap();
+        assert!(
+            request.contains("x-fluxvm-include: agent-token"),
+            "{request}"
+        );
     }
 }

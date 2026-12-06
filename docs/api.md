@@ -299,6 +299,12 @@ it reveals the egress allowlist decision for arbitrary hosts, and an earlier ver
 at all (see CHANGELOG). Per-sandbox credentials use a separate mechanism, see
 [credential-broker.md](credential-broker.md).
 
+**Guest agent tokens are not in answers.** A VM record is returned without `request.agent.token` (and without a
+cloud-init file holding it), by every route and for every role. An admin client that needs it, because it speaks to
+the guest agent itself (the containerd shim does) or recreates the VM elsewhere under the same token (a migration
+orchestrator building a receiver), sends `X-Fluxvm-Include: agent-token`. A spec copied from an answer without it gets
+a new token. `fluxctl` never prints the token; the owner of the host finds it in `<state_dir>/vms.json`.
+
 Optional per-token `tenant` is authoritative on create (inherited when the body omits it;
 mismatch → 403) and scopes list/get/mutate to that tenant.
 List with `GET /v1/vms?tenant=acme`.

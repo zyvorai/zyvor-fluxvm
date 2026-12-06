@@ -4,6 +4,7 @@
 //! `-o json|table|wide` rendering and VM name/prefix resolution.
 
 use anyhow::Result;
+use fluxvm_core::agent_token;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -158,10 +159,23 @@ pub fn render_table(items: &Value, columns: &[Column], wide_mode: bool) -> Strin
     out
 }
 
+/// Pretty JSON of a result that is printed: the same as `serde_json`'s, without guest agent tokens.
+pub fn json_pretty<T: Serialize + ?Sized>(v: &T) -> serde_json::Result<String> {
+    let text = serde_json::to_string_pretty(v)?;
+    if !agent_token::may_hold(text.as_bytes()) {
+        return Ok(text);
+    }
+    let mut value: Value = serde_json::from_str(&text)?;
+    if !agent_token::strip(&mut value) {
+        return Ok(text);
+    }
+    serde_json::to_string_pretty(&value)
+}
+
 /// Print a list result as JSON (unchanged legacy shape) or as a table.
 pub fn print_list<T: Serialize>(format: OutputFormat, items: &T, columns: &[Column]) -> Result<()> {
     match format {
-        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(items)?),
+        OutputFormat::Json => println!("{}", json_pretty(items)?),
         OutputFormat::Table | OutputFormat::Wide => {
             let v = serde_json::to_value(items)?;
             print!(

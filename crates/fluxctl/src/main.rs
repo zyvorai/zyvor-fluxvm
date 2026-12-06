@@ -4251,7 +4251,7 @@ async fn run_image(
                 .with_context(|| format!("pulling {reference}"))?,
         )?,
     };
-    println!("{}", serde_json::to_string_pretty(&out)?);
+    println!("{}", output::json_pretty(&out)?);
     Ok(())
 }
 
@@ -4309,7 +4309,7 @@ async fn run_vm_image(command: VmImageCommand) -> Result<()> {
                 .with_context(|| format!("pulling {reference}"))?,
         )?,
     };
-    println!("{}", serde_json::to_string_pretty(&out)?);
+    println!("{}", output::json_pretty(&out)?);
     Ok(())
 }
 
@@ -4495,7 +4495,7 @@ fn vz_display_body(width: u32, height: u32, display: u32, ppi: Option<u32>) -> s
 /// `fluxctl vznet ls` as a table.
 fn print_vznets(items: &serde_json::Value, json: bool) -> Result<()> {
     if json {
-        println!("{}", serde_json::to_string_pretty(items)?);
+        println!("{}", output::json_pretty(items)?);
         return Ok(());
     }
     let nets = items.as_array().cloned().unwrap_or_default();
@@ -5082,7 +5082,7 @@ impl BulkOp {
 async fn run_bulk(m: &Arc<VmManager>, target: Target, op: BulkOp) -> Result<()> {
     if let Some(id) = target.id {
         if let Some(vm) = op.apply(m, id).await? {
-            println!("{}", serde_json::to_string_pretty(&vm)?);
+            println!("{}", output::json_pretty(&vm)?);
         }
         return Ok(());
     }
@@ -5121,7 +5121,7 @@ async fn run_bulk(m: &Arc<VmManager>, target: Target, op: BulkOp) -> Result<()> 
             }
         }
     }
-    println!("{}", serde_json::to_string_pretty(&results)?);
+    println!("{}", output::json_pretty(&results)?);
     if failed > 0 {
         anyhow::bail!("{op:?} failed for {failed} VM(s)");
     }
@@ -5355,7 +5355,7 @@ async fn run_remote(
     use reqwest::Method;
     use serde_json::json;
     let pretty = |v: &serde_json::Value| -> Result<()> {
-        println!("{}", serde_json::to_string_pretty(v)?);
+        println!("{}", output::json_pretty(v)?);
         Ok(())
     };
     let bulk = |target: Target, op: &'static str| async move {
@@ -6625,10 +6625,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     }
     if let Command::Cheatsheet { json } = &cli.command {
         if *json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&fluxvm_core::cheatsheet::json())?
-            );
+            println!("{}", output::json_pretty(&fluxvm_core::cheatsheet::json())?);
         } else {
             print!("{}", fluxvm_core::cheatsheet::text());
         }
@@ -6736,7 +6733,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 eprintln!("# {}", out["path"].as_str().unwrap_or_default());
                 println!("{snippet}");
             } else {
-                println!("{}", serde_json::to_string_pretty(&out)?);
+                println!("{}", output::json_pretty(&out)?);
             }
             return Ok(());
         }
@@ -6759,7 +6756,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             ServiceCommand::Status => launch_agent::status()?,
         };
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        println!("{}", output::json_pretty(&out)?);
         return Ok(());
     }
     if let Command::MacFleet { .. } = &cli.command {
@@ -6800,7 +6797,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             unreachable!()
         };
         let out = tokio::task::block_in_place(|| helper_agent::run(command))?;
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        println!("{}", output::json_pretty(&out)?);
         return Ok(());
     }
     if let Command::NodeAgent { command } = &cli.command {
@@ -6814,7 +6811,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             node_agent::NodeAgentCommand::Status => node_agent::status()?,
         };
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        println!("{}", output::json_pretty(&out)?);
         return Ok(());
     }
     let format = cli.output;
@@ -6898,10 +6895,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             .unwrap_or_else(std::env::temp_dir);
         let checks = vz_doctor::evaluate(&vz_doctor::gather(&state_dir, healthz));
         if *json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&vz_doctor::render_json(&checks))?
-            );
+            println!("{}", output::json_pretty(&vz_doctor::render_json(&checks))?);
         } else {
             print!("{}", vz_doctor::render_text(&checks));
         }
@@ -7212,7 +7206,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         if json || (output_explicit && cli.output == output::OutputFormat::Json) {
             let mut report = doctor::to_json(&checks);
             report["fixed"] = serde_json::Value::Array(fixed);
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            println!("{}", output::json_pretty(&report)?);
         } else {
             for f in &fixed {
                 println!(
@@ -7385,7 +7379,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             verbose: _,
             id: Some(id),
         } => {
-            println!("{}", serde_json::to_string_pretty(&m.get(id).await?)?);
+            println!("{}", output::json_pretty(&m.get(id).await?)?);
         }
         Command::Status { id: None, .. }
         | Command::Healthz
@@ -7444,7 +7438,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         Command::Quota { token: None, name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.token_quota_usage(name.as_deref()).await?)?
+                output::json_pretty(&m.token_quota_usage(name.as_deref()).await?)?
             );
         }
         Command::Restart { target } => run_bulk(&m, target, BulkOp::Restart).await?,
@@ -7453,20 +7447,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 name: None,
                 labels: labels.into_iter().collect(),
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.patch(id, patch).await?)?
-            );
+            println!("{}", output::json_pretty(&m.patch(id, patch).await?)?);
         }
         Command::RenameVm { id, new_name } => {
             let patch = fluxvm_core::model::VmPatch {
                 name: Some(new_name),
                 ..Default::default()
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.patch(id, patch).await?)?
-            );
+            println!("{}", output::json_pretty(&m.patch(id, patch).await?)?);
         }
         Command::Wait {
             id,
@@ -7476,7 +7464,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         Command::CloneVm { id, new_name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.clone_vm(id, new_name, None).await?)?
+                output::json_pretty(&m.clone_vm(id, new_name, None).await?)?
             );
         }
         Command::ForkVm(ForkArgs {
@@ -7522,7 +7510,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let report = m.fork_vm_spec(id, spec, None).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
+                output::json_pretty(&serde_json::json!({
                     "items": report.children,
                     "fork": {
                         "parent_snapshot_ms": report.parent_snapshot_ms,
@@ -7557,20 +7545,17 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let b = m
                     .create_branch(vm, name, parse_labels(&labels)?, None)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&b)?);
+                println!("{}", output::json_pretty(&b)?);
             }
             BranchCommand::List { vm } => {
                 let items = m.list_branches(vm).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"items": items}))?
+                    output::json_pretty(&serde_json::json!({"items": items}))?
                 );
             }
             BranchCommand::Show { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_branch(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.get_branch(id).await?)?);
             }
             BranchCommand::Delete { id } => {
                 m.delete_branch(id, None).await?;
@@ -7581,7 +7566,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     &m.get_branch(a).await?,
                     &m.get_branch(b).await?,
                 );
-                println!("{}", serde_json::to_string_pretty(&d)?);
+                println!("{}", output::json_pretty(&d)?);
             }
             BranchCommand::Export { id, path } => {
                 let out = m.export_branch(id, &path, None).await?;
@@ -7589,7 +7574,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             BranchCommand::Import { path, name } => {
                 let b = m.import_branch(&path, name, None).await?;
-                println!("{}", serde_json::to_string_pretty(&b)?);
+                println!("{}", output::json_pretty(&b)?);
             }
             BranchCommand::Prune {
                 keep_last,
@@ -7605,7 +7590,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     name_prefix,
                 };
                 let report = m.prune_branches(&policy, !yes, None).await?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                println!("{}", output::json_pretty(&report)?);
             }
             BranchCommand::Start {
                 id,
@@ -7632,7 +7617,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let report = m.start_branch(id, spec, None).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
+                    output::json_pretty(&serde_json::json!({
                         "items": report.children,
                         "fork": {
                             "total_ms": report.total_ms,
@@ -7648,10 +7633,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 output::print_list(format, &m.list_vm_templates()?, output::TEMPLATE_COLUMNS)?
             }
             TemplateCommand::Show { name } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_vm_template(&name)?)?
-                )
+                println!("{}", output::json_pretty(&m.get_vm_template(&name)?)?)
             }
             TemplateCommand::Save {
                 name,
@@ -7669,7 +7651,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     (None, None) => unreachable!("clap requires --spec or --from-vm"),
                 };
                 let t = m.save_vm_template(&name, description, req, replace).await?;
-                println!("{}", serde_json::to_string_pretty(&t)?);
+                println!("{}", output::json_pretty(&t)?);
             }
             TemplateCommand::Delete { name } => {
                 m.delete_vm_template(&name).await?;
@@ -7694,7 +7676,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         )
                         .await?;
                 }
-                println!("{}", serde_json::to_string_pretty(&vm)?);
+                println!("{}", output::json_pretty(&vm)?);
             }
         },
         Command::Backup {
@@ -7712,19 +7694,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 all_disks,
                 quiesce,
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.backup_vm(id, opts).await?)?
-            )
+            println!("{}", output::json_pretty(&m.backup_vm(id, opts).await?)?)
         }
-        Command::Backups => println!("{}", serde_json::to_string_pretty(&m.list_backups())?),
+        Command::Backups => println!("{}", output::json_pretty(&m.list_backups())?),
         Command::BackupDelete { name } => {
             m.delete_backup(&name)?;
             println!("{}", serde_json::json!({"ok": true, "deleted": name}));
         }
         Command::RestoreBackup { id, name } => println!(
             "{}",
-            serde_json::to_string_pretty(&m.restore_backup(id, &name).await?)?
+            output::json_pretty(&m.restore_backup(id, &name).await?)?
         ),
         Command::MacosPool { command } => {
             let out = match command {
@@ -7738,7 +7717,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     serde_json::to_value(m.macos_pool_return(id).await?)?
                 }
             };
-            println!("{}", serde_json::to_string_pretty(&out)?)
+            println!("{}", output::json_pretty(&out)?)
         }
         Command::Disk { command } => match command {
             DiskCommand::List { id } => {
@@ -7783,7 +7762,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         }),
                     )?;
                     let info = m.attach_vz_disk(id, &name, disk, size_gib).await?;
-                    println!("{}", serde_json::to_string_pretty(&info)?);
+                    println!("{}", output::json_pretty(&info)?);
                     return Ok(());
                 }
                 let info = match (size_gib, path, backing) {
@@ -7794,11 +7773,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     (Some(size), None, None) => m.attach_vm_disk(id, &name, size, &io).await?,
                     (None, None, None) => anyhow::bail!("set --size-gib, --path or --backing"),
                 };
-                println!("{}", serde_json::to_string_pretty(&info)?)
+                println!("{}", output::json_pretty(&info)?)
             }
             DiskCommand::Resize { id, name, size_gib } => println!(
                 "{}",
-                serde_json::to_string_pretty(&m.resize_vm_disk(id, &name, size_gib).await?)?
+                output::json_pretty(&m.resize_vm_disk(id, &name, size_gib).await?)?
             ),
             DiskCommand::Detach { id, name } => {
                 m.detach_vm_disk(id, &name).await?;
@@ -7831,9 +7810,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let set = m.set_vm_disk_throttle(id, &name, throttle).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &serde_json::json!({"name": name, "throttle": set})
-                    )?
+                    output::json_pretty(&serde_json::json!({"name": name, "throttle": set}))?
                 );
             }
         },
@@ -7963,7 +7940,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             if let Some(s) = &class_snapshot {
                 vm = fluxvm_scheduler::instancetypes::record_snapshot(&m, vm, s).await?;
             }
-            println!("{}", serde_json::to_string_pretty(&vm)?);
+            println!("{}", output::json_pretty(&vm)?);
         }
         Command::List { selector, all } => {
             let mut items = m.list().await;
@@ -7974,7 +7951,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             output::print_list(format, &items, output::VM_COLUMNS)?
         }
-        Command::Get { id } => println!("{}", serde_json::to_string_pretty(&m.get(id).await?)?),
+        Command::Get { id } => println!("{}", output::json_pretty(&m.get(id).await?)?),
         Command::Diagnose { id } => {
             let vm = m.get(id).await?;
             let pin_root = std::env::var("FLUXVM_INTEL_PIN_ROOT")
@@ -7999,7 +7976,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 &flows,
                 &reasons,
             );
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            println!("{}", output::json_pretty(&report)?);
         }
         Command::Trace {
             id,
@@ -8013,7 +7990,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 .unwrap_or_else(|_| fluxvm_intelligence::DEFAULT_PIN_ROOT.into());
             let events = fluxvm_intelligence::trace_events(id, &pin_root, seconds, limit)?;
             match output.to_ascii_lowercase().as_str() {
-                "json" => println!("{}", serde_json::to_string_pretty(&events)?),
+                "json" => println!("{}", output::json_pretty(&events)?),
                 "jsonl" => {
                     for event in events {
                         println!("{}", serde_json::to_string(&event)?);
@@ -8024,12 +8001,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         }
         Command::Start { target } => run_bulk(&m, target, BulkOp::Start).await?,
         Command::Stop { target } => run_bulk(&m, target, BulkOp::Stop).await?,
-        Command::Pause { id } => println!("{}", serde_json::to_string_pretty(&m.pause(id).await?)?),
+        Command::Pause { id } => println!("{}", output::json_pretty(&m.pause(id).await?)?),
         Command::Resume { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.resume(id).await?)?)
+            println!("{}", output::json_pretty(&m.resume(id).await?)?)
         }
         Command::Hibernate { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.hibernate(id).await?)?)
+            println!("{}", output::json_pretty(&m.hibernate(id).await?)?)
         }
         Command::Guard { args } => guard_cmd::run_local(&args)?,
         Command::Incident {
@@ -8051,7 +8028,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             };
-            println!("{}", serde_json::to_string_pretty(&job)?);
+            println!("{}", output::json_pretty(&job)?);
             if job.state != fluxvm_scheduler::diagnostics::STATE_DONE {
                 anyhow::bail!("diagnostics bundle {token} {}", job.state);
             }
@@ -8075,7 +8052,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let frozen = m.is_frozen(id).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"frozen": frozen}))?
+                output::json_pretty(&serde_json::json!({"frozen": frozen}))?
             );
         }
         Command::Resources {
@@ -8115,14 +8092,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let cpus = m.get_cpuset(id).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"cpus": cpus}))?
+                output::json_pretty(&serde_json::json!({"cpus": cpus}))?
             );
         }
         Command::Stats { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.metrics(id).await?)?);
+            println!("{}", output::json_pretty(&m.metrics(id).await?)?);
         }
         Command::Pressure { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.pressure(id).await?)?);
+            println!("{}", output::json_pretty(&m.pressure(id).await?)?);
         }
         Command::Vz { command } => {
             let out = match command {
@@ -8178,19 +8155,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 } => serde_json::json!({"items": m.vz_usb_physical_list(id).await?}),
                 VzCommand::Usb { id, .. } => serde_json::json!({"items": m.vz_usb_list(id).await?}),
             };
-            println!("{}", serde_json::to_string_pretty(&out)?);
+            println!("{}", output::json_pretty(&out)?);
         }
         Command::Balloon { id, set_mib } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.balloon_control(id, set_mib).await?)?
+                output::json_pretty(&m.balloon_control(id, set_mib).await?)?
             );
         }
         Command::Memory { id } => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.vm_memory_report(id).await?)?
-            );
+            println!("{}", output::json_pretty(&m.vm_memory_report(id).await?)?);
         }
         Command::Screenshot {
             id,
@@ -8227,7 +8201,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     serde_json::json!({"ok": true})
                 }
             };
-            println!("{}", serde_json::to_string_pretty(&v)?);
+            println!("{}", output::json_pretty(&v)?);
         }
         Command::Input { id, actions, text } => {
             let actions: Vec<fluxvm_scheduler::vz_screen::InputAction> =
@@ -8241,14 +8215,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let vcpus = m.hotplug_cpu(id, add_vcpus).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"vcpus": vcpus}))?
+                    output::json_pretty(&serde_json::json!({"vcpus": vcpus}))?
                 );
             }
             HotplugCommand::Memory { id, add_memory_mib } => {
                 let memory_mib = m.hotplug_memory(id, add_memory_mib).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"memory_mib": memory_mib}))?
+                    output::json_pretty(&serde_json::json!({"memory_mib": memory_mib}))?
                 );
             }
             HotplugCommand::Nic {
@@ -8310,23 +8284,20 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     anyhow::bail!("--host-path must be absolute");
                 }
                 let tag = m.hotplug_share(id, host_path, read_only).await?;
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"tag": tag}))?
-                );
+                println!("{}", output::json_pretty(&serde_json::json!({"tag": tag}))?);
             }
         },
         Command::Snapshot { id, tag } => {
             m.create_vm_snapshot(id, &tag).await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"ok": true, "tag": tag}))?
+                output::json_pretty(&serde_json::json!({"ok": true, "tag": tag}))?
             );
         }
         Command::StartFromSnapshot { id, tag } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.start_from_snapshot(id, &tag).await?)?
+                output::json_pretty(&m.start_from_snapshot(id, &tag).await?)?
             );
         }
         Command::Console {
@@ -8339,7 +8310,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let response = m
                     .exec(id, agent_session::guest_command(&command), None)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&response)?);
+                println!("{}", output::json_pretty(&response)?);
             } else {
                 run_console_session(&m, id, cols, rows).await?;
             }
@@ -8438,7 +8409,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             run::ssh_to(&ip, &user, port, vm.backend == BackendKind::Vz, &ssh_args).await?;
         }
         Command::Show { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.get(id).await?)?);
+            println!("{}", output::json_pretty(&m.get(id).await?)?);
         }
         Command::Poweroff { id } => {
             m.agent_poweroff(id).await?;
@@ -8449,7 +8420,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             println!("{{\"ok\":true}}");
         }
         Command::Kill { id } => {
-            println!("{}", serde_json::to_string_pretty(&m.kill(id).await?)?);
+            println!("{}", output::json_pretty(&m.kill(id).await?)?);
         }
         Command::Bind {
             id,
@@ -8460,10 +8431,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 anyhow::bail!("host_path must be absolute");
             }
             let tag = m.hotplug_share(id, host_path, read_only).await?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"tag": tag}))?
-            );
+            println!("{}", output::json_pretty(&serde_json::json!({"tag": tag}))?);
         }
         Command::Enable { id } => {
             m.enable(id).await?;
@@ -8502,7 +8470,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     policy,
                 )
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&response)?);
+            println!("{}", output::json_pretty(&response)?);
             guest_exit::set(guest_exit::of_response(&response));
         }
         Command::Ping { id } => {
@@ -8517,7 +8485,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         } => {
             let bytes = read_local_file_for_copy_to(&local)?;
             let response = m.put_file(id, remote, B64.encode(&bytes), mode).await?;
-            println!("{}", serde_json::to_string_pretty(&response)?);
+            println!("{}", output::json_pretty(&response)?);
         }
         Command::CopyFrom { id, remote, local } => match m.get_file(id, remote).await? {
             AgentResponse::FileContent {
@@ -8552,20 +8520,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 };
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.start_migration(id, &request).await?)?
+                    output::json_pretty(&m.start_migration(id, &request).await?)?
                 );
             }
             MigrateCommand::Status { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.migration_status(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.migration_status(id).await?)?);
             }
             MigrateCommand::Cancel { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.cancel_migration(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.cancel_migration(id).await?)?);
             }
             MigrateCommand::Receiver { command } => match command {
                 MigrateReceiverCommand::Create {
@@ -8597,15 +8559,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     };
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&m.create_migration_receiver(request).await?)?
+                        output::json_pretty(&m.create_migration_receiver(request).await?)?
                     );
                 }
                 MigrateReceiverCommand::Activate { id, token } => {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(
-                            &m.activate_migration_receiver(id, &token).await?
-                        )?
+                        output::json_pretty(&m.activate_migration_receiver(id, &token).await?)?
                     );
                 }
                 MigrateReceiverCommand::Delete { id } => {
@@ -8619,7 +8579,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let req: SandboxCreateRequest = serde_json::from_slice(&std::fs::read(spec)?)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.create_sandbox(req, None, None).await?)?
+                    output::json_pretty(&m.create_sandbox(req, None, None).await?)?
                 );
             }
             SandboxCommand::List => {
@@ -8641,7 +8601,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             SandboxCommand::Logs { id, lines } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.sandbox_logs(id, lines).await?)?
+                    output::json_pretty(&m.sandbox_logs(id, lines).await?)?
                 );
             }
             SandboxCommand::Inspect { id, unit } => {
@@ -8649,11 +8609,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 if unit {
                     print!("{}", i.unit);
                 } else {
-                    println!("{}", serde_json::to_string_pretty(&i)?);
+                    println!("{}", output::json_pretty(&i)?);
                 }
             }
             SandboxCommand::Runtimes => {
-                println!("{}", serde_json::to_string_pretty(&m.runtime_report())?);
+                println!("{}", output::json_pretty(&m.runtime_report())?);
             }
             SandboxCommand::Warm { .. } => {
                 anyhow::bail!(
@@ -8661,26 +8621,20 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 )
             }
             SandboxCommand::Density => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.sandbox_density().await)?
-                );
+                println!("{}", output::json_pretty(&m.sandbox_density().await)?);
             }
             SandboxCommand::Snapshot { id, path } => {
                 m.snapshot_sandbox(id, &path).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
+                    output::json_pretty(&serde_json::json!({
                         "ok": true,
                         "path": path,
                     }))?
                 );
             }
             SandboxCommand::FsRead { id, path } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_file(id, path).await?)?
-                );
+                println!("{}", output::json_pretty(&m.get_file(id, path).await?)?);
             }
             SandboxCommand::FsWrite {
                 id,
@@ -8691,7 +8645,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let bytes = std::fs::read(&local)
                     .with_context(|| format!("reading {}", local.display()))?;
                 let response = m.put_file(id, path, B64.encode(&bytes), mode).await?;
-                println!("{}", serde_json::to_string_pretty(&response)?);
+                println!("{}", output::json_pretty(&response)?);
             }
             SandboxCommand::Process {
                 id,
@@ -8701,7 +8655,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let cmd = command.join(" ");
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.exec(id, cmd, timeout_seconds).await?)?
+                    output::json_pretty(&m.exec(id, cmd, timeout_seconds).await?)?
                 );
             }
             SandboxCommand::Speculate {
@@ -8715,19 +8669,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let cs = m
                     .speculate(id, command.join(" "), timeout_seconds, paths, ttl_seconds)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&cs)?);
+                println!("{}", output::json_pretty(&cs)?);
             }
             SandboxCommand::Changesets { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.changeset_list(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.changeset_list(id).await?)?);
             }
             SandboxCommand::Changeset { id, cs } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.changeset_get(id, cs).await?)?
-                );
+                println!("{}", output::json_pretty(&m.changeset_get(id, cs).await?)?);
             }
             SandboxCommand::Approve { id, cs } => {
                 let out = m
@@ -8737,7 +8685,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         fluxvm_scheduler::speculate::ChangesetState::Approved,
                     )
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&out)?);
+                println!("{}", output::json_pretty(&out)?);
             }
             SandboxCommand::Reject { id, cs } => {
                 let out = m
@@ -8747,12 +8695,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         fluxvm_scheduler::speculate::ChangesetState::Rejected,
                     )
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&out)?);
+                println!("{}", output::json_pretty(&out)?);
             }
             SandboxCommand::Apply { id, cs } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.changeset_apply(id, cs).await?)?
+                    output::json_pretty(&m.changeset_apply(id, cs).await?)?
                 );
             }
         },
@@ -8769,7 +8717,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let result = m
                     .qga_powershell(id, command.join(" "), timeout_seconds)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
                 guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::Exec {
@@ -8779,7 +8727,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 args,
             } => {
                 let result = m.qga_exec(id, path, args, timeout_seconds).await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
                 guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::FirewallOpen {
@@ -8792,7 +8740,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let result = m
                     .qga_firewall_open(id, name, port, protocol, timeout_seconds)
                     .await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
                 guest_exit::set(guest_exit::of_code(result.exit_code));
             }
             QgaCommand::FirewallClose {
@@ -8801,7 +8749,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 timeout_seconds,
             } => {
                 let result = m.qga_firewall_close(id, name, timeout_seconds).await?;
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                println!("{}", output::json_pretty(&result)?);
                 guest_exit::set(guest_exit::of_code(result.exit_code));
             }
         },
@@ -8821,14 +8769,14 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             };
             println!(
                 "{}",
-                serde_json::to_string_pretty(&image::import::import_image(&cfg, &req).await?)?
+                output::json_pretty(&image::import::import_image(&cfg, &req).await?)?
             );
         }
         Command::BuildImage { spec } => {
             let req: BuildImageRequest = serde_json::from_slice(&std::fs::read(spec)?)?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&image::build_image(&cfg, &req).await?)?
+                output::json_pretty(&image::build_image(&cfg, &req).await?)?
             );
         }
         Command::Pool { command } => match command {
@@ -8845,7 +8793,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 m.backfill_pool_sync(&name).await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_core::model::PoolView::from(
+                    output::json_pretty(&fluxvm_core::model::PoolView::from(
                         m.get_pool(&name).await?
                     ))?
                 );
@@ -8857,11 +8805,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     .into_iter()
                     .map(fluxvm_core::model::PoolView::from)
                     .collect();
-                println!("{}", serde_json::to_string_pretty(&items)?)
+                println!("{}", output::json_pretty(&items)?)
             }
             PoolCommand::Get { name } => println!(
                 "{}",
-                serde_json::to_string_pretty(&fluxvm_core::model::PoolView::from(
+                output::json_pretty(&fluxvm_core::model::PoolView::from(
                     m.get_pool(&name).await?
                 ))?
             ),
@@ -8880,9 +8828,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     // No token/tenant concept for this local CLI -- same
                     // untenanted-admin posture every other m.<mutate>()
                     // call in this file already has.
-                    serde_json::to_string_pretty(
-                        &m.claim_from_pool(&name, overrides, None).await?
-                    )?
+                    output::json_pretty(&m.claim_from_pool(&name, overrides, None).await?)?
                 );
             }
             PoolCommand::Resize { name, size } => {
@@ -8898,7 +8844,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 }
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_core::model::PoolView::from(
+                    output::json_pretty(&fluxvm_core::model::PoolView::from(
                         m.get_pool(&name).await?
                     ))?
                 );
@@ -8907,21 +8853,15 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         },
         Command::Cnp { command } => match command {
             CnpCommand::List => {
-                println!("{}", serde_json::to_string_pretty(&m.list_cnp().await?)?);
+                println!("{}", output::json_pretty(&m.list_cnp().await?)?);
             }
             CnpCommand::Get { name } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.get_cnp(&name).await?)?
-                );
+                println!("{}", output::json_pretty(&m.get_cnp(&name).await?)?);
             }
             CnpCommand::Apply { spec } => {
                 let raw = std::fs::read_to_string(&spec)?;
                 let policy: fluxvm_network::cnp::CiliumNetworkPolicy = serde_json::from_str(&raw)?;
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.apply_cnp(policy).await?)?
-                );
+                println!("{}", output::json_pretty(&m.apply_cnp(policy).await?)?);
             }
             CnpCommand::Delete { name } => {
                 m.delete_cnp(&name).await?;
@@ -8947,36 +8887,21 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 print_hubble_observe(&m, &output, true, limit, &verdict, &protocol).await?;
             }
             HubbleCommand::Endpoints => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_endpoints().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_endpoints().await?)?);
             }
         },
         Command::Observe => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&m.network_observe().await?)?
-            );
+            println!("{}", output::json_pretty(&m.network_observe().await?)?);
         }
         Command::Dataplane { command } => match command {
             DataplaneCommand::Health => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_health().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_health().await?)?);
             }
             DataplaneCommand::Ipcache => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_ipcache().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_ipcache().await?)?);
             }
             DataplaneCommand::IpamStatus => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_ipam_status().await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_ipam_status().await?)?);
             }
             DataplaneCommand::RefreshDns => {
                 let n = m.refresh_fqdn_policies().await?;
@@ -8985,17 +8910,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             DataplaneCommand::MigrationState { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_network::migration_state::status(
-                        &m.cfg, id
-                    )?)?
+                    output::json_pretty(&fluxvm_network::migration_state::status(&m.cfg, id)?)?
                 );
             }
             DataplaneCommand::MigrationQuiesce { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_network::migration_state::quiesce(
-                        &m.cfg, id
-                    )?)?
+                    output::json_pretty(&fluxvm_network::migration_state::quiesce(&m.cfg, id)?)?
                 );
             }
             DataplaneCommand::MigrationExport { id, output } => {
@@ -9012,48 +8933,37 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     serde_json::from_slice(&std::fs::read(input)?)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &fluxvm_network::migration_state::restore_snapshot(&m.cfg, id, &snapshot)?
-                    )?
+                    output::json_pretty(&fluxvm_network::migration_state::restore_snapshot(
+                        &m.cfg, id, &snapshot
+                    )?)?
                 );
             }
             DataplaneCommand::MigrationResume { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&fluxvm_network::migration_state::resume(
-                        &m.cfg, id
-                    )?)?
+                    output::json_pretty(&fluxvm_network::migration_state::resume(&m.cfg, id)?)?
                 );
             }
         },
         Command::Identity { command } => match command {
             IdentityCommand::List => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.list_identities().await?)?
-                );
+                println!("{}", output::json_pretty(&m.list_identities().await?)?);
             }
         },
         Command::Network { command } => match command {
             NetworkCommand::Policy { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_policy(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_policy(id).await?)?);
             }
             NetworkCommand::SetPolicy { id, spec } => {
                 let policy: fluxvm_network::dataplane::VmNetworkPolicy =
                     serde_json::from_slice(&std::fs::read(spec)?)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_network_policy(id, policy).await?)?
+                    output::json_pretty(&m.set_network_policy(id, policy).await?)?
                 );
             }
             NetworkCommand::Egress { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.qemu_egress(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.qemu_egress(id).await?)?);
             }
             NetworkCommand::EgressSet {
                 id,
@@ -9067,19 +8977,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 };
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_qemu_egress(id, policy).await?)?
+                    output::json_pretty(&m.set_qemu_egress(id, policy).await?)?
                 );
             }
             NetworkCommand::EgressClear { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.clear_qemu_egress(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.clear_qemu_egress(id).await?)?);
             }
             NetworkCommand::EgressObserved { id } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.qemu_egress_observed(id).await?)?
+                    output::json_pretty(&m.qemu_egress_observed(id).await?)?
                 );
             }
             NetworkCommand::EgressSuggest { id, apply } => {
@@ -9097,13 +9004,10 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     policy.mode = fluxvm_network::qemu_egress::EgressMode::Allowlist;
                     m.set_qemu_egress(id, policy).await?;
                 }
-                println!("{}", serde_json::to_string_pretty(&rules)?);
+                println!("{}", output::json_pretty(&rules)?);
             }
             NetworkCommand::EgressDefaults => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.qemu_egress_defaults().await?)?
-                );
+                println!("{}", output::json_pretty(&m.qemu_egress_defaults().await?)?);
             }
             NetworkCommand::EgressSetDefaults {
                 mode,
@@ -9113,33 +9017,22 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 let policy = fluxvm_network::qemu_egress::config_default(&mode, &allow)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &m.set_qemu_egress_defaults(policy, apply_running).await?
-                    )?
+                    output::json_pretty(&m.set_qemu_egress_defaults(policy, apply_running).await?)?
                 );
             }
             NetworkCommand::Effective { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_effective(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_effective(id).await?)?);
             }
             NetworkCommand::Status { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_status(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_status(id).await?)?);
             }
             NetworkCommand::Stats { id } => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.network_stats(id).await?)?
-                );
+                println!("{}", output::json_pretty(&m.network_stats(id).await?)?);
             }
             NetworkCommand::Flows { id, limit } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
+                    output::json_pretty(&serde_json::json!({
                         "items": m.network_flows(id, limit).await?
                     }))?
                 );
@@ -9147,15 +9040,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         },
         Command::Group { command } => match command {
             GroupCommand::List => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m.list_network_groups().await?)?
-                );
+                println!("{}", output::json_pretty(&m.list_network_groups().await?)?);
             }
             GroupCommand::Get { name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.get_network_group(&name).await?)?
+                    output::json_pretty(&m.get_network_group(&name).await?)?
                 );
             }
             GroupCommand::Set {
@@ -9190,7 +9080,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 };
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.upsert_network_group(group).await?)?
+                    output::json_pretty(&m.upsert_network_group(group).await?)?
                 );
             }
             GroupCommand::Delete { name } => {
@@ -9217,7 +9107,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 OciCommand::Rm { image } => serde_json::json!({"removed": m.oci_remove(&image)?}),
                 OciCommand::Prune => serde_json::to_value(m.oci_prune().await?)?,
             };
-            println!("{}", serde_json::to_string_pretty(&out)?);
+            println!("{}", output::json_pretty(&out)?);
         }
         Command::Catalog { command } => match command {
             CatalogCommand::Keygen => {
@@ -9266,15 +9156,15 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                         entries.retain(|e| e.name != entry.name);
                         entries.push(entry);
                         std::fs::write(&path, serde_json::to_vec_pretty(&entries)?)?;
-                        println!("{}", serde_json::to_string_pretty(&entries)?);
+                        println!("{}", output::json_pretty(&entries)?);
                     }
-                    None => println!("{}", serde_json::to_string_pretty(&entry)?),
+                    None => println!("{}", output::json_pretty(&entry)?),
                 }
             }
             CatalogCommand::List => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&image::catalog::list_with_verification(&cfg)?)?
+                    output::json_pretty(&image::catalog::list_with_verification(&cfg)?)?
                 );
             }
             CatalogCommand::Add {
@@ -9284,9 +9174,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &m.add_catalog_entry(name, source, format).await?
-                    )?
+                    output::json_pretty(&m.add_catalog_entry(name, source, format).await?)?
                 );
             }
             CatalogCommand::Remove { name } => {
@@ -9296,15 +9184,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             CatalogCommand::Rename { name, new_name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
+                    output::json_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
                 );
             }
             CatalogCommand::Clone { name, target_name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(
-                        &m.clone_catalog_entry(&name, &target_name).await?
-                    )?
+                    output::json_pretty(&m.clone_catalog_entry(&name, &target_name).await?)?
                 );
             }
             CatalogCommand::Export { name, dest } => {
@@ -9314,20 +9200,20 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             CatalogCommand::Lock { name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_catalog_read_only(&name, true).await?)?
+                    output::json_pretty(&m.set_catalog_read_only(&name, true).await?)?
                 );
             }
             CatalogCommand::Unlock { name } => {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&m.set_catalog_read_only(&name, false).await?)?
+                    output::json_pretty(&m.set_catalog_read_only(&name, false).await?)?
                 );
             }
             CatalogCommand::Clean => {
                 let removed = m.clean_catalog_downloads().await?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({"removed": removed}))?
+                    output::json_pretty(&serde_json::json!({"removed": removed}))?
                 );
             }
         },
@@ -9341,25 +9227,25 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         Command::ImageStatus { name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.get_catalog_entry(&name).await?)?
+                output::json_pretty(&m.get_catalog_entry(&name).await?)?
             );
         }
         Command::Clone { name, new_name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.clone_catalog_entry(&name, &new_name).await?)?
+                output::json_pretty(&m.clone_catalog_entry(&name, &new_name).await?)?
             );
         }
         Command::Rename { name, new_name } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
+                output::json_pretty(&m.rename_catalog_entry(&name, &new_name).await?)?
             );
         }
         Command::ReadOnly { name, off } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.set_catalog_read_only(&name, !off).await?)?
+                output::json_pretty(&m.set_catalog_read_only(&name, !off).await?)?
             );
         }
         Command::Remove { name } => {
@@ -9370,7 +9256,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let removed = m.clean_catalog_downloads().await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"removed": removed}))?
+                output::json_pretty(&serde_json::json!({"removed": removed}))?
             );
         }
         Command::PullRaw {
@@ -9385,7 +9271,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&m.add_catalog_entry(name, source, format).await?)?
+                output::json_pretty(&m.add_catalog_entry(name, source, format).await?)?
             );
         }
         Command::ExportRaw { name, dest } => {
@@ -9507,7 +9393,7 @@ async fn docker_command<A: run::VmApi>(api: &A, command: DockerCommand) -> Resul
         DockerCommand::Status(a) => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&docker_host::status(api, &a.options()).await?)?
+                output::json_pretty(&docker_host::status(api, &a.options()).await?)?
             );
         }
         DockerCommand::Env(a) => {
@@ -9547,10 +9433,7 @@ async fn docker_command<A: run::VmApi>(api: &A, command: DockerCommand) -> Resul
                 );
             }
             DockerAgentCommand::Status => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&docker_host::agent_status()?)?
-                );
+                println!("{}", output::json_pretty(&docker_host::agent_status()?)?);
             }
         },
     }
@@ -9604,7 +9487,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         KubeCommand::Status(a) => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&kube_host::status(api, &a.options()?).await?)?
+                output::json_pretty(&kube_host::status(api, &a.options()?).await?)?
             );
         }
         KubeCommand::Explain { cluster, json } => {
@@ -9672,9 +9555,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         KubeCommand::Checkpoints { cluster } => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(
-                    &kube_checkpoint::list(api, &cluster.options()?).await?
-                )?
+                output::json_pretty(&kube_checkpoint::list(api, &cluster.options()?).await?)?
             );
         }
         KubeCommand::Try {
@@ -10060,7 +9941,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         }
         KubeCommand::Fetch { dir, k3s_version } => {
             let report = kube_host::fetch_offline(&dir, k3s_version.as_deref())?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            println!("{}", output::json_pretty(&report)?);
         }
         KubeCommand::Down { cluster, purge } => {
             kube_host::down(api, &cluster.options()?, purge).await?
@@ -10102,7 +9983,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
         }
         KubeCommand::Services { cluster } => {
             let v = kube_host::services(api, &cluster.options()?).await?;
-            println!("{}", serde_json::to_string_pretty(&v)?);
+            println!("{}", output::json_pretty(&v)?);
         }
         KubeCommand::Agent { command } => match command {
             KubeAgentCommand::Install {
@@ -10125,10 +10006,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
                 );
             }
             KubeAgentCommand::Status => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&kube_host::agent_status()?)?
-                );
+                println!("{}", output::json_pretty(&kube_host::agent_status()?)?);
             }
             KubeAgentCommand::Node { command } => match command {
                 kube_node_agent::NodeAgentCommand::Install(n) => {
@@ -10142,10 +10020,9 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
                     "{}",
                     serde_json::json!({"ok": true, "removed": kube_node_agent::uninstall(&n)?})
                 ),
-                kube_node_agent::NodeAgentCommand::Status(n) => println!(
-                    "{}",
-                    serde_json::to_string_pretty(&kube_node_agent::status(&n)?)?
-                ),
+                kube_node_agent::NodeAgentCommand::Status(n) => {
+                    println!("{}", output::json_pretty(&kube_node_agent::status(&n)?)?)
+                }
                 kube_node_agent::NodeAgentCommand::Run { node, every } => {
                     kube_node_agent::run(api, &node, std::time::Duration::from_secs(every.max(5)))
                         .await?
