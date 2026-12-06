@@ -1221,13 +1221,20 @@ pub(crate) fn sum_memory_devices_mib(devices: &[Value]) -> u64 {
 /// Save VM state to an internal snapshot tagged `name` on the VM's disk
 /// (pairs with QEMU `-loadvm` / `start_from_snapshot`).
 pub async fn savevm(socket: &Path, name: &str, timeout: Duration) -> Result<Value> {
-    execute(
+    let out = execute(
         socket,
         "human-monitor-command",
         Some(json!({"command-line": format!("savevm {name}")})),
         timeout,
     )
-    .await
+    .await?;
+    // HMP reports a failure as text in the return value, not as a QMP error.
+    if let Some(text) = out.as_str().map(str::trim)
+        && text.starts_with("Error")
+    {
+        bail!("savevm {name}: {text}");
+    }
+    Ok(out)
 }
 
 /// Delete an internal snapshot on a running VM. HMP reports failures as

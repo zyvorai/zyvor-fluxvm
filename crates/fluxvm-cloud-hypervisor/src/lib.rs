@@ -443,6 +443,8 @@ pub async fn hotplug_virtiofs(
 /// already fixed for the QEMU backend's own `snapshot_save`, see
 /// fluxvm-qemu). Both failure combinations are reported explicitly.
 pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) -> Result<()> {
+    // Writing the memory takes far longer than `CH_REMOTE_TIMEOUT` on a slow disk.
+    let write_timeout = fluxvm_core::process::snapshot_write_timeout(vm.request.memory_mib);
     ch_remote(cfg, vm, "pause").await?;
     let url = format!("file://{}", path_arg(dest));
     let api = vm.workspace.join("ch-api.sock");
@@ -454,10 +456,11 @@ pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) 
             "snapshot".into(),
             url,
         ],
-        CH_REMOTE_TIMEOUT,
+        write_timeout,
     )
     .await;
-    if let Err(resume_err) = ch_remote(cfg, vm, "resume").await {
+    // The resume waits behind a snapshot that did not finish in time.
+    if let Err(resume_err) = ch_remote_within(cfg, vm, "resume", write_timeout).await {
         return match snapshot_result {
             Ok(_) => Err(resume_err).context(
                 "snapshot saved, but the VM failed to resume afterward and is now paused, not running",
@@ -605,6 +608,15 @@ pub async fn migration_start(
 }
 
 async fn ch_remote(cfg: &Config, vm: &VmRecord, subcommand: &str) -> Result<()> {
+    ch_remote_within(cfg, vm, subcommand, CH_REMOTE_TIMEOUT).await
+}
+
+async fn ch_remote_within(
+    cfg: &Config,
+    vm: &VmRecord,
+    subcommand: &str,
+    timeout: Duration,
+) -> Result<()> {
     let api = vm.workspace.join("ch-api.sock");
     run_checked_timeout(
         &cfg.ch_remote_binary,
@@ -613,7 +625,7 @@ async fn ch_remote(cfg: &Config, vm: &VmRecord, subcommand: &str) -> Result<()> 
             api.display().to_string(),
             subcommand.into(),
         ],
-        CH_REMOTE_TIMEOUT,
+        timeout,
     )
     .await
 }

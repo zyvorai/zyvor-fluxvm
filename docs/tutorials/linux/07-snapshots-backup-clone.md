@@ -144,7 +144,7 @@ A file kept in `/dev/shm` (memory only) was still there after resuming. See [hib
 
 | You see | Fix |
 |---|---|
-| `snapshot 'backup-...' failed, and the VM also failed to resume afterward: QMP cont timed out` | seen once on a slow disk during a live backup. Check the VM; `stop` and `start` it, then retry or back up while stopped. |
+| `snapshot 'backup-...' failed, and the VM also failed to resume afterward` | `fluxctl resume` it, then retry or back up while stopped. Releases up to 0.4.26-rc.2 gave saving the memory 120 s, so a slow disk could leave the VM paused (`QMP cont timed out`). |
 | `stop the VM before restoring a backup` | `fluxctl stop` first |
 | `backup "first" not found` | use the full name from `fluxctl backups`, with `.qcow2` |
 
