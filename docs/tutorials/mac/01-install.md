@@ -137,12 +137,12 @@ fluxctl serve
 fluxctl --server http://127.0.0.1:7871 list
 ```
 
-Two daemons must never share a state directory. If you put `state_dir` in a config file, set it there too (or pass
-`--config`): at the time of writing, looking up a VM **by name** reads the config file's state directory.
+Two daemons must never share a state directory.
 
-> **Known bug.** With `--server`, VM names and ID prefixes are looked up in the **local** state directory instead of the
-> remote daemon, so a command such as `fluxctl --server URL delete web` against another machine fails with
-> `no VM with id, name, or id prefix "web"`. Use the full ID (from `fluxctl --server URL list`) for remote commands.
+A VM name or ID prefix is looked up where the command acts: with `--server`, `FLUXVM_URL` or a context, on that daemon;
+otherwise in the state directory in use (`--state-dir`, `FLUXVM_STATE_DIR`, else the config file's `state_dir`).
+Builds up to 0.4.26-rc.2 read the **local** config file's state directory even with `--server`: there, use the full ID
+(from `fluxctl --server URL list`) for remote commands.
 
 ### Start at login
 

@@ -297,7 +297,7 @@ async fn resolve(remote: &Remote, vm: &str) -> Result<Uuid> {
     if let Ok(id) = vm.parse::<Uuid>() {
         return Ok(id);
     }
-    let index = remote.vm_index().await;
+    let index = remote.vm_index().await.unwrap_or_default();
     let mut hits: Vec<Uuid> = index
         .iter()
         .filter(|(_, name)| name == vm)

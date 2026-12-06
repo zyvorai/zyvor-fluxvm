@@ -6500,6 +6500,8 @@ fn write_copy_from_response(local: &Path, content_base64: &str, _mode: u32) -> R
 /// Parse the command line. This is its own function, and runs before the async runtime starts, because building the clap
 /// tree (`Cli::command()`) needs several MiB of stack in a debug build. Called from inside `run`, whose own frame is
 /// about 4 MiB in a debug build, it overflowed the 8 MiB main-thread stack.
+///
+/// A command line that names a VM is parsed twice: once to learn where its VMs live, once to resolve the names there.
 #[inline(never)]
 fn parse_cli() -> (Cli, bool) {
     let color = if std::env::var_os("NO_COLOR").is_some() {
@@ -6512,6 +6514,49 @@ fn parse_cli() -> (Cli, bool) {
     } else {
         ColorChoice::Auto
     };
+    let ((cli, explicit), vm_refs) = output::defer_vm_refs(|| parse_args(color));
+    // The runtime-resolved commands take the VM as a string.
+    let late = matches!(cli.command, Command::PortForward(_) | Command::Guard { .. });
+    if !vm_refs && !late {
+        return (cli, explicit);
+    }
+    output::set_vm_source(vm_source(&cli));
+    if vm_refs {
+        parse_args(color)
+    } else {
+        (cli, explicit)
+    }
+}
+
+/// The VMs of whatever this command talks to: the daemon of `--server` / `--context` / the current context, else the
+/// local state directory (`--state-dir`, else the config's). A remote daemon that cannot be asked is an error, never a
+/// reason to look at the local state: the same name there is another VM.
+fn vm_source(cli: &Cli) -> Result<output::VmSource, String> {
+    let remote = remote::endpoint(
+        cli.server.clone(),
+        cli.server_token.clone(),
+        cli.context.as_deref(),
+    )
+    .map_err(|e| format!("{e:#}"))?;
+    let Some(r) = remote else {
+        let cfg = load_cfg(cli).map_err(|e| format!("{e:#}"))?;
+        return output::local_vm_source(&cfg.state_dir);
+    };
+    // A runtime of its own: this runs between the two parses, outside the main one.
+    let vms = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("starting the async runtime: {e}"))?
+        .block_on(r.vm_index())
+        .map_err(|e| format!("cannot list the VMs of {}: {e:#}", r.base()))?;
+    Ok(output::VmSource {
+        vms,
+        origin: r.base().to_owned(),
+    })
+}
+
+#[inline(never)]
+fn parse_args(color: ColorChoice) -> (Cli, bool) {
     let mut cmd = Cli::command()
         .color(color)
         .override_usage("fluxctl [OPTIONS] <COMMAND>")
@@ -6589,9 +6634,6 @@ fn main() -> Result<()> {
         .build()
         .context("starting the async runtime")?
         .block_on(async move {
-            if let Some(r) = remote::from_argv_env() {
-                output::seed_vm_index(r.vm_index().await);
-            }
             let result = run(cli, output_explicit).await;
             if let (Some(a), Some(dir)) = (&audit_action, &audit_dir) {
                 audit_cmd::record_cli(dir, a, &result);

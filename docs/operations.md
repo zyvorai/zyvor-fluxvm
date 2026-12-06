@@ -516,6 +516,10 @@ default — see its own `docs/guides/vm-drivers/fluxvm.md`.
 
 Every `fluxctl` VM argument accepts a UUID, an exact VM name, or a unique UUID
 prefix (4+ hex chars). Ambiguous names/prefixes are rejected with the matching ids.
+Names and prefixes are looked up where the command acts: on the daemon of `--server`,
+`--context` or the current context, else in the state directory in use (`--state-dir`,
+`FLUXVM_STATE_DIR`, else `state_dir` of the config). If that daemon cannot be asked,
+the command fails; local state is never searched instead.
 
 | Task | CLI | REST |
 |---|---|---|
@@ -662,7 +666,7 @@ pruned.
 `delete`, `pause`, `resume`, `label`, `rename-vm`, `clone-vm`, `snapshot`,
 `snapshot-list`, `snapshot-delete`, `backup`, `disk`, `events [-f]` (SSE),
 `serial` (websocket), `quota`, `healthz`, `readyz`, `wait` (not `--for
-agent`). VM names/prefixes resolve against the server's VM list. Other commands
+agent`). VM names/prefixes resolve against the server's VM list, never local state. Other commands
 exit with an error in remote mode.
 
 **Contexts** save named endpoints so `--server` isn't needed every time:
