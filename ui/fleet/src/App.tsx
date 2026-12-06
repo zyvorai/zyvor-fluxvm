@@ -101,7 +101,7 @@ export function App() {
 
   if (auth === 'checking') return null;
   if (auth === 'out')
-    return <LoginCard logo={<span className="fx-logo lg" />} product="FluxVM Cloud" blurb="Hosts, machines and tenants across your whole fleet." probe="/fleet/leases" sso={sso} onSignedIn={() => { navigate('/'); void enter(); }} />;
+    return <LoginCard logo={<span className="fx-logo lg" />} product="FluxVM Cloud" blurb="Hosts, machines and tenants across your whole fleet." probe="/fleet/leases" sso={sso} help={<div className="fx-login-help-body"><p>Use the operator token. Central printed it once on first start and keeps it in <code>&lt;state-dir&gt;/operator-token</code> (for example <code>/var/lib/fluxvm-central/operator-token</code>). Or restart central with <code>--token NEW</code>.</p><pre>cat ./central-state/operator-token</pre></div>} onSignedIn={() => { navigate('/'); void enter(); }} />;
 
   const ctx: Ctx = { role, notify };
   const page =

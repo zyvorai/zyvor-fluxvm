@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).
+
+- **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.
+
 ## 0.4.27 (2026-12-06)
 
 - **Cloud Hypervisor v55: `create` works again, and snapshots fail cleanly.** FluxVM built `--disk path=...` without `image_type`, which v55 refuses (`Image type required for disk`), so every Cloud Hypervisor create failed; the root disk and the cloud-init seed now name their format (`image_type=raw`, or `qcow2` when the disk is one). The parameter exists since Cloud Hypervisor v51; v53 is the oldest release FluxVM documents. A snapshot now checks for `ch-remote` first (a separate download from `cloud-hypervisor`, installed by `scripts/install-cloud-hypervisor.sh`) and says so, and a failed snapshot no longer leaves an empty tag (size 0) in `snapshot-list`. A **paused** VM can be snapshotted (it failed with `InvalidStateTransition(Paused, Paused)`) and stays paused.
