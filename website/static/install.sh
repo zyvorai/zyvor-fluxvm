@@ -401,6 +401,13 @@ ensure_prereqs() { # Linux: install what VM creation needs, after printing exact
       words="$(pkg_simulate_words "$fam" "$pm" $pkgs)"
       # shellcheck disable=SC2086
       if [ "$IS_ROOT" = 1 ]; then sim="$($words 2>&1 || true)"; else sim="$($SUDO $words 2>&1 || true)"; fi
+      # a fresh cloud image has no package lists yet, so apt cannot find anything until they are fetched
+      if [ "$pm" = apt-get ] && printf '%s\n' "$sim" | grep -q "Unable to locate package"; then
+        say "No package lists yet: running apt-get update"
+        svc apt-get update || die "apt-get update failed. Fix this machine's package sources, then run this again." 1
+        # shellcheck disable=SC2086
+        if [ "$IS_ROOT" = 1 ]; then sim="$($words 2>&1 || true)"; else sim="$($SUDO $words 2>&1 || true)"; fi
+      fi
       if ! printf '%s\n' "$sim" | sim_is_additive "$fam"; then
         die "Installing $pkgs would remove or upgrade other packages on this machine; not doing that. Review with: $words" 1
       fi
@@ -1059,8 +1066,28 @@ api() {
   else curl -fsS -X "$1" -H "@$HDR_FILE" "$2"; fi
 }
 
+daemon_url() { # where the daemon of this machine answers, from /etc/fluxvm.toml when it names another listen address
+  local l=""
+  [ -r "$ROOTFS/etc/fluxvm.toml" ] && l="$(sed -n 's/^listen[ \t]*=[ \t]*"\([^"]*\)".*/\1/p' "$ROOTFS/etc/fluxvm.toml" | head -n1)"
+  case "$l" in
+    "") echo "$URL" ;;
+    0.0.0.0:*) echo "http://127.0.0.1:${l#0.0.0.0:}" ;;
+    *) echo "http://$l" ;;
+  esac
+}
+
+require_daemon() { # never say Ready while this machine's daemon is not answering (it may be crash-looping)
+  local u; u="$(daemon_url)"
+  # a step that was only printed (no root, no sudo) started nothing, so there is nothing to check
+  [ "$IS_ROOT" = 1 ] || [ -n "$SUDO" ] || return 0
+  say "Waiting for the FluxVM daemon on $u"
+  wait_http "$u/healthz" "${FLUXVM_DAEMON_TRIES:-60}" ||
+    die "The FluxVM daemon did not answer on $u/healthz, so this machine is not ready. See why with: journalctl -u fluxvm -n 30 (or /var/log/fluxvm.log), fix it, then run this installer again." 1
+}
+
 server_finish() { # central is installed and running: make the join token and say what to do next
-  local base="http://127.0.0.1:$PORT" optok resp tok tokfile public dash printed
+  local base="http://127.0.0.1:$PORT" optok resp tok tokfile public dash printed pin=""
+  require_daemon
   public="${PUBLIC_URL:-http://$(primary_ip):$PORT}"
   say "Waiting for central on $base"
   wait_http "$base/fleet/ha" 60 || die "Central did not answer on $base within 60 s. See: journalctl -u fluxvm-central (or /var/log/fluxvm-central.log)" 1
@@ -1081,7 +1108,9 @@ server_finish() { # central is installed and running: make the join token and sa
   mkdir -p "$(dirname "$tokfile")"
   ( umask 077; printf '%s\n' "$tok" > "$tokfile" )
   dash="http://127.0.0.1:$PORT/console/"
-  printed="FLUXVM_TOKEN=\"\$(cat join.token)\""
+  printed="FLUXVM_TOKEN=PASTE_THE_TOKEN"
+  # a joining machine must install the same release as this one ("latest" skips pre-releases)
+  [ "$VERSION" = latest ] || pin="--version $VERSION "
   if [ -t 1 ] || [ "${FLUXVM_PRINT_TOKEN:-}" = 1 ]; then printed="FLUXVM_TOKEN=$tok"; fi
   cat <<EOSERVER
 
@@ -1093,10 +1122,10 @@ server_finish() { # central is installed and running: make the join token and sa
 
     Add a machine (Linux or macOS), one command, token valid for $((TOKEN_TTL / 60)) minutes:
 
-      curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | $printed bash -s -- --join $public
+      curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | $printed bash -s -- ${pin}--join $public
 
     The token is also in $tokfile (mode 0600): use it on another machine with --token-file.
-    $([ "$printed" = "FLUXVM_TOKEN=$tok" ] || echo "(stdout is not a terminal, so the token was not printed here.)")
+    $([ "$printed" = "FLUXVM_TOKEN=$tok" ] || echo "(stdout is not a terminal, so the token was not printed here: replace PASTE_THE_TOKEN with the contents of that file.)")
     More tokens: fluxctl cluster token create     Nodes: fluxctl cluster nodes     Dashboard: $dash
     High availability: run a second central with --ha-redis (docs/fleet-ha.md); this installer sets up one.
 EOSERVER
@@ -1189,6 +1218,7 @@ if [ "$CLUSTER" = 1 ] && [ "$OS" = Linux ]; then
   ensure_engine_image
   if [ "$SERVER" = 1 ]; then server_finish; fi
   if [ -n "$JOIN_URL" ]; then
+    require_daemon
     if join_wait_ready; then
       printf '\n==> %s is Ready: central accepted it. On the server: fluxctl cluster nodes\n' "$NODE_NAME"
     else
