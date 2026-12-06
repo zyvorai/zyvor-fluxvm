@@ -189,5 +189,5 @@ State lives in the daemon's VM labels, so it also works with `--server` and does
 - **`ports` without an address listen on all interfaces** here (not 127.0.0.1 as on a Mac) and the guest sees every inbound connection as coming
   from QEMU's gateway `10.0.2.2`. Anything in the guest that decides by client address (an allow-list) cannot tell callers
   apart; put such a check on the host, or use a tap network.
-- `virtiofsd` lives in `/usr/libexec`, which is not on `PATH` (also under `sudo`): add it before running `up` with shared folders.
+- Shared folders need `virtiofsd` installed. The usual `/usr/libexec/virtiofsd` is found without being on `PATH`.
 - Creating VMs writes to the root-owned state directory, so run `fluxctl up` as root (`sudo env PATH=$PATH fluxctl up`).

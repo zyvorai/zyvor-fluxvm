@@ -13,14 +13,12 @@ cat > $T/fluxvm.toml <<EOF
 listen = "127.0.0.1:47788"
 state_dir = "$T/state"
 run_dir = "$T/run"
-virtiofsd_binary = "/usr/libexec/virtiofsd"
 EOF
 export FLUXVM_CONFIG=$T/fluxvm.toml
 export RUST_LOG=error      # optional: hides warnings that are expected without root
 ```
 
-Repeat the three `export` lines in every new terminal. (`virtiofsd_binary` is used in chapter 04; the path is where
-Ubuntu puts it.) Port 47788 stays out of the way of a system daemon on the default 7788.
+Repeat the three `export` lines in every new terminal. Port 47788 stays out of the way of a system daemon on the default 7788.
 
 ```console
 $ fluxctl config check

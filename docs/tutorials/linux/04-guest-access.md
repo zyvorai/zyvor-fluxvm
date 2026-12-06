@@ -117,8 +117,9 @@ from-guest
 
 The last line comes from `cat` on the host. Add `"read_only": true` to a share the guest should not change.
 
-FluxVM looks for `virtiofsd` on `PATH` by default. Ubuntu installs it as `/usr/libexec/virtiofsd`, so without the
-`virtiofsd_binary` line from chapter 02 the create fails:
+FluxVM finds `virtiofsd` on `PATH` or where distributions install it (`/usr/libexec/virtiofsd` on Ubuntu); set
+`virtiofsd_binary` for any other place. Releases up to 0.4.26-rc.2 looked on `PATH` only, so on Ubuntu they need
+`virtiofsd_binary = "/usr/libexec/virtiofsd"`, or the create fails:
 
 ```console
 Error: spawning virtiofsd for shared_folders[0] (/home/you/fluxvm-tutorial/share)
