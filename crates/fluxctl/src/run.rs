@@ -608,6 +608,17 @@ pub fn build_spec(
     key: &str,
     volumes: Vec<Value>,
 ) -> Result<Value> {
+    build_spec_for(crate::vm_net::Backend::host(), o, name, user, key, volumes)
+}
+
+fn build_spec_for(
+    backend: crate::vm_net::Backend,
+    o: &RunOptions,
+    name: &str,
+    user: &str,
+    key: &str,
+    volumes: Vec<Value>,
+) -> Result<Value> {
     let image = o.image.clone().unwrap_or_else(|| "debian-13".into());
     let mut forwards = o
         .ports
@@ -615,7 +626,9 @@ pub fn build_spec(
         .map(|p| parse_port(p))
         .collect::<Result<Vec<_>>>()?;
     publish_on_loopback(&mut forwards);
-    Ok(json!({
+    // A QEMU user-mode guest has no address on the host: without a loopback forward to its port 22 there is nothing
+    // to wait for. Add one unless `-p` already asked for it.
+    let mut spec = json!({
         "name": name,
         "backend": "auto",
         "image": image,
@@ -624,7 +637,24 @@ pub fn build_spec(
         "network": {"mode": "user", "forwards": forwards},
         "shared_folders": volumes,
         "cloud_init": {"hostname": name, "user": user, "ssh_authorized_keys": [key]},
-    }))
+    });
+    if backend == crate::vm_net::Backend::Qemu && loopback_ssh_endpoint(&spec).is_none() {
+        let asked: Vec<u16> = spec["network"]["forwards"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["host_port"].as_u64().map(|p| p as u16))
+            .collect();
+        let port = crate::vm_net::pick_ssh_port(name, &|p| {
+            !asked.contains(&p) && crate::vm_net::loopback_port_free(p)
+        })
+        .context("no free port in 22000-22999 for the guest's SSH forward")?;
+        spec["network"]["forwards"]
+            .as_array_mut()
+            .context("the spec has no forwards list")?
+            .push(json!({"host_port": port, "guest_port": 22, "host_addr": "127.0.0.1"}));
+    }
+    Ok(spec)
 }
 
 /// Snapshot tag on the warm template VM.
@@ -1051,7 +1081,15 @@ mod tests {
             no_warm: false,
             command: vec![],
         };
-        let s = build_spec(&o, "run-abc", "dev", "ssh-ed25519 AAA", vec![]).unwrap();
+        let s = build_spec_for(
+            crate::vm_net::Backend::Vz,
+            &o,
+            "run-abc",
+            "dev",
+            "k",
+            vec![],
+        )
+        .unwrap();
         let forwards = s["network"]["forwards"].as_array().unwrap();
         let addr = |guest: u64| {
             let f = forwards.iter().find(|f| f["guest_port"] == guest).unwrap();
@@ -1066,6 +1104,43 @@ mod tests {
             .unwrap()
             .remove("host_addr");
         assert_eq!(warm_name(&s), warm_name(&plain));
+    }
+
+    #[test]
+    fn a_qemu_run_has_a_loopback_ssh_forward_without_being_asked() {
+        use crate::vm_net::Backend;
+        let spec = |backend, ports: &[&str]| {
+            let o = RunOptions {
+                image: Some("img".into()),
+                name: None,
+                cpus: 1,
+                memory_mib: 512,
+                ports: ports.iter().map(|s| s.to_string()).collect(),
+                volumes: vec![],
+                user: None,
+                keep: false,
+                no_warm: false,
+                command: vec![],
+            };
+            build_spec_for(backend, &o, "run-abc", "dev", "k", vec![]).unwrap()
+        };
+        let forwards = |s: &Value| s["network"]["forwards"].as_array().unwrap().clone();
+        let s = spec(Backend::Qemu, &[]);
+        assert!(loopback_ssh_endpoint(&s).is_some(), "{s}");
+        // A published port does not replace it, and a loopback `-p ...:22` does.
+        assert_eq!(forwards(&spec(Backend::Qemu, &["8080:80"])).len(), 2);
+        let s = spec(Backend::Qemu, &["127.0.0.1:47731:22"]);
+        assert_eq!(forwards(&s).len(), 1);
+        assert_eq!(
+            loopback_ssh_endpoint(&s).as_deref(),
+            Some("127.0.0.1:47731")
+        );
+        // SSH opened to the network is not the control path: one more forward, on another port.
+        let s = spec(Backend::Qemu, &["0.0.0.0:2222:22"]);
+        assert_eq!(forwards(&s).len(), 2);
+        assert_ne!(loopback_ssh_endpoint(&s).as_deref(), Some("127.0.0.1:2222"));
+        // A vz guest has an address of its own.
+        assert!(forwards(&spec(Backend::Vz, &[])).is_empty());
     }
 
     #[test]
@@ -1178,8 +1253,17 @@ mod tests {
             no_warm: false,
             command: vec![],
         };
-        let spec =
-            |o: &RunOptions, n: &str| build_spec(o, n, "dev", "ssh-ed25519 AAA", vec![]).unwrap();
+        let spec = |o: &RunOptions, n: &str| {
+            build_spec_for(
+                crate::vm_net::Backend::Vz,
+                o,
+                n,
+                "dev",
+                "ssh-ed25519 AAA",
+                vec![],
+            )
+            .unwrap()
+        };
         let a = warm_name(&spec(&o(&[]), "x"));
         assert_eq!(a, warm_name(&spec(&o(&[]), "y")));
         assert_ne!(a, warm_name(&spec(&o(&["2222:22"]), "x")));

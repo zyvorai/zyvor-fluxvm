@@ -34,7 +34,7 @@ and this host. Builds up to 0.4.26-rc.2 print `FluxVM: OK` with no daemon runnin
 | `launching guestfs: I/O error: Permission denied` | guest agent injection without root | remove `agent`, or use an image that has it and a root daemon |
 | `spawning virtiofsd ... No such file` | `virtiofsd` not installed, or installed in an unusual place | install it, or set `virtiofsd_binary` |
 | `spawning firecracker ... No such file` | backend not installed | install it, or use `qemu` |
-| `fluxctl run` stuck on `waiting for the guest's address` | no loopback SSH forward on Linux | add `-p 127.0.0.1:PORT:22` |
+| `fluxctl run` stuck on `waiting for the guest's address` (up to 0.4.26-rc.2) | no loopback SSH forward on Linux | upgrade, or add `-p 127.0.0.1:PORT:22` |
 | `guest agent is not enabled for this VM` | spec has no `agent` | use `ssh`, or see chapter 04 |
 | live backup fails with `QMP ... timed out` | slow disk (releases up to 0.4.26-rc.2 gave saving the memory only 120 s) | `fluxctl resume` if the VM is paused, then retry or back up while stopped |
 | a VM vanishes | its `ttl_seconds` expired | check `fluxctl -o table events` |

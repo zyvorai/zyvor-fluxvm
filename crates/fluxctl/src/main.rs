@@ -1833,7 +1833,8 @@ enum Command {
         command: KubeCommand,
     },
     /// Boot a throwaway VM, SSH into it, and delete it when the session ends (`--keep` to retain it).
-    /// `fluxctl run` on a Mac uses the built-in `debian-13`; elsewhere pass an image.
+    /// `fluxctl run` on a Mac uses the built-in `debian-13`; elsewhere pass an image. On Linux the SSH session goes
+    /// through a forward from a free port on 127.0.0.1 (22000-22999) that `run` adds itself.
     /// Everything after `--` runs in the guest instead of a shell.
     Run {
         /// Image name or path (default on macOS: debian-13; also debian-12, ubuntu-24.04, ubuntu-26.04,
