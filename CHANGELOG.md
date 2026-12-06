@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`kube cluster persist cycle` brings the API tunnel back.** The cycle stops the tunnel together with the VMs and left it down, so the next `kubectl` failed with connection refused. A tunnel that was up before the cycle is started again.
+
 - **`scripts/test-crash-recovery.sh` keeps its eBPF state to itself.** Its daemon used the default pin and metadata directories, so on a host with a running `fluxvm` service each daemon removed the eBPF state of the other's VMs as orphans (seen: a create in the test failing with `can't pin BPF object`). It now uses its own and removes the pins when it ends.
 
 - **`fluxvm.service` starts on a fresh Linux host.** It failed with `status=226/NAMESPACE` and restart-looped when `/run/netns` did not exist (every boot of a host where nothing else had created it), and then again on a host without `/var/lib/kubelet`: both were required `ReadWritePaths`, and systemd sets up the mount namespace before the `mkdir` that was meant to create one. The unit now creates both outside the sandbox and lists them as optional. Hosts that installed the unit earlier need the new file in `/etc/systemd/system` and `systemctl daemon-reload`. The same fault is fixed in `fluxvm-intelligence`, `fluxvm-memprof`, `fluxvm-topology`, `fluxvm-scx`, the Sentinel fleet, migration, upgrade and reconcile units and the FluxMesh units; `scripts/verify-systemd-units.sh` now fails a unit that lists a path which may be missing.
