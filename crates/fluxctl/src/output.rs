@@ -7,8 +7,9 @@ use anyhow::Result;
 use fluxvm_core::agent_token;
 use serde::Serialize;
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
@@ -187,46 +188,62 @@ pub fn print_list<T: Serialize>(format: OutputFormat, items: &T, columns: &[Colu
     Ok(())
 }
 
-/// `(id, name)` for every stored VM, read once per process from
-/// `<state_dir>/vms.json` so clap can resolve names while parsing.
-static VM_INDEX: OnceLock<Vec<(Uuid, String)>> = OnceLock::new();
+/// `(id, name)` of every VM of the one daemon or state directory this command works on, or why they could not be read.
+static VM_INDEX: OnceLock<std::result::Result<VmSource, String>> = OnceLock::new();
 
-fn config_path_from_args() -> Option<PathBuf> {
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        if a == "--config" {
-            return args.next().map(PathBuf::from);
-        }
-        if let Some(v) = a.strip_prefix("--config=") {
-            return Some(PathBuf::from(v));
-        }
-    }
-    std::env::var_os("FLUXVM_CONFIG").map(PathBuf::from)
+/// Set while the command line is parsed for the first time, before it is known where its VMs live.
+static DEFERRING: AtomicBool = AtomicBool::new(false);
+static DEFERRED: AtomicBool = AtomicBool::new(false);
+
+/// The VMs a name or id prefix is resolved against.
+pub struct VmSource {
+    pub vms: Vec<(Uuid, String)>,
+    /// Where they were read from, for error messages.
+    pub origin: String,
 }
 
-/// Use `index` (e.g. from a remote server) instead of the local `vms.json`.
-/// Must run before argument parsing.
-pub fn seed_vm_index(index: Vec<(Uuid, String)>) {
-    let _ = VM_INDEX.set(index);
+/// Run `parse` without resolving any VM name or id prefix: each one parses as the nil id. Returns what `parse`
+/// returned and whether there was such a reference, in which case the caller must [`set_vm_source`] and parse again.
+///
+/// Where VMs live is decided by the global flags (`--server`, `--context`, `--config`, `--state-dir` and their
+/// environment variables), which are only known once the whole command line has been parsed.
+pub fn defer_vm_refs<T>(parse: impl FnOnce() -> T) -> (T, bool) {
+    DEFERRING.store(true, Ordering::SeqCst);
+    let out = parse();
+    DEFERRING.store(false, Ordering::SeqCst);
+    (out, DEFERRED.load(Ordering::SeqCst))
 }
 
-fn load_vm_index() -> Vec<(Uuid, String)> {
-    let Ok(cfg) = fluxvm_core::config::Config::load(config_path_from_args().as_deref()) else {
-        return Vec::new();
+/// Name the VMs that references resolve against from now on. Only the first call counts.
+pub fn set_vm_source(source: std::result::Result<VmSource, String>) {
+    let _ = VM_INDEX.set(source);
+}
+
+/// The VMs recorded in `<state_dir>/vms.json`. No file means no VMs yet.
+pub fn local_vm_source(state_dir: &Path) -> std::result::Result<VmSource, String> {
+    let path = state_dir.join("vms.json");
+    let origin = state_dir.display().to_string();
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(VmSource {
+                vms: Vec::new(),
+                origin,
+            });
+        }
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
     };
-    let Ok(raw) = std::fs::read_to_string(cfg.state_dir.join("vms.json")) else {
-        return Vec::new();
-    };
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) else {
-        return Vec::new();
-    };
-    map.iter()
+    let map: serde_json::Map<String, Value> =
+        serde_json::from_str(&raw).map_err(|e| format!("cannot parse {}: {e}", path.display()))?;
+    let vms = map
+        .iter()
         .filter_map(|(k, v)| {
             let id = k.parse().ok()?;
             let name = v.get("name").and_then(Value::as_str).unwrap_or_default();
             Some((id, name.to_string()))
         })
-        .collect()
+        .collect();
+    Ok(VmSource { vms, origin })
 }
 
 /// Resolve a UUID, exact VM name, or unique UUID prefix (>= 4 chars).
@@ -275,7 +292,20 @@ pub fn parse_vm_ref(s: &str) -> Result<Uuid, String> {
     if let Ok(id) = s.parse::<Uuid>() {
         return Ok(id);
     }
-    resolve_in(VM_INDEX.get_or_init(load_vm_index), s)
+    if DEFERRING.load(Ordering::SeqCst) {
+        DEFERRED.store(true, Ordering::SeqCst);
+        return Ok(Uuid::nil());
+    }
+    // Never guess a source: a name looked up in the wrong place can name the wrong VM.
+    match VM_INDEX.get() {
+        Some(Ok(source)) => {
+            resolve_in(&source.vms, s).map_err(|e| format!("{e} (looked in {})", source.origin))
+        }
+        Some(Err(e)) => Err(format!("cannot look up VM {s:?}: {e}")),
+        None => Err(format!(
+            "cannot look up VM {s:?}: no daemon or state directory selected"
+        )),
+    }
 }
 
 #[cfg(test)]

@@ -74,6 +74,7 @@ More: [install-macos.md](install-macos.md#troubleshooting).
 | You see | Cause and fix |
 |---|---|
 | `-o table` has no effect on a command | `-o`/`--output-format` applies to the list-style commands (`list`, `list-images`, `snapshot-list`, `disk list`, `vm-template list`, `context list`, `events`, `sandbox list`) and to `doctor`; `fleet` prints tables on a terminal unless `-o` is given. Other commands print JSON. |
+| `no VM with id, name, or id prefix` | The message ends with where it looked: the daemon of `--server` / the context, else the state directory in use. Builds up to 0.4.26-rc.2 searched local state even with `--server`; there, pass the full ID. |
 | Remote host, no results | `fluxctl --server http://host:7788 list`, or save it with `fluxctl context add` and `fluxctl context use`. Pass `--server-token` (or `FLUXVM_TOKEN`) if the daemon requires auth. |
 
 ## Exit codes

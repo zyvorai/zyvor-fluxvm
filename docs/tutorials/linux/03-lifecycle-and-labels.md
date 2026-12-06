@@ -155,6 +155,7 @@ Deleting removes the VM's disks and its snapshots. Backups are separate files
   `fluxctl logs <vm>`. This happened while writing this tutorial and is a bug.
 - **A VM left in `creating` or `failed`** can be removed with `fluxctl delete`. Starting the daemon also rolls back
   operations that were interrupted.
-- **`no VM with id, name, or id prefix`**: check `FLUXVM_CONFIG`. Another config means another state directory.
+- **`no VM with id, name, or id prefix`**: the message ends with where it looked. With `--server` or a context that is the
+  daemon; otherwise the state directory of `--state-dir`, `FLUXVM_STATE_DIR` or your config (`FLUXVM_CONFIG`).
 
 Next: [guest access](04-guest-access.md).
