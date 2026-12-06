@@ -7,6 +7,11 @@ You have two Apple-silicon Mac minis, a laptop, and nothing installed. By the en
 > path has **not been run end to end on two real Macs**: use `--dry-run` where offered and treat the first run as an acceptance test. See
 > [What is not verified](#what-is-not-verified).
 
+> **This path does not produce a 2-node cluster as written.** `mac-fleet` installs a published release, and none exists for
+> macOS; the `k3s` it sets up on `mini-1` is a `kube agent` (`kube up`) cluster, not the `kube cluster` that step 4 joins;
+> and two Macs' VMs need a shared private network. Follow the [Cluster guide](cluster-guide.md#layout-b-four-mac-minis)
+> instead (with two Macs: one server on `mini-1`, one agent on `mini-2`).
+
 ## What you need
 
 - Two Apple-silicon Macs, macOS 14 or later, about 40 GiB free on each, on the same network, with a user logged in at the console (the

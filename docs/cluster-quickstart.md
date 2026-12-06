@@ -8,8 +8,9 @@ Kubernetes is not involved. [k3s](#optional-add-ons) is an add-on you can switch
 > end to end on a real Linux or Mac pair**: expect a rough edge, and use `--dry-run` first. See
 > [What is verified, and what is not](#what-is-verified-and-what-is-not).
 
-> **The commands below cannot work yet.** `install.sh` installs a published FluxVM release, and
-> [none is published](install.md) today.
+> **Add `--version`.** The only published Linux build is the pre-release `v0.4.26-rc.2`, and "latest" resolves to the Mac
+> app, so `bash -s -- --server` alone fails: use `--server --version v0.4.26-rc.2`. No macOS engine package is published.
+> Worked layouts, and what has been tested: [Cluster guide](cluster-guide.md).
 
 ## Three commands
 
@@ -88,10 +89,10 @@ Everything above that applies to a node (prerequisites, install, base image, sel
 - Signed channel instead of GitHub: `--mirror URL --pubkey release.pub` runs `fluxvm-bootstrap install`, which verifies the
   Ed25519 chain (channel file, release manifest, package) of [fleet-install.md](fleet-install.md).
 
-> A joined node registers, heartbeats and shows up Ready. For central to **create VMs on it**, central must reach the node's daemon:
-> the daemon listens on `127.0.0.1:7788` by default, so set `listen` to a reachable address with API auth in `/etc/fluxvm.toml`
-> (a non-loopback `listen` without tokens refuses to start) and pass that address as `--advertise-url`. The installer does not
-> do this for you yet.
+> A joined node registers, heartbeats and shows up Ready. For central to **create VMs on it**, central must reach the node's
+> daemon, which listens on `127.0.0.1:7788`. Opening it with API auth does **not** work today: central sends no credential when
+> it creates, lists or deletes VMs on a node. What worked in testing is an SSH forward from the central's host to the node's
+> loopback daemon: see [Cluster guide](cluster-guide.md#the-fluxvm-fleet-on-linux).
 
 ## Where the token is printed (the print policy)
 
@@ -168,6 +169,8 @@ sudo arguments or output, idempotent re-run, not-Ready exit, self-test PASS/FAIL
 image digest, the signed-channel path with a stub `fluxvm-bootstrap`, uninstall, the macOS hand-over); `cargo test -p fluxctl`
 (token resolution and refusals, the table renderers, `0600` files, the install arguments, the whole token and node API against a real
 in-process central, `cluster add` against a fake SSH transport with golden remote scripts, `doctor` making `cloud-localds` required).
+
+Since this list was written, `--server` and `--join` have run in two Linux VMs on one host ([Cluster guide](cluster-guide.md#what-has-been-tested-and-how)).
 
 Not verified: a real install on a bare machine, real `apt`/`dnf`, a real `sudo` prompt, a real systemd or OpenRC, a real booted VM
 in the self-test, the real Debian download, two real machines joining, a Mac as a server or as a node, `cluster add` over real SSH,

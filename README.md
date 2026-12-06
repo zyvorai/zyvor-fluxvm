@@ -225,7 +225,7 @@ fluxctl kube doctor             # VPN, DNS, disk, clock and failing pods
 fluxctl kube open mailpit       # open a published service, after `fluxctl kube add mailpit`
 ```
 
-Apple silicon only. Restoring a sleeping cluster needs an unlocked screen, and pod routes (`kube route --install`) need `sudo`. Checkpoints and undo, `*.localhost` names, services such as `kube add postgres` and the opt-in network extras: [Kubernetes on a Mac](docs/kubernetes-on-mac.md). On Linux, see the [operator](docs/kubernetes-operator.md).
+Apple silicon only. Restoring a sleeping cluster needs an unlocked screen, and pod routes (`kube route --install`) need `sudo`. Checkpoints and undo, `*.localhost` names, services such as `kube add postgres` and the opt-in network extras: [Kubernetes on a Mac](docs/kubernetes-on-mac.md). On Linux, see the [operator](docs/kubernetes-operator.md). A cluster of several VMs or several Macs: [Cluster guide](docs/cluster-guide.md).
 
 <a id="kubernetes-crdoperator"></a>
 
@@ -241,7 +241,7 @@ Read tools are served by default; `--allow-write` adds the ones that change thin
 
 ### Several Macs
 
-`fluxvm-agent central` (built from source) places each `vz` request on the Mac that fits, with tenants, leases and a web console. It has been tested against simulated Macs, not a real multi-Mac fleet. [Mac cloud](docs/mac-cloud.md) · [tenancy](docs/mac-cloud-tenancy.md) · [run it](docs/mac-cloud-operations.md) · [`fluxctl fleet`](docs/fluxctl-fleet.md).
+`fluxvm-agent central` (built from source) places each `vz` request on the Mac that fits, with tenants, leases and a web console. It has been tested against simulated Macs, not a real multi-Mac fleet. [Cluster guide](docs/cluster-guide.md) (1, 4 and 10 Mac minis) · [Mac cloud](docs/mac-cloud.md) · [tenancy](docs/mac-cloud-tenancy.md) · [run it](docs/mac-cloud-operations.md) · [`fluxctl fleet`](docs/fluxctl-fleet.md).
 
 ## Upgrading
 
