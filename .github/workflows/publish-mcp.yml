@@ -1,0 +1,89 @@
+name: publish-mcp
+
+# Publishes the MCP server image (Dockerfile.mcp -> ghcr.io/zyvorai/fluxvm-mcp)
+# and its MCP Registry entry (server.json). Registry metadata only; the image is
+# what clients pull. Authenticates with GitHub OIDC.
+#
+# Manual only: no tag publishes anything. Bump server.json to the release, then
+# run it from the Actions tab (or `gh workflow run publish-mcp.yml -f dry_run=false`).
+# `dry_run` defaults to true: build and validate, push and publish nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and validate only; push and publish nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # GitHub OIDC login to the MCP Registry, no long-lived token
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: fluxvm
+      - uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          path: guestkit
+
+      - name: Version gate (fluxctl crate, server.json, Dockerfile.mcp label)
+        working-directory: fluxvm
+        run: |
+          set -euo pipefail
+          TAG="$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')"
+          CRATE="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/fluxctl/Cargo.toml | head -1)"
+          SJ="$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')"
+          IMG="$(python3 -c 'import json;print(json.load(open("server.json"))["packages"][0]["identifier"].rsplit(":",1)[1])')"
+          NAME="$(python3 -c 'import json;print(json.load(open("server.json"))["name"])')"
+          echo "tag=$TAG fluxctl=$CRATE server.json=$SJ image=$IMG"
+          [ "$CRATE" = "$SJ" ] && [ "$SJ" = "$IMG" ] \
+            || { echo "::error::version mismatch"; exit 1; }
+          grep -q "io.modelcontextprotocol.server.name=\"$NAME\"" Dockerfile.mcp \
+            || { echo "::error::Dockerfile.mcp label != server.json name"; exit 1; }
+
+      - if: ${{ !inputs.dry_run }}
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Image tag
+        id: v
+        run: echo "tag=$(python3 -c 'import json;print(json.load(open("fluxvm/server.json"))["version"])')" >> "$GITHUB_OUTPUT"
+      - name: Build and push the MCP image
+        uses: docker/build-push-action@v7
+        with:
+          context: fluxvm
+          file: fluxvm/Dockerfile.mcp
+          build-contexts: guestkit=guestkit
+          push: ${{ !inputs.dry_run }}
+          tags: ghcr.io/zyvorai/fluxvm-mcp:${{ steps.v.outputs.tag }}
+          cache-from: type=gha,scope=mcp
+          cache-to: type=gha,mode=max,scope=mcp
+
+      - name: Install mcp-publisher (pinned)
+        working-directory: fluxvm
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+      - working-directory: fluxvm
+        run: ./mcp-publisher validate server.json
+      - if: ${{ !inputs.dry_run }}
+        working-directory: fluxvm
+        run: ./mcp-publisher login github-oidc
+      - if: ${{ !inputs.dry_run }}
+        working-directory: fluxvm
+        run: ./mcp-publisher publish server.json

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.zyvorai/fluxvm",
+  "title": "FluxVM",
+  "description": "Inspect and operate FluxVM virtual machines, sandboxes and agent sessions over MCP.",
+  "version": "0.4.27",
+  "repository": {
+    "url": "https://github.com/zyvorai/zyvor-fluxvm",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/zyvorai/zyvor-fluxvm",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/zyvorai/fluxvm-mcp:0.4.27",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "FLUXVM_URL",
+          "description": "Base URL of the FluxVM daemon REST API, e.g. http://host:7788. Without it the server falls back to the current fluxctl context or the config file's listen address.",
+          "isRequired": true
+        },
+        {
+          "name": "FLUXVM_TOKEN",
+          "description": "Bearer token for the daemon when auth.require is on. A read-only token covers the read tools; use a session token (fxst_...) for agent-facing servers.",
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
