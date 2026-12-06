@@ -121,7 +121,7 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 
 ### Linux limits
 
-- FluxVM ships no Linux guest images. `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have; use SSH as above.
+- `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have. Use an agent-ready image (Debian 12/13, Ubuntu 24.04/26.04, Fedora 45; build one or pull a published one, see [docs/guest-images.md](docs/guest-images.md)), or use SSH as above.
 - When a release tarball is published it will not cover hosts older than glibc 2.35 (Rocky or Alma 9), and aarch64 packaging is marked experimental.
 
 ## Quickstart on a Mac
