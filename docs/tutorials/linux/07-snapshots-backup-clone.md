@@ -31,7 +31,8 @@ fluxctl start-from-snapshot tut-web --tag clean
 fluxctl ssh tut-web -- -i $T/id "cat ~/marker"       # before
 ```
 
-> On a **running** VM, `start-from-snapshot` returns success and changes nothing. Always stop first.
+> `start-from-snapshot` refuses a **running** or paused VM (`is running; stop it before starting it from a snapshot`).
+> Releases up to 0.4.26-rc.2 returned success there and changed nothing.
 
 Anything written after the snapshot is discarded.
 
