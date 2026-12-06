@@ -308,7 +308,7 @@ Five servers are not needed for ten Macs unless you must survive two server Macs
 
 k3s is the default. [#1014](https://github.com/zyvorai/zyvor-fluxvm/pull/1014) adds an opt-in,
 `kube cluster create --distro kubeza --kubeza-bundle DIR`, which installs Zyvor Kubeza 1.0.0 offline from its unpacked
-release bundle (the bundle needs access to the `zyvorai/zyvor-kubeza` repository). One Mac only: joining from another Mac,
+release bundle (the 1.0.0 bundle is in the private `zyvorai/zyvor-kubeza` repository; the public [`zyvorai/zyvor-kubeza-public`](https://github.com/zyvorai/zyvor-kubeza-public) has only pre-release `zkube` archives without the offline bundle, which this option cannot use). One Mac only: joining from another Mac,
 `upgrade`, token rotation, platform changes and multi-server restore are refused, so **layouts B and C need plain k3s**.
 
 ## Deploy an application
