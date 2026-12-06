@@ -165,6 +165,8 @@ fluxctl agent rm <child>
 fluxctl agent rm <session>
 ```
 
+`agent get` and `agent rm` also take the first characters (at least 4) of a session id; sessions have no names.
+
 The fork took 1.2 s. Every restore, including rewind and fork, needs an unlocked screen.
 
 Not run while writing this: `agent restore`, `promote`, `evaluate`, `rollout`, approvals, tokens, credential grants,
