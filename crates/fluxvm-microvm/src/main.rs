@@ -111,3 +111,42 @@ fn spawn_metrics() {
         }
     });
 }
+
+#[cfg(test)]
+mod help_secrets {
+    use super::*;
+    use clap::CommandFactory;
+
+    /// Environment variables whose value `--help` may print: none of them can hold a secret.
+    const PUBLIC_ENV: &[&str] = &[
+        "MICROVM_CONVERT",
+        "MICROVM_KVM_SLOTS",
+        "MICROVM_REQUEST_KVM",
+    ];
+
+    fn leaking(cmd: &clap::Command, path: &str, out: &mut Vec<String>) {
+        for arg in cmd.get_arguments() {
+            if let Some(env) = arg.get_env().and_then(|e| e.to_str())
+                && !arg.is_hide_env_values_set()
+                && !PUBLIC_ENV.contains(&env)
+            {
+                out.push(format!("{path} --{} [env: {env}]", arg.get_id()));
+            }
+        }
+        for sub in cmd.get_subcommands() {
+            leaking(sub, &format!("{path} {}", sub.get_name()), out);
+        }
+    }
+
+    #[test]
+    fn help_never_prints_a_secret_from_the_environment() {
+        let mut out = Vec::new();
+        leaking(&Cli::command(), "fluxvm-microvm", &mut out);
+        assert!(
+            out.is_empty(),
+            "--help would print the value of these. Add `hide_env_values = true` to a flag that can hold a secret, or list \
+         its variable in PUBLIC_ENV if it cannot:\n{}",
+            out.join("\n")
+        );
+    }
+}

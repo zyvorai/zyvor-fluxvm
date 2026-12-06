@@ -31,6 +31,9 @@ fluxvm-agent node --name tut-node --central http://127.0.0.1:47799 \
   --state-dir $T/node --label zone=lab --no-overlay-sync
 ```
 
+`--help` names `FLUXVM_AGENT_TOKEN` and the other secret variables without their values. Builds up to 0.4.26-rc.2 printed
+them (`[env: FLUXVM_AGENT_TOKEN=...]`): with those, do not paste help output anywhere, and rotate a token you did paste.
+
 ## Look around
 
 Terminal C:

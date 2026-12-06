@@ -1353,7 +1353,7 @@ enum Command {
     /// Prometheus text metrics from the running daemon (`GET /metrics`).
     Metrics {
         /// Bearer token when `auth.require` is on (also `FLUXVM_TOKEN`).
-        #[arg(long, env = "FLUXVM_TOKEN")]
+        #[arg(long, env = "FLUXVM_TOKEN", hide_env_values = true)]
         token: Option<String>,
     },
     #[command(next_help_heading = "Lifecycle Commands")]
@@ -2302,7 +2302,7 @@ enum Command {
     /// asks the running daemon (`GET /v1/quotas/me`); otherwise computes
     /// locally for `--name` (a configured token name).
     Quota {
-        #[arg(long, env = "FLUXVM_TOKEN")]
+        #[arg(long, env = "FLUXVM_TOKEN", hide_env_values = true)]
         token: Option<String>,
         #[arg(long)]
         name: Option<String>,
@@ -2381,7 +2381,7 @@ enum Command {
         central: String,
         /// Bearer token matching `fluxvm-agent central --token`. Omit if
         /// the registry has no token configured.
-        #[arg(long, env = "FLUXVM_AGENT_TOKEN")]
+        #[arg(long, env = "FLUXVM_AGENT_TOKEN", hide_env_values = true)]
         token: Option<String>,
         #[command(subcommand)]
         command: FleetCommand,
@@ -12785,5 +12785,71 @@ mod kube_wiring_cli_tests {
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod help_secrets {
+    use super::*;
+    use clap::CommandFactory;
+
+    /// Environment variables whose value `--help` may print: none of them can hold a secret.
+    const PUBLIC_ENV: &[&str] = &[
+        "CENTRAL_URL",
+        "FLUXCTL_CONTEXT",
+        "FLUXCTL_OUTPUT",
+        "FLUXMESH_ACME_ACCOUNT_KEY",
+        "FLUXMESH_ACME_MARKER",
+        "FLUXMESH_CATALOG",
+        "FLUXMESH_CHALLENGE_DIR",
+        "FLUXMESH_ENROLL_NONCES",
+        "FLUXMESH_ENROLL_SECRET",
+        "FLUXMESH_KEY",
+        "FLUXMESH_KEYDIST",
+        "FLUXMESH_PUBLIC_CONFIG",
+        "FLUXMESH_SHARE_SECRET",
+        "FLUXMESH_STATE",
+        "FLUXMESH_TLS_CERT",
+        "FLUXMESH_TLS_KEY",
+        "FLUXVM_CONFIG",
+        "FLUXVM_FLEET_INVENTORY",
+        "FLUXVM_LISTEN",
+        "FLUXVM_STATE_DIR",
+        "FLUXVM_URL",
+    ];
+
+    fn leaking(cmd: &clap::Command, path: &str, out: &mut Vec<String>) {
+        for arg in cmd.get_arguments() {
+            if let Some(env) = arg.get_env().and_then(|e| e.to_str())
+                && !arg.is_hide_env_values_set()
+                && !PUBLIC_ENV.contains(&env)
+            {
+                out.push(format!("{path} --{} [env: {env}]", arg.get_id()));
+            }
+        }
+        for sub in cmd.get_subcommands() {
+            leaking(sub, &format!("{path} {}", sub.get_name()), out);
+        }
+    }
+
+    #[test]
+    fn help_never_prints_a_secret_from_the_environment() {
+        // The clap tree needs more stack than a test thread has.
+        let out = std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let mut out = Vec::new();
+                leaking(&Cli::command(), "fluxctl", &mut out);
+                out
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(
+            out.is_empty(),
+            "--help would print the value of these. Add `hide_env_values = true` to a flag that can hold a secret, or list \
+         its variable in PUBLIC_ENV if it cannot:\n{}",
+            out.join("\n")
+        );
     }
 }
