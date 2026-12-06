@@ -1,0 +1,763 @@
+<!doctype html><html lang=en dir=ltr class="docs-wrapper plugin-docs plugin-id-default docs-version-current docs-doc-page docs-doc-id-vm-edge-contract" data-has-hydrated=false><head><meta charset=UTF-8><meta name=generator content="Docusaurus v3.10.2"><title data-rh=true>Kairon VM-edge contract | FluxVM</title><meta data-rh=true name=viewport content="width=device-width, initial-scale=1.0"/><meta data-rh=true property=og:image content=https://zyvorai.github.io/zyvor-fluxvm/img/fluxvm-share-card.png /><meta data-rh=true name=twitter:image content=https://zyvorai.github.io/zyvor-fluxvm/img/fluxvm-share-card.png /><meta data-rh=true property=og:url content=https://zyvorai.github.io/zyvor-fluxvm/docs/vm-edge-contract /><meta data-rh=true property=og:locale content=en /><meta data-rh=true name=docusaurus_locale content=en /><meta data-rh=true name=docsearch:language content=en /><meta data-rh=true name=keywords content="FluxVM, Mac cloud, Mac mini, Mac Studio, Virtualization.framework, vz, macOS virtualization, VM API"/><meta data-rh=true name=twitter:card content=summary_large_image /><meta data-rh=true name=docusaurus_version content=current /><meta data-rh=true name=docusaurus_tag content=docs-default-current /><meta data-rh=true name=docsearch:version content=current /><meta data-rh=true name=docsearch:docusaurus_tag content=docs-default-current /><meta data-rh=true property=og:title content="Kairon VM-edge contract | FluxVM"/><meta data-rh=true name=description content="Kairon (kairon-node) posts a per-VM edge document to FluxVM when a"/><meta data-rh=true property=og:description content="Kairon (kairon-node) posts a per-VM edge document to FluxVM when a"/><link data-rh=true rel=icon href=/zyvor-fluxvm/img/favicon.svg /><link data-rh=true rel=canonical href=https://zyvorai.github.io/zyvor-fluxvm/docs/vm-edge-contract /><link data-rh=true rel=alternate href=https://zyvorai.github.io/zyvor-fluxvm/docs/vm-edge-contract hreflang=en /><link data-rh=true rel=alternate href=https://zyvorai.github.io/zyvor-fluxvm/docs/vm-edge-contract hreflang=x-default /><script data-rh=true type=application/ld+json>{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://zyvorai.github.io/zyvor-fluxvm/docs/vm-edge-contract","name":"Kairon VM-edge contract","position":1}]}</script><link rel=stylesheet href=/zyvor-fluxvm/assets/css/styles.2eef3e88.css /><script src=/zyvor-fluxvm/assets/js/runtime~main.ad7422d9.js defer></script><script src=/zyvor-fluxvm/assets/js/main.505a65b7.js defer></script></head><body><svg style="display: none;"><defs>
+<symbol id=theme-svg-external-link viewBox="0 0 24 24"><path fill=currentColor d="M21 13v10h-21v-19h12v2h-10v15h17v-8h2zm3-12h-10.988l4.035 4-6.977 7.07 2.828 2.828 6.977-7.07 4.125 4.172v-11z"/></symbol>
+</defs></svg>
+<script>!function(){var t=function(){try{return new URLSearchParams(window.location.search).get("docusaurus-theme")}catch(t){}}()||function(){try{return window.localStorage.getItem("theme-f72")}catch(t){}}();document.documentElement.setAttribute("data-theme",t||"dark"),document.documentElement.setAttribute("data-theme-choice",t||"dark")}(),function(){try{for(var[t,e]of new URLSearchParams(window.location.search).entries())if(t.startsWith("docusaurus-data-")){var a=t.replace("docusaurus-data-","data-");document.documentElement.setAttribute(a,e)}}catch(t){}}()</script><div id=__docusaurus><link rel=preload as=image href=/zyvor-fluxvm/img/favicon.svg /><div role=region aria-label="Skip to main content"><a class=skipToContent_fXgn href=#__docusaurus_skipToContent_fallback>Skip to main content</a></div><nav aria-label=Main class="theme-layout-navbar navbar navbar--fixed-top"><div class=navbar__inner><div class="theme-layout-navbar-left navbar__items"><button aria-label="Toggle navigation bar" aria-expanded=false class="navbar__toggle clean-btn" type=button><svg width=30 height=30 viewBox="0 0 30 30" aria-hidden=true><path stroke=currentColor stroke-linecap=round stroke-miterlimit=10 stroke-width=2 d="M4 7h22M4 15h22M4 23h22"/></svg></button><a class=navbar__brand href=/zyvor-fluxvm/><div class=navbar__logo><img src=/zyvor-fluxvm/img/favicon.svg alt=FluxVM class="themedComponent_mlkZ themedComponent--light_NVdE"/><img src=/zyvor-fluxvm/img/favicon.svg alt=FluxVM class="themedComponent_mlkZ themedComponent--dark_xIcU"/></div><b class="navbar__title text--truncate">FluxVM</b></a></div><div class="theme-layout-navbar-right navbar__items navbar__items--right"><a class="navbar__item navbar__link" href=/zyvor-fluxvm/docs/install>Install</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/mac>Mac</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/kubernetes>Kubernetes</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/agents>Agents</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/studio>Studio</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/mac-cloud>Mac cloud</a><a aria-current=page class="navbar__item navbar__link navbar__link--active" href=/zyvor-fluxvm/docs/AI_REVIEW>Docs</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/support>Support</a><a href=https://github.com/zyvorai/zyvor-fluxvm target=_blank rel="noopener noreferrer" class="navbar__item navbar__link">GitHub<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><div class="toggle_vylO colorModeToggle_DEke"><button class="clean-btn toggleButton_gllP toggleButtonDisabled_aARS" type=button disabled title="system mode" aria-label="Switch between dark and light mode (currently system mode)"><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP lightToggleIcon_pyhR"><path fill=currentColor d="M12,9c1.65,0,3,1.35,3,3s-1.35,3-3,3s-3-1.35-3-3S10.35,9,12,9 M12,7c-2.76,0-5,2.24-5,5s2.24,5,5,5s5-2.24,5-5 S14.76,7,12,7L12,7z M2,13l2,0c0.55,0,1-0.45,1-1s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S1.45,13,2,13z M20,13l2,0c0.55,0,1-0.45,1-1 s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S19.45,13,20,13z M11,2v2c0,0.55,0.45,1,1,1s1-0.45,1-1V2c0-0.55-0.45-1-1-1S11,1.45,11,2z M11,20v2c0,0.55,0.45,1,1,1s1-0.45,1-1v-2c0-0.55-0.45-1-1-1C11.45,19,11,19.45,11,20z M5.99,4.58c-0.39-0.39-1.03-0.39-1.41,0 c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0s0.39-1.03,0-1.41L5.99,4.58z M18.36,16.95 c-0.39-0.39-1.03-0.39-1.41,0c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0c0.39-0.39,0.39-1.03,0-1.41 L18.36,16.95z M19.42,5.99c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06c-0.39,0.39-0.39,1.03,0,1.41 s1.03,0.39,1.41,0L19.42,5.99z M7.05,18.36c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06 c-0.39,0.39-0.39,1.03,0,1.41s1.03,0.39,1.41,0L7.05,18.36z"/></svg><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP darkToggleIcon_wfgR"><path fill=currentColor d="M9.37,5.51C9.19,6.15,9.1,6.82,9.1,7.5c0,4.08,3.32,7.4,7.4,7.4c0.68,0,1.35-0.09,1.99-0.27C17.45,17.19,14.93,19,12,19 c-3.86,0-7-3.14-7-7C5,9.07,6.81,6.55,9.37,5.51z M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36 c-0.98,1.37-2.58,2.26-4.4,2.26c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"/></svg><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP systemToggleIcon_QzmC"><path fill=currentColor d="m12 21c4.971 0 9-4.029 9-9s-4.029-9-9-9-9 4.029-9 9 4.029 9 9 9zm4.95-13.95c1.313 1.313 2.05 3.093 2.05 4.95s-0.738 3.637-2.05 4.95c-1.313 1.313-3.093 2.05-4.95 2.05v-14c1.857 0 3.637 0.737 4.95 2.05z"/></svg></button></div><div class=navbarSearchContainer_Bca1></div></div></div><div role=presentation class=navbar-sidebar__backdrop></div></nav><div id=__docusaurus_skipToContent_fallback class="theme-layout-main main-wrapper mainWrapper_z2l0"><div class=docsWrapper_hBAB><button aria-label="Scroll back to top" class="clean-btn theme-back-to-top-button backToTopButton_sjWU" type=button></button><div class=docRoot_UBD9><aside class="theme-doc-sidebar-container docSidebarContainer_YfHR"><div class=sidebarViewport_aRkj><div class=sidebar_njMd><nav aria-label="Docs sidebar" class="menu thin-scrollbar menu_SIkG"><ul class="theme-doc-sidebar-menu menu__list"><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/AI_REVIEW><span class=linkLabel_WmDU>AI code review (fluxvm)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DEVOPS><span class=linkLabel_WmDU>Using FluxVM in DevOps</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DOCKER-API><span class=linkLabel_WmDU>Docker Engine API adapter (FLUXVM_DOCKER_API)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DOCKER-FREE><span class=linkLabel_WmDU>Running containers without Docker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/IMPORT-IMAGES><span class=linkLabel_WmDU>Importing container images from OrbStack or Docker Desktop</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/IMPORT><span class=linkLabel_WmDU>Import from OrbStack or Docker Desktop</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/INNOVATIVE><span class=linkLabel_WmDU>Innovative features</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/KIRI-LONG><span class=linkLabel_WmDU>Long Kiri-parity additions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/LOCAL-DOMAINS><span class=linkLabel_WmDU>Local domains and HTTPS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/MIGRATE-OFF-DOCKER><span class=linkLabel_WmDU>Migrating off Docker Desktop or OrbStack</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/NEXT-FEATURES-IN-PROGRESS><span class=linkLabel_WmDU>Features in progress on this branch</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/NEXT-FEATURES><span class=linkLabel_WmDU>Next features (ranked)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/POSITIONING><span class=linkLabel_WmDU>FluxVM — Product Positioning</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/PRODUCTION><span class=linkLabel_WmDU>FluxVM production checklist (whole project)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/PRODUCT_OVERVIEW><span class=linkLabel_WmDU>FluxVM — Product Overview</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/REPLACE-DOCKER><span class=linkLabel_WmDU>FluxVM as a Docker replacement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/RESEARCH><span class=linkLabel_WmDU>Research: multi-runtime workload specs and portability</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ROADMAP-DENSITY><span class=linkLabel_WmDU>Density roadmap: fork and restore efficiency</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ROADMAP-DOCKER-FREE><span class=linkLabel_WmDU>Docker-free roadmap</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/SHARE><span class=linkLabel_WmDU>fluxctl share</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/SUBSCRIPTION-MODEL><span class=linkLabel_WmDU>FluxVM: support subscriptions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/USB-PASSTHROUGH><span class=linkLabel_WmDU>USB passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/USB><span class=linkLabel_WmDU>USB passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/VMNET_BROKER><span class=linkLabel_WmDU>Shared vmnet broker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/afxdp-fastpath><span class=linkLabel_WmDU>FluxVM Set 9 — AF_XDP Fast Path</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-density><span class=linkLabel_WmDU>Agent density on a Mac mini or Mac Studio</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-micro><span class=linkLabel_WmDU>The agent-micro image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-platform/><span class=linkLabel_WmDU>FluxVM for AI agents</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sandbox-gaps><span class=linkLabel_WmDU>AI-agent sandbox gaps</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sessions-guide><span class=linkLabel_WmDU>Agent sessions: a practical guide</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sessions><span class=linkLabel_WmDU>Agent sessions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agents><span class=linkLabel_WmDU>Background services: fluxctl agents</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/api><span class=linkLabel_WmDU>REST API reference</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-host-research><span class=linkLabel_WmDU>Apple host features: research, gaps and backlog</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-addons><span class=linkLabel_WmDU>k3s add-ons: generated configuration for fluxctl kube</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-platform><span class=linkLabel_WmDU>The platform layer of kube cluster</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-research><span class=linkLabel_WmDU>k3s on Apple silicon: research and fluxctl kube backlog</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s><span class=linkLabel_WmDU>Apple-silicon native k3s (fluxctl kube cluster, formerly kube apple)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/architecture><span class=linkLabel_WmDU>Architecture</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/auth-oidc-mtls><span class=linkLabel_WmDU>OIDC and mTLS token exchange</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/backup-verify><span class=linkLabel_WmDU>Backup verification and test-restore</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ballooning><span class=linkLabel_WmDU>Memory ballooning for sandboxes</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/benchmarks/><span class=categoryLinkLabel_W154>FluxVM sandbox benchmarks</span></a><button aria-label="Expand sidebar category 'FluxVM sandbox benchmarks'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/build-image-tutorials><span class=linkLabel_WmDU>Building custom OS images with fluxctl build-image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/capability-figures><span class=linkLabel_WmDU>Firecracker design figures → FluxVM (general control plane)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ch-windows-qga><span class=linkLabel_WmDU>Cloud Hypervisor Windows + QGA</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cilium-cni><span class=linkLabel_WmDU>🔌 Cilium CNI support (Secure Containers)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/client-presentations/><span class=linkLabel_WmDU>Client presentations</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-guide><span class=linkLabel_WmDU>Cluster guide: FluxVM clusters on Mac minis and Linux hosts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-home><span class=linkLabel_WmDU>Cluster home: is everything OK, in plain English</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-pairing><span class=linkLabel_WmDU>Pairing: add a machine with a short code</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-passport><span class=linkLabel_WmDU>The cluster passport</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-quickstart><span class=linkLabel_WmDU>Cluster quickstart: bare machines to a joined fleet in three commands</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/container-image><span class=linkLabel_WmDU>Container image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/crash-recovery><span class=linkLabel_WmDU>Crash-safe VM lifecycle</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/credential-broker><span class=linkLabel_WmDU>Credential broker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cross-mac-networks><span class=linkLabel_WmDU>Private networks across Macs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/design-gateway-controller><span class=linkLabel_WmDU>Design: a FluxVM Gateway API controller and proxy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/diagnostics-bundle><span class=linkLabel_WmDU>Incident bundles</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/direct-datapath><span class=linkLabel_WmDU>⚡ Direct (bridge-less) datapath</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/docker-engine><span class=linkLabel_WmDU>Docker engine in a VM (fluxctl docker)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/doctor><span class=linkLabel_WmDU>fluxctl doctor: check my whole setup</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/drop-reason-migration-state><span class=linkLabel_WmDU>FluxVM eBPF Set 3 — kernel drop reasons and migration state continuity</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf-cilium><span class=linkLabel_WmDU>FluxVM eBPF dataplane and Cilium coexistence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf-performance-patches><span class=linkLabel_WmDU>eBPF policy and telemetry performance patches</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf><span class=linkLabel_WmDU>eBPF: the VM network, rewritten inside the kernel</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ecosystem><span class=linkLabel_WmDU>Ecosystem</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/egress-policy><span class=linkLabel_WmDU>egress-policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/event-webhooks><span class=linkLabel_WmDU>Outbound event webhooks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/faq><span class=linkLabel_WmDU>FAQ and fit</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-affinity><span class=linkLabel_WmDU>Fleet placement: anti-affinity, topology spread and automatic reschedule</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-enroll><span class=linkLabel_WmDU>Per-node enrollment</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-ha><span class=linkLabel_WmDU>A highly available fleet registry</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-install><span class=linkLabel_WmDU>Installing FluxVM on many nodes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-metrics><span class=linkLabel_WmDU>Fleet metrics: graphs and Prometheus</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-quickstart><span class=linkLabel_WmDU>Try the Mac cloud without Macs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-scale><span class=linkLabel_WmDU>Fleet scale: what central can take today</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-sdk><span class=linkLabel_WmDU>Scripting the Mac cloud: fleet SDKs and Terraform</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/flight-recorder><span class=linkLabel_WmDU>FluxVM VM Flight Recorder (eBPF Set 4)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/flux-disk><span class=linkLabel_WmDU>FluxDisk: fluxvm-blockd</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxctl-fleet><span class=linkLabel_WmDU>fluxctl fleet: command reference</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase2><span class=linkLabel_WmDU>FluxMesh Phase 2 — personal-cloud services, DNS, ACLs, gateways and relay</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase3><span class=linkLabel_WmDU>FluxMesh Phase 3 — automatic personal-cloud networking runtime</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase4><span class=linkLabel_WmDU>FluxMesh Phase 4 — zero-touch personal cloud</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase5><span class=linkLabel_WmDU>FluxMesh Phase 5 — public personal-cloud edge</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase6><span class=linkLabel_WmDU>FluxMesh Phase 6 — CGNAT public edge, DNS-01, HTTP/2 and SLOs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase7><span class=linkLabel_WmDU>FluxMesh Phase 7 — HTTP/3, QUIC relay transport, active/active edge and DNSSEC checks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh><span class=linkLabel_WmDU>FluxMesh personal-cloud networking</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fork-and-restore><span class=linkLabel_WmDU>Fork and snapshot restore (in-tree KVM engine)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fork-backed-pools><span class=linkLabel_WmDU>Fork-backed warm pools</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/gateway><span class=linkLabel_WmDU>Gateway API on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/getting-started><span class=linkLabel_WmDU>Getting started</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/github-actions-runners><span class=linkLabel_WmDU>Ephemeral GitHub Actions runners on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/guest-exec-policy><span class=linkLabel_WmDU>Guest exec policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/guest-ops><span class=linkLabel_WmDU>Guest operations (QEMU guest agent)</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role=button aria-expanded=false href=/zyvor-fluxvm/docs/guides/security-profiles-howto><span class=categoryLinkLabel_W154>guides</span></a></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/hibernation><span class=linkLabel_WmDU>Hibernation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-hardening><span class=linkLabel_WmDU>Host hardening</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-inference><span class=linkLabel_WmDU>Host inference for Apple VZ sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-planning><span class=linkLabel_WmDU>Planning reports: host-compat, place and bench-report</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-topology><span class=linkLabel_WmDU>Host topology and NUMA binding</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/housekeeping><span class=linkLabel_WmDU>VM housekeeping: protect, df, prune, top</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/http-acl><span class=linkLabel_WmDU>HTTP method / host / path ACL for the egress proxy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/hubble-lite><span class=linkLabel_WmDU>CiliumEndpoint views and Hubble-lite</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/image-supply-chain><span class=linkLabel_WmDU>Image supply chain: SBOM, signatures, vulnerability scan and policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/import-vmware><span class=linkLabel_WmDU>Importing VMware VMs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/><span class=linkLabel_WmDU>Documentation index</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/install-macos><span class=linkLabel_WmDU>install-macos</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/install><span class=linkLabel_WmDU>Install FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/instancetypes><span class=linkLabel_WmDU>Instancetypes and preferences</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/integration><span class=linkLabel_WmDU>Many small agent VMs on Macs: how the pieces fit</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kairon-mac-scheduling><span class=linkLabel_WmDU>Scheduling small agent VMs across Mac minis and Mac Studios</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kairon-on-kube><span class=linkLabel_WmDU>Kairon on FluxVM's own Kubernetes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-apps><span class=linkLabel_WmDU>Apps on a cluster: fluxctl kube run</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-backups><span class=linkLabel_WmDU>Backups and restore of a k3s cluster</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-connect><span class=linkLabel_WmDU>Connecting to a FluxVM cluster: design note</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-explain><span class=linkLabel_WmDU>fluxctl kube explain</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-research-competitors><span class=linkLabel_WmDU>Kubernetes on a Mac: what other tools offer and what fluxctl kube lacks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-research-customer-ux><span class=linkLabel_WmDU>Kubernetes on a Mac: first-time customer friction</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-on-mac><span class=linkLabel_WmDU>Kubernetes on a Mac (fluxctl kube)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-operator><span class=linkLabel_WmDU>Kubernetes CRD and operator</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-unified><span class=linkLabel_WmDU>One k3s lifecycle for Mac and Linux</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubeza-default><span class=linkLabel_WmDU>Zyvor Kubeza as the default Kubernetes distribution</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kvm-density><span class=linkLabel_WmDU>In-tree KVM density (fluxvm_engine=kvm)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/lima-parity><span class=linkLabel_WmDU>Lima parity: limactl and fluxctl</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/linux-package><span class=linkLabel_WmDU>The Linux package</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/linux-runtime><span class=linkLabel_WmDU>linux-runtime</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-billing><span class=linkLabel_WmDU>Mac cloud: self-service sign-up and Stripe payments</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-operations><span class=linkLabel_WmDU>Running the Mac cloud's central server</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-tenancy><span class=linkLabel_WmDU>Mac cloud: tenants, leases, drain and metering</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud><span class=linkLabel_WmDU>Build a Mac cloud with FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-ops><span class=linkLabel_WmDU>Mac fleet: logs, events, inventory import and runner sweep</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-quickstart><span class=linkLabel_WmDU>Mac fleet quickstart: many Mac minis, one command line</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-scheduler><span class=linkLabel_WmDU>Mac fleet scheduler: mac-fleet run, drain, templates, prune</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-integrations><span class=linkLabel_WmDU>Mac integrations: MCP tools, lifecycle events, metrics</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-runner><span class=linkLabel_WmDU>fluxctl mac runner: one ephemeral macOS VM per GitHub Actions job</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-architecture><span class=linkLabel_WmDU>How FluxVM works on a Mac</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-cluster><span class=linkLabel_WmDU>FluxVM on Macs: Mac mini, Mac Studio, MacBook Pro and Mac clusters</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers-design><span class=linkLabel_WmDU>macos-containers-design</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers-research><span class=linkLabel_WmDU>macos-containers-research</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers><span class=linkLabel_WmDU>macos-containers</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-host><span class=linkLabel_WmDU>The Mac as a FluxVM host: fluxctl mac host</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-sandboxes><span class=linkLabel_WmDU>Agent sandboxes on a Mac</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-signing><span class=linkLabel_WmDU>Signing FluxVM for macOS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-stacks><span class=linkLabel_WmDU>Stacks: the VMs a project needs, in one file</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz-completion><span class=linkLabel_WmDU>Mac vz feature completion (control plane)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz27-full-stack><span class=linkLabel_WmDU>macOS 27 / Virtualization.framework full-stack plan</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz27-remaining-complete><span class=linkLabel_WmDU>macOS 27 VZ: remaining full-stack implementation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos><span class=linkLabel_WmDU>FluxVM on macOS (Apple silicon)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mcp><span class=linkLabel_WmDU>AI agents over MCP (fluxctl mcp serve)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/memory-boot-profiler><span class=linkLabel_WmDU>FluxVM Set 7 — Memory Pressure + Boot/Snapshot Profiler</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/memory-density><span class=linkLabel_WmDU>Memory density</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/microvm><span class=linkLabel_WmDU>FluxVM MicroVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-conntrack-restore><span class=linkLabel_WmDU>Native conntrack restore</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-io-performance><span class=linkLabel_WmDU>Native virtio I/O performance</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-kvm-no-qemu><span class=linkLabel_WmDU>Linux VM with the in-tree KVM engine and no QEMU binaries</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/netobs><span class=linkLabel_WmDU>Guest-network observability (netobs)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-fabric><span class=linkLabel_WmDU>FluxVM Network Fabric</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-groups><span class=linkLabel_WmDU>Security groups (label identities)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-policy><span class=linkLabel_WmDU>Network policy on the FluxVM VM-edge</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-disk-images><span class=linkLabel_WmDU>VM disk images as OCI artifacts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-registry-tools><span class=linkLabel_WmDU>OCI registry tools</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-sandboxes><span class=linkLabel_WmDU>Container sandboxes (OCI images — no Docker required)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/operations><span class=linkLabel_WmDU>Day-2 operations</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oversubscription><span class=linkLabel_WmDU>CPU / memory oversubscription</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/packet-flow><span class=linkLabel_WmDU>Packet flow (Hubble-style)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/primary-ebpf><span class=linkLabel_WmDU>Native eBPF as the primary dataplane</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/procbox-backend><span class=linkLabel_WmDU>Rootless process sandboxes through /v1/sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/procbox><span class=linkLabel_WmDU>fluxvm-procbox: rootless process sandbox</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/production-dataplane><span class=linkLabel_WmDU>Production dataplane runbook</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/proof-and-status><span class=linkLabel_WmDU>Proof and status</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/qemu-egress><span class=linkLabel_WmDU>Egress policy for user-mode (slirp) guests</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/quiclb-smartnic><span class=linkLabel_WmDU>Set 10 — QUIC-aware Load Balancing and SmartNIC Readiness</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ragnarok><span class=linkLabel_WmDU>Using FluxVM with Ragnarok</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/recipes><span class=linkLabel_WmDU>Recipes: run something useful with one command</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/release-test-report><span class=linkLabel_WmDU>Release and fleet test report</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/run-strategy><span class=linkLabel_WmDU>VM run strategy, crash handling and power schedules</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-boundary-phase-2><span class=linkLabel_WmDU>Phase 2 roadmap — receiver + production cutover</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-boundary><span class=linkLabel_WmDU>FluxVM runtime boundary</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-intelligence><span class=linkLabel_WmDU>FluxVM eBPF Runtime Intelligence v1</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-agent-mode><span class=linkLabel_WmDU>Agent mode for sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-bind-mounts><span class=linkLabel_WmDU>Controlled host-path mounts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-build><span class=linkLabel_WmDU>fluxctl sandbox build</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-changes><span class=linkLabel_WmDU>Sandbox file change-set</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-density-warmup><span class=linkLabel_WmDU>Predictive warm pool and density-aware placement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-fork-time-travel><span class=linkLabel_WmDU>Sandbox fork and time-travel</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-gpus><span class=linkLabel_WmDU>GPUs for sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-stacks><span class=linkLabel_WmDU>Richer stacks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/scx-vm-scheduler><span class=linkLabel_WmDU>FluxVM Sentinel Set 11E — VM-aware sched_ext scheduler</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-boot-tpm><span class=linkLabel_WmDU>UEFI Secure Boot and vTPM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-15min-lab><span class=linkLabel_WmDU>15-minute Secure Containers lab</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-flip-runtimeclass><span class=linkLabel_WmDU>Flip RuntimeClass to FluxVM Secure Containers</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set10><span class=linkLabel_WmDU>Secure Containers Set 10 — guest security enforcement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set11><span class=linkLabel_WmDU>Secure Containers Set 11 — seccomp notification + SELinux mount labels</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set13><span class=linkLabel_WmDU>Secure Containers Set 13 — Kubernetes NetworkPolicy control plane</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set14><span class=linkLabel_WmDU>Secure Containers Set 14 — NetworkPolicy v2</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set15><span class=linkLabel_WmDU>Secure Containers Set 15 — Sentinel Policy Observability & Directional Health</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set16><span class=linkLabel_WmDU>Secure Containers Set 16 — Conntrack Revocation Safety & VM-level SCTP</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set17><span class=linkLabel_WmDU>Secure Containers Set 17 — rule-attributed policy telemetry</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set18><span class=linkLabel_WmDU>Secure Containers Set 18 — EndpointSlice-aware Service VIP policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set19><span class=linkLabel_WmDU>Secure Containers Set 19 — GA completion candidate</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set3><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 3</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set4><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 4</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set5><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 5</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6r><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6 (Runtime): namespace isolation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6 (Sentinel): Pod-scoped eBPF network policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7r><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7 (Runtime): boot pipelining</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7 (Sentinel): QEMU cgroup hardening</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set8><span class=linkLabel_WmDU>Secure Containers — Set 8: raw block and VFIO device passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set8s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 8 (Sentinel): in-guest per-container network policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set9><span class=linkLabel_WmDU>Secure Containers — Set 9: device lifecycle and GPU reconciliation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set9s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 9S (Sentinel): in-guest eBPF LSM MAC</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-supported-profile><span class=linkLabel_WmDU>Secure Containers — supported production profile</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-use-case-matrix><span class=linkLabel_WmDU>Secure Containers / Sentinel use-case matrix</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers><span class=linkLabel_WmDU>FluxVM Secure Containers — containerd runtime v2</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/security-profiles><span class=linkLabel_WmDU>Security profiles (Phase 6)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-fleet-drift-slo-guard><span class=linkLabel_WmDU>Sentinel Set 16E — Continuous Fleet Drift & SLO Guard</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-fleet-rollout><span class=linkLabel_WmDU>Sentinel Set 15E — Fleet Rollout + Canary Controller</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-ga-certification><span class=linkLabel_WmDU>FluxVM Sentinel Set 12E — GA Hardening & Performance Certification</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-ga-release-checklist><span class=linkLabel_WmDU>Sentinel GA release checklist</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-migration-orchestrator><span class=linkLabel_WmDU>Sentinel Set 13E — End-to-End Migration Orchestrator</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-release-admission><span class=linkLabel_WmDU>Sentinel Set 17E — Release Admission & Preflight Controller</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-stateful-upgrades><span class=linkLabel_WmDU>FluxVM Sentinel stateful upgrades — Set 14E</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-wedge><span class=linkLabel_WmDU>Sentinel wedge — host and guest policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/serverless-agent><span class=linkLabel_WmDU>Using FluxVM from a serverless backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase-2><span class=linkLabel_WmDU>Service Fabric phase 2 — archive (shipped)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase4><span class=linkLabel_WmDU>Service Fabric Phase 4 — implemented scope</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase5><span class=linkLabel_WmDU>Service Fabric Phase 5 — delivered tranche</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase6><span class=linkLabel_WmDU>Service Fabric Phase 6</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-v6-phase6><span class=linkLabel_WmDU>Service Fabric Phase 6 — implemented notes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric><span class=linkLabel_WmDU>FluxVM Service Fabric v6+ (BPF schema 4)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/social/><span class=linkLabel_WmDU>Social assets</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/speculative-execution><span class=linkLabel_WmDU>Speculative execution</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/support-bundle><span class=linkLabel_WmDU>Support bundle</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tcx-drop-detective><span class=linkLabel_WmDU>FluxVM TCX + Drop Detective</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tiny-windows><span class=linkLabel_WmDU>Tiny Windows on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/topology-steering><span class=linkLabel_WmDU>FluxVM Set 8 — vCPU/NUMA/RPS steering and IRQ intelligence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/topology><span class=linkLabel_WmDU>Topology labels for a Mac fleet</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/troubleshooting><span class=linkLabel_WmDU>Troubleshooting</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tutorial-mac-fleet-k3s><span class=linkLabel_WmDU>Tutorial: two bare Mac minis to a running 2-node k3s</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/tutorials/><span class=categoryLinkLabel_W154>FluxVM tutorials</span></a><button aria-label="Expand sidebar category 'FluxVM tutorials'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ui><span class=linkLabel_WmDU>FluxVM Studio (web UI)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/up><span class=linkLabel_WmDU>fluxctl up: from nothing to a running cluster in one command</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/use-cases><span class=linkLabel_WmDU>Use cases</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/user/><span class=categoryLinkLabel_W154>FluxVM user documentation</span></a><button aria-label="Expand sidebar category 'FluxVM user documentation'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vgpu><span class=linkLabel_WmDU>vGPU (mediated devices) and GPU health (Linux, QEMU)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/virtual-network><span class=linkLabel_WmDU>Virtual networks (eBPF routing, Geneve overlay, SNAT, floating IPs)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class="menu__link menu__link--active" aria-current=page href=/zyvor-fluxvm/docs/vm-edge-contract><span class=linkLabel_WmDU>Kairon VM-edge contract</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-images><span class=linkLabel_WmDU>VM images in OCI registries</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-templates><span class=linkLabel_WmDU>vm-templates</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vmm-guard-qos><span class=linkLabel_WmDU>FluxVM Set 5 — VMM Guard + Adaptive QoS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vsock-agent><span class=linkLabel_WmDU>The guest agent on the vz backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vsock-proxy><span class=linkLabel_WmDU>Sandbox commands over vsock on the vz backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/warm-pools><span class=linkLabel_WmDU>Warm pools: VMs that start in seconds</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/windows-golden><span class=linkLabel_WmDU>Windows golden images (Kryton → FluxVM)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/xdp-tcp-intelligence><span class=linkLabel_WmDU>FluxVM Set 6 — XDP Shield + TCP Intelligence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/zyvor-fabric><span class=linkLabel_WmDU>Using FluxVM through zyvor-fabric</span></a></ul></nav></div></div></aside><main class=docMainContainer_TBSr><div class="container padding-top--md padding-bottom--lg"><div class=row><div class="col docItemCol_VOVn"><div class=docItemContainer_Djhp><article><nav class="theme-doc-breadcrumbs breadcrumbsContainer_Z_bl" aria-label=Breadcrumbs><ul class=breadcrumbs><li class=breadcrumbs__item><a aria-label="Home page" class=breadcrumbs__link href=/zyvor-fluxvm/><svg viewBox="0 0 24 24" class=breadcrumbHomeIcon_YNFT><path d="M10 19v-5h4v5c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-7h1.7c.46 0 .68-.57.33-.87L12.67 3.6c-.38-.34-.96-.34-1.34 0l-8.36 7.53c-.34.3-.13.87.33.87H5v7c0 .55.45 1 1 1h3c.55 0 1-.45 1-1z" fill=currentColor /></svg></a><li class="breadcrumbs__item breadcrumbs__item--active"><span class=breadcrumbs__link>Kairon VM-edge contract</span></ul></nav><div class="tocCollapsible_ETCw theme-doc-toc-mobile tocMobile_ITEo"><button type=button class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div><div class="theme-doc-markdown markdown"><header><h1>Kairon VM-edge contract</h1></header>
+<p>Kairon (<code>kairon-node</code>) posts a per-VM edge document to FluxVM when a
+Machine sets <code>dataplaneMode: ebpf</code>, <code>antiSpoof</code>, <code>learnIP</code>, or <code>qos</code>, or
+when a tap Machine is selected by a policy with <code>allowSNI</code>, <code>allowDNS</code> or
+<code>maxIngress*</code>.
+FluxVM loads the document into the VM's TC/TCX program
+(<code>fluxvm_tc.bpf.o</code>) and into qdiscs on the VM's host-side interface.</p>
+<p>This page is FluxVM's side of the contract: the routes, the wire format,
+what the datapath enforces, how state is kept, and how to inspect and
+troubleshoot it. The Kairon side (CRD fields, status, CLI) is in
+<a href=https://github.com/zyvorai/kairon/blob/main/docs/ebpf-edge.md target=_blank rel="noopener noreferrer" class="">kairon docs/ebpf-edge.md</a>.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=requirements>Requirements<a href=#requirements class=hash-link aria-label="Direct link to Requirements" title="Direct link to Requirements" translate=no>​</a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Requirement<th>Why<tbody><tr><td><code>sandbox.dataplane.mode = "ebpf"</code> or <code>"cilium"</code><td>The edge lives in the eBPF VM-edge program. In <code>legacy</code> (nftables) mode a spec that enforces anything is rejected with 400.<tr><td>Dataplane schema 12 BPF objects in <code>/usr/lib/fluxvm/bpf/</code><td>Schema 12 adds the edge maps. An older <code>fluxvm_tc.bpf.o</code> has no <code>fluxvm_edge</code> map and the apply fails with <code>schema 12 is required</code>.<tr><td><code>network.mode = "tap"</code> (bridged or netns)<td>The program hooks the VM's tap or, for a netns VM, the host end of its veth. <code>user</code> networking has no hook.<tr><td><code>bpftool</code>, <code>tc</code> and <code>ip</code> on the host<td>FluxVM writes the maps with <code>bpftool</code> and installs ingress QoS with <code>tc</code>.<tr><td>The current AppArmor profile, where AppArmor is enforcing<td>See <a href=#host-requirements class="">Host requirements</a>.</table>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=lifecycle>Lifecycle<a href=#lifecycle class=hash-link aria-label="Direct link to Lifecycle" title="Direct link to Lifecycle" translate=no>​</a></h2>
+<ol>
+<li class="">Kairon posts the spec on every node-agent tick.</li>
+<li class="">FluxVM validates it. If the VM is attached, it writes the BPF maps
+and the qdiscs immediately. Then it persists the spec.</li>
+<li class="">On every later attach (VM start, restart, FluxVM restart, a dataplane
+repair, a network-policy update), the persisted spec is written into
+the fresh maps, ingress QoS is reinstalled, and a pending conntrack
+restore is applied.</li>
+<li class="">Deleting the VM deletes the persisted state.</li>
+</ol>
+<p>A spec posted before the VM attaches is not lost: it is stored and
+applied on attach.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=routes>Routes<a href=#routes class=hash-link aria-label="Direct link to Routes" title="Direct link to Routes" translate=no>​</a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Route<th>Role<th>Body<th>Response<tbody><tr><td><code>POST /v1/vms/{id}/network/edge</code><td>admin<td><code>EdgeSpec</code><td>the stored spec<tr><td><code>GET /v1/vms/{id}/network/conntrack</code><td>admin<td>—<td><code>ConntrackSnapshot</code> from the live table<tr><td><code>POST /v1/vms/{id}/network/conntrack</code><td>admin<td><code>ConntrackSnapshot</code><td>the accepted snapshot<tr><td><code>GET /v1/vms/{id}/network/learned-ip</code><td>read<td>—<td><code>{"ip": "...", "source": "..."}</code><tr><td><code>GET /v1/vms/{id}/network/drops?limit=N</code><td>read<td>—<td><code>{"items": [DropEvent]}</code><tr><td><code>POST /v1/vms/{id}/network/capture</code><td>admin<td><code>CaptureSession</code><td>the session, <code>state: running</code><tr><td><code>GET /v1/vms/{id}/network/capture</code><td>admin<td>—<td><code>{"items": [CaptureSession]}</code><tr><td><code>GET /v1/vms/{id}/network/capture/{token}</code><td>admin<td>—<td>the pcap file</table>
+<p>Every route returns 400 <code>VM not found</code> for an unknown VM, and 400 with
+the reason for a spec or snapshot that fails validation.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=field-names>Field names<a href=#field-names class=hash-link aria-label="Direct link to Field names" title="Direct link to Field names" translate=no>​</a></h3>
+<p>FluxVM uses Kairon's JSON names exactly, including the upper-case
+acronyms: <code>learnIP</code>, <code>assignedMAC</code>, <code>assignedIP</code>, <code>allowSNI</code>,
+<code>allowDNS</code>, <code>srcIP</code>, <code>dstIP</code>. Other fields are camelCase (<code>antiSpoof</code>,
+<code>policyName</code>, <code>allowCidrs</code>, <code>allowIcmp</code>, <code>exportedAt</code>). serde matches
+names case-sensitively, so a misspelled field is silently defaulted.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=post-networkedge><code>POST /network/edge</code><a href=#post-networkedge class=hash-link aria-label="Direct link to post-networkedge" title="Direct link to post-networkedge" translate=no>​</a></h3>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"namespace"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"default"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"machine"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"web"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"identity"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">1606429</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"antiSpoof"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token boolean">true</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"learnIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token boolean">true</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"assignedMAC"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"52:54:00:ed:9e:01"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"assignedIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"169.254.0.19"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"policyName"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"web-egress"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"defaultAllow"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token boolean">true</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"allowSNI"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">[</span><span class="token string" style="color:rgb(255, 121, 198)">"*.example.com"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">]</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"allowDNS"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">[</span><span class="token string" style="color:rgb(255, 121, 198)">"*.example.com"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"allowed.test"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">]</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"qos"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"ingressMbps"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">100</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"egressMbps"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">50</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"ingressPps"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">20000</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"egressPps"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">2000</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"></span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Field<th>Required<th>Effect in FluxVM<tbody><tr><td><code>namespace</code>, <code>machine</code><td>yes<td>Labels on drop events.<tr><td><code>identity</code><td>yes, non-zero<td>Kairon's stable Machine identity. Checked against conntrack restores and returned by export.<tr><td><code>antiSpoof</code><td>no<td>Drops guest frames with a foreign source MAC, ARP sender or IP.<tr><td><code>learnIP</code><td>no<td>Records the guest address from ARP and IPv6 neighbor advertisements.<tr><td><code>assignedMAC</code><td>no<td>The MAC anti-spoof expects. <code>aa:bb:cc:dd:ee:ff</code> or <code>aa-bb-…</code>.<tr><td><code>assignedIP</code><td>no<td>The IPv4 or IPv6 address anti-spoof expects. Empty means "use the learned address".<tr><td><code>allowSNI</code><td>no<td>TLS SNI allow list. Empty means no SNI check.<tr><td><code>allowDNS</code><td>no<td>DNS query-name allow list. Empty means no DNS check.<tr><td><code>qos</code><td>no<td>Rate limits. Zero or absent means no limit in that direction.<tr><td><code>policyName</code><td>no<td>Copied onto drop events.<tr><td><code>defaultAllow</code>, <code>allowCidrs</code>, <code>denyCidrs</code>, <code>allowPorts</code>, <code>allowIcmp</code><td>no<td>Stored only. CIDR and port policy is enforced by the VM network policy (<code>POST /network/policy</code>), which Kairon posts separately.</table>
+<p>A spec with none of <code>antiSpoof</code>, <code>learnIP</code>, <code>allowSNI</code>, <code>allowDNS</code> or
+<code>qos</code> removes the edge from the datapath; the VM keeps its network
+policy.</p>
+<p>Validation rejects: an empty <code>namespace</code> or <code>machine</code>, a zero
+<code>identity</code>, a malformed <code>assignedMAC</code> or <code>assignedIP</code>, an allow-list
+name that is empty, longer than 128 bytes, or not a DNS name or
+<code>*.suffix</code>, and an <code>egressMbps</code> too large to express in bytes per
+second.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=get--post-networkconntrack><code>GET</code> / <code>POST /network/conntrack</code><a href=#get--post-networkconntrack class=hash-link aria-label="Direct link to get--post-networkconntrack" title="Direct link to get--post-networkconntrack" translate=no>​</a></h3>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"identity"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">1606429</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"generation"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">1791102712345678901</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"exportedAt"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"2026-10-04T00:58:32Z"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"entries"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">[</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">    </span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"proto"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"tcp"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"srcIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"169.254.0.19"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"dstIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"93.184.215.14"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">     </span><span class="token property">"srcPort"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">41234</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"dstPort"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">443</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"state"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"established"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token punctuation" style="color:rgb(248, 248, 242)">]</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"></span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+<p>Export dumps the VM's live <code>fluxvm_ct</code> table. <code>identity</code> is the edge
+spec's identity, or FluxVM's own VM identity when no spec was posted.
+<code>generation</code> is the export time in nanoseconds; <code>exportedAt</code> is RFC 3339
+UTC, which Kairon decodes as <code>time.Time</code>. A VM that is not attached
+exports an empty <code>entries</code> list instead of failing, so a live migration
+proceeds without conntrack rather than aborting.</p>
+<p>Restore requires a non-zero <code>identity</code> and a non-empty <code>exportedAt</code>. If
+the VM has an edge spec, the snapshot identity must equal the spec's
+identity; otherwise the restore fails with <code>conntrack identity X does not match machine identity Y</code>. Each entry is rewritten to this VM's
+datapath identity and stamped with this host's monotonic clock, so a
+restored flow gets a full idle timeout on the destination. If the VM is
+not attached yet, the snapshot is persisted as pending and written into
+the table on attach.</p>
+<p><code>seq</code> and <code>ack</code> are accepted but not used: the datapath tracks flows,
+not TCP sequence state.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=get-networklearned-ip><code>GET /network/learned-ip</code><a href=#get-networklearned-ip class=hash-link aria-label="Direct link to get-networklearned-ip" title="Direct link to get-networklearned-ip" translate=no>​</a></h3>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"ip"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"192.168.122.212"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"source"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"arp"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th><code>source</code><th>Meaning<tbody><tr><td><code>arp</code><td>Learned from a guest ARP packet on the tap.<tr><td><code>nd</code><td>Learned from a guest IPv6 neighbor advertisement.<tr><td><code>dhcp</code><td>Nothing learned; this is the address in FluxVM's DHCP lease.<tr><td><code>fluxvm</code><td>Nothing learned; this is the VM's configured address.<tr><td>empty<td>Nothing is known.</table>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=get-networkdrops><code>GET /network/drops</code><a href=#get-networkdrops class=hash-link aria-label="Direct link to get-networkdrops" title="Direct link to get-networkdrops" translate=no>​</a></h3>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"items"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">[</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"namespace"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"default"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"machine"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"web"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"reason"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"dns_deny"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">   </span><span class="token property">"policyName"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"web-egress"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"srcIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"169.254.0.19"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"dstIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"169.254.0.18"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">   </span><span class="token property">"proto"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"udp"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"dstPort"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">53</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"direction"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"egress"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"action"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"drop"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">   </span><span class="token property">"packets"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">4</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"namespace"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"default"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"machine"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"web"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"reason"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"rate_limit"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">   </span><span class="token property">"policyName"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"web-egress"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"srcIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">""</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"dstIP"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">""</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">   </span><span class="token property">"direction"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"ingress"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"action"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"drop"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"packets"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">112</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"></span><span class="token punctuation" style="color:rgb(248, 248, 242)">]</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+<p>There is one event per distinct reason and flow, carrying the packet
+count and the addresses of that flow. Events are sorted by packet count
+and capped at <code>limit</code> (default 100, maximum 4096). Ingress rate-limit
+drops come from qdisc statistics, so they have no addresses. A VM that
+is not attached returns an empty list.</p>
+<p>Kernel reason codes map to Kairon's names:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th style=text-align:right>Code<th>Kernel label<th>Kairon <code>reason</code><tbody><tr><td style=text-align:right>3, 4, 5, 6, 12<td><code>explicit-cidr-deny</code>, <code>cidr-miss</code>, <code>l4-miss</code>, <code>pod-policy-deny</code>, <code>udp-deny</code><td><code>policy_deny</code><tr><td style=text-align:right>7<td><code>rate-limit</code><td><code>rate_limit</code><tr><td style=text-align:right>8<td><code>default-deny</code><td><code>default_deny</code><tr><td style=text-align:right>13<td><code>spoof-mac</code><td><code>spoof_mac</code><tr><td style=text-align:right>14<td><code>spoof-ip</code><td><code>spoof_ip</code><tr><td style=text-align:right>15<td><code>dns-deny</code><td><code>dns_deny</code><tr><td style=text-align:right>16<td><code>sni-deny</code><td><code>sni_deny</code><tr><td style=text-align:right>1, 2, 11<td><code>malformed-l4</code>, <code>fragmented-l4</code>, <code>unsupported-ethertype</code><td><code>malformed</code><tr><td style=text-align:right>9, 10<td><code>migration-quiesce</code>, <code>migration-restoring</code><td><code>migration</code></table>
+<p><code>action</code> is <code>drop</code>, or <code>audit</code> when the VM policy is in audit mode and
+the packet was let through.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=post-networkcapture><code>POST /network/capture</code><a href=#post-networkcapture class=hash-link aria-label="Direct link to post-networkcapture" title="Direct link to post-networkcapture" translate=no>​</a></h3>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"token"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"c0ffee…"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"namespace"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"default"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"machine"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"web"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"> </span><span class="token property">"seconds"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">15</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"filter"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"tcp port 443"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"expiresAt"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"2026-10-04T01:00:00Z"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+<p>FluxVM runs <code>tcpdump</code> on the VM's recorded dataplane interface (the
+<code>vh&lt;8hex></code> veth for a netns VM, the tap otherwise), inside the VM's
+network namespace, and writes a pcap under
+<code>&lt;state_dir>/network-edge/captures/&lt;uuid>/&lt;token>.pcap</code>. The capture
+stops after <code>seconds</code> (SIGINT, then a kill after 5 s), or at 20,000
+packets. Frames are cut at 1,600 bytes.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Rule<th>Value<tbody><tr><td><code>seconds</code><td>1-30<tr><td><code>token</code><td>1-128 characters from <code>[A-Za-z0-9_-]</code> (it names the file)<tr><td><code>filter</code><td>a tcpdump expression, at most 512 bytes, no control characters; passed as one argument after <code>--</code><tr><td>Concurrency<td>one running capture per VM; a second request returns 400<tr><td>VM state<td>must be attached to the eBPF dataplane<tr><td>Kept<td>the newest 16 sessions per VM; older pcaps are deleted</table>
+<p>A bad filter, or a host without <code>tcpdump</code>, fails the <code>POST</code> with 400 and
+tcpdump's message, because FluxVM checks that tcpdump is still running
+300 ms after it starts.</p>
+<p>Each session carries <code>state</code>, <code>startedUnix</code>, <code>packets</code> and <code>error</code>:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th><code>state</code><th>Meaning<tbody><tr><td><code>running</code><td>tcpdump is running.<tr><td><code>done</code><td>Finished; <code>packets</code> is tcpdump's count.<tr><td><code>failed</code><td>tcpdump exited with an error; see <code>error</code>.<tr><td><code>interrupted</code><td>Still marked running 30 s after it should have ended, usually because FluxVM restarted mid-capture.</table>
+<p><code>GET /network/capture/{token}</code> returns the file as
+<code>application/vnd.tcpdump.pcap</code> with a <code>Content-Disposition</code> filename,
+409 <code>capture is still running</code> while tcpdump runs, and 404 for an
+unknown token or a capture that wrote no file.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">curl -s -X POST localhost:7788/v1/vms/$ID/network/capture \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  -H 'content-type: application/json' \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  -d '{"token":"dns1","namespace":"default","machine":"web","seconds":10,"filter":"udp port 53","expiresAt":"2026-10-04T01:00:00Z"}'</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sleep 11</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">curl -s localhost:7788/v1/vms/$ID/network/capture | jq '.items[] | {token,state,packets}'</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">curl -s -o dns.pcap localhost:7788/v1/vms/$ID/network/capture/dns1</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">tcpdump -nr dns.pcap</span><br/></div></code></pre></div></div>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=enforcement>Enforcement<a href=#enforcement class=hash-link aria-label="Direct link to Enforcement" title="Direct link to Enforcement" translate=no>​</a></h2>
+<p>All guest-side checks run in the VM's TC/TCX program on frames leaving
+the guest. Anti-spoof, learning and the egress token bucket run first,
+before the VM network policy, and always drop. The DNS and SNI checks
+run inside the policy pass, after the CIDR and port checks; when the VM
+policy is in audit mode they record an <code>audit</code> event and let the packet
+through. The maps are pinned per VM under
+<code>/sys/fs/bpf/fluxvm/vms/&lt;uuid-without-dashes>/maps</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Spec field<th>Datapath<th>Drop reason<tbody><tr><td><code>antiSpoof</code> + <code>assignedMAC</code><td>Source MAC and ARP sender MAC must equal <code>assignedMAC</code>.<td><code>spoof_mac</code><tr><td><code>antiSpoof</code> + <code>assignedIP</code><td>IPv4 source, ARP sender IP, or IPv6 source must equal <code>assignedIP</code>.<td><code>spoof_ip</code><tr><td><code>learnIP</code><td><code>fluxvm_learn</code> records the guest address.<td>—<tr><td><code>allowDNS</code><td>Queries to port 53 (UDP and TCP) must ask for an allowed name.<td><code>dns_deny</code><tr><td><code>allowSNI</code><td>TLS ClientHello to TCP 443 must carry an allowed SNI.<td><code>sni_deny</code><tr><td><code>qos.egressMbps</code>, <code>qos.egressPps</code><td>Token bucket per VM, one second of burst.<td><code>rate_limit</code><tr><td><code>qos.ingressMbps</code><td><code>tbf</code> root qdisc on the host interface.<td><code>rate_limit</code> (ingress)<tr><td><code>qos.ingressPps</code><td><code>matchall</code> police on the host interface's egress hook.<td><code>rate_limit</code> (ingress)</table>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=anti-spoof-and-learn-ip>Anti-spoof and learn-IP<a href=#anti-spoof-and-learn-ip class=hash-link aria-label="Direct link to Anti-spoof and learn-IP" title="Direct link to Anti-spoof and learn-IP" translate=no>​</a></h3>
+<ul>
+<li class="">With <code>assignedIP</code> set, only that address is accepted as a source.
+IPv6 link-local sources (<code>fe80::/10</code>) and the unspecified address used
+by duplicate-address detection are always accepted.</li>
+<li class="">With <code>assignedIP</code> empty and <code>learnIP</code> on, the first address the guest
+announces is learned and pinned: later packets from another address
+drop as <code>spoof_ip</code>. The learned entry is cleared when <code>learnIP</code> is
+turned off.</li>
+<li class="">With neither, only the MAC is checked.</li>
+<li class="">A DHCP request (UDP from <code>0.0.0.0</code> port 68 to port 67) is always let
+through, so a guest can obtain its lease before it has an address.</li>
+</ul>
+<p>Kairon fills <code>assignedIP</code> from the Machine's guest IP. If the guest
+moves to a new address (a DHCP re-lease on another subnet, a manually
+configured address), its traffic drops as <code>spoof_ip</code> until Kairon posts
+the new address on its next tick.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=dns-and-sni-allow-lists>DNS and SNI allow lists<a href=#dns-and-sni-allow-lists class=hash-link aria-label="Direct link to DNS and SNI allow lists" title="Direct link to DNS and SNI allow lists" translate=no>​</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Entry<th>Matches<tbody><tr><td><code>example.com</code><td>exactly <code>example.com</code><tr><td><code>*.example.com</code><td><code>a.example.com</code>, <code>a.b.example.com</code>; not <code>example.com</code></table>
+<p>Names are compared case-insensitively, the trailing dot is ignored, and
+names up to 128 bytes are supported. List both <code>example.com</code> and
+<code>*.example.com</code> to allow the apex and its subdomains.</p>
+<ul>
+<li class="">DNS: the first question of each query (QR=0) is checked, over UDP and
+over TCP. Responses, and queries to resolvers on other ports, are not
+inspected.</li>
+<li class="">SNI: the ClientHello must fit in one TCP segment. A ClientHello with
+no <code>server_name</code>, or one split across segments, is denied while an SNI
+list is set. Non-TLS traffic to port 443 is let through.</li>
+<li class="">Not covered: DNS over HTTPS or TLS, QUIC (UDP 443), TLS on ports other
+than 443, and Encrypted Client Hello. Pair the allow lists with a VM
+network policy that restricts ports and resolvers if those paths must
+be closed.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=qos>QoS<a href=#qos class=hash-link aria-label="Direct link to QoS" title="Direct link to QoS" translate=no>​</a></h3>
+<ul>
+<li class="">Egress (guest to host) is a token bucket in the TC program with one
+second of burst, for bytes and packets independently.</li>
+<li class="">Ingress bandwidth replaces the root qdisc of the VM's host-side
+interface with <code>tbf rate &lt;N>mbit burst max(rate/50, 64KiB) latency 50ms</code>. Any other root qdisc on that interface is replaced.</li>
+<li class="">Ingress packet rate is a <code>matchall</code> filter at pref 49150, handle
+0x10, on the clsact egress hook, with <code>police pkts_rate N pkts_burst N conform-exceed drop/pipe</code>.</li>
+<li class="">Removing a limit from the spec removes the matching qdisc or filter.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=routed-netns-vms>Routed (netns) VMs<a href=#routed-netns-vms class=hash-link aria-label="Direct link to Routed (netns) VMs" title="Direct link to Routed (netns) VMs" translate=no>​</a></h3>
+<p>A VM on a per-VM network namespace (<code>network.netns = true</code>) is hooked
+on the host veth <code>vh&lt;first 8 hex of the UUID></code>, behind the namespace's
+router:</p>
+<ul>
+<li class="">every frame on the hook carries the namespace router's MAC, not the
+guest's;</li>
+<li class="">the namespace answers ARP itself;</li>
+<li class="">dnsmasq in the namespace forwards the guest's DNS from the router's
+own address (the host veth address plus one).</li>
+</ul>
+<p>FluxVM detects this hook and sets the routed flag. On a routed hook:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Check<th>Applies<tbody><tr><td>MAC anti-spoof, ARP checks, ARP learning<td>no<tr><td>IP anti-spoof<td>yes; the router address is also accepted as a source<tr><td>DNS and SNI allow lists<td>yes; DNS forwarded by dnsmasq is checked<tr><td>Egress and ingress QoS<td>yes<tr><td>IPv6 learning from neighbor advertisements<td>yes</table>
+<p>Use a bridged tap (<code>network.netns = false</code>, <code>network.bridge = …</code>) when
+MAC anti-spoof or ARP learning is required.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=bpf-abi-dataplane-schema-12>BPF ABI (dataplane schema 12)<a href=#bpf-abi-dataplane-schema-12 class=hash-link aria-label="Direct link to BPF ABI (dataplane schema 12)" title="Direct link to BPF ABI (dataplane schema 12)" translate=no>​</a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Map<th>Key<th>Value<tbody><tr><td><code>fluxvm_edge</code><td>ifindex (<code>u32</code>)<td><code>struct edge_config</code>, 56 bytes<tr><td><code>fluxvm_edge_rate</code><td>ifindex<td>token-bucket state<tr><td><code>fluxvm_learn</code><td>ifindex<td><code>struct edge_learned</code>, 40 bytes<tr><td><code>fluxvm_names</code><td><code>{identity u32, kind u32, hash u64}</code><td><code>u32</code> flags: 1 exact, 2 suffix</table>
+<p><code>struct edge_config</code>:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th style=text-align:right>Offset<th>Field<th>Notes<tbody><tr><td style=text-align:right>0<td><code>flags</code> (<code>u32</code>)<td>1 anti-spoof, 2 learn-IP, 4 SNI, 8 DNS, 16 routed<tr><td style=text-align:right>4<td><code>ip4</code><td>assigned IPv4, network order; 0 if none<tr><td style=text-align:right>8<td><code>mac[6]</code> + 2 pad<td>assigned MAC; zero if none<tr><td style=text-align:right>16<td><code>ip6[16]</code><td>assigned IPv6; zero if none<tr><td style=text-align:right>32<td><code>egress_bytes_per_sec</code> (<code>u64</code>)<td>0 = no byte limit<tr><td style=text-align:right>40<td><code>egress_packets_per_sec</code> (<code>u64</code>)<td>0 = no packet limit<tr><td style=text-align:right>48<td><code>router_ip4</code> + 4 pad<td>routed hooks only</table>
+<p>Name <code>kind</code> is 1 for SNI and 2 for DNS. <code>hash</code> is 64-bit FNV-1a over the
+lower-cased name read right to left, which lets the program test a
+suffix entry at every <code>.</code> while it walks the name once.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=persistence>Persistence<a href=#persistence class=hash-link aria-label="Direct link to Persistence" title="Direct link to Persistence" translate=no>​</a></h2>
+<p><code>&lt;state_dir>/network-edge/&lt;uuid>.json</code> (default
+<code>/var/lib/fluxvm/network-edge/</code>) holds:</p>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"edge"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token plain"> </span><span class="token property">"..."</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"the last accepted EdgeSpec"</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"pendingConntrack"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token null keyword" style="color:rgb(189, 147, 249);font-style:italic">null</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  </span><span class="token property">"captures"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">[</span><span class="token punctuation" style="color:rgb(248, 248, 242)">]</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"></span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+<p>The file is written atomically (temporary file and rename) under a
+process-wide lock. It is read on every attach and deleted with the VM,
+together with the <code>captures/&lt;uuid>/</code> pcap directory.
+The live datapath is the source of truth for learned addresses, drop
+counters and conntrack; those are not copied into the file.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=host-requirements>Host requirements<a href=#host-requirements class=hash-link aria-label="Direct link to Host requirements" title="Direct link to Host requirements" translate=no>​</a></h2>
+<p>FluxVM shells out to <code>bpftool</code>, <code>tc</code>, <code>ip</code>, <code>nsenter</code>, <code>tcpdump</code> (capture only) and
+<code>/usr/libexec/fluxvm/fluxvm-tcx</code>.
+Under AppArmor, the <code>fluxvm</code> and <code>fluxctl</code> profiles in
+<code>deploy/apparmor/fluxvm</code> must allow them, along with <code>/sys/fs/bpf</code>,
+<code>/usr/lib/fluxvm/bpf</code> and the <code>bpf</code>, <code>perfmon</code>, <code>net_admin</code>, <code>net_raw</code>
+and <code>sys_module</code> capabilities, and <code>network packet raw</code> for tcpdump. An older profile denies <code>bpftool</code>, and then no
+VM attaches to the eBPF dataplane at all (<code>network/status</code> shows
+<code>attached: false</code>). Reload after upgrading:</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">sudo install -m 0644 deploy/apparmor/fluxvm /etc/apparmor.d/fluxvm</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo apparmor_parser -r /etc/apparmor.d/fluxvm</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo systemctl restart fluxvm</span><br/></div></code></pre></div></div>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=inspecting-a-vm>Inspecting a VM<a href=#inspecting-a-vm class=hash-link aria-label="Direct link to Inspecting a VM" title="Direct link to Inspecting a VM" translate=no>​</a></h2>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">ID=e94c7e6f-7ab2-492b-9316-293fcd5b8c94</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">MAPS=/sys/fs/bpf/fluxvm/vms/$(echo $ID | tr -d -)/maps</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"># Is the VM attached, on which interface, which schema?</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">curl -s localhost:7788/v1/vms/$ID/network/status</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"># The loaded edge config, allow-list entries and learned address</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo bpftool map dump pinned $MAPS/fluxvm_edge</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo bpftool map dump pinned $MAPS/fluxvm_names</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo bpftool map dump pinned $MAPS/fluxvm_learn</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"># Ingress QoS on the host interface (vh&lt;8hex> for netns VMs, the tap otherwise)</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo tc -s qdisc show dev vhe94c7e6f</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo tc -s filter show dev vhe94c7e6f egress</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"># What was persisted</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">sudo cat /var/lib/fluxvm/network-edge/$ID.json</span><br/></div></code></pre></div></div>
+<p>A netns VM's namespace lives in FluxVM's private mount namespace, so
+<code>ip netns exec</code> does not find it. Enter it through the QEMU process
+instead: <code>sudo nsenter --net=/proc/&lt;qemu pid>/ns/net ip addr</code>.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=troubleshooting>Troubleshooting<a href=#troubleshooting class=hash-link aria-label="Direct link to Troubleshooting" title="Direct link to Troubleshooting" translate=no>​</a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Symptom<th>Cause<th>Fix<tbody><tr><td><code>POST /network/edge</code> returns <code>requires sandbox.dataplane.mode=ebpf or cilium</code><td>FluxVM is in <code>legacy</code> mode.<td>Set <code>[sandbox.dataplane] mode = "ebpf"</code> and restart.<tr><td><code>schema 12 is required</code><td>Old BPF objects.<td>Rebuild with <code>scripts/build-ebpf.sh</code> and install to <code>/usr/lib/fluxvm/bpf/</code>.<tr><td><code>network/status</code> shows <code>attached: false</code> for every VM<td>AppArmor denies <code>bpftool</code>; check <code>journalctl -k | grep apparmor</code>.<td>Install and reload the current profile.<tr><td>Guest traffic drops as <code>spoof_ip</code> after an address change<td><code>assignedIP</code> is stale.<td>Wait for Kairon's next tick, or post the new address.<tr><td><code>spoof_mac</code> drops on a netns VM<td>Not possible: MAC checks are off on routed hooks. Check that the hook is <code>vh…</code>.<td>—<tr><td>Allowed name still denied<td>Apex not listed, or ClientHello split across segments.<td>Add the exact name; check the client's TLS record size.<tr><td>Capture <code>POST</code> returns 400 <code>spawn tcpdump</code> or exits at once<td>tcpdump missing, or AppArmor denies it (<code>operation="bind" family="packet"</code>).<td>Install tcpdump; reload the current profile.<tr><td>Capture <code>POST</code> returns 400 <code>a capture is already running</code><td>One capture per VM.<td>Wait for it to finish.<tr><td>Drops list is empty<td>VM not attached, or nothing dropped yet.<td>Check <code>network/status</code>.<tr><td>Conntrack restore rejected with an identity mismatch<td>The snapshot came from another Machine.<td>Expected: restores fail closed.</table>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=testing>Testing<a href=#testing class=hash-link aria-label="Direct link to Testing" title="Direct link to Testing" translate=no>​</a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Test<th>What it covers<tbody><tr><td><code>cargo test -p fluxvm-network --lib</code><td>Spec validation, map encoding, name hashing, conntrack round trip, learned-address parsing, QoS statistics, persistence, capture validation, tcpdump arguments and capture states.<tr><td><code>scripts/test-vm-edge-verdict.py</code><td>Loads the real <code>fluxvm_tc.bpf.o</code> with <code>BPF_PROG_TEST_RUN</code> and checks every verdict: MAC and IP spoofing, ARP, learning, DNS and SNI allow and deny, the token bucket, and the routed flag. Needs root and <code>FLUXVM_BPF_DIR</code>. Runs in the <code>network-fabric</code> workflow.<tr><td><code>scripts/test-drop-reason-migration-static.sh</code><td>Checks the schema number and drop-reason contract.</table>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=current-limits>Current limits<a href=#current-limits class=hash-link aria-label="Direct link to Current limits" title="Direct link to Current limits" translate=no>​</a></h2>
+<ul>
+<li class="">On a netns VM, the namespace bridges the tap and the guest uses the
+same MAC, so the guest may report IPv6 duplicate-address detection
+failures. IPv4 is unaffected.</li>
+<li class="">On a routed hook, learned-IP usually falls back to the DHCP lease,
+because ARP learning is off.</li>
+<li class="">The ingress packet-rate police runs on the TC filter chain. A TCX
+Pod-ingress program on the same hook that returns pass skips it;
+ingress bandwidth (<code>tbf</code>) is unaffected.</li>
+<li class="">CIDR and port fields in the edge spec are not enforced from the spec;
+they are enforced through the VM network policy.</li>
+</ul></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col noPrint_WFHX"><a href=https://github.com/zyvorai/zyvor-fluxvm/tree/main/docs/../docs/vm-edge-contract.md target=_blank rel="noopener noreferrer" class=theme-edit-this-page><svg fill=currentColor height=20 width=20 viewBox="0 0 40 40" class=iconEdit_Z9Sw aria-hidden=true><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"/></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--prev" href=/zyvor-fluxvm/docs/virtual-network><div class=pagination-nav__sublabel>Previous</div><div class=pagination-nav__label>Virtual networks (eBPF routing, Geneve overlay, SNAT, floating IPs)</div></a><a class="pagination-nav__link pagination-nav__link--next" href=/zyvor-fluxvm/docs/vm-images><div class=pagination-nav__sublabel>Next</div><div class=pagination-nav__label>VM images in OCI registries</div></a></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href=#requirements class="table-of-contents__link toc-highlight">Requirements</a><li><a href=#lifecycle class="table-of-contents__link toc-highlight">Lifecycle</a><li><a href=#routes class="table-of-contents__link toc-highlight">Routes</a><ul><li><a href=#field-names class="table-of-contents__link toc-highlight">Field names</a><li><a href=#post-networkedge class="table-of-contents__link toc-highlight"><code>POST /network/edge</code></a><li><a href=#get--post-networkconntrack class="table-of-contents__link toc-highlight"><code>GET</code> / <code>POST /network/conntrack</code></a><li><a href=#get-networklearned-ip class="table-of-contents__link toc-highlight"><code>GET /network/learned-ip</code></a><li><a href=#get-networkdrops class="table-of-contents__link toc-highlight"><code>GET /network/drops</code></a><li><a href=#post-networkcapture class="table-of-contents__link toc-highlight"><code>POST /network/capture</code></a></ul><li><a href=#enforcement class="table-of-contents__link toc-highlight">Enforcement</a><ul><li><a href=#anti-spoof-and-learn-ip class="table-of-contents__link toc-highlight">Anti-spoof and learn-IP</a><li><a href=#dns-and-sni-allow-lists class="table-of-contents__link toc-highlight">DNS and SNI allow lists</a><li><a href=#qos class="table-of-contents__link toc-highlight">QoS</a><li><a href=#routed-netns-vms class="table-of-contents__link toc-highlight">Routed (netns) VMs</a></ul><li><a href=#bpf-abi-dataplane-schema-12 class="table-of-contents__link toc-highlight">BPF ABI (dataplane schema 12)</a><li><a href=#persistence class="table-of-contents__link toc-highlight">Persistence</a><li><a href=#host-requirements class="table-of-contents__link toc-highlight">Host requirements</a><li><a href=#inspecting-a-vm class="table-of-contents__link toc-highlight">Inspecting a VM</a><li><a href=#troubleshooting class="table-of-contents__link toc-highlight">Troubleshooting</a><li><a href=#testing class="table-of-contents__link toc-highlight">Testing</a><li><a href=#current-limits class="table-of-contents__link toc-highlight">Current limits</a></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="row footer__links"><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Docs</div><ul class="footer__items clean-list"><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/install>Install FluxVM</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/agent-sessions-guide>Agent sessions guide</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/mac>FluxVM on Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/kubernetes>Kubernetes on a Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/agents>Agent sandboxes</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/mac-cloud>Build a Mac cloud</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/mac-cloud>Mac cloud guide</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/mac-cloud-operations>Run central in production</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/fluxctl-fleet>fluxctl fleet reference</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/fleet-sdk>SDKs and Terraform</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/macos-architecture>How it works on a Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/use-cases>Use cases</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/PRODUCT_OVERVIEW>Product overview</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/POSITIONING>Positioning</a></ul></div><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Project</div><ul class="footer__items clean-list"><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm target=_blank rel="noopener noreferrer" class=footer__link-item>GitHub<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/support>Support</a><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md target=_blank rel="noopener noreferrer" class=footer__link-item>Changelog<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE target=_blank rel="noopener noreferrer" class=footer__link-item>License (Zyvor Production Licence v2.0)<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a></ul></div><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Zyvor Enterprise</div><ul class="footer__items clean-list"><li class=footer__item><a href=https://zyvor.dev target=_blank rel="noopener noreferrer" class=footer__link-item>zyvor.dev<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a href=mailto:sales@zyvor.dev target=_blank rel="noopener noreferrer" class=footer__link-item>sales@zyvor.dev<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a></ul></div></div><div class="footer__bottom text--center"><div class=footer__copyright>Copyright © 2026 Zyvor AI Labs. FluxVM is under the Zyvor Production Licence v2.0.</div></div></div></footer></div></body>

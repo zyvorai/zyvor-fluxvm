@@ -1,0 +1,788 @@
+<!doctype html><html lang=en dir=ltr class="docs-wrapper plugin-docs plugin-id-default docs-version-current docs-doc-page docs-doc-id-macos-containers-research" data-has-hydrated=false><head><meta charset=UTF-8><meta name=generator content="Docusaurus v3.10.2"><title data-rh=true>macos-containers-research | FluxVM</title><meta data-rh=true name=viewport content="width=device-width, initial-scale=1.0"/><meta data-rh=true property=og:image content=https://zyvorai.github.io/zyvor-fluxvm/img/fluxvm-share-card.png /><meta data-rh=true name=twitter:image content=https://zyvorai.github.io/zyvor-fluxvm/img/fluxvm-share-card.png /><meta data-rh=true property=og:url content=https://zyvorai.github.io/zyvor-fluxvm/docs/macos-containers-research /><meta data-rh=true property=og:locale content=en /><meta data-rh=true name=docusaurus_locale content=en /><meta data-rh=true name=docsearch:language content=en /><meta data-rh=true name=keywords content="FluxVM, Mac cloud, Mac mini, Mac Studio, Virtualization.framework, vz, macOS virtualization, VM API"/><meta data-rh=true name=twitter:card content=summary_large_image /><meta data-rh=true name=docusaurus_version content=current /><meta data-rh=true name=docusaurus_tag content=docs-default-current /><meta data-rh=true name=docsearch:version content=current /><meta data-rh=true name=docsearch:docusaurus_tag content=docs-default-current /><meta data-rh=true property=og:title content="macos-containers-research | FluxVM"/><meta data-rh=true name=description content="Researched 2026-11-21. This is a survey and a backlog, not a design commitment. It compares the fluxctl mac workflow"/><meta data-rh=true property=og:description content="Researched 2026-11-21. This is a survey and a backlog, not a design commitment. It compares the fluxctl mac workflow"/><link data-rh=true rel=icon href=/zyvor-fluxvm/img/favicon.svg /><link data-rh=true rel=canonical href=https://zyvorai.github.io/zyvor-fluxvm/docs/macos-containers-research /><link data-rh=true rel=alternate href=https://zyvorai.github.io/zyvor-fluxvm/docs/macos-containers-research hreflang=en /><link data-rh=true rel=alternate href=https://zyvorai.github.io/zyvor-fluxvm/docs/macos-containers-research hreflang=x-default /><script data-rh=true type=application/ld+json>{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://zyvorai.github.io/zyvor-fluxvm/docs/macos-containers-research","name":"macos-containers-research","position":1}]}</script><link rel=stylesheet href=/zyvor-fluxvm/assets/css/styles.2eef3e88.css /><script src=/zyvor-fluxvm/assets/js/runtime~main.ad7422d9.js defer></script><script src=/zyvor-fluxvm/assets/js/main.505a65b7.js defer></script></head><body><svg style="display: none;"><defs>
+<symbol id=theme-svg-external-link viewBox="0 0 24 24"><path fill=currentColor d="M21 13v10h-21v-19h12v2h-10v15h17v-8h2zm3-12h-10.988l4.035 4-6.977 7.07 2.828 2.828 6.977-7.07 4.125 4.172v-11z"/></symbol>
+</defs></svg>
+<script>!function(){var t=function(){try{return new URLSearchParams(window.location.search).get("docusaurus-theme")}catch(t){}}()||function(){try{return window.localStorage.getItem("theme-f72")}catch(t){}}();document.documentElement.setAttribute("data-theme",t||"dark"),document.documentElement.setAttribute("data-theme-choice",t||"dark")}(),function(){try{for(var[t,e]of new URLSearchParams(window.location.search).entries())if(t.startsWith("docusaurus-data-")){var a=t.replace("docusaurus-data-","data-");document.documentElement.setAttribute(a,e)}}catch(t){}}()</script><div id=__docusaurus><link rel=preload as=image href=/zyvor-fluxvm/img/favicon.svg /><div role=region aria-label="Skip to main content"><a class=skipToContent_fXgn href=#__docusaurus_skipToContent_fallback>Skip to main content</a></div><nav aria-label=Main class="theme-layout-navbar navbar navbar--fixed-top"><div class=navbar__inner><div class="theme-layout-navbar-left navbar__items"><button aria-label="Toggle navigation bar" aria-expanded=false class="navbar__toggle clean-btn" type=button><svg width=30 height=30 viewBox="0 0 30 30" aria-hidden=true><path stroke=currentColor stroke-linecap=round stroke-miterlimit=10 stroke-width=2 d="M4 7h22M4 15h22M4 23h22"/></svg></button><a class=navbar__brand href=/zyvor-fluxvm/><div class=navbar__logo><img src=/zyvor-fluxvm/img/favicon.svg alt=FluxVM class="themedComponent_mlkZ themedComponent--light_NVdE"/><img src=/zyvor-fluxvm/img/favicon.svg alt=FluxVM class="themedComponent_mlkZ themedComponent--dark_xIcU"/></div><b class="navbar__title text--truncate">FluxVM</b></a></div><div class="theme-layout-navbar-right navbar__items navbar__items--right"><a class="navbar__item navbar__link" href=/zyvor-fluxvm/docs/install>Install</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/mac>Mac</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/kubernetes>Kubernetes</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/agents>Agents</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/studio>Studio</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/mac-cloud>Mac cloud</a><a aria-current=page class="navbar__item navbar__link navbar__link--active" href=/zyvor-fluxvm/docs/AI_REVIEW>Docs</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/support>Support</a><a href=https://github.com/zyvorai/zyvor-fluxvm target=_blank rel="noopener noreferrer" class="navbar__item navbar__link">GitHub<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><div class="toggle_vylO colorModeToggle_DEke"><button class="clean-btn toggleButton_gllP toggleButtonDisabled_aARS" type=button disabled title="system mode" aria-label="Switch between dark and light mode (currently system mode)"><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP lightToggleIcon_pyhR"><path fill=currentColor d="M12,9c1.65,0,3,1.35,3,3s-1.35,3-3,3s-3-1.35-3-3S10.35,9,12,9 M12,7c-2.76,0-5,2.24-5,5s2.24,5,5,5s5-2.24,5-5 S14.76,7,12,7L12,7z M2,13l2,0c0.55,0,1-0.45,1-1s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S1.45,13,2,13z M20,13l2,0c0.55,0,1-0.45,1-1 s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S19.45,13,20,13z M11,2v2c0,0.55,0.45,1,1,1s1-0.45,1-1V2c0-0.55-0.45-1-1-1S11,1.45,11,2z M11,20v2c0,0.55,0.45,1,1,1s1-0.45,1-1v-2c0-0.55-0.45-1-1-1C11.45,19,11,19.45,11,20z M5.99,4.58c-0.39-0.39-1.03-0.39-1.41,0 c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0s0.39-1.03,0-1.41L5.99,4.58z M18.36,16.95 c-0.39-0.39-1.03-0.39-1.41,0c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0c0.39-0.39,0.39-1.03,0-1.41 L18.36,16.95z M19.42,5.99c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06c-0.39,0.39-0.39,1.03,0,1.41 s1.03,0.39,1.41,0L19.42,5.99z M7.05,18.36c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06 c-0.39,0.39-0.39,1.03,0,1.41s1.03,0.39,1.41,0L7.05,18.36z"/></svg><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP darkToggleIcon_wfgR"><path fill=currentColor d="M9.37,5.51C9.19,6.15,9.1,6.82,9.1,7.5c0,4.08,3.32,7.4,7.4,7.4c0.68,0,1.35-0.09,1.99-0.27C17.45,17.19,14.93,19,12,19 c-3.86,0-7-3.14-7-7C5,9.07,6.81,6.55,9.37,5.51z M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36 c-0.98,1.37-2.58,2.26-4.4,2.26c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"/></svg><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP systemToggleIcon_QzmC"><path fill=currentColor d="m12 21c4.971 0 9-4.029 9-9s-4.029-9-9-9-9 4.029-9 9 4.029 9 9 9zm4.95-13.95c1.313 1.313 2.05 3.093 2.05 4.95s-0.738 3.637-2.05 4.95c-1.313 1.313-3.093 2.05-4.95 2.05v-14c1.857 0 3.637 0.737 4.95 2.05z"/></svg></button></div><div class=navbarSearchContainer_Bca1></div></div></div><div role=presentation class=navbar-sidebar__backdrop></div></nav><div id=__docusaurus_skipToContent_fallback class="theme-layout-main main-wrapper mainWrapper_z2l0"><div class=docsWrapper_hBAB><button aria-label="Scroll back to top" class="clean-btn theme-back-to-top-button backToTopButton_sjWU" type=button></button><div class=docRoot_UBD9><aside class="theme-doc-sidebar-container docSidebarContainer_YfHR"><div class=sidebarViewport_aRkj><div class=sidebar_njMd><nav aria-label="Docs sidebar" class="menu thin-scrollbar menu_SIkG"><ul class="theme-doc-sidebar-menu menu__list"><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/AI_REVIEW><span class=linkLabel_WmDU>AI code review (fluxvm)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DEVOPS><span class=linkLabel_WmDU>Using FluxVM in DevOps</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DOCKER-API><span class=linkLabel_WmDU>Docker Engine API adapter (FLUXVM_DOCKER_API)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DOCKER-FREE><span class=linkLabel_WmDU>Running containers without Docker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/IMPORT-IMAGES><span class=linkLabel_WmDU>Importing container images from OrbStack or Docker Desktop</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/IMPORT><span class=linkLabel_WmDU>Import from OrbStack or Docker Desktop</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/INNOVATIVE><span class=linkLabel_WmDU>Innovative features</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/KIRI-LONG><span class=linkLabel_WmDU>Long Kiri-parity additions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/LOCAL-DOMAINS><span class=linkLabel_WmDU>Local domains and HTTPS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/MIGRATE-OFF-DOCKER><span class=linkLabel_WmDU>Migrating off Docker Desktop or OrbStack</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/NEXT-FEATURES-IN-PROGRESS><span class=linkLabel_WmDU>Features in progress on this branch</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/NEXT-FEATURES><span class=linkLabel_WmDU>Next features (ranked)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/POSITIONING><span class=linkLabel_WmDU>FluxVM — Product Positioning</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/PRODUCTION><span class=linkLabel_WmDU>FluxVM production checklist (whole project)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/PRODUCT_OVERVIEW><span class=linkLabel_WmDU>FluxVM — Product Overview</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/REPLACE-DOCKER><span class=linkLabel_WmDU>FluxVM as a Docker replacement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/RESEARCH><span class=linkLabel_WmDU>Research: multi-runtime workload specs and portability</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ROADMAP-DENSITY><span class=linkLabel_WmDU>Density roadmap: fork and restore efficiency</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ROADMAP-DOCKER-FREE><span class=linkLabel_WmDU>Docker-free roadmap</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/SHARE><span class=linkLabel_WmDU>fluxctl share</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/SUBSCRIPTION-MODEL><span class=linkLabel_WmDU>FluxVM: support subscriptions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/USB-PASSTHROUGH><span class=linkLabel_WmDU>USB passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/USB><span class=linkLabel_WmDU>USB passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/VMNET_BROKER><span class=linkLabel_WmDU>Shared vmnet broker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/afxdp-fastpath><span class=linkLabel_WmDU>FluxVM Set 9 — AF_XDP Fast Path</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-density><span class=linkLabel_WmDU>Agent density on a Mac mini or Mac Studio</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-micro><span class=linkLabel_WmDU>The agent-micro image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-platform/><span class=linkLabel_WmDU>FluxVM for AI agents</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sandbox-gaps><span class=linkLabel_WmDU>AI-agent sandbox gaps</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sessions-guide><span class=linkLabel_WmDU>Agent sessions: a practical guide</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sessions><span class=linkLabel_WmDU>Agent sessions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agents><span class=linkLabel_WmDU>Background services: fluxctl agents</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/api><span class=linkLabel_WmDU>REST API reference</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-host-research><span class=linkLabel_WmDU>Apple host features: research, gaps and backlog</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-addons><span class=linkLabel_WmDU>k3s add-ons: generated configuration for fluxctl kube</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-platform><span class=linkLabel_WmDU>The platform layer of kube cluster</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-research><span class=linkLabel_WmDU>k3s on Apple silicon: research and fluxctl kube backlog</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s><span class=linkLabel_WmDU>Apple-silicon native k3s (fluxctl kube cluster, formerly kube apple)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/architecture><span class=linkLabel_WmDU>Architecture</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/auth-oidc-mtls><span class=linkLabel_WmDU>OIDC and mTLS token exchange</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/backup-verify><span class=linkLabel_WmDU>Backup verification and test-restore</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ballooning><span class=linkLabel_WmDU>Memory ballooning for sandboxes</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/benchmarks/><span class=categoryLinkLabel_W154>FluxVM sandbox benchmarks</span></a><button aria-label="Expand sidebar category 'FluxVM sandbox benchmarks'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/build-image-tutorials><span class=linkLabel_WmDU>Building custom OS images with fluxctl build-image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/capability-figures><span class=linkLabel_WmDU>Firecracker design figures → FluxVM (general control plane)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ch-windows-qga><span class=linkLabel_WmDU>Cloud Hypervisor Windows + QGA</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cilium-cni><span class=linkLabel_WmDU>🔌 Cilium CNI support (Secure Containers)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/client-presentations/><span class=linkLabel_WmDU>Client presentations</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-guide><span class=linkLabel_WmDU>Cluster guide: FluxVM clusters on Mac minis and Linux hosts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-home><span class=linkLabel_WmDU>Cluster home: is everything OK, in plain English</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-pairing><span class=linkLabel_WmDU>Pairing: add a machine with a short code</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-passport><span class=linkLabel_WmDU>The cluster passport</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-quickstart><span class=linkLabel_WmDU>Cluster quickstart: bare machines to a joined fleet in three commands</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/container-image><span class=linkLabel_WmDU>Container image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/crash-recovery><span class=linkLabel_WmDU>Crash-safe VM lifecycle</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/credential-broker><span class=linkLabel_WmDU>Credential broker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cross-mac-networks><span class=linkLabel_WmDU>Private networks across Macs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/design-gateway-controller><span class=linkLabel_WmDU>Design: a FluxVM Gateway API controller and proxy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/diagnostics-bundle><span class=linkLabel_WmDU>Incident bundles</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/direct-datapath><span class=linkLabel_WmDU>⚡ Direct (bridge-less) datapath</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/docker-engine><span class=linkLabel_WmDU>Docker engine in a VM (fluxctl docker)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/doctor><span class=linkLabel_WmDU>fluxctl doctor: check my whole setup</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/drop-reason-migration-state><span class=linkLabel_WmDU>FluxVM eBPF Set 3 — kernel drop reasons and migration state continuity</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf-cilium><span class=linkLabel_WmDU>FluxVM eBPF dataplane and Cilium coexistence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf-performance-patches><span class=linkLabel_WmDU>eBPF policy and telemetry performance patches</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf><span class=linkLabel_WmDU>eBPF: the VM network, rewritten inside the kernel</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ecosystem><span class=linkLabel_WmDU>Ecosystem</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/egress-policy><span class=linkLabel_WmDU>egress-policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/event-webhooks><span class=linkLabel_WmDU>Outbound event webhooks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/faq><span class=linkLabel_WmDU>FAQ and fit</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-affinity><span class=linkLabel_WmDU>Fleet placement: anti-affinity, topology spread and automatic reschedule</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-enroll><span class=linkLabel_WmDU>Per-node enrollment</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-ha><span class=linkLabel_WmDU>A highly available fleet registry</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-install><span class=linkLabel_WmDU>Installing FluxVM on many nodes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-metrics><span class=linkLabel_WmDU>Fleet metrics: graphs and Prometheus</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-quickstart><span class=linkLabel_WmDU>Try the Mac cloud without Macs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-scale><span class=linkLabel_WmDU>Fleet scale: what central can take today</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-sdk><span class=linkLabel_WmDU>Scripting the Mac cloud: fleet SDKs and Terraform</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/flight-recorder><span class=linkLabel_WmDU>FluxVM VM Flight Recorder (eBPF Set 4)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/flux-disk><span class=linkLabel_WmDU>FluxDisk: fluxvm-blockd</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxctl-fleet><span class=linkLabel_WmDU>fluxctl fleet: command reference</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase2><span class=linkLabel_WmDU>FluxMesh Phase 2 — personal-cloud services, DNS, ACLs, gateways and relay</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase3><span class=linkLabel_WmDU>FluxMesh Phase 3 — automatic personal-cloud networking runtime</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase4><span class=linkLabel_WmDU>FluxMesh Phase 4 — zero-touch personal cloud</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase5><span class=linkLabel_WmDU>FluxMesh Phase 5 — public personal-cloud edge</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase6><span class=linkLabel_WmDU>FluxMesh Phase 6 — CGNAT public edge, DNS-01, HTTP/2 and SLOs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase7><span class=linkLabel_WmDU>FluxMesh Phase 7 — HTTP/3, QUIC relay transport, active/active edge and DNSSEC checks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh><span class=linkLabel_WmDU>FluxMesh personal-cloud networking</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fork-and-restore><span class=linkLabel_WmDU>Fork and snapshot restore (in-tree KVM engine)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fork-backed-pools><span class=linkLabel_WmDU>Fork-backed warm pools</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/gateway><span class=linkLabel_WmDU>Gateway API on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/getting-started><span class=linkLabel_WmDU>Getting started</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/github-actions-runners><span class=linkLabel_WmDU>Ephemeral GitHub Actions runners on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/guest-exec-policy><span class=linkLabel_WmDU>Guest exec policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/guest-ops><span class=linkLabel_WmDU>Guest operations (QEMU guest agent)</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role=button aria-expanded=false href=/zyvor-fluxvm/docs/guides/security-profiles-howto><span class=categoryLinkLabel_W154>guides</span></a></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/hibernation><span class=linkLabel_WmDU>Hibernation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-hardening><span class=linkLabel_WmDU>Host hardening</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-inference><span class=linkLabel_WmDU>Host inference for Apple VZ sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-planning><span class=linkLabel_WmDU>Planning reports: host-compat, place and bench-report</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-topology><span class=linkLabel_WmDU>Host topology and NUMA binding</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/housekeeping><span class=linkLabel_WmDU>VM housekeeping: protect, df, prune, top</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/http-acl><span class=linkLabel_WmDU>HTTP method / host / path ACL for the egress proxy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/hubble-lite><span class=linkLabel_WmDU>CiliumEndpoint views and Hubble-lite</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/image-supply-chain><span class=linkLabel_WmDU>Image supply chain: SBOM, signatures, vulnerability scan and policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/import-vmware><span class=linkLabel_WmDU>Importing VMware VMs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/><span class=linkLabel_WmDU>Documentation index</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/install-macos><span class=linkLabel_WmDU>install-macos</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/install><span class=linkLabel_WmDU>Install FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/instancetypes><span class=linkLabel_WmDU>Instancetypes and preferences</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/integration><span class=linkLabel_WmDU>Many small agent VMs on Macs: how the pieces fit</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kairon-mac-scheduling><span class=linkLabel_WmDU>Scheduling small agent VMs across Mac minis and Mac Studios</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kairon-on-kube><span class=linkLabel_WmDU>Kairon on FluxVM's own Kubernetes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-apps><span class=linkLabel_WmDU>Apps on a cluster: fluxctl kube run</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-backups><span class=linkLabel_WmDU>Backups and restore of a k3s cluster</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-connect><span class=linkLabel_WmDU>Connecting to a FluxVM cluster: design note</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-explain><span class=linkLabel_WmDU>fluxctl kube explain</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-research-competitors><span class=linkLabel_WmDU>Kubernetes on a Mac: what other tools offer and what fluxctl kube lacks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-research-customer-ux><span class=linkLabel_WmDU>Kubernetes on a Mac: first-time customer friction</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-on-mac><span class=linkLabel_WmDU>Kubernetes on a Mac (fluxctl kube)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-operator><span class=linkLabel_WmDU>Kubernetes CRD and operator</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-unified><span class=linkLabel_WmDU>One k3s lifecycle for Mac and Linux</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubeza-default><span class=linkLabel_WmDU>Zyvor Kubeza as the default Kubernetes distribution</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kvm-density><span class=linkLabel_WmDU>In-tree KVM density (fluxvm_engine=kvm)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/lima-parity><span class=linkLabel_WmDU>Lima parity: limactl and fluxctl</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/linux-package><span class=linkLabel_WmDU>The Linux package</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/linux-runtime><span class=linkLabel_WmDU>linux-runtime</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-billing><span class=linkLabel_WmDU>Mac cloud: self-service sign-up and Stripe payments</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-operations><span class=linkLabel_WmDU>Running the Mac cloud's central server</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-tenancy><span class=linkLabel_WmDU>Mac cloud: tenants, leases, drain and metering</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud><span class=linkLabel_WmDU>Build a Mac cloud with FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-ops><span class=linkLabel_WmDU>Mac fleet: logs, events, inventory import and runner sweep</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-quickstart><span class=linkLabel_WmDU>Mac fleet quickstart: many Mac minis, one command line</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-scheduler><span class=linkLabel_WmDU>Mac fleet scheduler: mac-fleet run, drain, templates, prune</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-integrations><span class=linkLabel_WmDU>Mac integrations: MCP tools, lifecycle events, metrics</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-runner><span class=linkLabel_WmDU>fluxctl mac runner: one ephemeral macOS VM per GitHub Actions job</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-architecture><span class=linkLabel_WmDU>How FluxVM works on a Mac</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-cluster><span class=linkLabel_WmDU>FluxVM on Macs: Mac mini, Mac Studio, MacBook Pro and Mac clusters</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers-design><span class=linkLabel_WmDU>macos-containers-design</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class="menu__link menu__link--active" aria-current=page href=/zyvor-fluxvm/docs/macos-containers-research><span class=linkLabel_WmDU>macos-containers-research</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers><span class=linkLabel_WmDU>macos-containers</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-host><span class=linkLabel_WmDU>The Mac as a FluxVM host: fluxctl mac host</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-sandboxes><span class=linkLabel_WmDU>Agent sandboxes on a Mac</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-signing><span class=linkLabel_WmDU>Signing FluxVM for macOS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-stacks><span class=linkLabel_WmDU>Stacks: the VMs a project needs, in one file</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz-completion><span class=linkLabel_WmDU>Mac vz feature completion (control plane)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz27-full-stack><span class=linkLabel_WmDU>macOS 27 / Virtualization.framework full-stack plan</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz27-remaining-complete><span class=linkLabel_WmDU>macOS 27 VZ: remaining full-stack implementation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos><span class=linkLabel_WmDU>FluxVM on macOS (Apple silicon)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mcp><span class=linkLabel_WmDU>AI agents over MCP (fluxctl mcp serve)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/memory-boot-profiler><span class=linkLabel_WmDU>FluxVM Set 7 — Memory Pressure + Boot/Snapshot Profiler</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/memory-density><span class=linkLabel_WmDU>Memory density</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/microvm><span class=linkLabel_WmDU>FluxVM MicroVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-conntrack-restore><span class=linkLabel_WmDU>Native conntrack restore</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-io-performance><span class=linkLabel_WmDU>Native virtio I/O performance</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-kvm-no-qemu><span class=linkLabel_WmDU>Linux VM with the in-tree KVM engine and no QEMU binaries</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/netobs><span class=linkLabel_WmDU>Guest-network observability (netobs)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-fabric><span class=linkLabel_WmDU>FluxVM Network Fabric</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-groups><span class=linkLabel_WmDU>Security groups (label identities)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-policy><span class=linkLabel_WmDU>Network policy on the FluxVM VM-edge</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-disk-images><span class=linkLabel_WmDU>VM disk images as OCI artifacts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-registry-tools><span class=linkLabel_WmDU>OCI registry tools</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-sandboxes><span class=linkLabel_WmDU>Container sandboxes (OCI images — no Docker required)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/operations><span class=linkLabel_WmDU>Day-2 operations</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oversubscription><span class=linkLabel_WmDU>CPU / memory oversubscription</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/packet-flow><span class=linkLabel_WmDU>Packet flow (Hubble-style)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/primary-ebpf><span class=linkLabel_WmDU>Native eBPF as the primary dataplane</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/procbox-backend><span class=linkLabel_WmDU>Rootless process sandboxes through /v1/sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/procbox><span class=linkLabel_WmDU>fluxvm-procbox: rootless process sandbox</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/production-dataplane><span class=linkLabel_WmDU>Production dataplane runbook</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/proof-and-status><span class=linkLabel_WmDU>Proof and status</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/qemu-egress><span class=linkLabel_WmDU>Egress policy for user-mode (slirp) guests</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/quiclb-smartnic><span class=linkLabel_WmDU>Set 10 — QUIC-aware Load Balancing and SmartNIC Readiness</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ragnarok><span class=linkLabel_WmDU>Using FluxVM with Ragnarok</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/recipes><span class=linkLabel_WmDU>Recipes: run something useful with one command</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/release-test-report><span class=linkLabel_WmDU>Release and fleet test report</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/run-strategy><span class=linkLabel_WmDU>VM run strategy, crash handling and power schedules</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-boundary-phase-2><span class=linkLabel_WmDU>Phase 2 roadmap — receiver + production cutover</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-boundary><span class=linkLabel_WmDU>FluxVM runtime boundary</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-intelligence><span class=linkLabel_WmDU>FluxVM eBPF Runtime Intelligence v1</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-agent-mode><span class=linkLabel_WmDU>Agent mode for sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-bind-mounts><span class=linkLabel_WmDU>Controlled host-path mounts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-build><span class=linkLabel_WmDU>fluxctl sandbox build</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-changes><span class=linkLabel_WmDU>Sandbox file change-set</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-density-warmup><span class=linkLabel_WmDU>Predictive warm pool and density-aware placement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-fork-time-travel><span class=linkLabel_WmDU>Sandbox fork and time-travel</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-gpus><span class=linkLabel_WmDU>GPUs for sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-stacks><span class=linkLabel_WmDU>Richer stacks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/scx-vm-scheduler><span class=linkLabel_WmDU>FluxVM Sentinel Set 11E — VM-aware sched_ext scheduler</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-boot-tpm><span class=linkLabel_WmDU>UEFI Secure Boot and vTPM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-15min-lab><span class=linkLabel_WmDU>15-minute Secure Containers lab</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-flip-runtimeclass><span class=linkLabel_WmDU>Flip RuntimeClass to FluxVM Secure Containers</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set10><span class=linkLabel_WmDU>Secure Containers Set 10 — guest security enforcement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set11><span class=linkLabel_WmDU>Secure Containers Set 11 — seccomp notification + SELinux mount labels</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set13><span class=linkLabel_WmDU>Secure Containers Set 13 — Kubernetes NetworkPolicy control plane</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set14><span class=linkLabel_WmDU>Secure Containers Set 14 — NetworkPolicy v2</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set15><span class=linkLabel_WmDU>Secure Containers Set 15 — Sentinel Policy Observability & Directional Health</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set16><span class=linkLabel_WmDU>Secure Containers Set 16 — Conntrack Revocation Safety & VM-level SCTP</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set17><span class=linkLabel_WmDU>Secure Containers Set 17 — rule-attributed policy telemetry</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set18><span class=linkLabel_WmDU>Secure Containers Set 18 — EndpointSlice-aware Service VIP policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set19><span class=linkLabel_WmDU>Secure Containers Set 19 — GA completion candidate</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set3><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 3</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set4><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 4</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set5><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 5</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6r><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6 (Runtime): namespace isolation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6 (Sentinel): Pod-scoped eBPF network policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7r><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7 (Runtime): boot pipelining</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7 (Sentinel): QEMU cgroup hardening</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set8><span class=linkLabel_WmDU>Secure Containers — Set 8: raw block and VFIO device passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set8s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 8 (Sentinel): in-guest per-container network policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set9><span class=linkLabel_WmDU>Secure Containers — Set 9: device lifecycle and GPU reconciliation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set9s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 9S (Sentinel): in-guest eBPF LSM MAC</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-supported-profile><span class=linkLabel_WmDU>Secure Containers — supported production profile</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-use-case-matrix><span class=linkLabel_WmDU>Secure Containers / Sentinel use-case matrix</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers><span class=linkLabel_WmDU>FluxVM Secure Containers — containerd runtime v2</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/security-profiles><span class=linkLabel_WmDU>Security profiles (Phase 6)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-fleet-drift-slo-guard><span class=linkLabel_WmDU>Sentinel Set 16E — Continuous Fleet Drift & SLO Guard</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-fleet-rollout><span class=linkLabel_WmDU>Sentinel Set 15E — Fleet Rollout + Canary Controller</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-ga-certification><span class=linkLabel_WmDU>FluxVM Sentinel Set 12E — GA Hardening & Performance Certification</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-ga-release-checklist><span class=linkLabel_WmDU>Sentinel GA release checklist</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-migration-orchestrator><span class=linkLabel_WmDU>Sentinel Set 13E — End-to-End Migration Orchestrator</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-release-admission><span class=linkLabel_WmDU>Sentinel Set 17E — Release Admission & Preflight Controller</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-stateful-upgrades><span class=linkLabel_WmDU>FluxVM Sentinel stateful upgrades — Set 14E</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-wedge><span class=linkLabel_WmDU>Sentinel wedge — host and guest policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/serverless-agent><span class=linkLabel_WmDU>Using FluxVM from a serverless backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase-2><span class=linkLabel_WmDU>Service Fabric phase 2 — archive (shipped)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase4><span class=linkLabel_WmDU>Service Fabric Phase 4 — implemented scope</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase5><span class=linkLabel_WmDU>Service Fabric Phase 5 — delivered tranche</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase6><span class=linkLabel_WmDU>Service Fabric Phase 6</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-v6-phase6><span class=linkLabel_WmDU>Service Fabric Phase 6 — implemented notes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric><span class=linkLabel_WmDU>FluxVM Service Fabric v6+ (BPF schema 4)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/social/><span class=linkLabel_WmDU>Social assets</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/speculative-execution><span class=linkLabel_WmDU>Speculative execution</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/support-bundle><span class=linkLabel_WmDU>Support bundle</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tcx-drop-detective><span class=linkLabel_WmDU>FluxVM TCX + Drop Detective</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tiny-windows><span class=linkLabel_WmDU>Tiny Windows on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/topology-steering><span class=linkLabel_WmDU>FluxVM Set 8 — vCPU/NUMA/RPS steering and IRQ intelligence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/topology><span class=linkLabel_WmDU>Topology labels for a Mac fleet</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/troubleshooting><span class=linkLabel_WmDU>Troubleshooting</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tutorial-mac-fleet-k3s><span class=linkLabel_WmDU>Tutorial: two bare Mac minis to a running 2-node k3s</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/tutorials/><span class=categoryLinkLabel_W154>FluxVM tutorials</span></a><button aria-label="Expand sidebar category 'FluxVM tutorials'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ui><span class=linkLabel_WmDU>FluxVM Studio (web UI)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/up><span class=linkLabel_WmDU>fluxctl up: from nothing to a running cluster in one command</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/use-cases><span class=linkLabel_WmDU>Use cases</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/user/><span class=categoryLinkLabel_W154>FluxVM user documentation</span></a><button aria-label="Expand sidebar category 'FluxVM user documentation'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vgpu><span class=linkLabel_WmDU>vGPU (mediated devices) and GPU health (Linux, QEMU)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/virtual-network><span class=linkLabel_WmDU>Virtual networks (eBPF routing, Geneve overlay, SNAT, floating IPs)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-edge-contract><span class=linkLabel_WmDU>Kairon VM-edge contract</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-images><span class=linkLabel_WmDU>VM images in OCI registries</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-templates><span class=linkLabel_WmDU>vm-templates</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vmm-guard-qos><span class=linkLabel_WmDU>FluxVM Set 5 — VMM Guard + Adaptive QoS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vsock-agent><span class=linkLabel_WmDU>The guest agent on the vz backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vsock-proxy><span class=linkLabel_WmDU>Sandbox commands over vsock on the vz backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/warm-pools><span class=linkLabel_WmDU>Warm pools: VMs that start in seconds</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/windows-golden><span class=linkLabel_WmDU>Windows golden images (Kryton → FluxVM)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/xdp-tcp-intelligence><span class=linkLabel_WmDU>FluxVM Set 6 — XDP Shield + TCP Intelligence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/zyvor-fabric><span class=linkLabel_WmDU>Using FluxVM through zyvor-fabric</span></a></ul></nav></div></div></aside><main class=docMainContainer_TBSr><div class="container padding-top--md padding-bottom--lg"><div class=row><div class="col docItemCol_VOVn"><div class=docItemContainer_Djhp><article><nav class="theme-doc-breadcrumbs breadcrumbsContainer_Z_bl" aria-label=Breadcrumbs><ul class=breadcrumbs><li class=breadcrumbs__item><a aria-label="Home page" class=breadcrumbs__link href=/zyvor-fluxvm/><svg viewBox="0 0 24 24" class=breadcrumbHomeIcon_YNFT><path d="M10 19v-5h4v5c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-7h1.7c.46 0 .68-.57.33-.87L12.67 3.6c-.38-.34-.96-.34-1.34 0l-8.36 7.53c-.34.3-.13.87.33.87H5v7c0 .55.45 1 1 1h3c.55 0 1-.45 1-1z" fill=currentColor /></svg></a><li class="breadcrumbs__item breadcrumbs__item--active"><span class=breadcrumbs__link>macos-containers-research</span></ul></nav><div class="tocCollapsible_ETCw theme-doc-toc-mobile tocMobile_ITEo"><button type=button class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div><div class="theme-doc-markdown markdown">
+<!-- -->
+<header><h1>Research: macOS guests and containers on Apple silicon, versus <code>fluxctl mac</code></h1></header>
+<p>Researched 2026-11-21. This is a survey and a backlog, not a design commitment. It compares the <code>fluxctl mac</code> workflow
+(<a class="" href=/zyvor-fluxvm/docs/macos-containers>macos-containers.md</a>, <a class="" href=/zyvor-fluxvm/docs/macos-containers-design>macos-containers-design.md</a>) with the tools people use today.</p>
+<p><strong>How claims are marked.</strong></p>
+<ul>
+<li class=""><strong>[S]</strong> = sourced: a URL is given and I read or saw it in a search result on 2026-11-21. "Sourced" means "a page says so", not "verified
+on hardware". Most pages are blogs or vendor pages; where a source is secondary I say so.</li>
+<li class=""><strong>[F]</strong> = a FluxVM fact taken from this repository's docs or source (path given).</li>
+<li class=""><strong>[I]</strong> = inferred by me. Not sourced. Treat as a hypothesis.</li>
+<li class=""><strong>[?]</strong> = sources conflict or I could not confirm it.</li>
+</ul>
+<p>I did not run any of the surveyed tools. Web search was US-only and several pages (Tart docs details, Anka docs, Apple developer docs) were
+not readable in full, so some rows say "not found" rather than "no".</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=1-survey>1. Survey<a href=#1-survey class=hash-link aria-label="Direct link to 1. Survey" title="Direct link to 1. Survey" translate=no>​</a></h2>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=tart-and-orchard-cirrus-labs>Tart and Orchard (Cirrus Labs)<a href=#tart-and-orchard-cirrus-labs class=hash-link aria-label="Direct link to Tart and Orchard (Cirrus Labs)" title="Direct link to Tart and Orchard (Cirrus Labs)" translate=no>​</a></h3>
+<ul>
+<li class="">Tart uses Apple's Virtualization.framework, stores VM images in OCI registries "as you used to with Docker containers", runs macOS and
+Linux guests, and integrates with CI systems. [S] <a href=https://tart.run/ target=_blank rel="noopener noreferrer" class="">https://tart.run/</a></li>
+<li class="">Orchard orchestrates Tart VMs on a cluster of Apple silicon Macs; the controller runs on Linux or macOS, the worker on macOS; it exposes
+a REST API; port forwarding for <code>ssh</code> and <code>vnc</code> goes through the controller, so workers can sit behind a firewall that only allows
+connections to the controller; controller auth is on by default (off in <code>orchard dev</code>). [S] <a href=https://tart.run/orchard/quick-start/ target=_blank rel="noopener noreferrer" class="">https://tart.run/orchard/quick-start/</a> ,
+<a href=https://github.com/cirruslabs/orchard target=_blank rel="noopener noreferrer" class="">https://github.com/cirruslabs/orchard</a> . Worker needs macOS 15+ and, on Sequoia, the Local Network permission (or a helper). [S] same
+GitHub page and a search summary (<a href=https://tart.run/blog/2023/04/25/announcing-orchard-orchestration-for-managing-macos-virtual-machines-at-scale/ target=_blank rel="noopener noreferrer" class="">https://tart.run/blog/2023/04/25/announcing-orchard-orchestration-for-managing-macos-virtual-machines-at-scale/</a>).</li>
+<li class="">Orchard's motivation is that one host runs at most two macOS VMs. [S] search summary of the 2023 Orchard announcement above.</li>
+<li class="">Tart nested virtualization for Linux guests via <code>tart run --nested</code> since 2.20.0 (maintainer comment). [S]
+<a href=https://github.com/cirruslabs/tart/discussions/701 target=_blank rel="noopener noreferrer" class="">https://github.com/cirruslabs/tart/discussions/701</a></li>
+<li class="">Tart Packer plugin exists. [S] <a href=https://developer.hashicorp.com/packer/integrations/cirruslabs/tart/v1.7.0/components/builder/tart target=_blank rel="noopener noreferrer" class="">https://developer.hashicorp.com/packer/integrations/cirruslabs/tart/v1.7.0/components/builder/tart</a></li>
+<li class="">Licence and ownership are in flux. Older pages: Fair Source 0.9, limit 100 CPU cores. [S] <a href=https://tart.run/licensing/ target=_blank rel="noopener noreferrer" class="">https://tart.run/licensing/</a> ,
+<a href=https://github.com/cirruslabs/tart/blob/main/LICENSE target=_blank rel="noopener noreferrer" class="">https://github.com/cirruslabs/tart/blob/main/LICENSE</a> . A newer page claims FSL-1.1-ALv2 and a move to <code>openai/tart</code>; a news item says
+OpenAI acquired Cirrus Labs on 2026-04-07 and Cirrus CI shuts down 2026-06-01. [S, secondary, unconfirmed against the repo]
+<a href=https://aiforautomation.io/news/2026-04-12-cirrus-labs-joins-openai-tart-ci-shutdown target=_blank rel="noopener noreferrer" class="">https://aiforautomation.io/news/2026-04-12-cirrus-labs-joins-openai-tart-ci-shutdown</a> . Orchard's repo URL now appears as <code>openai/orchard</code>. [S]
+<a href=https://github.com/cirruslabs/orchard target=_blank rel="noopener noreferrer" class="">https://github.com/cirruslabs/orchard</a> . Status: [?]. Re-check before depending on Tart as an interchange format.</li>
+<li class="">Suspend/resume: a DeepWiki overview lists it as a Tart feature [S, secondary] <a href=https://deepwiki.com/cirruslabs/tart target=_blank rel="noopener noreferrer" class="">https://deepwiki.com/cirruslabs/tart</a> ; a forum post says
+Tart does not suspend Linux VMs [S, one user] <a href=https://developers.apple.com/forums/thread/745168 target=_blank rel="noopener noreferrer" class="">https://developers.apple.com/forums/thread/745168</a> . Details not confirmed.</li>
+<li class="">FluxVM already imports Tart images (<code>crates/fluxvm-image/src/tart.rs</code>). [F] macos-containers-design.md</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=lima-and-colima>Lima and Colima<a href=#lima-and-colima class=hash-link aria-label="Direct link to Lima and Colima" title="Direct link to Lima and Colima" translate=no>​</a></h3>
+<ul>
+<li class="">Lima's <code>vz</code> driver needs Lima 0.14+ and macOS 13+, and is the default on macOS hosts since Lima 1.0; Rosetta is shared into Linux guests
+as a VirtioFS directory (tag <code>vz-rosetta</code>); nested virtualization needs macOS 15+ and an M3 or later. [S, mostly DeepWiki mirrors of the
+docs] <a href=https://lima-vm.io/docs/config/vmtype/vz/ target=_blank rel="noopener noreferrer" class="">https://lima-vm.io/docs/config/vmtype/vz/</a> , <a href=https://deepwiki.com/lima-vm/lima/10.2-vz-driver-(macos-virtualization-framework) target=_blank rel="noopener noreferrer" class="">https://deepwiki.com/lima-vm/lima/10.2-vz-driver-(macos-virtualization-framework)</a></li>
+<li class="">Colima is a thin CLI over Lima; Kubernetes (k3s) is opt-in with <code>--kubernetes</code>; virtiofs is available but sshfs is the default; Rosetta
+status is "experimental" on OrbStack's comparison page. [S] <a href=https://docs.orbstack.dev/compare/colima target=_blank rel="noopener noreferrer" class="">https://docs.orbstack.dev/compare/colima</a> , <a href=https://dev.to/pickuma/docker-desktop-alternatives-orbstack-vs-colima-vs-rancher-desktop-2af1 target=_blank rel="noopener noreferrer" class="">https://dev.to/pickuma/docker-desktop-alternatives-orbstack-vs-colima-vs-rancher-desktop-2af1</a>
+Colima is MIT. [S, same pages]</li>
+<li class="">These are <strong>Linux-guest</strong> tools. They are not a macOS-guest workflow. [I, consistent with the sources]</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=orbstack>OrbStack<a href=#orbstack class=hash-link aria-label="Direct link to OrbStack" title="Direct link to OrbStack" translate=no>​</a></h3>
+<ul>
+<li class="">Closed source, Pro subscription for commercial use; Rosetta built in; VirtioFS; k3s-based Kubernetes. [S] <a href=https://docs.orbstack.dev/compare/colima target=_blank rel="noopener noreferrer" class="">https://docs.orbstack.dev/compare/colima</a> .
+Idle-memory and disk figures in blogs are vendor/blog claims. [?]</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=apple-container-and-the-containerization-framework>Apple <code>container</code> and the Containerization framework<a href=#apple-container-and-the-containerization-framework class=hash-link aria-label="Direct link to apple-container-and-the-containerization-framework" title="Direct link to apple-container-and-the-containerization-framework" translate=no>​</a></h3>
+<ul>
+<li class=""><code>container</code> runs Linux containers as lightweight VMs (one VM per container) on Apple silicon, OCI-compatible, written in Swift on the
+Containerization package, Apache-2.0, <strong>macOS 26 or later only</strong>; experimental features such as the <code>cluster</code> subcommand may change. [S]
+<a href=https://github.com/apple/container target=_blank rel="noopener noreferrer" class="">https://github.com/apple/container</a></li>
+<li class="">Secondary sources say it reached 1.0.0 in June 2026 [S, unconfirmed] <a href=https://codingprotocols.com/blog/apple-container-macos target=_blank rel="noopener noreferrer" class="">https://codingprotocols.com/blog/apple-container-macos</a> ; one-VM-per-container
+is confirmed by <a href=https://thenewstack.io/apple-containers-on-macos-a-technical-comparison-with-docker/ target=_blank rel="noopener noreferrer" class="">https://thenewstack.io/apple-containers-on-macos-a-technical-comparison-with-docker/</a> . [S]</li>
+<li class="">It does <strong>not</strong> run macOS guests. [I: nothing in the pages I read says it does]</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=anka-veertu-and-macstadium>Anka (Veertu) and MacStadium<a href=#anka-veertu-and-macstadium class=hash-link aria-label="Direct link to Anka (Veertu) and MacStadium" title="Direct link to Anka (Veertu) and MacStadium" translate=no>​</a></h3>
+<ul>
+<li class="">Anka Build Cloud has a controller plus a registry that stores, versions and distributes VM templates "comparable to a Docker registry", with
+incremental pull and push; the controller and registry run on Linux (Docker Compose); a Packer post-processor pushes templates to the
+registry. [S, a 2022 Veertu slide deck and Harness/HashiCorp docs] <a href=https://developer.harness.io/continuous-integration/use-harness-ci/use-harness-ci/set-up-build-infrastructure/vm-build-infrastructure/define-macos-build-infra-with-anka-registry.md target=_blank rel="noopener noreferrer" class="">https://developer.harness.io/continuous-integration/use-harness-ci/use-harness-ci/set-up-build-infrastructure/vm-build-infrastructure/define-macos-build-infra-with-anka-registry.md</a> ,
+<a href=https://developer.hashicorp.com/packer/integrations/veertuinc/veertu-anka/v4.2.0/components/post-processor/anka-registry-push target=_blank rel="noopener noreferrer" class="">https://developer.hashicorp.com/packer/integrations/veertuinc/veertu-anka/v4.2.0/components/post-processor/anka-registry-push</a>
+Current Apple-silicon feature set not confirmed against Veertu docs. [?]</li>
+<li class="">MacStadium Orka: Kubernetes-based orchestration of macOS VMs; Orka 4.0+ is Apple silicon only; nodes need M1+, 16 GB RAM, 512 GB disk, macOS 15+
+(1 TB recommended); runs macOS VMs and Android emulators; installable on MacStadium, AWS, other Kubernetes or on-prem; Orka 3.6 (last Intel
+release) supported until March 2028. [S] <a href=https://docs.macstadium.com/orka target=_blank rel="noopener noreferrer" class="">https://docs.macstadium.com/orka</a> , <a href=https://support.macstadium.com/hc/en-us/articles/29904434271387-Orka-Overview target=_blank rel="noopener noreferrer" class="">https://support.macstadium.com/hc/en-us/articles/29904434271387-Orka-Overview</a></li>
+<li class="">MacStadium also sells bare-metal Macs separately. [S] <a href=https://macstadium.com/blog/macos-virtualization-types-available-through-macstadium target=_blank rel="noopener noreferrer" class="">https://macstadium.com/blog/macos-virtualization-types-available-through-macstadium</a></li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=utm>UTM<a href=#utm class=hash-link aria-label="Direct link to UTM" title="Direct link to UTM" translate=no>​</a></h3>
+<ul>
+<li class="">Supports macOS guests on Apple silicon through Apple's framework (macOS 12+); QEMU cannot run macOS guests on Apple silicon. [S]
+<a href="https://apps.apple.com/us/app/utm-virtual-machines/id1538878817?mt=12" target=_blank rel="noopener noreferrer" class="">https://apps.apple.com/us/app/utm-virtual-machines/id1538878817?mt=12</a> , <a href=https://allthingsopen.org/articles/how-utm-makes-linux-virtualization-easy-on-apple-silicon target=_blank rel="noopener noreferrer" class="">https://allthingsopen.org/articles/how-utm-makes-linux-virtualization-easy-on-apple-silicon</a></li>
+<li class="">A long-running UTM request for macOS-guest snapshots exists; commenters say the framework does not accept qcow2 for macOS guests. [S, issue
+comments] <a href=https://github.com/utmapp/UTM/issues/5484 target=_blank rel="noopener noreferrer" class="">https://github.com/utmapp/UTM/issues/5484</a> . Parallels says it added snapshots in Parallels Desktop 20. [S] <a href=https://kb.parallels.com/128867 target=_blank rel="noopener noreferrer" class="">https://kb.parallels.com/128867</a></li>
+<li class="">It is a GUI app, not an image/registry workflow. [I]</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=github-actions-macos-runners-and-runner-controllers>GitHub Actions macOS runners and runner controllers<a href=#github-actions-macos-runners-and-runner-controllers class=hash-link aria-label="Direct link to GitHub Actions macOS runners and runner controllers" title="Direct link to GitHub Actions macOS runners and runner controllers" translate=no>​</a></h3>
+<ul>
+<li class="">GitHub-hosted Apple silicon runners exist (M1 larger runner, <code>macos-latest-xlarge</code> etc., 2023). arm64 macOS runners do not support nested
+virtualization, "because of a limitation of Apple's Virtualization Framework"; no static IP and no static UUID for macOS larger runners.
+[S] <a href=https://github.blog/news-insights/product-news/introducing-the-new-apple-silicon-powered-m1-macos-larger-runner-for-github-actions/ target=_blank rel="noopener noreferrer" class="">https://github.blog/news-insights/product-news/introducing-the-new-apple-silicon-powered-m1-macos-larger-runner-for-github-actions/</a> ,
+<a href=https://docs.github.com/en/actions/reference/runners/github-hosted-runners target=_blank rel="noopener noreferrer" class="">https://docs.github.com/en/actions/reference/runners/github-hosted-runners</a> . Prices differ between sources; check GitHub's billing page. [?]</li>
+<li class="">Self-hosted runners support Apple silicon. [S] <a href=https://github.blog/changelog/2022-08-08-github-actions-self-hosted-runners-now-support-apple-m1-hardware/ target=_blank rel="noopener noreferrer" class="">https://github.blog/changelog/2022-08-08-github-actions-self-hosted-runners-now-support-apple-m1-hardware/</a></li>
+<li class="">Actions Runner Controller (ARC) is Linux/Kubernetes-focused; for macOS the community uses separate controllers that run one Tart VM per job:
+<code>tomtom-international/macos-actions-runner-controller</code> (central controller plus an agent per Mac), <code>psyhomb/gha-runner-controller</code> (LaunchDaemon,
+VM deletes itself after one job), <code>kherembourg/ci-runners</code> (fresh Tart VM per job, JIT runners, capped at two VMs), Cilicon. [S, search
+summaries; not checked for maintenance] <a href=https://github.com/tomtom-international/macos-actions-runner-controller target=_blank rel="noopener noreferrer" class="">https://github.com/tomtom-international/macos-actions-runner-controller</a> ,
+<a href=https://github.com/psyhomb/gha-runner-controller target=_blank rel="noopener noreferrer" class="">https://github.com/psyhomb/gha-runner-controller</a> , <a href=https://github.com/kherembourg/ci-runners target=_blank rel="noopener noreferrer" class="">https://github.com/kherembourg/ci-runners</a> , <a href=https://github.com/traderepublic/Cilicon/ target=_blank rel="noopener noreferrer" class="">https://github.com/traderepublic/Cilicon/</a></li>
+<li class="">FluxVM already has a page on Actions runners (<code>docs/</code> has a github-actions-runners page). [F: file exists; I did not read it for this survey]</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=kubernetes-on-apple-silicon>Kubernetes on Apple silicon<a href=#kubernetes-on-apple-silicon class=hash-link aria-label="Direct link to Kubernetes on Apple silicon" title="Direct link to Kubernetes on Apple silicon" translate=no>​</a></h3>
+<ul>
+<li class="">kind runs nodes as Docker (or Podman/nerdctl) containers and is commonly paired with Colima or Docker Desktop on arm64; k3d runs k3s in Docker
+and keeps state in Docker volumes; minikube creates VM nodes and supports LoadBalancer via <code>minikube tunnel</code>. [S, secondary] <a href=https://docs.gitlab.com/charts/development/kind/ target=_blank rel="noopener noreferrer" class="">https://docs.gitlab.com/charts/development/kind/</a> ,
+<a href=https://www.automq.com/blog/minikube-vs-k3s-vs-kind-comparison-local-kubernetes-development target=_blank rel="noopener noreferrer" class="">https://www.automq.com/blog/minikube-vs-k3s-vs-kind-comparison-local-kubernetes-development</a></li>
+<li class="">Talos has arm64 ISOs; a Parallels guide uses them on Apple silicon. I found no Talos-on-UTM/Lima guide. [S] <a href=https://oneuptime.com/blog/post/2026-03-03-set-up-talos-linux-on-parallels-desktop/view target=_blank rel="noopener noreferrer" class="">https://oneuptime.com/blog/post/2026-03-03-set-up-talos-linux-on-parallels-desktop/view</a></li>
+<li class="">All of these run Linux nodes. FluxVM's own Kubernetes-on-Mac story is in <a class="" href=/zyvor-fluxvm/docs/kubernetes-on-mac>kubernetes-on-mac.md</a>. [F, not re-read here]</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=apple-virtualizationframework-limits>Apple Virtualization.framework limits<a href=#apple-virtualizationframework-limits class=hash-link aria-label="Direct link to Apple Virtualization.framework limits" title="Direct link to Apple Virtualization.framework limits" translate=no>​</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Topic<th>What sources say<th>Mark<tbody><tr><td>Two macOS VMs<td>Limit of two concurrent macOS VMs per Mac, "enforced in the kernel", different machine ID and MAC each (2023 article). The licence grants up to two additional macOS copies in VMs per Apple-branded computer.<td>[S] <a href=https://eclecticlight.co/2023/09/14/current-limitations-on-macos-virtual-machines-running-on-apple-silicon-macs/ target=_blank rel="noopener noreferrer" class="">https://eclecticlight.co/2023/09/14/current-limitations-on-macos-virtual-machines-running-on-apple-silicon-macs/</a> , <a href=https://eclecticlight.co/2022/08/04/virtualisation-on-apple-silicon-macs-8-how-apple-limits-vms/ target=_blank rel="noopener noreferrer" class="">https://eclecticlight.co/2022/08/04/virtualisation-on-apple-silicon-macs-8-how-apple-limits-vms/</a><tr><td>Linux VMs not subject to the cap<td>One page says so<td>[S, single source] <a href=https://potluck.sh/tart target=_blank rel="noopener noreferrer" class="">https://potluck.sh/tart</a><tr><td>Nested virtualization<td>macOS 15+, M3 or later, generic-platform (Linux) guests only; not macOS guests. (The 2023 article says not supported at all; it predates macOS 15.)<td>[S, secondary] <a href=https://ghostvm.org/apple-silicon-mac-virtual-machines target=_blank rel="noopener noreferrer" class="">https://ghostvm.org/apple-silicon-mac-virtual-machines</a> , <a href=https://discussions.apple.com/thread/255314811 target=_blank rel="noopener noreferrer" class="">https://discussions.apple.com/thread/255314811</a><tr><td>Save/restore state<td>WWDC23 describes saving a running VM to a file and restoring it; the file is tied to the machine, no other Mac or user can restore it.<td>[S] <a href=https://developer.apple.com/videos/play/wwdc2023/10007/ target=_blank rel="noopener noreferrer" class="">https://developer.apple.com/videos/play/wwdc2023/10007/</a><tr><td>Snapshots / branching<td>No framework snapshot API found; UTM and others work around with clones.<td>[S] UTM issue above; absence is [I]<tr><td>Rosetta<td><code>VZLinuxRosettaDirectoryShare</code>: ARM <strong>Linux</strong> guests, since macOS 13. A secondary post claims Apple signalled Rosetta 2's wind-down.<td>[S] <a href=https://developer.apple.com/videos/play/wwdc2022/10002/ target=_blank rel="noopener noreferrer" class="">https://developer.apple.com/videos/play/wwdc2022/10002/</a> ; wind-down claim [?] <a href=https://dev.to/deland/i-gave-my-coding-agent-its-own-computer-4l99 target=_blank rel="noopener noreferrer" class="">https://dev.to/deland/i-gave-my-coding-agent-its-own-computer-4l99</a><tr><td>USB<td>No direct USB/Thunderbolt access; limited VirtIO devices (2023). A mass-storage device type exists in the API but I could not confirm it from a source.<td>[S] eclecticlight 2023 ; [?]<tr><td>GPU<td>No page I found documents guest GPU acceleration for macOS guests. GitHub says its M1 larger runner has GPU acceleration enabled by default.<td>[?] ; GitHub blog above<tr><td>Apple ID / iCloud<td>Not supported in macOS guests (2023).<td>[S] eclecticlight 2023<tr><td>Networking<td>Framework NAT is inflexible and not externally reachable; bridged preferred.<td>[S] eclecticlight 2023<tr><td>Display<td>Multiple displays only for macOS guests.<td>[S] <a href=https://www.veloworkspaces.com/blog/how-virtualization-framework-works/ target=_blank rel="noopener noreferrer" class="">https://www.veloworkspaces.com/blog/how-virtualization-framework-works/</a></table>
+<p>Two of these are dated 2022-2023 and several features have moved since (macOS 15, 26, 27). FluxVM's own docs record macOS 27 features
+(<code>custom_virtio</code>, vmnet) in <code>crates/fluxvm-scheduler/src/apple_placement.rs</code>. [F]</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=macos-licence-terms-for-vm-image-redistribution>macOS licence terms for VM image redistribution<a href=#macos-licence-terms-for-vm-image-redistribution class=hash-link aria-label="Direct link to macOS licence terms for VM image redistribution" title="Direct link to macOS licence terms for VM image redistribution" translate=no>​</a></h3>
+<ul>
+<li class="">Section 2B(iii) of Apple's macOS licence allows up to two additional macOS copies in virtual environments on each Apple-branded Mac you
+own or control, for software development, testing, macOS Server use, or personal non-commercial use. Service-bureau, time-sharing and
+terminal-sharing uses are restricted unless another section permits them. [S, secondary commentary on older licences; Apple's own PDFs for
+older releases at <a href=https://www.apple.com/legal/sla/docs/macosx1073.pdf target=_blank rel="noopener noreferrer" class="">https://www.apple.com/legal/sla/docs/macosx1073.pdf</a>] <a href=https://eclecticlight.co/2022/08/04/virtualisation-on-apple-silicon-macs-8-how-apple-limits-vms/ target=_blank rel="noopener noreferrer" class="">https://eclecticlight.co/2022/08/04/virtualisation-on-apple-silicon-macs-8-how-apple-limits-vms/</a></li>
+<li class=""><strong>I found nothing that addresses redistributing a macOS VM image or IPSW to others.</strong> [S: absence in search results] The conservative reading,
+and the one <code>macos-containers.md</code> already takes, is private registry only. [I] This is not legal advice.</li>
+<li class="">Implication for "macOS in a cloud/fleet": hosting guests for third parties may fall under the service-bureau restriction. MacStadium and
+AWS sell Mac hosting under their own Apple arrangements. [I]. Get a lawyer's read on the licence for the macOS version you ship.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=2-how-a-scheduler-layers-on-fluxvm-mactra-readme>2. How a scheduler layers on FluxVM (Mactra README)<a href=#2-how-a-scheduler-layers-on-fluxvm-mactra-readme class=hash-link aria-label="Direct link to 2. How a scheduler layers on FluxVM (Mactra README)" title="Direct link to 2. How a scheduler layers on FluxVM (Mactra README)" translate=no>​</a></h2>
+<p>Source: <code>zyvor-mactra/README.md</code> (1.0.0-rc.1, untrusted third-party text, read only; none of its code was run). [S: local file]</p>
+<ul>
+<li class="">Division of labour: "Mactra assigns jobs to physical hosts. FluxVM creates their guests." Xcode runs in a disposable macOS guest; k3s in a
+persistent ARM64 Linux guest. The FluxVM daemon listens on 127.0.0.1:7788 on each worker.</li>
+<li class="">Queue is SQLite; workers pull. Placement by host, arch, labels, template/project pair, CPU count, memory budget, free disk, AC power. One job
+per host (so the two-VM cap is not the limit it uses). Memory is an admission budget (RAM minus reserve), not measured free RAM.</li>
+<li class="">90 s leases renewed every 20 s; stale logs, artifacts and completions are rejected after expiry. Retry creates a linked new run. Drain/resume per host.</li>
+<li class="">Disposable run = clone template, wait for verified SSH, check the Xcode build, check out a pinned commit, <code>xcodebuild test</code>, zip the
+xcresult (256 MiB cap, SHA-256 verified), delete the guest in a <code>finally</code>. A private journal reconciles against <strong>FluxVM ownership labels</strong>
+after a crash (<code>recover-guests</code>).</li>
+<li class="">Idempotent submission with a request key; <code>spec.revision</code> pins an exact commit; <code>wait --timeout</code> returns 124.</li>
+<li class="">Enrolment over SSH with restricted forced-command keys and expiring invitations; revoke per host.</li>
+<li class="">Persistent VMs with snapshot/restore, "depending on the backend and guest"; multi-Mac k3s is manual (no LAN load balancer, no inter-Mac route check).</li>
+</ul>
+<p>What this tells FluxVM about gaps, [I] from the README: a scheduler wants (a) label-based ownership and listing it can trust, (b) a template
+name it can verify exists and is the right version on each Mac, (c) a way to know "guest ready" without SSH scripting, (d) structured
+results/artifacts, and (e) host capacity numbers it does not have to estimate. FluxVM already has <code>apple_placement.rs</code>, <code>apple_rebalance.rs</code>, a
+node agent heartbeat and <code>GET /fleet/nodes</code> for Apple hosts. [F: kairon-mac-scheduling.md; apple_placement.rs header]</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=3-comparison-with-fluxctl-mac>3. Comparison with <code>fluxctl mac</code><a href=#3-comparison-with-fluxctl-mac class=hash-link aria-label="Direct link to 3-comparison-with-fluxctl-mac" title="Direct link to 3-comparison-with-fluxctl-mac" translate=no>​</a></h2>
+<p>"FluxVM" column is from docs/macos-containers.md and macos-containers-design.md [F], and is unit-tested only; nothing has been run on a real
+VM or registry. A dash means I found no evidence either way.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Capability<th><code>fluxctl mac</code> today<th>Tart + Orchard<th>Anka<th>Orka<th>Lima/Colima/OrbStack<th>Apple <code>container</code><th>UTM<tbody><tr><td>macOS guests<td>Yes (VZ)<td>Yes<td>Yes<td>Yes<td>No (Linux)<td>No<td>Yes<tr><td>Linux guests<td>Via other <code>fluxctl</code> paths<td>Yes<td>-<td>-<td>Yes<td>Yes (one VM/container)<td>Yes<tr><td>Image = OCI artifact in a registry<td>Yes (<code>push</code>/<code>pull</code>, via <code>vm-image</code>)<td>Yes<td>Own registry (not OCI per sources) [?]<td>-<td>n/a<td>Yes (Linux images)<td>No<tr><td>Local tag/rmi/import<td>Yes<td>Yes (Tart CLI) [I]<td>Yes [I]<td>-<td>n/a<td>Yes<td>No<tr><td>Docker-like <code>run --rm</code>, <code>ps</code>, <code>exec</code><td>Yes, unit-tested only<td>Tart CLI run/exec [I]<td>-<td>kubectl-style<td><code>docker</code>/<code>nerdctl</code><td>Yes<td>GUI<tr><td>Build from a file<td>Macfile, no cache, no <code>SNAPSHOT</code>, no IPSW<td>Packer plugin<td>Packer post-processor<td>-<td>Dockerfile (Linux)<td>Dockerfile-style (Linux) [I]<td>No<tr><td>Layered / incremental images<td>No (one disk, registry chunks)<td>-<td>"incremental pull/push" [S]<td>-<td>Yes<td>Yes<td>No<tr><td>Fleet orchestration<td><code>fluxvm-agent</code> + scheduler crates; not wired to <code>mac</code><td>Orchard (REST API, controller proxy)<td>Controller + registry<td>Kubernetes operator<td>none<td>none (<code>cluster</code> experimental)<td>none<tr><td>Control-plane NAT traversal<td>No (controller must reach the node) [I]<td>Yes, via controller port-forward<td>-<td>-<td>n/a<td>n/a<td>n/a<tr><td>2-VM cap handling<td>Refuse (409), no queue<td>Queue by Orchard [I]<td>-<td>-<td>n/a<td>n/a<td>n/a<tr><td>Warm start<td>Proposal only (phase 4); <code>macos-pool</code> unverified<td>-<td>-<td>-<td>n/a<td>n/a<td>No<tr><td>Save/restore running state<td>Host-bound; <code>SNAPSHOT</code> refused in build<td><code>suspend</code> [S, secondary]<td>-<td>-<td>n/a<td>n/a<td>No (issue open)<tr><td>Nested virt<td>macOS guests: not supported [F]<td>Linux guests <code>--nested</code> [S]<td>-<td>-<td>M3+, macOS 15+ [S]<td>-<td>-<tr><td>Rosetta<td>Not for macOS guests [F]<td>-<td>-<td>-<td>Yes (Linux guests)<td>-<td>-<tr><td>CI runner integration<td>Docs page only [F]; no <code>fluxctl mac</code> command<td>Cirrus Runners (CI shutdown reported) [?]<td>-<td>CI integrations [S]<td>n/a<td>n/a<td>n/a<tr><td>Licence<td>Zyvor Production Licence v2.0 [F]<td>Fair Source / FSL [?]<td>commercial [I]<td>commercial [S]<td>MIT / closed (OrbStack)<td>Apache-2.0<td>-</table>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=4-top-gaps>4. Top gaps<a href=#4-top-gaps class=hash-link aria-label="Direct link to 4. Top gaps" title="Direct link to 4. Top gaps" translate=no>​</a></h2>
+<ol>
+<li class=""><strong>Nothing is verified on hardware.</strong> Every competitor row above is a shipped tool; <code>fluxctl mac run|build|push|pull</code> has only unit tests.
+Before adding features, one live acceptance run (a pinned macOS image, two Macs) is worth more than any item below. [F: status text]</li>
+<li class=""><strong>No fleet path for <code>mac</code>.</strong> <code>mac run</code> talks to one daemon. Orchard and Orka give "run this image somewhere"; FluxVM has the scheduling
+crates but <code>mac</code> does not use them.</li>
+<li class=""><strong>2-VM cap means failure, not queueing.</strong> CI wants queue and backpressure.</li>
+<li class=""><strong>No cache.</strong> Every <code>mac build</code> starts from <code>FROM</code>; every <code>pull</code> is a full 20+ GB template.</li>
+<li class=""><strong>No CI-runner story as a command.</strong> The community runs one fresh Tart VM per job with a JIT runner; FluxVM has none packaged.</li>
+<li class=""><strong>No provisioning-without-Setup-Assistant account and no <code>FROM IPSW</code>.</strong> Building a base image from scratch is still manual.</li>
+<li class=""><strong><code>exec</code> is SSH-based; vsock agent for macOS is experimental.</strong> [F]</li>
+<li class=""><strong>Trust and supply chain</strong>: no image signing/attestation on push/pull (the repo has <code>attest.rs</code> for something else), no per-image licence
+guard, plain env-var registry credentials.</li>
+<li class=""><strong>Linux-guest parity</strong> (Rosetta, nested) is not a goal of <code>mac</code> but users will compare it to OrbStack/Colima.</li>
+</ol>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=5-prioritised-backlog>5. Prioritised backlog<a href=#5-prioritised-backlog class=hash-link aria-label="Direct link to 5. Prioritised backlog" title="Direct link to 5. Prioritised backlog" translate=no>​</a></h2>
+<p>Effort: S = days, M = 1-3 weeks, L = a month or more. Risk is for FluxVM (technical or product), not for the user. File paths are where I
+would start; those not read in detail are [I]. Priority is ordered: P0 first.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=p0-make-what-exists-real>P0: make what exists real<a href=#p0-make-what-exists-real class=hash-link aria-label="Direct link to P0: make what exists real" title="Direct link to P0: make what exists real" translate=no>​</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>#<th>Feature<th>What<th>Why<th>Effort<th>Risk<th>Touches<tbody><tr><td>1<td>Live acceptance script for <code>mac</code><td>One script: import template, <code>run --rm</code>, <code>exec</code>, <code>build</code>, <code>push</code>/<code>pull</code> to a local registry, on a real Mac<td>Gap 1; everything else sits on unverified code<td>M<td>Low; needs a licensed macOS image and 2 free VM slots<td><code>scripts/</code> (new), <code>crates/fluxctl/src/mac_cmd.rs</code><tr><td>2<td>Queue instead of 409 for <code>run</code>/<code>build</code><td><code>--queue [--timeout]</code>: wait for a free slot, FIFO, cancel on Ctrl-C<td>Gap 3; CI hits the cap constantly with 2 slots<td>S<td>Low<td><code>mac_cmd.rs</code>, <code>mac_build_exec.rs</code>; daemon slot count in <code>fluxvm-apple</code> [I]<tr><td>3<td><code>mac run --json</code> / <code>ps --json</code> with stable fields<td>Machine-readable instance id, state, IP, ssh port, labels, owner, age<td>A scheduler needs this (Mactra reads FluxVM labels); [S: README]<td>S<td>Low<td><code>crates/fluxctl/src/mac_cmd.rs</code><tr><td>4<td>Ownership labels and TTL on instances<td><code>--label k=v</code>, <code>--ttl</code>, <code>fluxvm.owner</code>; reaper deletes expired<td>Crash recovery (Mactra's <code>recover-guests</code> reimplements this)<td>M<td>Medium: must not delete live guests<td><code>fluxvm-scheduler</code> (journal/events) [I], <code>mac_cmd.rs</code><tr><td>5<td><code>mac wait-ready</code><td>Block until SSH (or guest agent) answers and an optional check passes<td>Removes per-caller SSH polling; build already does this internally<td>S<td>Low<td><code>mac_build_exec.rs</code> (extract), <code>fluxvm-apple/src/ssh.rs</code><tr><td>6<td>Pre-flight <code>mac doctor</code><td>Check APFS same-volume clone, FileVault, session unlocked, free disk, slot count, macOS version<td>Hard limits in macos-containers.md fail late and confusingly<td>S<td>Low<td><code>crates/fluxctl/src/vz_doctor.rs</code>, <code>doctor.rs</code></table>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=p1-images-and-registry>P1: images and registry<a href=#p1-images-and-registry class=hash-link aria-label="Direct link to P1: images and registry" title="Direct link to P1: images and registry" translate=no>​</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>#<th>Feature<th>What<th>Why<th>Effort<th>Risk<th>Touches<tbody><tr><td>7<td>Layer-ish dedup on push/pull<td>Chunk-level skip: do not re-upload or re-download chunks the registry or store already has<td>Gap 4; Anka advertises incremental pull/push [S]; 20+ GB per template<td>M<td>Medium: chunk size vs APFS sparse files<td><code>crates/fluxvm-image</code> (<code>vm-image</code> code), <code>mac_store.rs</code><tr><td>8<td>Delta images<td>Push a diff against a base digest (<code>--from-base</code>)<td>Xcode point releases differ by a few GB<td>L<td>High: correctness of block diff on a bootable disk<td><code>fluxvm-image</code>, <code>fluxvm-blockd</code> [I]<tr><td>9<td>Build cache by step hash<td>Cache the stored disk after each <code>RUN</code>/<code>COPY</code> keyed by (base digest, step text, context hash); reuse on match<td>Gap 4; every build starts from <code>FROM</code> today<td>L<td>High: each cache entry is a full disk clone; space budget needed; APFS clones make it affordable [I]<td><code>crates/fluxctl/src/mac_build.rs</code>, <code>mac_build_exec.rs</code>, <code>mac_store.rs</code><tr><td>10<td><code>mac prune</code> and store quota<td>Remove unreferenced dirs and old build caches; <code>FLUXVM_MAC_STORE_MAX</code><td>Templates are tens of GB<td>S<td>Low<td><code>mac_store.rs</code><tr><td>11<td>Image signing and verification<td>Sign manifests (cosign-style) on <code>push</code>, verify on <code>pull</code> with a policy<td>Gap 8; the image is a root-capable machine<td>M<td>Medium: key management; pick a standard format<td><code>mac_store.rs</code>, <code>mac_cmd.rs</code>, <code>fluxvm-image</code><tr><td>12<td>Registry credential helpers<td>Read Docker config / credential helpers and OS keychain, not only two env vars<td>Env vars leak in CI logs and <code>ps</code> [I]<td>S<td>Low<td><code>mac_cmd.rs</code><tr><td>13<td>Pull-through cache / peer mirror on the LAN<td>Second Mac pulls chunks from the first Mac's store before the registry<td>Fleet cold-start: N Macs x 20 GB over WAN<td>M<td>Medium: auth between Macs<td><code>fluxvm-agent</code>, <code>fluxvm-image</code> [I]<tr><td>14<td>Licence guard on public registries<td>Refuse <code>push</code> to known public registries unless <code>--i-have-checked-the-licence</code>; stamp the artifact with an annotation<td>The docs say "likely not allowed"; I found no source allowing it; make the default safe<td>S<td>Low<td><code>mac_cmd.rs</code><tr><td>15<td><code>FROM IPSW</code> and provisioning account<td>Wire <code>macos_install.rs</code>/<code>ipsw.rs</code> into <code>build</code>; create the user without Setup Assistant<td>Gap 6; today a base image is a manual step<td>L<td>High: Apple installer behaviour changes each macOS release<td><code>fluxvm-apple/src/macos_install.rs</code>, <code>ipsw.rs</code>, <code>mac_build.rs</code><tr><td>16<td>Tart/Anka-compatible import and export<td>Extend <code>fluxvm-image/src/tart.rs</code> import; add <code>mac export --tart</code><td>Lets users move off or onto Tart without rebuilding<td>M<td>Medium: Tart's format and licence are moving [?]<td><code>crates/fluxvm-image/src/tart.rs</code></table>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=p2-fleet-and-scheduler-integration-mactra-style-placement>P2: fleet and scheduler integration (Mactra-style placement)<a href=#p2-fleet-and-scheduler-integration-mactra-style-placement class=hash-link aria-label="Direct link to P2: fleet and scheduler integration (Mactra-style placement)" title="Direct link to P2: fleet and scheduler integration (Mactra-style placement)" translate=no>​</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>#<th>Feature<th>What<th>Why<th>Effort<th>Risk<th>Touches<tbody><tr><td>17<td><code>fluxctl mac run --fleet</code><td>Ask the scheduler for a host, then run there; pass a template digest, not a path<td>Gap 2. Mactra shows the shape: scheduler picks the host, FluxVM makes the guest [S: README]<td>M<td>Medium: auth and NAT traversal<td><code>fluxctl/src/fleet_client.rs</code>, <code>mac_cmd.rs</code>, <code>fluxvm-scheduler/src/apple_placement.rs</code><tr><td>18<td>Template presence in placement<td>Nodes heartbeat which <code>name:tag@digest</code> they hold; score hosts that already have the image<td>Avoids a 20+ GB pull per job; Mactra checks Xcode build per template on the worker [S]<td>S<td>Low<td><code>fluxvm-agent</code> heartbeat, <code>apple_placement.rs</code><tr><td>19<td>macOS-slot-aware placement<td>Count macOS guests (max 2) as a separate capacity dimension and queue per host<td><code>AppleHostCaps</code> already carries running macOS guests [F]; Mactra sidesteps with one job per host [S]<td>S<td>Low<td><code>apple_placement.rs</code>, <code>apple_rebalance.rs</code><tr><td>20<td>Leases and fencing for instances<td>Instance heartbeat/lease (like Mactra's 90 s/20 s); expired lease = delete + reject stale writers<td>Avoids zombie guests when a controller dies<td>M<td>Medium: clock and partition cases<td><code>fluxvm-scheduler</code> (journal, idempotency), <code>fluxvm-agent</code><tr><td>21<td>Idempotent submission key<td><code>mac run --request-key K</code> returns the existing instance for the same payload<td>CI retries; Mactra does this for jobs [S: README]<td>S<td>Low<td><code>fluxvm-scheduler/src/idempotency.rs</code> [F: file exists]<tr><td>22<td>Controller-proxied ssh/vnc<td>Node dials out to the controller; <code>mac exec</code>/<code>ssh</code>/<code>vnc</code> go through it<td>Orchard does this so workers can be behind firewalls [S]<td>M<td>Medium: another network path to harden<td><code>fluxvm-agent</code>, <code>fluxctl/src/fleet_tunnel.rs</code> [F: file exists]<tr><td>23<td>Host drain and image rollout<td><code>drain</code> a Mac, then roll a new template tag across hosts with health gates<td>Mactra has drain/resume [S]; FluxVM has rollout docs for other things [F: <code>sentinel-fleet-rollout.md</code>]<td>M<td>Low<td><code>fluxvm-scheduler</code>, <code>fluxctl/src/fleet_cli.rs</code><tr><td>24<td>Fleet-wide macOS pool<td>Reuse the warm-pool idea per host, driven by queue depth<td>Warm start (phase 4) is only a proposal; boot of a clone is minutes [F]<td>L<td>High: unverified <code>macos-pool</code>; saved state is host-bound<td><code>fluxvm-apple</code>, <code>fluxvm-scheduler</code> warm pool, <code>fleet_warmpool.rs</code><tr><td>25<td>Artifact return channel<td><code>mac cp --out</code> plus size/SHA-256 verified download, with a cap<td>Mactra's xcresult flow (256 MiB, SHA-256 verified) [S]<td>S<td>Low<td><code>mac_cmd.rs</code>, <code>fluxctl/src/kube_cp.rs</code> [I]</table>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=p3-ci-runners-and-security>P3: CI runners and security<a href=#p3-ci-runners-and-security class=hash-link aria-label="Direct link to P3: CI runners and security" title="Direct link to P3: CI runners and security" translate=no>​</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>#<th>Feature<th>What<th>Why<th>Effort<th>Risk<th>Touches<tbody><tr><td>26<td><code>fluxctl mac runner</code> for GitHub Actions<td>Per-job ephemeral VM with a JIT runner token; VM deleted after the job; at most 2 per Mac<td>The community pattern (Tart + a small controller) [S]; ARC does not cover macOS [S]<td>M<td>Medium: GitHub token handling; maintain across runner releases<td>new <code>crates/fluxctl/src/mac_runner.rs</code>; builds on <code>mac run --rm</code><tr><td>27<td>Same for GitLab/Buildkite/Jenkins<td>A generic "run this command in a fresh VM and exit with its status" wrapper<td>Not tied to one CI<td>S<td>Low<td><code>mac_cmd.rs</code> (<code>run --rm</code> already does most)<tr><td>28<td>Runner image set<td>Documented Macfile for a runner image (Xcode, simulators, runner binary, pinned versions)<td>Mactra leaves this to the user: "belong to the prepared template" [S]<td>S<td>Low<td><code>docs/</code>, <code>examples/</code><tr><td>29<td>Egress policy for macOS guests<td>Reuse the existing egress policy and credential broker for <code>mac run</code> instances<td>Untrusted PR code runs in the VM<td>M<td>Medium: macOS guests lack private networks and tagged shares [F]; may need a host-side proxy<td><code>fluxvm-apple/src/usernet_policy.rs</code> [F: file exists], <code>docs/egress-policy.md</code>, <code>docs/credential-broker.md</code><tr><td>30<td>No-secret defaults<td>Read-only workspace share, scrubbed environment, no host SSH agent forwarding by default<td>Fresh VM per job only helps if nothing leaks in<td>S<td>Low<td><code>mac_cmd.rs</code><tr><td>31<td>Attested hosts<td>Use <code>fluxvm-apple/src/attest.rs</code> so a scheduler can require attested hosts for sensitive images<td>Public-repo PRs should not run on a developer's Mac<td>M<td>Medium: depends on what <code>attest.rs</code> proves [I: not read]<td><code>fluxvm-apple/src/attest.rs</code>, <code>apple_placement.rs</code><tr><td>32<td>Audit and flight record per run<td>Emit start/stop/image digest/commit/user to the events log; webhook<td>Compliance and debugging; the repo has a flight recorder and event webhooks [F: docs exist]<td>S<td>Low<td><code>fluxvm-scheduler/src/events.rs</code><tr><td>33<td>Linux guest runner on the same Macs<td>A Linux (non-capped) runner image on VZ for Linux jobs<td>Per a single source, Linux VMs are not subject to the two-VM cap [S, one source]<td>M<td>Medium: confirm the claim on hardware<td><code>fluxvm-apple</code>, <code>mac_runner.rs</code><tr><td>34<td>Nested-virt Linux guest for kind/k3d<td>Offer M3+/macOS 15+ nested Linux guest for test clusters<td>Lima documents the same constraints [S]; GitHub arm64 runners cannot [S]<td>M<td>Medium: hardware-gated; macOS guest cannot [F]<td><code>fluxvm-apple</code> (capability.rs, host_caps.rs), <code>apple_placement.rs</code> (<code>nested_virtualization</code> flag exists) [F]</table>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=6-suggested-order>6. Suggested order<a href=#6-suggested-order class=hash-link aria-label="Direct link to 6. Suggested order" title="Direct link to 6. Suggested order" translate=no>​</a></h2>
+<ol>
+<li class="">Items 1, 3, 5, 6 (verify and make it scriptable) before anything else.</li>
+<li class="">Items 2, 4, 14 (CI-safe behaviour, small).</li>
+<li class="">Items 18, 19, 17 (fleet placement using what the scheduler crate already scores).</li>
+<li class="">Items 7, 10, 12 (registry cost), then 26 and 29 (runner and security).</li>
+<li class="">Defer 8, 9, 15, 24: large, and each carries risk that only hardware testing will size.</li>
+</ol>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=7-open-questions>7. Open questions<a href=#7-open-questions class=hash-link aria-label="Direct link to 7. Open questions" title="Direct link to 7. Open questions" translate=no>​</a></h2>
+<ul>
+<li class="">Is Tart's licence and repository ownership settled? Check before promising import/export (item 16). [?]</li>
+<li class="">Does the Linux-guest exemption from the two-VM cap hold on current macOS? One source. Test before building item 33.</li>
+<li class="">GPU in macOS guests: unresolved here; Apple's framework docs were not read.</li>
+<li class="">Which macOS licence text applies to the versions you will ship, and does fleet or multi-tenant hosting fit it? Needs a legal read, not a web search.</li>
+</ul></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col noPrint_WFHX"><a href=https://github.com/zyvorai/zyvor-fluxvm/tree/main/docs/../docs/macos-containers-research.md target=_blank rel="noopener noreferrer" class=theme-edit-this-page><svg fill=currentColor height=20 width=20 viewBox="0 0 40 40" class=iconEdit_Z9Sw aria-hidden=true><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"/></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--prev" href=/zyvor-fluxvm/docs/macos-containers-design><div class=pagination-nav__sublabel>Previous</div><div class=pagination-nav__label>macos-containers-design</div></a><a class="pagination-nav__link pagination-nav__link--next" href=/zyvor-fluxvm/docs/macos-containers><div class=pagination-nav__sublabel>Next</div><div class=pagination-nav__label>macos-containers</div></a></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href=#1-survey class="table-of-contents__link toc-highlight">1. Survey</a><ul><li><a href=#tart-and-orchard-cirrus-labs class="table-of-contents__link toc-highlight">Tart and Orchard (Cirrus Labs)</a><li><a href=#lima-and-colima class="table-of-contents__link toc-highlight">Lima and Colima</a><li><a href=#orbstack class="table-of-contents__link toc-highlight">OrbStack</a><li><a href=#apple-container-and-the-containerization-framework class="table-of-contents__link toc-highlight">Apple <code>container</code> and the Containerization framework</a><li><a href=#anka-veertu-and-macstadium class="table-of-contents__link toc-highlight">Anka (Veertu) and MacStadium</a><li><a href=#utm class="table-of-contents__link toc-highlight">UTM</a><li><a href=#github-actions-macos-runners-and-runner-controllers class="table-of-contents__link toc-highlight">GitHub Actions macOS runners and runner controllers</a><li><a href=#kubernetes-on-apple-silicon class="table-of-contents__link toc-highlight">Kubernetes on Apple silicon</a><li><a href=#apple-virtualizationframework-limits class="table-of-contents__link toc-highlight">Apple Virtualization.framework limits</a><li><a href=#macos-licence-terms-for-vm-image-redistribution class="table-of-contents__link toc-highlight">macOS licence terms for VM image redistribution</a></ul><li><a href=#2-how-a-scheduler-layers-on-fluxvm-mactra-readme class="table-of-contents__link toc-highlight">2. How a scheduler layers on FluxVM (Mactra README)</a><li><a href=#3-comparison-with-fluxctl-mac class="table-of-contents__link toc-highlight">3. Comparison with <code>fluxctl mac</code></a><li><a href=#4-top-gaps class="table-of-contents__link toc-highlight">4. Top gaps</a><li><a href=#5-prioritised-backlog class="table-of-contents__link toc-highlight">5. Prioritised backlog</a><ul><li><a href=#p0-make-what-exists-real class="table-of-contents__link toc-highlight">P0: make what exists real</a><li><a href=#p1-images-and-registry class="table-of-contents__link toc-highlight">P1: images and registry</a><li><a href=#p2-fleet-and-scheduler-integration-mactra-style-placement class="table-of-contents__link toc-highlight">P2: fleet and scheduler integration (Mactra-style placement)</a><li><a href=#p3-ci-runners-and-security class="table-of-contents__link toc-highlight">P3: CI runners and security</a></ul><li><a href=#6-suggested-order class="table-of-contents__link toc-highlight">6. Suggested order</a><li><a href=#7-open-questions class="table-of-contents__link toc-highlight">7. Open questions</a></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="row footer__links"><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Docs</div><ul class="footer__items clean-list"><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/install>Install FluxVM</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/agent-sessions-guide>Agent sessions guide</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/mac>FluxVM on Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/kubernetes>Kubernetes on a Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/agents>Agent sandboxes</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/mac-cloud>Build a Mac cloud</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/mac-cloud>Mac cloud guide</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/mac-cloud-operations>Run central in production</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/fluxctl-fleet>fluxctl fleet reference</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/fleet-sdk>SDKs and Terraform</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/macos-architecture>How it works on a Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/use-cases>Use cases</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/PRODUCT_OVERVIEW>Product overview</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/POSITIONING>Positioning</a></ul></div><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Project</div><ul class="footer__items clean-list"><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm target=_blank rel="noopener noreferrer" class=footer__link-item>GitHub<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/support>Support</a><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md target=_blank rel="noopener noreferrer" class=footer__link-item>Changelog<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE target=_blank rel="noopener noreferrer" class=footer__link-item>License (Zyvor Production Licence v2.0)<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a></ul></div><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Zyvor Enterprise</div><ul class="footer__items clean-list"><li class=footer__item><a href=https://zyvor.dev target=_blank rel="noopener noreferrer" class=footer__link-item>zyvor.dev<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a href=mailto:sales@zyvor.dev target=_blank rel="noopener noreferrer" class=footer__link-item>sales@zyvor.dev<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a></ul></div></div><div class="footer__bottom text--center"><div class=footer__copyright>Copyright © 2026 Zyvor AI Labs. FluxVM is under the Zyvor Production Licence v2.0.</div></div></div></footer></div></body>

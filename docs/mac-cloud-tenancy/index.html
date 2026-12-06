@@ -1,0 +1,871 @@
+<!doctype html><html lang=en dir=ltr class="docs-wrapper plugin-docs plugin-id-default docs-version-current docs-doc-page docs-doc-id-mac-cloud-tenancy" data-has-hydrated=false><head><meta charset=UTF-8><meta name=generator content="Docusaurus v3.10.2"><title data-rh=true>Mac cloud: tenants, leases, drain and metering | FluxVM</title><meta data-rh=true name=viewport content="width=device-width, initial-scale=1.0"/><meta data-rh=true property=og:image content=https://zyvorai.github.io/zyvor-fluxvm/img/fluxvm-share-card.png /><meta data-rh=true name=twitter:image content=https://zyvorai.github.io/zyvor-fluxvm/img/fluxvm-share-card.png /><meta data-rh=true property=og:url content=https://zyvorai.github.io/zyvor-fluxvm/docs/mac-cloud-tenancy /><meta data-rh=true property=og:locale content=en /><meta data-rh=true name=docusaurus_locale content=en /><meta data-rh=true name=docsearch:language content=en /><meta data-rh=true name=keywords content="FluxVM, Mac cloud, Mac mini, Mac Studio, Virtualization.framework, vz, macOS virtualization, VM API"/><meta data-rh=true name=twitter:card content=summary_large_image /><meta data-rh=true name=docusaurus_version content=current /><meta data-rh=true name=docusaurus_tag content=docs-default-current /><meta data-rh=true name=docsearch:version content=current /><meta data-rh=true name=docsearch:docusaurus_tag content=docs-default-current /><meta data-rh=true property=og:title content="Mac cloud: tenants, leases, drain and metering | FluxVM"/><meta data-rh=true name=description content="fluxvm-agent central can run a shared fleet of Macs as a cloud for several teams or customers. This page covers the"/><meta data-rh=true property=og:description content="fluxvm-agent central can run a shared fleet of Macs as a cloud for several teams or customers. This page covers the"/><link data-rh=true rel=icon href=/zyvor-fluxvm/img/favicon.svg /><link data-rh=true rel=canonical href=https://zyvorai.github.io/zyvor-fluxvm/docs/mac-cloud-tenancy /><link data-rh=true rel=alternate href=https://zyvorai.github.io/zyvor-fluxvm/docs/mac-cloud-tenancy hreflang=en /><link data-rh=true rel=alternate href=https://zyvorai.github.io/zyvor-fluxvm/docs/mac-cloud-tenancy hreflang=x-default /><script data-rh=true type=application/ld+json>{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://zyvorai.github.io/zyvor-fluxvm/docs/mac-cloud-tenancy","name":"Mac cloud: tenants, leases, drain and metering","position":1}]}</script><link rel=stylesheet href=/zyvor-fluxvm/assets/css/styles.2eef3e88.css /><script src=/zyvor-fluxvm/assets/js/runtime~main.ad7422d9.js defer></script><script src=/zyvor-fluxvm/assets/js/main.505a65b7.js defer></script></head><body><svg style="display: none;"><defs>
+<symbol id=theme-svg-external-link viewBox="0 0 24 24"><path fill=currentColor d="M21 13v10h-21v-19h12v2h-10v15h17v-8h2zm3-12h-10.988l4.035 4-6.977 7.07 2.828 2.828 6.977-7.07 4.125 4.172v-11z"/></symbol>
+</defs></svg>
+<script>!function(){var t=function(){try{return new URLSearchParams(window.location.search).get("docusaurus-theme")}catch(t){}}()||function(){try{return window.localStorage.getItem("theme-f72")}catch(t){}}();document.documentElement.setAttribute("data-theme",t||"dark"),document.documentElement.setAttribute("data-theme-choice",t||"dark")}(),function(){try{for(var[t,e]of new URLSearchParams(window.location.search).entries())if(t.startsWith("docusaurus-data-")){var a=t.replace("docusaurus-data-","data-");document.documentElement.setAttribute(a,e)}}catch(t){}}()</script><div id=__docusaurus><link rel=preload as=image href=/zyvor-fluxvm/img/favicon.svg /><div role=region aria-label="Skip to main content"><a class=skipToContent_fXgn href=#__docusaurus_skipToContent_fallback>Skip to main content</a></div><nav aria-label=Main class="theme-layout-navbar navbar navbar--fixed-top"><div class=navbar__inner><div class="theme-layout-navbar-left navbar__items"><button aria-label="Toggle navigation bar" aria-expanded=false class="navbar__toggle clean-btn" type=button><svg width=30 height=30 viewBox="0 0 30 30" aria-hidden=true><path stroke=currentColor stroke-linecap=round stroke-miterlimit=10 stroke-width=2 d="M4 7h22M4 15h22M4 23h22"/></svg></button><a class=navbar__brand href=/zyvor-fluxvm/><div class=navbar__logo><img src=/zyvor-fluxvm/img/favicon.svg alt=FluxVM class="themedComponent_mlkZ themedComponent--light_NVdE"/><img src=/zyvor-fluxvm/img/favicon.svg alt=FluxVM class="themedComponent_mlkZ themedComponent--dark_xIcU"/></div><b class="navbar__title text--truncate">FluxVM</b></a></div><div class="theme-layout-navbar-right navbar__items navbar__items--right"><a class="navbar__item navbar__link" href=/zyvor-fluxvm/docs/install>Install</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/mac>Mac</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/kubernetes>Kubernetes</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/agents>Agents</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/studio>Studio</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/mac-cloud>Mac cloud</a><a aria-current=page class="navbar__item navbar__link navbar__link--active" href=/zyvor-fluxvm/docs/AI_REVIEW>Docs</a><a class="navbar__item navbar__link" href=/zyvor-fluxvm/support>Support</a><a href=https://github.com/zyvorai/zyvor-fluxvm target=_blank rel="noopener noreferrer" class="navbar__item navbar__link">GitHub<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><div class="toggle_vylO colorModeToggle_DEke"><button class="clean-btn toggleButton_gllP toggleButtonDisabled_aARS" type=button disabled title="system mode" aria-label="Switch between dark and light mode (currently system mode)"><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP lightToggleIcon_pyhR"><path fill=currentColor d="M12,9c1.65,0,3,1.35,3,3s-1.35,3-3,3s-3-1.35-3-3S10.35,9,12,9 M12,7c-2.76,0-5,2.24-5,5s2.24,5,5,5s5-2.24,5-5 S14.76,7,12,7L12,7z M2,13l2,0c0.55,0,1-0.45,1-1s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S1.45,13,2,13z M20,13l2,0c0.55,0,1-0.45,1-1 s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S19.45,13,20,13z M11,2v2c0,0.55,0.45,1,1,1s1-0.45,1-1V2c0-0.55-0.45-1-1-1S11,1.45,11,2z M11,20v2c0,0.55,0.45,1,1,1s1-0.45,1-1v-2c0-0.55-0.45-1-1-1C11.45,19,11,19.45,11,20z M5.99,4.58c-0.39-0.39-1.03-0.39-1.41,0 c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0s0.39-1.03,0-1.41L5.99,4.58z M18.36,16.95 c-0.39-0.39-1.03-0.39-1.41,0c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0c0.39-0.39,0.39-1.03,0-1.41 L18.36,16.95z M19.42,5.99c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06c-0.39,0.39-0.39,1.03,0,1.41 s1.03,0.39,1.41,0L19.42,5.99z M7.05,18.36c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06 c-0.39,0.39-0.39,1.03,0,1.41s1.03,0.39,1.41,0L7.05,18.36z"/></svg><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP darkToggleIcon_wfgR"><path fill=currentColor d="M9.37,5.51C9.19,6.15,9.1,6.82,9.1,7.5c0,4.08,3.32,7.4,7.4,7.4c0.68,0,1.35-0.09,1.99-0.27C17.45,17.19,14.93,19,12,19 c-3.86,0-7-3.14-7-7C5,9.07,6.81,6.55,9.37,5.51z M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36 c-0.98,1.37-2.58,2.26-4.4,2.26c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"/></svg><svg viewBox="0 0 24 24" width=24 height=24 aria-hidden=true class="toggleIcon_g3eP systemToggleIcon_QzmC"><path fill=currentColor d="m12 21c4.971 0 9-4.029 9-9s-4.029-9-9-9-9 4.029-9 9 4.029 9 9 9zm4.95-13.95c1.313 1.313 2.05 3.093 2.05 4.95s-0.738 3.637-2.05 4.95c-1.313 1.313-3.093 2.05-4.95 2.05v-14c1.857 0 3.637 0.737 4.95 2.05z"/></svg></button></div><div class=navbarSearchContainer_Bca1></div></div></div><div role=presentation class=navbar-sidebar__backdrop></div></nav><div id=__docusaurus_skipToContent_fallback class="theme-layout-main main-wrapper mainWrapper_z2l0"><div class=docsWrapper_hBAB><button aria-label="Scroll back to top" class="clean-btn theme-back-to-top-button backToTopButton_sjWU" type=button></button><div class=docRoot_UBD9><aside class="theme-doc-sidebar-container docSidebarContainer_YfHR"><div class=sidebarViewport_aRkj><div class=sidebar_njMd><nav aria-label="Docs sidebar" class="menu thin-scrollbar menu_SIkG"><ul class="theme-doc-sidebar-menu menu__list"><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/AI_REVIEW><span class=linkLabel_WmDU>AI code review (fluxvm)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DEVOPS><span class=linkLabel_WmDU>Using FluxVM in DevOps</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DOCKER-API><span class=linkLabel_WmDU>Docker Engine API adapter (FLUXVM_DOCKER_API)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/DOCKER-FREE><span class=linkLabel_WmDU>Running containers without Docker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/IMPORT-IMAGES><span class=linkLabel_WmDU>Importing container images from OrbStack or Docker Desktop</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/IMPORT><span class=linkLabel_WmDU>Import from OrbStack or Docker Desktop</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/INNOVATIVE><span class=linkLabel_WmDU>Innovative features</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/KIRI-LONG><span class=linkLabel_WmDU>Long Kiri-parity additions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/LOCAL-DOMAINS><span class=linkLabel_WmDU>Local domains and HTTPS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/MIGRATE-OFF-DOCKER><span class=linkLabel_WmDU>Migrating off Docker Desktop or OrbStack</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/NEXT-FEATURES-IN-PROGRESS><span class=linkLabel_WmDU>Features in progress on this branch</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/NEXT-FEATURES><span class=linkLabel_WmDU>Next features (ranked)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/POSITIONING><span class=linkLabel_WmDU>FluxVM — Product Positioning</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/PRODUCTION><span class=linkLabel_WmDU>FluxVM production checklist (whole project)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/PRODUCT_OVERVIEW><span class=linkLabel_WmDU>FluxVM — Product Overview</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/REPLACE-DOCKER><span class=linkLabel_WmDU>FluxVM as a Docker replacement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/RESEARCH><span class=linkLabel_WmDU>Research: multi-runtime workload specs and portability</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ROADMAP-DENSITY><span class=linkLabel_WmDU>Density roadmap: fork and restore efficiency</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ROADMAP-DOCKER-FREE><span class=linkLabel_WmDU>Docker-free roadmap</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/SHARE><span class=linkLabel_WmDU>fluxctl share</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/SUBSCRIPTION-MODEL><span class=linkLabel_WmDU>FluxVM: support subscriptions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/USB-PASSTHROUGH><span class=linkLabel_WmDU>USB passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/USB><span class=linkLabel_WmDU>USB passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/VMNET_BROKER><span class=linkLabel_WmDU>Shared vmnet broker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/afxdp-fastpath><span class=linkLabel_WmDU>FluxVM Set 9 — AF_XDP Fast Path</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-density><span class=linkLabel_WmDU>Agent density on a Mac mini or Mac Studio</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-micro><span class=linkLabel_WmDU>The agent-micro image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-platform/><span class=linkLabel_WmDU>FluxVM for AI agents</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sandbox-gaps><span class=linkLabel_WmDU>AI-agent sandbox gaps</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sessions-guide><span class=linkLabel_WmDU>Agent sessions: a practical guide</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agent-sessions><span class=linkLabel_WmDU>Agent sessions</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/agents><span class=linkLabel_WmDU>Background services: fluxctl agents</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/api><span class=linkLabel_WmDU>REST API reference</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-host-research><span class=linkLabel_WmDU>Apple host features: research, gaps and backlog</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-addons><span class=linkLabel_WmDU>k3s add-ons: generated configuration for fluxctl kube</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-platform><span class=linkLabel_WmDU>The platform layer of kube cluster</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s-research><span class=linkLabel_WmDU>k3s on Apple silicon: research and fluxctl kube backlog</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/apple-k3s><span class=linkLabel_WmDU>Apple-silicon native k3s (fluxctl kube cluster, formerly kube apple)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/architecture><span class=linkLabel_WmDU>Architecture</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/auth-oidc-mtls><span class=linkLabel_WmDU>OIDC and mTLS token exchange</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/backup-verify><span class=linkLabel_WmDU>Backup verification and test-restore</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ballooning><span class=linkLabel_WmDU>Memory ballooning for sandboxes</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/benchmarks/><span class=categoryLinkLabel_W154>FluxVM sandbox benchmarks</span></a><button aria-label="Expand sidebar category 'FluxVM sandbox benchmarks'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/build-image-tutorials><span class=linkLabel_WmDU>Building custom OS images with fluxctl build-image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/capability-figures><span class=linkLabel_WmDU>Firecracker design figures → FluxVM (general control plane)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ch-windows-qga><span class=linkLabel_WmDU>Cloud Hypervisor Windows + QGA</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cilium-cni><span class=linkLabel_WmDU>🔌 Cilium CNI support (Secure Containers)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/client-presentations/><span class=linkLabel_WmDU>Client presentations</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-guide><span class=linkLabel_WmDU>Cluster guide: FluxVM clusters on Mac minis and Linux hosts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-home><span class=linkLabel_WmDU>Cluster home: is everything OK, in plain English</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-pairing><span class=linkLabel_WmDU>Pairing: add a machine with a short code</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-passport><span class=linkLabel_WmDU>The cluster passport</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cluster-quickstart><span class=linkLabel_WmDU>Cluster quickstart: bare machines to a joined fleet in three commands</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/container-image><span class=linkLabel_WmDU>Container image</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/crash-recovery><span class=linkLabel_WmDU>Crash-safe VM lifecycle</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/credential-broker><span class=linkLabel_WmDU>Credential broker</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/cross-mac-networks><span class=linkLabel_WmDU>Private networks across Macs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/design-gateway-controller><span class=linkLabel_WmDU>Design: a FluxVM Gateway API controller and proxy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/diagnostics-bundle><span class=linkLabel_WmDU>Incident bundles</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/direct-datapath><span class=linkLabel_WmDU>⚡ Direct (bridge-less) datapath</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/docker-engine><span class=linkLabel_WmDU>Docker engine in a VM (fluxctl docker)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/doctor><span class=linkLabel_WmDU>fluxctl doctor: check my whole setup</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/drop-reason-migration-state><span class=linkLabel_WmDU>FluxVM eBPF Set 3 — kernel drop reasons and migration state continuity</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf-cilium><span class=linkLabel_WmDU>FluxVM eBPF dataplane and Cilium coexistence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf-performance-patches><span class=linkLabel_WmDU>eBPF policy and telemetry performance patches</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ebpf><span class=linkLabel_WmDU>eBPF: the VM network, rewritten inside the kernel</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ecosystem><span class=linkLabel_WmDU>Ecosystem</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/egress-policy><span class=linkLabel_WmDU>egress-policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/event-webhooks><span class=linkLabel_WmDU>Outbound event webhooks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/faq><span class=linkLabel_WmDU>FAQ and fit</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-affinity><span class=linkLabel_WmDU>Fleet placement: anti-affinity, topology spread and automatic reschedule</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-enroll><span class=linkLabel_WmDU>Per-node enrollment</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-ha><span class=linkLabel_WmDU>A highly available fleet registry</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-install><span class=linkLabel_WmDU>Installing FluxVM on many nodes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-metrics><span class=linkLabel_WmDU>Fleet metrics: graphs and Prometheus</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-quickstart><span class=linkLabel_WmDU>Try the Mac cloud without Macs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-scale><span class=linkLabel_WmDU>Fleet scale: what central can take today</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fleet-sdk><span class=linkLabel_WmDU>Scripting the Mac cloud: fleet SDKs and Terraform</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/flight-recorder><span class=linkLabel_WmDU>FluxVM VM Flight Recorder (eBPF Set 4)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/flux-disk><span class=linkLabel_WmDU>FluxDisk: fluxvm-blockd</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxctl-fleet><span class=linkLabel_WmDU>fluxctl fleet: command reference</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase2><span class=linkLabel_WmDU>FluxMesh Phase 2 — personal-cloud services, DNS, ACLs, gateways and relay</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase3><span class=linkLabel_WmDU>FluxMesh Phase 3 — automatic personal-cloud networking runtime</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase4><span class=linkLabel_WmDU>FluxMesh Phase 4 — zero-touch personal cloud</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase5><span class=linkLabel_WmDU>FluxMesh Phase 5 — public personal-cloud edge</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase6><span class=linkLabel_WmDU>FluxMesh Phase 6 — CGNAT public edge, DNS-01, HTTP/2 and SLOs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh-phase7><span class=linkLabel_WmDU>FluxMesh Phase 7 — HTTP/3, QUIC relay transport, active/active edge and DNSSEC checks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fluxmesh><span class=linkLabel_WmDU>FluxMesh personal-cloud networking</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fork-and-restore><span class=linkLabel_WmDU>Fork and snapshot restore (in-tree KVM engine)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/fork-backed-pools><span class=linkLabel_WmDU>Fork-backed warm pools</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/gateway><span class=linkLabel_WmDU>Gateway API on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/getting-started><span class=linkLabel_WmDU>Getting started</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/github-actions-runners><span class=linkLabel_WmDU>Ephemeral GitHub Actions runners on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/guest-exec-policy><span class=linkLabel_WmDU>Guest exec policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/guest-ops><span class=linkLabel_WmDU>Guest operations (QEMU guest agent)</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role=button aria-expanded=false href=/zyvor-fluxvm/docs/guides/security-profiles-howto><span class=categoryLinkLabel_W154>guides</span></a></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/hibernation><span class=linkLabel_WmDU>Hibernation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-hardening><span class=linkLabel_WmDU>Host hardening</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-inference><span class=linkLabel_WmDU>Host inference for Apple VZ sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-planning><span class=linkLabel_WmDU>Planning reports: host-compat, place and bench-report</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/host-topology><span class=linkLabel_WmDU>Host topology and NUMA binding</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/housekeeping><span class=linkLabel_WmDU>VM housekeeping: protect, df, prune, top</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/http-acl><span class=linkLabel_WmDU>HTTP method / host / path ACL for the egress proxy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/hubble-lite><span class=linkLabel_WmDU>CiliumEndpoint views and Hubble-lite</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/image-supply-chain><span class=linkLabel_WmDU>Image supply chain: SBOM, signatures, vulnerability scan and policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/import-vmware><span class=linkLabel_WmDU>Importing VMware VMs</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/><span class=linkLabel_WmDU>Documentation index</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/install-macos><span class=linkLabel_WmDU>install-macos</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/install><span class=linkLabel_WmDU>Install FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/instancetypes><span class=linkLabel_WmDU>Instancetypes and preferences</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/integration><span class=linkLabel_WmDU>Many small agent VMs on Macs: how the pieces fit</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kairon-mac-scheduling><span class=linkLabel_WmDU>Scheduling small agent VMs across Mac minis and Mac Studios</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kairon-on-kube><span class=linkLabel_WmDU>Kairon on FluxVM's own Kubernetes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-apps><span class=linkLabel_WmDU>Apps on a cluster: fluxctl kube run</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-backups><span class=linkLabel_WmDU>Backups and restore of a k3s cluster</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-connect><span class=linkLabel_WmDU>Connecting to a FluxVM cluster: design note</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-explain><span class=linkLabel_WmDU>fluxctl kube explain</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-research-competitors><span class=linkLabel_WmDU>Kubernetes on a Mac: what other tools offer and what fluxctl kube lacks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kube-research-customer-ux><span class=linkLabel_WmDU>Kubernetes on a Mac: first-time customer friction</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-on-mac><span class=linkLabel_WmDU>Kubernetes on a Mac (fluxctl kube)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-operator><span class=linkLabel_WmDU>Kubernetes CRD and operator</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubernetes-unified><span class=linkLabel_WmDU>One k3s lifecycle for Mac and Linux</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kubeza-default><span class=linkLabel_WmDU>Zyvor Kubeza as the default Kubernetes distribution</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/kvm-density><span class=linkLabel_WmDU>In-tree KVM density (fluxvm_engine=kvm)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/lima-parity><span class=linkLabel_WmDU>Lima parity: limactl and fluxctl</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/linux-package><span class=linkLabel_WmDU>The Linux package</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/linux-runtime><span class=linkLabel_WmDU>linux-runtime</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-billing><span class=linkLabel_WmDU>Mac cloud: self-service sign-up and Stripe payments</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud-operations><span class=linkLabel_WmDU>Running the Mac cloud's central server</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class="menu__link menu__link--active" aria-current=page href=/zyvor-fluxvm/docs/mac-cloud-tenancy><span class=linkLabel_WmDU>Mac cloud: tenants, leases, drain and metering</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-cloud><span class=linkLabel_WmDU>Build a Mac cloud with FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-ops><span class=linkLabel_WmDU>Mac fleet: logs, events, inventory import and runner sweep</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-quickstart><span class=linkLabel_WmDU>Mac fleet quickstart: many Mac minis, one command line</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-fleet-scheduler><span class=linkLabel_WmDU>Mac fleet scheduler: mac-fleet run, drain, templates, prune</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-integrations><span class=linkLabel_WmDU>Mac integrations: MCP tools, lifecycle events, metrics</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mac-runner><span class=linkLabel_WmDU>fluxctl mac runner: one ephemeral macOS VM per GitHub Actions job</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-architecture><span class=linkLabel_WmDU>How FluxVM works on a Mac</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-cluster><span class=linkLabel_WmDU>FluxVM on Macs: Mac mini, Mac Studio, MacBook Pro and Mac clusters</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers-design><span class=linkLabel_WmDU>macos-containers-design</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers-research><span class=linkLabel_WmDU>macos-containers-research</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-containers><span class=linkLabel_WmDU>macos-containers</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-host><span class=linkLabel_WmDU>The Mac as a FluxVM host: fluxctl mac host</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-sandboxes><span class=linkLabel_WmDU>Agent sandboxes on a Mac</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-signing><span class=linkLabel_WmDU>Signing FluxVM for macOS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-stacks><span class=linkLabel_WmDU>Stacks: the VMs a project needs, in one file</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz-completion><span class=linkLabel_WmDU>Mac vz feature completion (control plane)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz27-full-stack><span class=linkLabel_WmDU>macOS 27 / Virtualization.framework full-stack plan</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos-vz27-remaining-complete><span class=linkLabel_WmDU>macOS 27 VZ: remaining full-stack implementation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/macos><span class=linkLabel_WmDU>FluxVM on macOS (Apple silicon)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/mcp><span class=linkLabel_WmDU>AI agents over MCP (fluxctl mcp serve)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/memory-boot-profiler><span class=linkLabel_WmDU>FluxVM Set 7 — Memory Pressure + Boot/Snapshot Profiler</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/memory-density><span class=linkLabel_WmDU>Memory density</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/microvm><span class=linkLabel_WmDU>FluxVM MicroVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-conntrack-restore><span class=linkLabel_WmDU>Native conntrack restore</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-io-performance><span class=linkLabel_WmDU>Native virtio I/O performance</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/native-kvm-no-qemu><span class=linkLabel_WmDU>Linux VM with the in-tree KVM engine and no QEMU binaries</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/netobs><span class=linkLabel_WmDU>Guest-network observability (netobs)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-fabric><span class=linkLabel_WmDU>FluxVM Network Fabric</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-groups><span class=linkLabel_WmDU>Security groups (label identities)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/network-policy><span class=linkLabel_WmDU>Network policy on the FluxVM VM-edge</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-disk-images><span class=linkLabel_WmDU>VM disk images as OCI artifacts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-registry-tools><span class=linkLabel_WmDU>OCI registry tools</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oci-sandboxes><span class=linkLabel_WmDU>Container sandboxes (OCI images — no Docker required)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/operations><span class=linkLabel_WmDU>Day-2 operations</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/oversubscription><span class=linkLabel_WmDU>CPU / memory oversubscription</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/packet-flow><span class=linkLabel_WmDU>Packet flow (Hubble-style)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/primary-ebpf><span class=linkLabel_WmDU>Native eBPF as the primary dataplane</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/procbox-backend><span class=linkLabel_WmDU>Rootless process sandboxes through /v1/sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/procbox><span class=linkLabel_WmDU>fluxvm-procbox: rootless process sandbox</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/production-dataplane><span class=linkLabel_WmDU>Production dataplane runbook</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/proof-and-status><span class=linkLabel_WmDU>Proof and status</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/qemu-egress><span class=linkLabel_WmDU>Egress policy for user-mode (slirp) guests</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/quiclb-smartnic><span class=linkLabel_WmDU>Set 10 — QUIC-aware Load Balancing and SmartNIC Readiness</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ragnarok><span class=linkLabel_WmDU>Using FluxVM with Ragnarok</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/recipes><span class=linkLabel_WmDU>Recipes: run something useful with one command</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/release-test-report><span class=linkLabel_WmDU>Release and fleet test report</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/run-strategy><span class=linkLabel_WmDU>VM run strategy, crash handling and power schedules</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-boundary-phase-2><span class=linkLabel_WmDU>Phase 2 roadmap — receiver + production cutover</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-boundary><span class=linkLabel_WmDU>FluxVM runtime boundary</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/runtime-intelligence><span class=linkLabel_WmDU>FluxVM eBPF Runtime Intelligence v1</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-agent-mode><span class=linkLabel_WmDU>Agent mode for sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-bind-mounts><span class=linkLabel_WmDU>Controlled host-path mounts</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-build><span class=linkLabel_WmDU>fluxctl sandbox build</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-changes><span class=linkLabel_WmDU>Sandbox file change-set</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-density-warmup><span class=linkLabel_WmDU>Predictive warm pool and density-aware placement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-fork-time-travel><span class=linkLabel_WmDU>Sandbox fork and time-travel</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-gpus><span class=linkLabel_WmDU>GPUs for sandboxes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sandbox-stacks><span class=linkLabel_WmDU>Richer stacks</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/scx-vm-scheduler><span class=linkLabel_WmDU>FluxVM Sentinel Set 11E — VM-aware sched_ext scheduler</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-boot-tpm><span class=linkLabel_WmDU>UEFI Secure Boot and vTPM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-15min-lab><span class=linkLabel_WmDU>15-minute Secure Containers lab</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-flip-runtimeclass><span class=linkLabel_WmDU>Flip RuntimeClass to FluxVM Secure Containers</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set10><span class=linkLabel_WmDU>Secure Containers Set 10 — guest security enforcement</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set11><span class=linkLabel_WmDU>Secure Containers Set 11 — seccomp notification + SELinux mount labels</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set13><span class=linkLabel_WmDU>Secure Containers Set 13 — Kubernetes NetworkPolicy control plane</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set14><span class=linkLabel_WmDU>Secure Containers Set 14 — NetworkPolicy v2</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set15><span class=linkLabel_WmDU>Secure Containers Set 15 — Sentinel Policy Observability & Directional Health</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set16><span class=linkLabel_WmDU>Secure Containers Set 16 — Conntrack Revocation Safety & VM-level SCTP</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set17><span class=linkLabel_WmDU>Secure Containers Set 17 — rule-attributed policy telemetry</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set18><span class=linkLabel_WmDU>Secure Containers Set 18 — EndpointSlice-aware Service VIP policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set19><span class=linkLabel_WmDU>Secure Containers Set 19 — GA completion candidate</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set3><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 3</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set4><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 4</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set5><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 5</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6r><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6 (Runtime): namespace isolation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set6s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 6 (Sentinel): Pod-scoped eBPF network policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7r><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7 (Runtime): boot pipelining</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set7s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 7 (Sentinel): QEMU cgroup hardening</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set8><span class=linkLabel_WmDU>Secure Containers — Set 8: raw block and VFIO device passthrough</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set8s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 8 (Sentinel): in-guest per-container network policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set9><span class=linkLabel_WmDU>Secure Containers — Set 9: device lifecycle and GPU reconciliation</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-set9s><span class=linkLabel_WmDU>FluxVM Secure Containers — Set 9S (Sentinel): in-guest eBPF LSM MAC</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-supported-profile><span class=linkLabel_WmDU>Secure Containers — supported production profile</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers-use-case-matrix><span class=linkLabel_WmDU>Secure Containers / Sentinel use-case matrix</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/secure-containers><span class=linkLabel_WmDU>FluxVM Secure Containers — containerd runtime v2</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/security-profiles><span class=linkLabel_WmDU>Security profiles (Phase 6)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-fleet-drift-slo-guard><span class=linkLabel_WmDU>Sentinel Set 16E — Continuous Fleet Drift & SLO Guard</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-fleet-rollout><span class=linkLabel_WmDU>Sentinel Set 15E — Fleet Rollout + Canary Controller</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-ga-certification><span class=linkLabel_WmDU>FluxVM Sentinel Set 12E — GA Hardening & Performance Certification</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-ga-release-checklist><span class=linkLabel_WmDU>Sentinel GA release checklist</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-migration-orchestrator><span class=linkLabel_WmDU>Sentinel Set 13E — End-to-End Migration Orchestrator</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-release-admission><span class=linkLabel_WmDU>Sentinel Set 17E — Release Admission & Preflight Controller</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-stateful-upgrades><span class=linkLabel_WmDU>FluxVM Sentinel stateful upgrades — Set 14E</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/sentinel-wedge><span class=linkLabel_WmDU>Sentinel wedge — host and guest policy</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/serverless-agent><span class=linkLabel_WmDU>Using FluxVM from a serverless backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase-2><span class=linkLabel_WmDU>Service Fabric phase 2 — archive (shipped)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase4><span class=linkLabel_WmDU>Service Fabric Phase 4 — implemented scope</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase5><span class=linkLabel_WmDU>Service Fabric Phase 5 — delivered tranche</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-phase6><span class=linkLabel_WmDU>Service Fabric Phase 6</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric-v6-phase6><span class=linkLabel_WmDU>Service Fabric Phase 6 — implemented notes</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/service-fabric><span class=linkLabel_WmDU>FluxVM Service Fabric v6+ (BPF schema 4)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/social/><span class=linkLabel_WmDU>Social assets</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/speculative-execution><span class=linkLabel_WmDU>Speculative execution</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/support-bundle><span class=linkLabel_WmDU>Support bundle</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tcx-drop-detective><span class=linkLabel_WmDU>FluxVM TCX + Drop Detective</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tiny-windows><span class=linkLabel_WmDU>Tiny Windows on FluxVM</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/topology-steering><span class=linkLabel_WmDU>FluxVM Set 8 — vCPU/NUMA/RPS steering and IRQ intelligence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/topology><span class=linkLabel_WmDU>Topology labels for a Mac fleet</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/troubleshooting><span class=linkLabel_WmDU>Troubleshooting</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/tutorial-mac-fleet-k3s><span class=linkLabel_WmDU>Tutorial: two bare Mac minis to a running 2-node k3s</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/tutorials/><span class=categoryLinkLabel_W154>FluxVM tutorials</span></a><button aria-label="Expand sidebar category 'FluxVM tutorials'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/ui><span class=linkLabel_WmDU>FluxVM Studio (web UI)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/up><span class=linkLabel_WmDU>fluxctl up: from nothing to a running cluster in one command</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/use-cases><span class=linkLabel_WmDU>Use cases</span></a><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class=menu__list-item-collapsible><a class="categoryLink_byQd menu__link menu__link--sublist" href=/zyvor-fluxvm/docs/user/><span class=categoryLinkLabel_W154>FluxVM user documentation</span></a><button aria-label="Expand sidebar category 'FluxVM user documentation'" aria-expanded=false type=button class="clean-btn menu__caret"></button></div><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vgpu><span class=linkLabel_WmDU>vGPU (mediated devices) and GPU health (Linux, QEMU)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/virtual-network><span class=linkLabel_WmDU>Virtual networks (eBPF routing, Geneve overlay, SNAT, floating IPs)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-edge-contract><span class=linkLabel_WmDU>Kairon VM-edge contract</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-images><span class=linkLabel_WmDU>VM images in OCI registries</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vm-templates><span class=linkLabel_WmDU>vm-templates</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vmm-guard-qos><span class=linkLabel_WmDU>FluxVM Set 5 — VMM Guard + Adaptive QoS</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vsock-agent><span class=linkLabel_WmDU>The guest agent on the vz backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/vsock-proxy><span class=linkLabel_WmDU>Sandbox commands over vsock on the vz backend</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/warm-pools><span class=linkLabel_WmDU>Warm pools: VMs that start in seconds</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/windows-golden><span class=linkLabel_WmDU>Windows golden images (Kryton → FluxVM)</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/xdp-tcp-intelligence><span class=linkLabel_WmDU>FluxVM Set 6 — XDP Shield + TCP Intelligence</span></a><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-1 menu__list-item"><a class=menu__link href=/zyvor-fluxvm/docs/zyvor-fabric><span class=linkLabel_WmDU>Using FluxVM through zyvor-fabric</span></a></ul></nav></div></div></aside><main class=docMainContainer_TBSr><div class="container padding-top--md padding-bottom--lg"><div class=row><div class="col docItemCol_VOVn"><div class=docItemContainer_Djhp><article><nav class="theme-doc-breadcrumbs breadcrumbsContainer_Z_bl" aria-label=Breadcrumbs><ul class=breadcrumbs><li class=breadcrumbs__item><a aria-label="Home page" class=breadcrumbs__link href=/zyvor-fluxvm/><svg viewBox="0 0 24 24" class=breadcrumbHomeIcon_YNFT><path d="M10 19v-5h4v5c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-7h1.7c.46 0 .68-.57.33-.87L12.67 3.6c-.38-.34-.96-.34-1.34 0l-8.36 7.53c-.34.3-.13.87.33.87H5v7c0 .55.45 1 1 1h3c.55 0 1-.45 1-1z" fill=currentColor /></svg></a><li class="breadcrumbs__item breadcrumbs__item--active"><span class=breadcrumbs__link>Mac cloud: tenants, leases, drain and metering</span></ul></nav><div class="tocCollapsible_ETCw theme-doc-toc-mobile tocMobile_ITEo"><button type=button class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div><div class="theme-doc-markdown markdown"><header><h1>Mac cloud: tenants, leases, drain and metering</h1></header>
+<p><code>fluxvm-agent central</code> can run a shared fleet of Macs as a cloud for several teams or customers. This page covers the
+tenancy layer: tenants and their tokens, Mac host leases, quotas, scrubbing, draining and usage metering. For the fleet
+itself (registry, node heartbeats, placement) start with <a class="" href=/zyvor-fluxvm/docs/mac-cloud>mac-cloud.md</a>.</p>
+<p><strong>Status:</strong> implemented with unit and in-process HTTP tests. Not yet run against real Macs.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=why-leases>Why leases<a href=#why-leases class=hash-link aria-label="Direct link to Why leases" title="Direct link to Why leases" translate=no>​</a></h2>
+<p>Apple's macOS licence limits macOS virtualisation on a Mac to two extra copies. It also allows a Mac to be leased only
+when one lessee has sole use of it for at least 24 consecutive hours. AWS's 24-hour minimum for EC2 Mac hosts comes from
+the same rule. A cloud that hands out macOS VMs per minute on a shared Mac does not fit that, so the unit a tenant rents
+here is a <strong>whole Mac, for at least 24 hours</strong>. Inside its lease a tenant can create and delete as many short-lived VMs
+as it likes, for example one per CI job. Linux VMs have no such restriction and can still run on shared, unleased nodes.</p>
+<p>This is an engineering control, not legal advice. The rules are defaults in <code>GET/PUT /fleet/policy</code>:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Policy field<th>Default<th>Effect<tbody><tr><td><code>require_lease_for_macos</code><td><code>true</code><td>A tenant's macOS guests run only on Macs that tenant leases<tr><td><code>exclusive_leased_hosts</code><td><code>true</code><td>A leased Mac runs only its lessee's VMs<tr><td><code>min_lease_hours</code><td><code>24</code><td>Values below 24 are raised to 24<tr><td><code>ledger_retention_days</code><td><code>400</code><td>Ended VMs and leases older than this are dropped by the reconciler (<code>0</code> keeps all)<tr><td><code>isolate_tenant_networks</code><td><code>false</code><td>Each tenant's <code>vz</code> VMs join their own vmnet network (<code>fluxvm-tenant-&lt;id></code>, one /24 each)<tr><td><code>tenant_subnet_prefix</code><td><code>10.230</code><td>Tenant n gets <code>10.230.n.0/24</code> (indices are assigned once and kept)<tr><td><code>allow_shared_pool_claims</code><td><code>false</code><td>Tenants may take VMs from shared warm pools (the operator's). Off: their VMs share a network and image credentials between tenants (<a class="" href=/zyvor-fluxvm/docs/warm-pools#limits>warm-pools.md</a>)<tr><td><code>signup_require_email_verification</code><td><code>true</code><td>A self-service sign-up is created only after a mailed link is confirmed (<a class="" href=/zyvor-fluxvm/docs/mac-cloud-billing#email-confirmation>mac-cloud-billing.md</a>)</table>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=console>Console<a href=#console class=hash-link aria-label="Direct link to Console" title="Direct link to Console" translate=no>​</a></h2>
+<p><code>http://&lt;central>/console/</code> is the cloud's web console, <a class="" href=/zyvor-fluxvm/docs/ui>FluxVM Studio</a>. The page needs no token: it asks for one,
+keeps it in the tab's session storage and sends it only to this central.</p>
+<blockquote>
+<p><strong>Studio and the previous console.</strong> The page list below was written for the previous console, which was removed in 0.4.14.
+Studio covers the same VM tools (screen and Control, snapshots and clones, commands),
+the image catalog, hosts (cordon, drain, scrub, lease), networks, volumes, warm pools, tunnels, enrollment, operations,
+tenants and keys, members, billing and activity. Page names differ: for example Snapshots, Screen and Run are tabs in a VM's sheet.</p>
+</blockquote>
+<p>With a <strong>tenant token</strong> you get:</p>
+<ul>
+<li class=""><strong>Overview</strong>: a getting-started checklist (lease a Mac, launch a VM, connect VMs), quota meters, your Macs and recent VMs.</li>
+<li class=""><strong>My Macs</strong>: each Mac shows its two macOS slots (Apple's licence limit) and how far the lease is through its 24-hour
+minimum. Select one to launch a VM on it or release it once the minimum is over.</li>
+<li class=""><strong>Virtual machines</strong>: search and filter, and a launch sheet that picks an image from the catalog. It suggests a name
+and size, shows how much quota the VM takes, offers only Macs with a free macOS slot, and can join private networks
+or delete the VM automatically. Select a VM to run commands in it through the guest agent, or delete it after typing
+its name.</li>
+<li class=""><strong>Networks</strong>: create one across your Macs, see each Mac's address range, add or remove Macs, rotate the key.</li>
+<li class=""><strong>Screen</strong>: a VM's details show its display, refreshed every 2 seconds while open, so you can watch macOS boot,
+finish setup or see why a job hangs, without VNC. It comes through central from the node's screenshot API.</li>
+<li class=""><strong>Power and control</strong>: Start, Stop, Restart, Pause and Resume in a VM's details. <strong>Control</strong> opens the screen in a
+large view where your clicks, scrolling and typing go to the guest (macOS VMs), with a box for pasting text and
+buttons for Return, Esc, Tab and ⌘ Space, enough to get through Setup Assistant or a stuck dialog. The console log is
+one click away.</li>
+<li class=""><strong>Snapshots and clones</strong>: a VM's details list its snapshots (when, how big, disk only or disk and memory). <strong>Take
+snapshot</strong> names one; <strong>Restore…</strong> puts the VM back to it after asking; <strong>Delete…</strong> asks too; <strong>New VM from this…</strong>
+and <strong>Clone VM…</strong> make a new VM on the same Mac. See <a href=#snapshots-and-clones class="">Snapshots and clones</a>.</li>
+<li class=""><strong>Activity</strong>: every change made with your token (launches, deletes, leases, networks, commands) and whether it worked.</li>
+<li class=""><strong>Images</strong> (the catalog) and <strong>Usage</strong> (7, 30 or 90 days, with a CSV download).</li>
+</ul>
+<p>The <strong>fleet token</strong> adds the operator's pages:</p>
+<ul>
+<li class="">every Mac, with what needs attention first (not responding, needs a scrub, finished draining);</li>
+<li class="">cordon, drain (with a choice of what happens to running VMs), scrub, and lease a Mac to a tenant;</li>
+<li class="">tenants: create with quotas, edit quotas, disable, issue a new token (shown once), delete;</li>
+<li class="">catalog editing and the policy.</li>
+</ul>
+<p>There is a command palette (⌘K or Ctrl-K) to jump to any page, VM, Mac, network or tenant, and to start any action.
+Pages are reached from the top bar's grouped menus (Overview, Cloud, Compute, Billing, Access); ⌘K opens search and
+the account menu holds sign-out and team switching. The console follows the system's light or dark mode unless you pick one, and it works on a phone. Links to a page or
+an item can be shared (<code>/console#/vms/&lt;mac>/&lt;id></code>).</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=command-line>Command line<a href=#command-line class=hash-link aria-label="Direct link to Command line" title="Direct link to Command line" translate=no>​</a></h2>
+<p><code>fluxctl fleet</code> talks to the same API (<code>--central</code>, default <code>http://127.0.0.1:7799</code>, or <code>CENTRAL_URL</code>; <code>--token</code> or
+<code>FLUXVM_AGENT_TOKEN</code>). On a terminal it prints tables, short confirmations and the next command to run. Piped, or
+with <code>-o json</code>, it prints the API's JSON unchanged, so scripts keep working. <code>-o table</code> and <code>-o wide</code> force the tables
+(<code>wide</code> adds IDs, labels, addresses and disk paths).</p>
+<div class="language-text codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-text codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">$ fluxctl fleet status</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">Acme Mobile  tenant acme, http://fleet:7799</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">Macs    ████████████░░░░  2 of 3</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">VMs     ████████░░░░░░░░  5 of 10</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">vCPUs   ███████░░░░░░░░░  20 of 48</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">Memory  ████░░░░░░░░░░░░  48 GiB of 192 GiB</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">MAC       LEASE                MACOS  VMS  FREE</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">studio-1  releasable now       ●●     3    10 vCPUs, 156 GiB</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">mini-1    releasable in 19h    ●○     2    6 vCPUs, 20 GiB</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">Next: fluxctl fleet vms</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">$ fluxctl fleet launch --image macos-27-xcode --ttl 8h</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">✓ Launched macos-27-xcode-1 on mini-1 (macOS 27 with Xcode, 6 vCPUs, 16 GiB)</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  ID  0b9c…</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">Next: fluxctl fleet run macos-27-xcode-1 -- sw_vers</span><br/></div></code></pre></div></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Command<th>What<tbody><tr><td><code>fleet status</code><td>A tenant's quota, Macs and next step; for the operator, fleet health and what needs attention<tr><td><code>fleet launch [NAME] --image I</code><td>Launch from the catalog (or <code>--disk PATH --guest macos</code>); <code>--mac</code>, <code>--network</code> (repeatable), <code>--ttl 8h</code>, <code>--vcpus</code>, <code>--memory-gib</code><tr><td><code>fleet run VM -- CMD…</code><td>Run a command in a VM found by name or ID prefix; prints the guest's output and exits with its code<tr><td><code>fleet screen VM [-f out.png]</code><td>Save a picture of a VM's display<tr><td><code>fleet events [--limit N]</code><td>The activity log (with the API key used)<tr><td><code>fleet keys [create|revoke]</code><td>A tenant's named API keys<tr><td><code>fleet prices [--set FILE]</code>, <code>fleet bill</code>, <code>fleet budget [AMOUNT]</code><td>Prices, monthly statements, budgets<tr><td><code>fleet notifications</code>, <code>fleet webhooks [add|rm|test]</code><td>Notifications and webhooks<tr><td><code>fleet start|stop|restart|pause|resume VM</code><td>Power a VM (stop and restart ask first on a terminal)<tr><td><code>fleet logs VM [--lines N]</code><td>The end of a VM's console log<tr><td><code>fleet snapshot VM [--name N] [--memory]</code>, <code>fleet snapshots VM</code><td>Take a snapshot (disk, plus memory with <code>--memory</code>); list them<tr><td><code>fleet restore VM SNAPSHOT [-y]</code>, <code>fleet snapshot-rm VM SNAPSHOT [-y]</code><td>Put a VM back to a snapshot; delete one (both ask on a terminal)<tr><td><code>fleet clone VM NEW-NAME [--snapshot S]</code><td>A new VM on the same Mac, from a snapshot or the stopped VM<tr><td><code>fleet rm VM</code><td>Delete a VM by name (asks on a terminal; <code>-y</code> to skip)<tr><td><code>fleet vms</code>, <code>fleet nodes</code>, <code>fleet node M</code><td>VMs and Macs, with macOS slots (<code>●○</code>) and when each lease can be released<tr><td><code>fleet lease create|list|get|release</code><td>Leases (<code>create --hours 72 --min-vcpus 16 --nested</code>)<tr><td><code>fleet images [add|remove]</code><td>The image catalog<tr><td><code>fleet networks [show|create|delete|rotate|add-mac|remove-mac]</code><td>Private networks across Macs<tr><td><code>fleet tenant create|list|get|me|update|rotate-token|delete</code><td>Tenants (the token is printed once)<tr><td><code>fleet drain</code>, <code>drain-status</code>, <code>scrub</code>, <code>cordon</code>, <code>uncordon</code>, <code>usage</code>, <code>reconcile</code><td>Operator tasks<tr><td><code>fleet volumes</code>, <code>volume-create NAME --size GiB [--node M]</code>, <code>volume-resize NAME --size GiB</code>, <code>volume-rm NAME</code><td>Persistent volumes; <code>fleet launch --volume NAME</code> attaches one (see <a href=#volumes class="">Volumes</a>)</table>
+<p>A refused call shows central's own message plus a hint: a 401 says which flag carries the token, a 429 points at the
+quota, a standby names the leader, and an unreachable central says how to point <code>--central</code> at it.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=prices-and-billing>Prices and billing<a href=#prices-and-billing class=hash-link aria-label="Direct link to Prices and billing" title="Direct link to Prices and billing" translate=no>​</a></h2>
+<p>The operator sets a price list; central turns metered use into a statement per tenant per month.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet prices --set prices.json      # operator</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet bill                          # this month; --month 2026-09, --csv for invoicing</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet budget 500                    # a tenant's own monthly budget</span><br/></div></code></pre></div></div>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"currency"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"USD"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"> </span><span class="token property">"mac_classes"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">[</span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"name"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"Mac mini"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"min_vcpus"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">8</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"min_memory_gib"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">16</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"per_hour"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">0.85</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">                 </span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"name"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"Mac Studio"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"min_vcpus"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">20</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"min_memory_gib"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">64</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"per_hour"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">1.95</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><span class="token punctuation" style="color:rgb(248, 248, 242)">]</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"> </span><span class="token property">"mac_per_hour"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">0.60</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"> </span><span class="token property">"vm_per_hour"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">0.01</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"vcpu_per_hour"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">0.02</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"memory_gib_per_hour"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">0.004</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"macos_vm_per_hour"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">0.10</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"> </span><span class="token property">"charge_vms_on_leased_macs"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token boolean">false</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+<ul>
+<li class=""><strong>Leases</strong> are priced by the Mac's class: the largest class (by minimum vCPUs and memory) the Mac meets, else
+<code>mac_per_hour</code>. The price is fixed when the lease starts and stored on it, so a price change never re-prices a
+running lease. A lease is billed for at least 24 hours, as before.</li>
+<li class=""><strong>VMs</strong> are charged only on shared hosts (<code>vm_per_hour</code> + <code>vcpu_per_hour</code> × vCPUs + <code>memory_gib_per_hour</code> × GiB, plus
+<code>macos_vm_per_hour</code> for a macOS guest), because a lease already covers everything on the Mac: only the hours a VM
+runs inside the tenant's lease of its Mac are free, any time before or after the lease is charged. Set
+<code>charge_vms_on_leased_macs</code> to charge them there too.</li>
+<li class=""><strong>Statements</strong> (<code>GET /fleet/billing?month=YYYY-MM[&tenant=T][&format=csv]</code>) have a line per lease and per kind of VM
+time, a total, and for the current month a forecast at the same rate. Amounts are computed in millionths of the
+currency and rounded to cents only for display, so lines add up exactly. An active lease is billed up to its
+<code>ends_at</code> at most. In the CSV, a field that starts with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> gets a leading <code>'</code> so a spreadsheet
+never runs it as a formula.</li>
+<li class=""><strong>Budgets</strong> are the tenant's own (<code>PUT /fleet/tenants/me/budget {"monthly": 500}</code>): the console warns at 80% and when
+over, and <code>fleet bill</code> says so. Nothing is stopped.</li>
+<li class="">The console shows month-to-date spend on a tenant's Overview, a cost estimate when leasing a Mac or launching a VM,
+a Billing page with statements and the budget, and (for the operator) the price list and every tenant's statement.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=self-service-sign-up-and-stripe-invoices>Self-service sign-up and Stripe invoices<a href=#self-service-sign-up-and-stripe-invoices class=hash-link aria-label="Direct link to Self-service sign-up and Stripe invoices" title="Direct link to Self-service sign-up and Stripe invoices" translate=no>​</a></h3>
+<p>Central can let people create their own account from the sign-in page (<code>POST /signup</code>) and send each tenant's monthly
+statement as a Stripe invoice (<code>POST /fleet/billing/invoices?month=…</code>), with Stripe Checkout to save a card and a signed
+webhook for payment status. Both are off by default; see <a class="" href=/zyvor-fluxvm/docs/mac-cloud-billing>mac-cloud-billing.md</a>.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=snapshots-and-clones>Snapshots and clones<a href=#snapshots-and-clones class=hash-link aria-label="Direct link to Snapshots and clones" title="Direct link to Snapshots and clones" translate=no>​</a></h2>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet snapshot ios-build-1 --name before-upgrade            # disk only, in any state</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet snapshot ios-build-1 --name warm --memory             # disk and memory: the VM must run (or be paused)</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet snapshots ios-build-1</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet restore ios-build-1 before-upgrade                    # asks first</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet clone ios-build-1 ios-build-2 --snapshot warm         # a new VM on the same Mac</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet snapshot-rm ios-build-1 warm</span><br/></div></code></pre></div></div>
+<p>A snapshot is taken by the VM's Mac and stays there, under the VM's workspace (<code>snapshots/&lt;name>/</code>):</p>
+<ul>
+<li class=""><strong>Disk only</strong> (the default): an APFS clone (<code>clonefile</code>, <code>cp -c</code>) of the disk and firmware files. It takes seconds
+and uses space only as the VM changes afterwards. A stopped VM is copied as it is; a running one is paused for the
+copy and resumed, so the copy is crash-consistent. Restoring boots the VM cold from it.</li>
+<li class=""><strong>Disk and memory</strong> (<code>include_memory</code>, <code>--memory</code>): Virtualization.framework also saves the guest's memory and device
+state (<code>saveMachineStateTo</code>, macOS 14 or later). The VM has to be running or paused. Restoring resumes it exactly
+where it was.</li>
+</ul>
+<p><strong>Restore</strong> stops the VM, puts the snapshot's disk and firmware back, and starts it (resuming the saved memory, if any).
+Everything written since the snapshot is lost; the snapshot itself is unchanged and can be restored again. <strong>Clone</strong>
+makes a new VM on the same Mac with the source's settings, size and networks, from a snapshot's disk (the source may be
+running) or from the source's own disk (it must be stopped). A macOS clone gets the source's hardware model and
+auxiliary storage but a machine identifier of its own, and needs a free macOS slot on that Mac. A clone belongs to the
+source VM's tenant and counts against its quota like a launch; a tenant cannot clone onto a cordoned or draining Mac.</p>
+<p>Names are 1-64 letters, digits, <code>.</code>, <code>_</code> and <code>-</code>, starting with a letter or digit (default <code>snap-&lt;UTC time></code>), and
+unique per VM. Each VM keeps at most <code>max_snapshots_per_vm</code> snapshots: 20 by default, set in the policy (0 turns
+snapshots off) and overridable per tenant in its quota (<code>"quota": {"max_snapshots_per_vm": 5}</code>). Taking one over the
+limit is a <code>429</code>; taking one with memory of a stopped VM is a <code>409</code>. A snapshot is deleted with its VM.</p>
+<p>Central keeps a record of each snapshot (VM, tenant, size, when it was taken and deleted) for the limit and for
+billing: with <code>snapshot_gib_per_hour</code> in the price list, statements get a <strong>Snapshot storage</strong> line (GiB-hours of each
+snapshot's size, as its Mac last reported it, for as long as it was kept, on leased Macs too). Listing a VM's snapshots
+brings the record in line with the Mac. Taking, restoring and deleting snapshots and cloning are in the activity log
+(with the snapshot's or new VM's name) and send <code>vm.snapshot</code>, <code>vm.restored</code> and <code>vm.cloned</code> notifications.</p>
+<p>On the Mac, these are the node API's <code>POST /v1/vms/{id}/snapshot</code> (<code>{"tag", "memory": false}</code> for disk only),
+<code>GET /v1/vms/{id}/snapshots</code>, <code>DELETE /v1/vms/{id}/snapshots/{tag}</code>, <code>POST /v1/vms/{id}/restore</code> and
+<code>POST /v1/vms/{id}/clone</code> (<code>{"name", "snapshot"}</code>).</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=notifications-and-webhooks>Notifications and webhooks<a href=#notifications-and-webhooks class=hash-link aria-label="Direct link to Notifications and webhooks" title="Direct link to Notifications and webhooks" translate=no>​</a></h2>
+<p>Central turns what happens into notifications, shown under the console's bell and on its Notifications page, and
+sends them to webhooks.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Event<th>Who<th>When<tbody><tr><td><code>vm.created</code>, <code>vm.deleted</code><td>tenant<td>a VM is launched or deleted through central<tr><td><code>lease.created</code>, <code>lease.released</code><td>tenant<td>a Mac is leased or released<tr><td><code>lease.ending</code><td>tenant<td>a lease with an end time has 24 hours left, then 1 hour<tr><td><code>lease.ended</code><td>tenant<td>the reconciler ended a lease at its end time<tr><td><code>budget.near</code>, <code>budget.over</code><td>tenant<td>the month's spend reaches 80%, then 100% of the budget<tr><td><code>node.down</code>, <code>node.scrub</code>, <code>drain.done</code><td>operator<td>a Mac stops reporting, needs a scrub, finishes draining<tr><td><code>volume.created</code>, <code>volume.deleted</code><td>tenant<td>a volume is created or deleted through central</table>
+<p>Time-based events are found by the reconciler (every <code>--reconcile-secs</code>, 60 by default) and sent once. The record of
+what was sent lives in memory, so after a restart an event that is still true may be sent once more.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet webhooks add https://hooks.example.com/fluxvm --event lease.ending --event budget.over</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet webhooks test whk_51a0c2e9b3f1</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet notifications</span><br/></div></code></pre></div></div>
+<p>A webhook receives a <code>POST</code> with the notification as JSON (<code>id</code>, <code>type</code>, <code>time</code>, <code>tenant</code>, <code>title</code>, <code>detail</code>, <code>link</code>)
+and the headers <code>X-FluxVM-Event</code>, <code>X-FluxVM-Delivery</code> and <code>X-FluxVM-Signature: sha256=&lt;hex></code> (HMAC-SHA256 of the body
+with the webhook's secret, the same scheme as GitHub's). A delivery is tried up to three times (at once, after 2 s,
+after 10 s more); a 2xx answer is success. The last 20 deliveries per webhook are shown in the console.</p>
+<ul>
+<li class="">A tenant's webhooks get only that tenant's events; the operator's get everything. Each owner has at most 10.</li>
+<li class="">A tenant's webhook must use <code>https</code> and reach a public address. The host is resolved at every delivery: if any of
+its addresses is loopback, private, link-local or otherwise non-public the delivery is refused, and the connection
+is pinned to the address that was checked, so the webhook cannot be turned against the network central runs in.
+Redirects are not followed. The operator's webhooks may point anywhere.</li>
+<li class="">Secrets are stored in the tenancy state (mode 0600, mirrored with HA) and shown once, at creation.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=api-keys>API keys<a href=#api-keys class=hash-link aria-label="Direct link to API keys" title="Direct link to API keys" translate=no>​</a></h2>
+<p>A tenant's primary token is the one the operator hands over. Besides it, a tenant can hold up to 50 named API keys:
+one per person, CI system or tool, so the activity log says which one did what and one can be revoked without
+breaking the others.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet keys create ci-github                   # full access, expires in 90 days; prints the key once</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet keys create grafana --read-only --expires-days 0</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet keys                                    # name, access, last used, expiry</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet keys revoke ci-github</span><br/></div></code></pre></div></div>
+<ul>
+<li class="">A key acts as its tenant, with the same quotas and visibility. A <strong>read-only</strong> key can only <code>GET</code>.</li>
+<li class="">Only the primary token (or the operator, with <code>--tenant</code> / <code>/fleet/tenants/{id}/keys</code>) creates and revokes keys, so a
+leaked key cannot mint more. An expired key is refused like an unknown one.</li>
+<li class="">Revoking takes a key's id or its name (an id wins; names may not look like ids). The console revokes by id.</li>
+<li class="">Rotating the primary token (<code>POST /fleet/tenants/{id}/rotate-token</code>) does <strong>not</strong> revoke named keys: CI keeps
+working. If the primary token leaked, also list the tenant's keys and revoke any nobody recognises (the activity log
+shows who created each). Disabling a tenant refuses its keys too; deleting it deletes them.</li>
+<li class="">Only a key's hash is stored. <code>last_used_at</code> is updated at most once a minute and saved with the next change to the
+tenancy state.</li>
+<li class="">The console has an <strong>API keys</strong> page for tenants, and the operator manages keys in a tenant's details.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=ssh-and-port-tunnels>SSH and port tunnels<a href=#ssh-and-port-tunnels class=hash-link aria-label="Direct link to SSH and port tunnels" title="Direct link to SSH and port tunnels" translate=no>​</a></h2>
+<p>Tenants reach their VMs' SSH and other TCP ports through central, so no Mac and no node API has to be reachable from
+the tenant's network. Central is the only thing they connect to, with the same token as for everything else.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">export CENTRAL_URL=https://cloud.example.com FLUXVM_AGENT_TOKEN=fvt_…</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet ssh web-1                              # the system ssh, as the image's ssh_user (or admin)</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet ssh debian@web-1 -- -L 5432:localhost:5432</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet port-forward web-1 8080:80             # 127.0.0.1:8080 -> port 80 of web-1; --address to change</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet tunnels                                # open tunnels: VM, port, traffic, idle time</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet tunnels close tun_5c1e09a2b7f4</span><br/></div></code></pre></div></div>
+<p><code>fluxctl fleet ssh</code> runs your own <code>ssh</code> with <code>-o ProxyCommand="fluxctl fleet --central … tunnel-stdio &lt;node>/&lt;id> %p"</code>
+and <code>HostKeyAlias=fluxvm-&lt;id></code>, so keys, agents, <code>scp</code>, <code>rsync -e ssh</code> and <code>~/.ssh/config</code> work as usual; the token
+reaches the ProxyCommand through the environment, never a command line. The VM inspector in the console shows the
+commands and an SSH config block to paste into <code>~/.ssh/config</code>:</p>
+<div class="language-text codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-text codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">Host web-1</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  User admin</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  HostKeyAlias fluxvm-&lt;vm id></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  ProxyCommand fluxctl fleet --central https://cloud.example.com tunnel-stdio &lt;node>/&lt;vm id> %p</span><br/></div></code></pre></div></div>
+<p>How it works: the client opens a WebSocket to <code>GET /fleet/vms/{node}/{id}/tunnel?port=N</code> (default 22) with its bearer
+token. Central checks that the caller owns the VM (404 otherwise), that the key is not read-only, that the port is
+allowed and that the tenant has a tunnel to spare. Then it opens a WebSocket to the node's own
+<code>GET /v1/vms/{id}/tunnel?port=N</code> with the fleet token and relays binary messages both ways, each direction waiting for
+its write before reading again (backpressure, bounded memory). The node connects to the guest only:</p>
+<ul>
+<li class="">a VM on <code>apple.usernet</code> through the host listener of its own TCP forward for that guest port (add one to
+<code>apple.usernet.port_forwards</code>; the guest network is not routable from the Mac);</li>
+<li class="">a <code>tap</code> + <code>netns</code> VM from inside its network namespace;</li>
+<li class="">any other VM at the address the node knows for it: the NAT address the vz runner reports, or its DHCP lease. A vz
+guest's address is what the guest itself printed on its serial console, so it is used only when it lies on one of that
+Mac's own VM networks (a <code>bridge*</code> interface's subnet) and no other VM on the node reports the same address. A guest
+that announces a LAN host or another tenant's VM gets <code>409</code>, not a connection.</li>
+</ul>
+<p>Loopback, unspecified and multicast addresses are refused, and so are link-local ones (cloud metadata services live
+there), except the <code>169.254.x.y</code> a VM in its own network namespace is given. Central only ever connects to a registered node's API,
+so a tunnel cannot reach central's or a Mac's own services. If a node's <code>fluxctl serve</code> requires tokens, give it the
+fleet token as an admin token, or central's tunnels to it are refused (<code>502</code>).</p>
+<p>The policy (<code>GET/PUT /fleet/policy</code>, <strong>Policy</strong> page in the console) has a <code>tunnels</code> block:</p>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-json codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token property">"tunnels"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">{</span><span class="token property">"enabled"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token boolean">true</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"ports"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token punctuation" style="color:rgb(248, 248, 242)">[</span><span class="token string" style="color:rgb(255, 121, 198)">"22"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token string" style="color:rgb(255, 121, 198)">"1024-65535"</span><span class="token punctuation" style="color:rgb(248, 248, 242)">]</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"idle_timeout_minutes"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">60</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"max_lifetime_minutes"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">480</span><span class="token punctuation" style="color:rgb(248, 248, 242)">,</span><span class="token plain"> </span><span class="token property">"max_per_tenant"</span><span class="token operator">:</span><span class="token plain"> </span><span class="token number">20</span><span class="token punctuation" style="color:rgb(248, 248, 242)">}</span><br/></div></code></pre></div></div>
+<ul>
+<li class=""><code>ports</code>: single ports and inclusive ranges (at most 64 entries). Other ports get <code>403</code>.</li>
+<li class=""><code>idle_timeout_minutes</code> (1-1440): a tunnel with no bytes either way for this long is closed. <code>ServerAliveInterval</code> in
+ssh keeps an idle shell open.</li>
+<li class=""><code>max_lifetime_minutes</code> (1-10080, default 480): a tunnel is closed this long after it opened, however busy it is, so
+steady traffic cannot keep one (and the access it was opened with) alive for ever. Reconnect to continue.</li>
+<li class=""><code>max_per_tenant</code> (1-1000): more open tunnels get <code>429</code> until one closes. The operator counts as one more tenant.</li>
+</ul>
+<p>Opening (method <code>OPEN</code>, status <code>101</code>, or the refusal's status) and closing (<code>CLOSE</code>, with bytes sent and received, how
+long, and why: the client disconnected, the VM closed the connection, idle timeout, closed by the tenant or the
+operator) are written to the activity log. <code>GET /fleet/tunnels</code> lists the open tunnels (a tenant sees its own) with
+the policy's limits; <code>DELETE /fleet/tunnels/{id}</code> closes one at once. The console's <strong>Tunnels</strong> page shows them per
+tenant with a Close action. Tunnels live in the memory of the central that relays them: restarting it, or a failover
+to another central, ends them, and clients connect again.</p>
+<p>What ends a tunnel: either side closing, the idle timeout, the maximum lifetime, an operator or the tenant closing it,
+the VM stopping, the tenant or the API key it was opened with being disabled, expired or made read-only, the person who
+opened it from the console being removed or demoted to a viewer (checked every 30 seconds), or central restarting.
+What does <strong>not</strong> end one: signing out of the console, or the tenant's primary token being rotated: a tunnel is
+re-checked for the tenant, the key, the member's role and the VM, not re-authorised per byte, and it is not tied to a
+session token. To cut such access off at once, close the tunnels from the <strong>Tunnels</strong> page (or
+<code>DELETE /fleet/tunnels/{id}</code>); otherwise the lifetime ends them within eight hours by default.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=a-vms-screen-in-the-browser>A VM's screen in the browser<a href=#a-vms-screen-in-the-browser class=hash-link aria-label="Direct link to A VM's screen in the browser" title="Direct link to A VM's screen in the browser" translate=no>​</a></h3>
+<p>The <strong>Screen</strong> tab of a VM that is not a macOS guest opens its graphical console (VNC, for QEMU VMs) in the browser, through
+central, so a VM's screen is as reachable as its SSH port and no node or VNC port is exposed. A browser WebSocket cannot send
+a bearer token, and relying on the session cookie alone would let another site open it, so the page first asks for a ticket
+with an ordinary authenticated request:</p>
+<div class="language-text codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-text codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">POST /fleet/vms/{node}/{id}/ws-ticket   {"kind": "vnc"}   ->   {"ticket": "…", "expires_in": 30, "path": "/fleet/ws/…"}</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">GET  /fleet/ws/{ticket}                                       (WebSocket, raw RFB in binary messages)</span><br/></div></code></pre></div></div>
+<p>The ticket works once, for 30 seconds, and is the only credential the second request needs. Asking for it follows the rules of a
+tunnel: the tenant must own the VM (<code>404</code>), a read-only key is refused, a viewer who signed in with SSO is refused (a screen can
+be typed into), and the policy's <code>tunnels.enabled</code> must be on. Redeeming it takes a slot from the tenant's <code>max_per_tenant</code>,
+writes the same <code>OPEN</code> and <code>CLOSE</code> entries to the activity log (as <code>&lt;VM> screen</code>), appears on the <strong>Tunnels</strong> page, and ends for the same
+reasons (idle timeout, maximum lifetime, revoked access, <code>DELETE /fleet/tunnels/{id}</code>). Central then asks the node for a ticket
+of its own with the fleet token (<code>POST /v1/vms/{id}/ws-ticket</code>) and relays the node's VNC socket; a VM that has no graphical
+console (not QEMU, not running) answers <code>409</code> with the node's reason. The <code>ports</code> rule does not apply: nothing connects to a guest port.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=sign-in-with-sso-and-team-members>Sign-in with SSO and team members<a href=#sign-in-with-sso-and-team-members class=hash-link aria-label="Direct link to Sign-in with SSO and team members" title="Direct link to Sign-in with SSO and team members" translate=no>​</a></h2>
+<p>People can sign in to the console with the company's identity provider (OpenID Connect: Okta, Microsoft Entra ID,
+Google, Keycloak, Auth0, ...) instead of pasting a token, and each person gets a role in their tenant. Tokens and API
+keys keep working as before, and <code>fluxctl</code> keeps using them.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=turn-it-on>Turn it on<a href=#turn-it-on class=hash-link aria-label="Direct link to Turn it on" title="Direct link to Turn it on" translate=no>​</a></h3>
+<p>Register an application (web, authorization code) at the provider with the redirect URI
+<code>https://&lt;central>/auth/callback</code> and the scopes <code>openid email profile</code>, then start central with:</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxvm-agent central --token "$FLEET_TOKEN" \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  --public-url https://cloud.example.com \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  --oidc-issuer https://acme.okta.com --oidc-client-id 0oa1b2c3 \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  --oidc-client-secret-file /etc/fluxvm/oidc-secret \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  --oidc-provider-name Okta \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  --sso-operator ops@example.com            # repeatable; these emails sign in as the operator</span><br/></div></code></pre></div></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag (environment)<th>Meaning<tbody><tr><td><code>--oidc-issuer</code> (<code>FLUXVM_OIDC_ISSUER</code>)<td>The issuer; discovery is read from <code>{issuer}/.well-known/openid-configuration</code>. https only (http for localhost).<tr><td><code>--oidc-client-id</code>, <code>--oidc-client-secret</code> / <code>--oidc-client-secret-file</code><td>The application. Without a secret central is a public client; PKCE is used either way.<tr><td><code>--public-url</code> (<code>FLUXVM_PUBLIC_URL</code>)<td>Central's URL as browsers reach it. With https, the session cookie is <code>Secure</code>.<tr><td><code>--oidc-provider-name</code><td>The button's label: "Sign in with Okta".<tr><td><code>--sso-operator</code> (<code>FLUXVM_SSO_OPERATORS</code>, comma-separated)<td>Operator emails. <code>operator_emails</code> in the policy (<code>PUT /fleet/policy</code>) adds more without a restart.<tr><td><code>--session-hours</code> (default 12)<td>How long a console session lasts.</table>
+<p>SSO needs <code>--token</code>. The console shows <strong>Sign in with ...</strong> when <code>GET /auth/config</code> says SSO is on.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=how-a-sign-in-works>How a sign-in works<a href=#how-a-sign-in-works class=hash-link aria-label="Direct link to How a sign-in works" title="Direct link to How a sign-in works" translate=no>​</a></h3>
+<p><code>GET /auth/login</code> sends the browser to the provider with the authorization code flow and PKCE (S256). <code>state</code>,
+<code>nonce</code> and the PKCE verifier stay in central's memory for ten minutes, and <code>state</code> is also bound to the browser by a
+short-lived cookie, so a sign-in link cannot be finished in another browser. <code>GET /auth/callback</code> swaps the code at the
+provider's token endpoint and verifies the ID token:</p>
+<ul>
+<li class="">the signature, with the provider's JWKS (fetched from discovery, cached for an hour, fetched again for an unknown key
+id at most every 30 seconds): RS256/384/512, PS256/384/512, ES256/384; never <code>none</code> or HMAC;</li>
+<li class=""><code>iss</code> is the configured issuer, <code>aud</code> contains the client id (and <code>azp</code> is the client id when there are several
+audiences), <code>exp</code> has not passed (60 seconds of clock skew), <code>nonce</code> is this sign-in's;</li>
+<li class=""><code>email</code> is present and <code>email_verified</code> is true (providers that do not send <code>email_verified</code> are refused).</li>
+</ul>
+<p>The verified email decides where the person lands: an operator email signs in as the operator; a member of a tenant
+signs in to that tenant with their role (<code>/auth/login?tenant=acme</code> picks one for someone in several teams, which the
+console's <strong>Switch team</strong> does); anyone else gets a page saying they have no access and whom to ask. Nobody is created
+on the fly. Signing in again does not need the password at most providers, since the provider has its own session.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=sessions>Sessions<a href=#sessions class=hash-link aria-label="Direct link to Sessions" title="Direct link to Sessions" translate=no>​</a></h3>
+<p>A sign-in issues a session: a random token, stored only as its SHA-256 in the tenancy state (so it survives a restart
+and follows HA failover), sent as the <code>fluxvm_session</code> cookie (<code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Secure</code> with an https
+public URL, 12 hours by default). Who the person is is looked up again on every request, so a role change applies at
+once, and removing a member, deleting their tenant or removing an operator email ends their sessions. Sign-out
+(<code>POST /auth/logout</code>) deletes the session; it does not sign the person out of the provider. Each person keeps at most
+20 sessions (the oldest go first).</p>
+<p>A request with a bearer token ignores the cookie. A change (anything but <code>GET</code>) made with the cookie must carry the
+<code>X-FluxVM-Console</code> header, which the console sends and a cross-site form or <code>fetch</code> cannot, and, when the browser sends
+an <code>Origin</code>, come from the public URL; otherwise it is refused with <code>403</code>.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=roles>Roles<a href=#roles class=hash-link aria-label="Direct link to Roles" title="Direct link to Roles" translate=no>​</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Role<th>May<tbody><tr><td><code>viewer</code><td>Look at the tenant's VMs, usage graphs, invoices and open tunnels; change nothing, open no tunnel, and <strong>no live VM screens or console logs</strong> (both can contain secrets: a typed password, an environment dump).<tr><td><code>member</code><td>Also launch, control, run commands in and delete VMs, take, restore and delete snapshots, clone VMs, open SSH and port tunnels, and manage volumes and private networks.<tr><td><code>admin</code><td>Every tenant action: also leases, warm pools, closing tunnels, payment methods, API keys, members, the budget and webhooks. Cannot change or remove an owner, or make someone an owner.<tr><td><code>owner</code><td>Everything, including other owners. The last owner cannot be demoted, or removed while others remain.</table>
+<p>The tenant's primary token acts as an owner; a named API key acts as an admin (a read-only key only reads) but cannot
+change members, the same way it cannot change keys, so a leaked CI key cannot invite its holder. The console hides what
+a role cannot do, and central refuses it anyway (<code>403</code> with the reason). New tenant routes are closed to members by
+default: a feature that wants members to use it adds its path in <code>role_refusal</code> (<code>crates/fluxvm-agent/src/central_sso.rs</code>).</p>
+<p>Someone who signed up (<code>POST /signup</code>) becomes their tenant's owner the first time they sign in with SSO with the same
+email, as long as the tenant has no members yet (it is not made a member before the identity provider has verified the
+address; the sign-up's token works meanwhile). With email confirmation on (the default) the address was already
+confirmed by a mailed link, so the token, keys and webhooks stay. <strong>Without confirmation, at that moment the tenant's
+primary token is rotated and its named API keys and webhooks are removed</strong>, because whoever held the sign-up token may
+not be that person (anyone can sign up with someone else's address); the new owner mints new ones from the console.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id=members>Members<a href=#members class=hash-link aria-label="Direct link to Members" title="Direct link to Members" translate=no>​</a></h3>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet member-add alex@example.com --role admin      # a tenant's primary token, or the operator with --tenant</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet members                                        # email, role, last sign-in, who added them</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet member-role alex@example.com viewer</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet member-rm alex@example.com</span><br/></div></code></pre></div></div>
+<p>The operator adds a new tenant's first owner (console: the tenant's details, <strong>Members</strong>); from then on the team
+manages itself on its <strong>Members</strong> page. Adding someone sends nothing: tell them the console's address. A tenant has at
+most 500 members, emails are matched lowercase, and one person can be in several tenants.</p>
+<p>Every change made in a session is in the activity log with the person's email (<code>user</code>), and so is each sign-in
+(<code>POST /auth/session</code>). A first sign-in by an email nobody added is refused; a self-service sign-up would hook in at
+that point (<code>access_for</code> in <code>central_sso.rs</code>), and is not built.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=activity-log>Activity log<a href=#activity-log class=hash-link aria-label="Direct link to Activity log" title="Direct link to Activity log" translate=no>​</a></h2>
+<p>Central records every change made through it: the time, who (<code>operator</code> or the tenant), the method and path, the
+name or id from the request body if there is one (a VM name, a tenant id), and the HTTP status. Reads and node
+heartbeats are not recorded, a command's body is never read, and nothing else from a request is kept, so the log never
+holds a VM spec, a command, a token or a key. A tenant's refused attempt at an operator route (403) is recorded too;
+calls without a valid token are not. The newest 5000 events are served by <code>GET /fleet/events</code>; all of them are appended to <code>fleet-audit.jsonl</code> (mode
+0600) in the state directory, which rotates to <code>fleet-audit.jsonl.1</code> at 16 MiB. A tenant sees only its own actions.
+With HA, each central keeps its own log, so the log of a central that was leader for a while covers that while.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=image-catalog>Image catalog<a href=#image-catalog class=hash-link aria-label="Direct link to Image catalog" title="Direct link to Image catalog" translate=no>​</a></h2>
+<p>The catalog lists the images the operator has put on the Macs, so tenants launch by name instead of typing disk paths.
+Central does not copy images: pull each one onto every Mac that should run it (<code>fluxctl vm-image pull</code>, see
+<a class="" href=/zyvor-fluxvm/docs/vm-images>vm-images.md</a>), then add it.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">curl -X PUT $CENTRAL/fleet/images/macos-27-xcode -H "Authorization: Bearer $FLEET_TOKEN" \</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  -H 'content-type: application/json' -d '{</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  "display_name": "macOS 27 with Xcode", "guest_os": "macos",</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  "image": "/Users/fluxvm/vms/macos-27-xcode/disk.raw", "vcpus": 6, "memory_mib": 16384,</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">  "source": "ghcr.io/acme/macos-xcode:27"}'</span><br/></div></code></pre></div></div>
+<p><code>vcpus</code> and <code>memory_mib</code> are the defaults the console offers (4 and 8192 if omitted). <code>ssh_user</code> (optional) is the
+image's login name, which <code>fluxctl fleet ssh</code> and the console's SSH config use (<code>admin</code> if omitted). Tenants read the catalog with
+<code>GET /fleet/images</code>. Only the operator can add, replace (<code>PUT</code>) or remove (<code>DELETE /fleet/images/{name}</code>) entries.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=turning-it-on>Turning it on<a href=#turning-it-on class=hash-link aria-label="Direct link to Turning it on" title="Direct link to Turning it on" translate=no>​</a></h2>
+<p>Tenancy is off until the first tenant exists. Until then central behaves exactly as before. Give central a fleet token
+first: that token is the operator, and node heartbeats use it too.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxvm-agent central --token "$FLEET_TOKEN"          # state in /var/lib/fluxvm-agent/fleet-tenancy.json</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">export CENTRAL_URL=http://fleet-registry:7799 FLUXVM_AGENT_TOKEN="$FLEET_TOKEN"</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain" style=display:inline-block></span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet tenant create acme --max-leased-hosts 2 --max-vms 20 --max-memory-mib 98304</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain"># {"tenant": {...}, "token": "fvt_…", "note": "store this token now; …"}</span><br/></div></code></pre></div></div>
+<p>Central stores only the SHA-256 of a tenant token. <code>fluxctl fleet tenant rotate-token acme</code> issues a new one, and
+<code>fluxctl fleet tenant update acme --disable</code> blocks the tenant at the door.</p>
+<p>A tenant token can call only these routes: <code>POST/GET /fleet/vms</code>, <code>DELETE /fleet/vms/{node}/{id}</code>,
+<code>POST /fleet/vms/{node}/{id}/exec</code>, <code>GET/POST /fleet/leases</code>, <code>GET /fleet/leases/{id}</code>, <code>POST /fleet/leases/{id}/release</code>,
+<code>GET /fleet/usage</code>, <code>GET /fleet/tenants/me</code>, <code>GET /fleet/capacity</code>, <code>GET /fleet/images</code>, <code>GET /fleet/nodes/{name}</code> (a Mac
+it leases), and its own private networks (<code>GET/POST /fleet/overlays</code>, <code>GET/DELETE /fleet/overlays/{name}</code>,
+<code>POST /fleet/overlays/{name}/members</code>, <code>DELETE /fleet/overlays/{name}/members/{node}</code>,
+<code>POST /fleet/overlays/{name}/rotate</code>). Everything else is operator-only. In <code>GET /fleet/vms</code>, a tenant's
+<code>unreachable_nodes</code> names only its own Macs and Macs running its VMs, without the node's error text.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=leases>Leases<a href=#leases class=hash-link aria-label="Direct link to Leases" title="Direct link to Leases" translate=no>​</a></h2>
+<p>As the tenant:</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">export FLUXVM_AGENT_TOKEN=fvt_…                      # the tenant's token</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet lease create --min-memory-mib 65536 --nested</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet create --spec macos-ci.json            # lands on the leased Mac</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet lease release lease-…                  # refused before 24 h</span><br/></div></code></pre></div></div>
+<p>A lease takes the smallest eligible Mac that is all of:</p>
+<ul>
+<li class="">healthy;</li>
+<li class="">not cordoned or draining;</li>
+<li class="">not leased and not waiting for a scrub;</li>
+<li class="">running no VMs (sole use);</li>
+<li class="">large enough and matching any <code>--node-selector</code> and <code>--nested</code>.</li>
+</ul>
+<p><code>--node</code> names a specific Mac instead. An operator can lease for a tenant (<code>--tenant</code>), can lease a busy Mac
+(<code>allow_busy</code>) or a Linux host (<code>any_node</code>), and can force an early release (<code>?force=true</code>). A forced release is still
+billed to the 24-hour minimum.</p>
+<p><code>hours</code> sets an end time. The reconciler ends the lease when that time passes. When a lease ends:</p>
+<ol>
+<li class="">the tenant's VMs on that Mac are deleted;</li>
+<li class="">the Mac is marked <strong>scrub pending</strong> and takes no new lease or placement until an operator scrubs it.</li>
+</ol>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet scrub mac-studio-3            # refused while VMs remain; --force deletes them</span><br/></div></code></pre></div></div>
+<p>A scrub guarantees that no VM and no VM workspace is left: deleting a VM removes its disks, EFI and auxiliary storage.
+Anything host-level beyond that, such as login Keychain items, caches or a full reinstall, belongs in your runbook before
+you scrub.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=quotas-and-ownership>Quotas and ownership<a href=#quotas-and-ownership class=hash-link aria-label="Direct link to Quotas and ownership" title="Direct link to Quotas and ownership" translate=no>​</a></h2>
+<p>Every VM created through central is recorded in a ledger with its tenant, node, size and start and end times. Quotas
+(<code>max_vms</code>, <code>max_vcpus</code>, <code>max_memory_mib</code>, <code>max_leased_hosts</code>, and <code>max_snapshots_per_vm</code>, see
+<a href=#snapshots-and-clones class="">Snapshots and clones</a>) are checked against the ledger before placement, and a
+breach returns <code>429</code>. A create in flight holds its share of the quota until the node answers, so a burst of parallel
+creates cannot overshoot. A tenant's create is always stamped with <code>"tenant": "&lt;id>"</code>. Tenants see, delete and exec only VMs
+the ledger records as theirs; anything else is a <code>404</code>.</p>
+<p>The reconciler runs every 60 s (<code>--reconcile-secs</code>, or on demand with <code>fluxctl fleet reconcile</code>). It closes ledger
+entries for VMs a node no longer lists, for example after a TTL or a delete made on the node directly, and ends expired
+leases.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=drain>Drain<a href=#drain class=hash-link aria-label="Direct link to Drain" title="Direct link to Drain" translate=no>​</a></h2>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet drain mac-mini-2 --mode evict-ephemeral</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet drain-status mac-mini-2</span><br/></div></code></pre></div></div>
+<p>A drain cordons the node, marks it draining, then handles each VM by mode:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Mode<th>Ephemeral VMs (TTL, or label <code>fluxvm.dev/ephemeral=true</code>)<th><code>"reschedulable": true</code> VMs<th>Others<tbody><tr><td><code>cordon</code> (default)<td>kept<td>kept<td>kept<tr><td><code>evict-ephemeral</code><td>deleted<td>kept<td>kept<tr><td><code>reschedule</code><td>deleted<td>recreated elsewhere, then the old one deleted<td>kept</table>
+<p>Virtualization.framework has no live migration, so rescheduling recreates the VM from its spec and does not carry disk
+state. Only VMs created with <code>"reschedulable": true</code> keep their spec, because create bodies can carry secrets. A leased
+Mac needs <code>--force</code>, because draining it breaks the tenant's sole use. <code>fluxctl fleet uncordon</code> ends a drain.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=metering>Metering<a href=#metering class=hash-link aria-label="Direct link to Metering" title="Direct link to Metering" translate=no>​</a></h2>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet usage --from 2026-10-01T00:00:00Z --to 2026-11-01T00:00:00Z --csv</span><br/></div></code></pre></div></div>
+<p>Per tenant, for the window:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Field<th>Meaning<tbody><tr><td><code>vm_seconds</code>, <code>vcpu_seconds</code>, <code>memory_mib_seconds</code><td>VM time, weighted by size<tr><td><code>macos_vm_seconds</code><td>VM time spent in macOS guests<tr><td><code>lease_seconds</code><td>Actual lease time<tr><td><code>billable_lease_seconds</code><td>Lease time with each released lease counted to at least its 24-hour minimum<tr><td><code>vms_started</code>, <code>leases_started</code><td>Starts within the window</table>
+<p>The CSV reports the same figures in hours. A tenant token always sees only its own row.</p>
+<p>The ledger covers VMs created through central. VMs created directly on a node are not metered. Records older than
+<code>ledger_retention_days</code> are dropped, so export usage before then.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=volumes>Volumes<a href=#volumes class=hash-link aria-label="Direct link to Volumes" title="Direct link to Volumes" translate=no>​</a></h2>
+<p>A volume is a disk that keeps its data when the VM using it is deleted: put a database, a build cache or a home
+directory on it, delete the VM whenever you like, and launch the next one with the same volume.</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style=--prism-color:#F8F8F2;--prism-background-color:#282A36><div class=codeBlockContent_QJqH><pre tabindex=0 class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style=color:#F8F8F2;background-color:#282A36><code class=codeBlockLines_e6Vv><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet volume-create pg-data --size 50          # on a Mac you lease, else the one with the most free memory</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet launch --image debian-13 --volume pg-data</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet volumes</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet rm debian-13-1                           # the VM goes; pg-data keeps its data</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet volume-resize pg-data --size 100         # grow only, while detached</span><br/></div><div class=token-line style=color:#F8F8F2><span class="token plain">fluxctl fleet volume-rm pg-data                        # asks first; refused while attached</span><br/></div></code></pre></div></div>
+<ul>
+<li class=""><strong>Where it lives.</strong> A volume is a sparse raw file on one Mac (<code>&lt;state_dir>/volumes/&lt;id>.raw</code>, mode 0600, made by that
+Mac's <code>fluxctl serve</code>), so it uses space only as the guest writes, and a VM that uses it runs on that Mac. A launch
+with <code>"volumes": ["pg-data"]</code> is pinned to the volume's Mac; naming another Mac, or volumes on two Macs, is refused
+(<code>409</code>) before anything is created. The Mac must take the VM like any other placement (a tenant cannot use a Mac
+that is cordoned, draining or leased to someone else).</li>
+<li class=""><strong>In the guest.</strong> Each volume is a virtio disk whose serial is the volume id, so it is always
+<code>/dev/disk/by-id/virtio-vol-…</code> however many disks the VM has. Make a file system on it the first time
+(<code>mkfs.ext4</code>), then mount it. Volumes attach to <code>vz</code> Linux guests only: Virtualization.framework gives macOS guests
+no extra disks here.</li>
+<li class=""><strong>One VM at a time.</strong> Attaching marks the volume as in use; deleting the VM (through central, by a drain, a lease
+ending or the reconciler noticing the VM is gone) frees it. A volume in use cannot be deleted, resized or attached
+to a second VM (<code>409</code>). A VM with volumes cannot be <code>reschedulable</code>: its volumes do not move.</li>
+<li class=""><strong>Names and sizes.</strong> Names are 1-40 lowercase letters, digits and <code>-</code>, unique per tenant; the routes take the name or
+the id (<code>vol-</code> and 12 hex characters). Sizes are 1-2048 GiB. Resizing only grows, and only while detached; grow the
+file system inside the guest afterwards (<code>resize2fs</code>, <code>xfs_growfs</code>).</li>
+<li class=""><strong>Quota and billing.</strong> <code>max_volume_gib</code> caps the GiB of volumes a tenant holds (<code>429</code> beyond it; no limit when unset,
+<code>fluxctl fleet tenant update acme --max-volume-gib 500</code>). The price list's <code>volume_gib_per_hour</code> charges each GiB for as
+long as the volume exists, attached or not, at its current size. A tenant that still has volumes cannot be deleted.</li>
+<li class=""><strong>Isolation.</strong> A tenant sees and touches only its own volumes (another tenant's is a <code>404</code>); the Mac-local path is
+shown to the operator only. A create body that names a volume's file in <code>apple.extra_disks</code> directly is refused, and a tenant may not name
+<code>apple.extra_disks</code> at all (those are host files, devices or NBD servers on the Mac): tenants attach storage as volumes.
+On the node, <code>policy.allowed_image_dirs</code> (when set) applies to every extra disk of a create as it does to <code>image</code>, with
+the host's volumes directory allowed too; a volume file is refused when another VM on the Mac already uses it, and a
+clone does not take its source's volumes.
+<code>volume.created</code> and <code>volume.deleted</code> notifications go to the tenant.</li>
+<li class=""><strong>On the Mac.</strong> <code>GET/POST /v1/volumes</code>, <code>GET/DELETE /v1/volumes/{name}</code> and <code>POST /v1/volumes/{name}/resize</code> on
+<code>fluxctl serve</code> (admin only). The node refuses to delete or resize a file that any VM record on it still names.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=warm-pools>Warm pools<a href=#warm-pools class=hash-link aria-label="Direct link to Warm pools" title="Direct link to Warm pools" translate=no>​</a></h2>
+<p>A tenant (or the operator) can keep VMs of a catalog image booted and idle, so a launch of that image takes one and
+starts in seconds. A tenant's pool runs on the Macs it leases and counts against its quota; a shared pool runs on Macs
+nobody leases and is billed to whoever takes a VM, from then on. See <a class="" href=/zyvor-fluxvm/docs/warm-pools>warm-pools.md</a>.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=api-summary>API summary<a href=#api-summary class=hash-link aria-label="Direct link to API summary" title="Direct link to API summary" translate=no>​</a></h2>
+<p>The API is described in <code>schemas/fleet-openapi.yaml</code>; to script it from Go, Python, TypeScript or Terraform see
+<a class="" href=/zyvor-fluxvm/docs/fleet-sdk>fleet-sdk.md</a>.</p>
+<p>A tenant can also <code>GET /fleet/nodes/{name}</code> for a Mac it leases. It sees the Mac's size, free capacity and Apple
+capabilities, but not its address, labels or security report.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Route<th>Who<tbody><tr><td><code>GET/POST /fleet/tenants</code>, <code>GET/PATCH/DELETE /fleet/tenants/{id}</code>, <code>POST /fleet/tenants/{id}/rotate-token</code><td>operator<tr><td><code>GET /fleet/tenants/me</code><td>tenant<tr><td><code>GET/POST /fleet/leases</code>, <code>GET /fleet/leases/{id}</code>, <code>POST /fleet/leases/{id}/release[?force=true]</code><td>tenant, operator<tr><td><code>POST /fleet/nodes/{name}/scrub[?force=true]</code><td>operator<tr><td><code>POST /fleet/nodes/{name}/drain?mode=…[&force=true]</code>, <code>GET /fleet/nodes/{name}/drain</code><td>operator<tr><td><code>POST /fleet/macos-pool/checkout</code>, <code>POST /fleet/macos-pool/{node}/{id}/return</code> (the per-Mac macOS pool slots, picked fleet-wide by idle count; the reply names the node)<td>operator<tr><td><code>GET /fleet/rebalance/plan[?high_water=0.85&max_moves=10]</code> (dry run: which reschedulable or ephemeral VMs could leave an overloaded Mac, and where they fit)<td>operator<tr><td><code>POST /fleet/vms/{node}/{id}/exec</code> (<code>{"command": "…", "timeout_seconds": N}</code>)<td>tenant (own VMs), operator<tr><td><code>GET /fleet/usage?from=&to=&tenant=&format=json|csv</code><td>tenant (own), operator<tr><td><code>POST /fleet/reconcile</code>, <code>GET/PUT /fleet/policy</code><td>operator<tr><td><code>GET /fleet/images</code><td>tenant, operator<tr><td><code>POST /fleet/vms/{node}/{id}/{start,stop,restart,pause,resume}</code><td>tenant (own VMs), operator<tr><td><code>POST /fleet/vms/{node}/{id}/input</code> (<code>{"actions": [...]}</code>, as the node's <code>/v1/vms/{id}/input</code>)<td>tenant (own VMs; not with a read-only key), operator; not written to the activity log per event<tr><td><code>GET /fleet/vms/{node}/{id}/logs[?lines=N]</code><td>tenant (own VMs), operator<tr><td><code>GET/POST /fleet/vms/{node}/{id}/snapshots</code> (<code>{"name": "…", "include_memory": false}</code>)<td>tenant (own VMs; <code>POST</code> not with a read-only key), operator<tr><td><code>DELETE /fleet/vms/{node}/{id}/snapshots/{name}</code>, <code>POST …/snapshots/{name}/restore</code><td>tenant (own VMs), operator<tr><td><code>POST /fleet/vms/{node}/{id}/clone</code> (<code>{"name": "…", "snapshot": "…"}</code>)<td>tenant (own VMs; counts against its quota), operator<tr><td><code>GET /fleet/vms/{node}/{id}/screen[?max_width=N]</code><td>tenant (own VMs), operator: the display as PNG; <code>409</code> when the VM has none<tr><td><code>GET/POST /fleet/tenants/me/keys</code>, <code>DELETE /fleet/tenants/me/keys/{id or name}</code><td>tenant (primary token for changes)<tr><td><code>GET/POST /fleet/tenants/{id}/keys</code>, <code>DELETE …/keys/{key}</code><td>operator<tr><td><code>GET /fleet/prices</code><td>tenant, operator; <code>PUT</code> operator<tr><td><code>GET /fleet/billing[?month=YYYY-MM&tenant=T&format=csv]</code><td>tenant (own), operator<tr><td><code>PUT /fleet/tenants/me/budget</code>, <code>PUT /fleet/tenants/{id}/budget</code><td>tenant (primary token or a full key), operator<tr><td><code>GET /fleet/notifications[?limit=N]</code><td>tenant (own), operator<tr><td><code>GET/POST /fleet/webhooks</code>, <code>DELETE /fleet/webhooks/{id}</code>, <code>POST /fleet/webhooks/{id}/test</code><td>tenant (own), operator<tr><td><code>GET /fleet/events[?limit=N&tenant=T]</code><td>tenant (own actions), operator (all, or one tenant's)<tr><td><code>PUT/DELETE /fleet/images/{name}</code><td>operator<tr><td><code>GET /fleet/nodes/{name}</code><td>operator; tenant for a Mac it leases (size, capacity, Apple capabilities only)<tr><td><code>GET/POST /fleet/volumes[?tenant=T]</code>, <code>GET/DELETE /fleet/volumes/{name or id}</code>, <code>POST /fleet/volumes/{name}/resize</code><td>tenant (own), operator<tr><td><code>GET /fleet/vms/{node}/{id}/tunnel?port=N</code> (WebSocket)<td>tenant (own VMs; not with a read-only key), operator<tr><td><code>GET /fleet/tunnels</code>, <code>DELETE /fleet/tunnels/{id}</code><td>tenant (own), operator (all)<tr><td><code>GET/POST /fleet/pools</code>, <code>GET/PATCH/DELETE /fleet/pools/{name}</code>, <code>GET …/{name}/status</code><td>tenant (own pools; shared pools it may use, read-only), operator. See <a class="" href=/zyvor-fluxvm/docs/warm-pools>warm-pools.md</a><tr><td><code>GET /auth/config</code>, <code>GET /auth/login[?tenant=T]</code>, <code>GET /auth/callback</code>, <code>GET /auth/session</code>, <code>POST /auth/logout</code><td>anyone (the browser sign-in; see "Sign-in with SSO")<tr><td><code>GET/POST /fleet/tenants/me/members</code>, <code>PATCH/DELETE /fleet/tenants/me/members/{email}</code> (<code>{"email", "role"}</code>, <code>{"role"}</code>)<td>tenant (changes: an admin or owner session, or the primary token)<tr><td><code>GET/POST /fleet/tenants/{id}/members</code>, <code>PATCH/DELETE …/members/{email}</code><td>operator<tr><td><code>GET /signup/config</code>, <code>POST /signup</code>, <code>POST /stripe/webhook</code><td>anyone (sign-up when open; the webhook is signed); see <a class="" href=/zyvor-fluxvm/docs/mac-cloud-billing>mac-cloud-billing.md</a><tr><td><code>GET /fleet/billing/invoices</code>, <code>POST /fleet/billing/payment-method</code><td>tenant (own), operator (invoices)<tr><td><code>POST /fleet/billing/invoices?month=</code>, <code>PUT /fleet/tenants/{id}/billing</code><td>operator</table>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id=not-done-yet>Not done yet<a href=#not-done-yet class=hash-link aria-label="Direct link to Not done yet" title="Direct link to Not done yet" translate=no>​</a></h2>
+<ul>
+<li class="">A two-Mac hardware run of leases, scrub and drain.</li>
+<li class="">Host-level scrubbing beyond VM workspaces.</li>
+<li class="">High availability is in <a class="" href=/zyvor-fluxvm/docs/fleet-ha>fleet-ha.md</a> (several centrals, one Redis), not yet run on real hosts.</li>
+<li class="">Tenant vmnet networks (<code>isolate_tenant_networks</code>) are per Mac. For one network spanning a tenant's Macs, use an
+overlay: <a class="" href=/zyvor-fluxvm/docs/cross-mac-networks>cross-mac-networks.md</a>.</li>
+<li class="">Lab mode (no <code>--token</code>) and tenants do not mix: central refuses to create tenants without <code>--token</code>, and if tenants
+exist when it starts without one, every caller except a tenant gets a <code>401</code> (node heartbeats included).</li>
+</ul></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col noPrint_WFHX"><a href=https://github.com/zyvorai/zyvor-fluxvm/tree/main/docs/../docs/mac-cloud-tenancy.md target=_blank rel="noopener noreferrer" class=theme-edit-this-page><svg fill=currentColor height=20 width=20 viewBox="0 0 40 40" class=iconEdit_Z9Sw aria-hidden=true><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"/></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--prev" href=/zyvor-fluxvm/docs/mac-cloud-operations><div class=pagination-nav__sublabel>Previous</div><div class=pagination-nav__label>Running the Mac cloud's central server</div></a><a class="pagination-nav__link pagination-nav__link--next" href=/zyvor-fluxvm/docs/mac-cloud><div class=pagination-nav__sublabel>Next</div><div class=pagination-nav__label>Build a Mac cloud with FluxVM</div></a></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href=#why-leases class="table-of-contents__link toc-highlight">Why leases</a><li><a href=#console class="table-of-contents__link toc-highlight">Console</a><li><a href=#command-line class="table-of-contents__link toc-highlight">Command line</a><li><a href=#prices-and-billing class="table-of-contents__link toc-highlight">Prices and billing</a><ul><li><a href=#self-service-sign-up-and-stripe-invoices class="table-of-contents__link toc-highlight">Self-service sign-up and Stripe invoices</a></ul><li><a href=#snapshots-and-clones class="table-of-contents__link toc-highlight">Snapshots and clones</a><li><a href=#notifications-and-webhooks class="table-of-contents__link toc-highlight">Notifications and webhooks</a><li><a href=#api-keys class="table-of-contents__link toc-highlight">API keys</a><li><a href=#ssh-and-port-tunnels class="table-of-contents__link toc-highlight">SSH and port tunnels</a><ul><li><a href=#a-vms-screen-in-the-browser class="table-of-contents__link toc-highlight">A VM's screen in the browser</a></ul><li><a href=#sign-in-with-sso-and-team-members class="table-of-contents__link toc-highlight">Sign-in with SSO and team members</a><ul><li><a href=#turn-it-on class="table-of-contents__link toc-highlight">Turn it on</a><li><a href=#how-a-sign-in-works class="table-of-contents__link toc-highlight">How a sign-in works</a><li><a href=#sessions class="table-of-contents__link toc-highlight">Sessions</a><li><a href=#roles class="table-of-contents__link toc-highlight">Roles</a><li><a href=#members class="table-of-contents__link toc-highlight">Members</a></ul><li><a href=#activity-log class="table-of-contents__link toc-highlight">Activity log</a><li><a href=#image-catalog class="table-of-contents__link toc-highlight">Image catalog</a><li><a href=#turning-it-on class="table-of-contents__link toc-highlight">Turning it on</a><li><a href=#leases class="table-of-contents__link toc-highlight">Leases</a><li><a href=#quotas-and-ownership class="table-of-contents__link toc-highlight">Quotas and ownership</a><li><a href=#drain class="table-of-contents__link toc-highlight">Drain</a><li><a href=#metering class="table-of-contents__link toc-highlight">Metering</a><li><a href=#volumes class="table-of-contents__link toc-highlight">Volumes</a><li><a href=#warm-pools class="table-of-contents__link toc-highlight">Warm pools</a><li><a href=#api-summary class="table-of-contents__link toc-highlight">API summary</a><li><a href=#not-done-yet class="table-of-contents__link toc-highlight">Not done yet</a></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="row footer__links"><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Docs</div><ul class="footer__items clean-list"><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/install>Install FluxVM</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/agent-sessions-guide>Agent sessions guide</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/mac>FluxVM on Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/kubernetes>Kubernetes on a Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/agents>Agent sandboxes</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/mac-cloud>Build a Mac cloud</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/mac-cloud>Mac cloud guide</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/mac-cloud-operations>Run central in production</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/fluxctl-fleet>fluxctl fleet reference</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/fleet-sdk>SDKs and Terraform</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/macos-architecture>How it works on a Mac</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/use-cases>Use cases</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/PRODUCT_OVERVIEW>Product overview</a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/docs/POSITIONING>Positioning</a></ul></div><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Project</div><ul class="footer__items clean-list"><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm target=_blank rel="noopener noreferrer" class=footer__link-item>GitHub<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a class=footer__link-item href=/zyvor-fluxvm/support>Support</a><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md target=_blank rel="noopener noreferrer" class=footer__link-item>Changelog<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a href=https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE target=_blank rel="noopener noreferrer" class=footer__link-item>License (Zyvor Production Licence v2.0)<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a></ul></div><div class="theme-layout-footer-column col footer__col"><div class=footer__title>Zyvor Enterprise</div><ul class="footer__items clean-list"><li class=footer__item><a href=https://zyvor.dev target=_blank rel="noopener noreferrer" class=footer__link-item>zyvor.dev<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a><li class=footer__item><a href=mailto:sales@zyvor.dev target=_blank rel="noopener noreferrer" class=footer__link-item>sales@zyvor.dev<svg width=13.5 height=13.5 aria-label="(opens in new tab)" class=iconExternalLink_nPIU><use href=#theme-svg-external-link /></svg></a></ul></div></div><div class="footer__bottom text--center"><div class=footer__copyright>Copyright © 2026 Zyvor AI Labs. FluxVM is under the Zyvor Production Licence v2.0.</div></div></div></footer></div></body>
