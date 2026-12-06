@@ -76,6 +76,31 @@ pub(crate) fn loopback_ssh_endpoint(request: &Value) -> Option<String> {
         .map(|p| format!("127.0.0.1:{p}"))
 }
 
+/// Refuses `ssh` to a VM that cannot answer: a paused one accepts nothing and the connection hangs, and a stopped one
+/// still shows its last address.
+pub(crate) fn require_ssh_able(status: &str, id: Uuid) -> Result<()> {
+    match status {
+        "paused" => {
+            bail!("VM {id} is paused, so ssh would hang; resume it first: fluxctl resume {id}")
+        }
+        "stopped" | "failed" => bail!(
+            "VM {id} is {status}; start it first: fluxctl start {id} && fluxctl wait {id} --for ip"
+        ),
+        "creating" => {
+            bail!("VM {id} is still being created; wait for it: fluxctl wait {id} --for ip")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The address `ssh` would use for a VM record as JSON: its guest address, or a loopback forward of port 22.
+pub(crate) fn ssh_address(vm: &Value) -> Option<String> {
+    vm["guest_ip"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| loopback_ssh_endpoint(&vm["request"]))
+}
+
 /// Splits an address that may carry a port (`127.0.0.1:2222`, see [`loopback_ssh_endpoint`]) into host and port.
 /// Bare IPv4 addresses and IPv6 literals (several colons) have no port part.
 pub(crate) fn split_endpoint(addr: &str) -> (&str, Option<u16>) {
