@@ -1236,8 +1236,10 @@ pub async fn persist_verify<H: Host>(
 /// mark, stop, start, verify.
 pub async fn persist_cycle<H: Host>(h: &H, store: &Store, name: &str) -> Result<PersistReport> {
     persist_mark(h, store, name).await?;
+    // The cycle stops the tunnel with the VMs; one that was up comes back, so the check leaves the cluster as it found it.
+    let tunnel = h.tunnel_up(&store.require(name)?);
     stop(h, store, name).await?;
-    start(h, store, name, false).await?;
+    start(h, store, name, tunnel).await?;
     persist_verify(h, store, name, false).await
 }
 

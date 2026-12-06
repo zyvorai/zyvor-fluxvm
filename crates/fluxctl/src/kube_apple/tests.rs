@@ -67,6 +67,7 @@ struct Fake {
     boot: Cell<u32>,
     canary: RefCell<String>,
     lose_canary: Cell<bool>,
+    tunnel: Cell<bool>,
     seq: Cell<u32>,
     stuck_after_swap: RefCell<Vec<String>>,
     /// Every script run, as `(node, script)`.
@@ -107,6 +108,7 @@ impl Fake {
             boot: Cell::new(1),
             canary: RefCell::default(),
             lose_canary: Cell::new(false),
+            tunnel: Cell::new(false),
             seq: Cell::new(0),
             stuck_after_swap: RefCell::default(),
             scripts: RefCell::default(),
@@ -555,7 +557,7 @@ impl Host for Fake {
         Ok(out)
     }
     fn tunnel_up(&self, _st: &State) -> bool {
-        false
+        self.tunnel.get()
     }
     async fn start_tunnel(&self, _st: &State) -> Result<u32> {
         self.log("tunnel start");
@@ -1175,6 +1177,23 @@ async fn persistence_cycle_passes_and_catches_a_lost_canary_or_no_reboot() {
     let same = persist_verify(&f, &s, "dev", false).await.unwrap();
     assert!(!same.ok && same.checks[0].name == "rebooted");
     assert!(persist_verify(&f, &s, "dev", true).await.unwrap().ok);
+}
+
+#[tokio::test]
+async fn a_persist_cycle_brings_back_a_tunnel_that_was_up() {
+    let (_d, s, f) = setup();
+    create(&f, &s, &create_req("dev")).await.unwrap();
+    f.clear();
+    persist_cycle(&f, &s, "dev").await.unwrap();
+    assert!(
+        !f.lines().iter().any(|l| l.contains("tunnel start")),
+        "no tunnel before, none after"
+    );
+    f.tunnel.set(true);
+    f.clear();
+    persist_cycle(&f, &s, "dev").await.unwrap();
+    let l = f.lines();
+    assert!(pos(&l, "tunnel stop") < pos(&l, "tunnel start"), "{l:?}");
 }
 
 #[tokio::test]
