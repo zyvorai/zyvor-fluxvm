@@ -41,6 +41,7 @@ pub mod security;
 pub mod self_test;
 pub mod setup_doctor;
 pub mod signing;
+pub mod sockets;
 pub mod spec_lint;
 pub mod stack_templates;
 pub mod support_bundle;

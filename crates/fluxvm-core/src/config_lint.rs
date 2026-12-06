@@ -868,6 +868,26 @@ fn misc(cfg: &Config, env: &LintEnv<'_>, o: &mut Out) {
             );
         }
     }
+    // The backends that put sockets below `state_dir` run on Linux only.
+    let linux = cfg!(target_os = "linux");
+    let state_max = crate::sockets::max_state_dir_len("serial.sock");
+    if linux && cfg.state_dir.as_os_str().len() > state_max {
+        o.warn(
+            "state_dir",
+            format!(
+                "longer than {state_max} bytes: a VM's Unix sockets do not fit below it, so VMs are refused"
+            ),
+            "use a shorter directory",
+        );
+    }
+    let run_max = crate::sockets::MAX_RUN_DIR_LEN;
+    if linux && cfg.run_dir.as_os_str().len() > run_max {
+        o.warn(
+            "run_dir",
+            format!("longer than {run_max} bytes: QEMU's control socket does not fit below it"),
+            "use a shorter directory",
+        );
+    }
     let optional = [
         ("firecracker_kernel", &cfg.firecracker_kernel),
         ("fluxvm_kernel", &cfg.fluxvm_kernel),
@@ -1596,6 +1616,17 @@ mod tests {
             !f.iter()
                 .any(|f| f.key == "catalog.trusted_signers[0].public_key")
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn directories_too_long_for_unix_sockets() {
+        let long = format!("/{}", "d".repeat(70));
+        let f = lint(&format!("state_dir = \"{long}\"\nrun_dir = \"{long}\"\n"));
+        assert!(has(&f, Severity::Warning, "state_dir", "sockets"));
+        assert!(has(&f, Severity::Warning, "run_dir", "socket"));
+        let f = lint("state_dir = \"/var/lib/fluxvm\"\nrun_dir = \"/run/fluxvm\"\n");
+        assert!(!f.iter().any(|f| f.message.contains("socket")));
     }
 
     #[test]

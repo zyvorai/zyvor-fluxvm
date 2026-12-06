@@ -34,8 +34,8 @@ printf %s "$T/state" | wc -c
 ```
 
 Each VM has a Unix socket at `state_dir/instances/<36-character id>/serial.sock`, and Linux limits socket paths to 107
-characters. With a longer `state_dir`, QEMU exits at once with `UNIX socket path ... is too long` (see the VM's log),
-while `create` and `start` still report `running`. If yours is too long, use a shorter directory for `T`.
+characters. With a longer `state_dir`, `create` refuses with `state_dir is too long` and says how many bytes to drop,
+and `fluxctl config check` warns about it. If yours is too long, use a shorter directory for `T`.
 
 ## 2. An image and a key
 
@@ -178,8 +178,8 @@ deleting tut-run…
 | You see | Cause and fix |
 |---|---|
 | `qemu-img: Use the --shrink option to perform a shrink operation` | `disk_size_gib` is smaller than the image's virtual size. Raise it, and delete the `failed` VM record that is left. |
-| `Could not set up host forwarding rule` in the VM's log | the host port is taken. Pick another. Also see [chapter 03](03-lifecycle-and-labels.md#what-can-go-wrong). |
-| the VM says `running` but its QEMU process is gone; the log says `UNIX socket path ... is too long` | shorten `state_dir` (section 1) and recreate |
+| `QEMU exited during startup` ... `Could not set up host forwarding rule` | the host port is taken. Pick another. Also see [chapter 03](03-lifecycle-and-labels.md#what-can-go-wrong). |
+| `state_dir is too long` | shorten `state_dir` (section 1) |
 | permission errors under `/var/lib/fluxvm` or `/run/fluxvm` | `FLUXVM_CONFIG` is not set in this terminal |
 | `launching guestfs: I/O error: Permission denied` | the spec enables the guest agent, which needs root here. Remove `agent`; see [chapter 04](04-guest-access.md#the-guest-agent). |
 
