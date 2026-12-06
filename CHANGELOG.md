@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`fluxctl mac supervise --restart-unhealthy`.** The supervisor already ran healthchecks and recorded the result; with this flag it also restarts a running instance whose check turned `unhealthy`, when the instance's `--restart` policy is not `no`. Restarts back off like crash restarts (5 s doubling to 5 min, reset when the instance is healthy again), the health state starts over at `starting`, and `supervise --install` carries the flag into the LaunchAgent. Found while comparing the unmerged `feat/mac-docker-more` branch (kept as `archive/mac-docker-more`) with `main`; the rest of that branch is already on `main`. Unit-tested with a fake host, **not run against a real daemon or macOS VM** ([docs/macos-containers.md](docs/macos-containers.md)).
+
 - **The daemon no longer aborts with a stack overflow when creating an agent session.** Runtime worker threads now have 8 MiB stacks instead of the 2 MiB default (seen with `scripts/vz-rewind-live-test.sh` on a debug build).
 
 - **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.

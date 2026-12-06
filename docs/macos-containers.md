@@ -841,6 +841,7 @@ The daemon never restarts a macOS VM, so `mac run --restart` was a label. `fluxc
 acts on it: each pass it starts instances whose policy says so (`always`; `unless-stopped` unless `mac stop` marked it; `on-failure` for `failed`), with an exponential
 back-off per instance (5 s doubling to 5 min, reset once the instance runs; a failed start such as a 409 is reported and retried later), runs due healthchecks, and reaps
 expired TTLs. `on-failure:N` is accepted, the count is not enforced. A transient daemon error does not end the loop.
+`--restart-unhealthy` (off by default) also restarts a running instance whose healthcheck turned `unhealthy`, when its restart policy is not `no`: it uses the same back-off, keyed per instance (5 s doubling to 5 min, reset when the instance is healthy again), and puts the health state back to `starting` after the restart. `--install` carries the flag into the agent. Unit-tested with a fake host only; not run against a real daemon.
 `mac supervise --install [--daemon URL] [--daemon-context NAME] [--interval S]` writes `~/Library/LaunchAgents/dev.zyvor.fluxvm.mac-supervise.plist` (RunAtLoad, KeepAlive, log
 `~/Library/Logs/fluxvm-mac-supervise.log`) and loads it; `--status` and `--uninstall` complete it. No sudo. The plist never holds a token: use a context. It is given the
 daemon you install it with ([what an installed agent is told](apple-k3s.md#what-an-installed-agent-is-told)). With no `--server`, no `--context` and no current context it is given this Mac's daemon
