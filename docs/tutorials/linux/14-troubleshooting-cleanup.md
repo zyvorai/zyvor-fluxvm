@@ -16,7 +16,8 @@ fluxctl -o table audit ls --result failed --limit 10
 fluxctl explain --list              # error codes; `fluxctl explain CODE` for causes and fixes
 ```
 
-`fluxctl status` is a configuration summary: it can print `FluxVM: OK` with no daemon running. Verify with
+The `FluxVM:` row of `fluxctl status` asks the daemon (`GET /healthz` on `listen`); the other rows summarise the config
+and this host. Builds up to 0.4.26-rc.2 print `FluxVM: OK` with no daemon running: there, verify with
 `fluxctl healthz`.
 
 ## Symptoms
