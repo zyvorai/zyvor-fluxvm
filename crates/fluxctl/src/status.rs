@@ -12,6 +12,8 @@ use fluxvm_scheduler::VmManager;
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
+use std::time::Duration;
+use tokio::{net::TcpStream, time::timeout};
 
 const RESET: &str = "\x1b[0m";
 const BOLD: &str = "\x1b[1m";
@@ -76,6 +78,52 @@ fn path_ok(p: Option<&Path>) -> bool {
     p.map(|p| p.exists()).unwrap_or(false)
 }
 
+/// What is at the daemon's `listen` address.
+#[derive(Debug, PartialEq, Eq)]
+enum Daemon {
+    /// `GET /healthz` answered 200.
+    Healthy,
+    /// A TLS daemon accepts connections. Its health is not asked: that needs the CA, and with mTLS a client certificate.
+    Listening,
+    Unhealthy(String),
+    Down,
+}
+
+async fn probe_daemon(cfg: &Config) -> Daemon {
+    // A wildcard address is reached through loopback.
+    let listen = cfg
+        .listen
+        .replace("0.0.0.0", "127.0.0.1")
+        .replace("[::]", "[::1]");
+    let wait = Duration::from_secs(2);
+    if cfg.tls.enabled() {
+        return match timeout(wait, TcpStream::connect(&listen)).await {
+            Ok(Ok(_)) => Daemon::Listening,
+            _ => Daemon::Down,
+        };
+    }
+    let base = if listen.starts_with("http://") || listen.starts_with("https://") {
+        listen
+    } else {
+        format!("http://{listen}")
+    };
+    // No proxy: the question is about this machine's own daemon.
+    let Ok(client) = reqwest::Client::builder().no_proxy().timeout(wait).build() else {
+        return Daemon::Down;
+    };
+    match client
+        .get(format!("{}/healthz", base.trim_end_matches('/')))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => Daemon::Healthy,
+        Ok(r) => Daemon::Unhealthy(format!("GET /healthz returned {}", r.status())),
+        Err(e) if e.is_connect() => Daemon::Down,
+        Err(e) if e.is_timeout() => Daemon::Unhealthy("GET /healthz timed out".into()),
+        Err(_) => Daemon::Unhealthy("GET /healthz failed".into()),
+    }
+}
+
 /// Print the Cilium-style status panel to stdout.
 ///
 /// `manager` may be `None` when the state dir is not readable (e.g. non-root
@@ -113,7 +161,15 @@ pub async fn print_status(manager: Option<&VmManager>, cfg: &Config, verbose: bo
     let api_status = if cfg.listen.is_empty() {
         err(on, "listen unset")
     } else {
-        format!("{} ({})", ok(on), cfg.listen)
+        match probe_daemon(cfg).await {
+            Daemon::Healthy => format!("{} ({})", ok(on), cfg.listen),
+            Daemon::Listening => format!("{} ({}, TLS; health not checked)", ok(on), cfg.listen),
+            Daemon::Unhealthy(why) => err(on, &format!("unhealthy ({}: {why})", cfg.listen)),
+            Daemon::Down => warn(
+                on,
+                &format!("daemon not running (nothing answers on {})", cfg.listen),
+            ),
+        }
     };
 
     let jailer_status = if cfg.jailer.enabled {

@@ -20,8 +20,8 @@ curl -s $U/readyz        # {"ok":true,"kvm":true,"state_dir":"...","dataplane":{
 
 The daemon expires `ttl_seconds` VMs, refills warm pools, rolls back interrupted operations and serves the API and UI.
 
-> `fluxctl status` prints `FluxVM: OK (127.0.0.1:47788)` even when **no daemon is running**; it reflects the
-> configuration. To check for a live daemon use `curl $U/healthz`, `fluxctl healthz` or `fluxctl doctor`.
+`fluxctl status` shows `FluxVM: OK (127.0.0.1:47788)` when a daemon answers there, and `daemon not running` when none does.
+Builds up to 0.4.26-rc.2 print `OK` either way: there, use `curl $U/healthz`, `fluxctl healthz` or `fluxctl doctor`.
 
 For a permanent service use the systemd unit ([chapter 01](01-install.md#optional-run-it-as-a-system-service)).
 
