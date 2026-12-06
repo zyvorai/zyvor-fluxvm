@@ -1,8 +1,8 @@
 # Install FluxVM
 
-> **Only a pre-release is published for Linux:** [v0.4.26-rc.2](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.26-rc.2).
+> **Linux release:** [v0.4.27](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.27).
 > Read its upgrade warnings, and name the version:
-> `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.26-rc.2`.
+> `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.27`.
 > Without `--version` the installer on the docs site resolves GitHub's "latest" release, which is
 > [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a separate app. Other version numbers in the
 > examples on this page have no package.

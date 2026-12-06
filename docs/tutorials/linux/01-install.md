@@ -14,26 +14,25 @@ sudo usermod -aG kvm "$USER"      # then log out and in again
 **Not run while writing this** (the test host already had these, and sudo was not used). On Fedora the packages are
 `qemu-kvm qemu-img cloud-utils`.
 
-## Option A: the prebuilt pre-release
+## Option A: the prebuilt release
 
 ```bash
-curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.26-rc.2
+curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.27
 ```
 
 `--version` is required today. GitHub's "latest" release is the Mac app, and the installer published on the website is
-older than `scripts/install.sh` in the repository. 0.4.26-rc.2 is a pre-release: try it on a host where you can afford
-to be surprised, and read [the data-loss notes](#before-you-upgrade-an-existing-host) first if the host already has VMs.
+older than `scripts/install.sh` in the repository. Read [the data-loss notes](#before-you-upgrade-an-existing-host) first if the host already has VMs.
 
 **Not run while writing this:** nothing was downloaded. What follows is a dry run of the repository's `scripts/install.sh`
 (trimmed):
 
 ```console
-$ bash scripts/install.sh --version 0.4.26-rc.2 --dry-run
-==> FluxVM 0.4.26-rc.2 for linux-x86_64
-==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.26-rc.2/fluxvm-0.4.26-rc.2-linux-x86_64.tar.gz
+$ bash scripts/install.sh --version 0.4.27 --dry-run
+==> FluxVM 0.4.27 for linux-x86_64
+==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.27/fluxvm-0.4.27-linux-x86_64.tar.gz
 would download: ...tar.gz
 ...sha256
-would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.26-rc.2,
+would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.27,
 link /home/you/.local/share/fluxvm/current/bin/* into /home/you/.local/bin
 ```
 
@@ -120,7 +119,7 @@ failures concern **containers**, not VMs, and the VM steps in this tutorial stil
 
 ## Before you upgrade an existing host
 
-From the 0.4.26-rc.2 release notes. Read these if the host already holds VMs you care about.
+From the v0.4.27 release notes. Read these if the host already holds VMs you care about.
 
 - **Restarting a jailed Firecracker VM could wipe its disk.** Starting a stopped one truncated the root disk to 0 bytes,
   and could do the same to a linked kernel or cloud-init seed. If you were hit, restore from a snapshot or backup and
