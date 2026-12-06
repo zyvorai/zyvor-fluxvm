@@ -6317,7 +6317,7 @@ async fn run_remote(
                         .map(str::to_owned)
                 })
                 .unwrap_or_else(|| "root".into());
-            run::ssh_to(&ip, &user, port, vm["backend"] == "vz", &ssh_args).await?;
+            run::ssh_session(&ip, &user, port, vm["backend"] == "vz", &ssh_args).await?;
         }
         Command::Up {
             file,
@@ -8502,7 +8502,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             let user = user
                 .or_else(|| vm.request.cloud_init.as_ref().and_then(|c| c.user.clone()))
                 .unwrap_or_else(|| "root".into());
-            run::ssh_to(&ip, &user, port, vm.backend == BackendKind::Vz, &ssh_args).await?;
+            run::ssh_session(&ip, &user, port, vm.backend == BackendKind::Vz, &ssh_args).await?;
         }
         Command::Show { id } => {
             println!("{}", output::json_pretty(&m.get(id).await?)?);
