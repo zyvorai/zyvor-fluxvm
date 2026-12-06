@@ -67,6 +67,24 @@ groups:
           summary: "{{ $labels.instance }}: the template store is {{ $value | humanize1024 }}B"
           description: "`fluxctl mac images -a` and `fluxctl mac-fleet templates prune` free space."
 
+      - alert: FluxvmMacTemplateStoreGrowing
+        # More than 50 GiB gained in a day on a Mac: pulled tags are piling up. Complements TemplateStoreLarge, which only fires
+        # once the store is already big.
+        expr: delta(fluxvm_mac_template_store_bytes[1d]) > 50 * 1024 * 1024 * 1024
+        for: 30m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.instance }}: the template store grew by {{ $value | humanize1024 }}B in a day"
+          description: "`fluxctl mac images -a` and `fluxctl mac-fleet templates prune` free space, or remove tags you no longer run."
+
+      - alert: FluxvmMacInstancesUnknownState
+        expr: sum by (instance) (fluxvm_mac_instances{state="unknown"}) > 0
+        for: 30m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.instance }}: instances report a state this fluxctl does not know"
+          description: "The daemon is newer than the fluxctl that writes the metrics. Upgrade it (`fluxctl mac-fleet upgrade --rolling`)."
+
   - name: fluxvm-kube-apple
     rules:
       - alert: FluxvmKubeAppleClusterUnhealthy
@@ -84,6 +102,18 @@ groups:
         annotations:
           summary: "{{ $labels.cluster }}/{{ $labels.k8s_node }} ({{ $labels.role }}): its VM is not running"
           description: "Start it with `fluxctl kube apple up`; check the Mac with `fluxctl mac-fleet status --detail`."
+
+      - alert: FluxvmKubeAppleServerQuorumRisk
+        # An HA control plane (3 or more servers) tolerates one down; two down loses etcd quorum for 3 servers.
+        expr: |
+          count by (instance, cluster) (fluxvm_kube_apple_node_up{role="server"}) >= 3
+            and
+          sum by (instance, cluster) (fluxvm_kube_apple_node_up{role="server"}) <= count by (instance, cluster) (fluxvm_kube_apple_node_up{role="server"}) - 2
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "k3s cluster {{ $labels.cluster }} on {{ $labels.instance }} has lost etcd quorum or is about to"
+          description: "Two or more of its server VMs are down. Bring them back before restoring from a snapshot (docs/apple-k3s.md)."
 
       - alert: FluxvmKubeAppleNodeNotReady
         # `node_ready` is absent while Kubernetes cannot be asked, so this only fires on an explicit NotReady.
