@@ -1,0 +1,134 @@
+name: publish-guest-images
+
+# Builds Linux guest images that already carry the FluxVM guest agent (scripts/build-guest-image.sh), proves each one
+# survives a push and pull through a registry unchanged, and publishes them to GHCR with `fluxctl vm-image push`.
+#
+# Manual only: no tag or push publishes anything. Run it from the Actions tab (or
+# `gh workflow run publish-guest-images.yml -f dry_run=false`). `dry_run` defaults to true: every image is built and
+# round-tripped through a throwaway registry on the runner, and nothing is pushed to ghcr.io.
+#
+# Images land at ghcr.io/zyvorai/fluxvm-images/<distro>:<version>-<arch> and :latest-<arch> (arch is amd64 or arm64).
+# `fluxctl vm-image push` has only been exercised against an in-process registry, so the round trip below is the gate.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and round-trip only; push nothing to ghcr.io"
+        type: boolean
+        default: true
+      distros:
+        description: "Comma-separated: debian-12, debian-13, ubuntu-24.04, ubuntu-26.04, fedora-45"
+        type: string
+        default: "debian-12,debian-13,ubuntu-24.04,ubuntu-26.04,fedora-45"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          DISTROS: ${{ inputs.distros }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          known = {"debian-12", "debian-13", "ubuntu-24.04", "ubuntu-26.04"}
+          out = []
+          for d in [x.strip() for x in os.environ["DISTROS"].split(",") if x.strip()]:
+              if d not in known and not re.fullmatch(r"fedora-[0-9]+", d):
+                  raise SystemExit(f"unknown distro: {d}")
+              for arch in ("amd64", "arm64"):
+                  out.append({"distro": d, "arch": arch})
+          if not out:
+              raise SystemExit("no distros selected")
+          print("matrix=" + json.dumps({"include": out}))
+          PY
+
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    permissions:
+      contents: read
+      packages: write
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
+    env:
+      MUSL: ${{ matrix.arch == 'arm64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: fluxvm
+      - uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.MUSL }}
+      - name: System dependencies
+        run: |
+          fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev qemu-utils parted gcc-aarch64-linux-gnu
+          # Fedora images keep their root on btrfs.
+          sudo modprobe btrfs || true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fluxvm
+          key: guest-images
+      - name: Build fluxctl (for vm-image push and pull)
+        working-directory: fluxvm
+        run: cargo build --release -p fluxctl
+      - name: Build the static guest agent (${{ matrix.arch }})
+        working-directory: fluxvm
+        env:
+          GUEST_AGENT_TARGET: ${{ env.MUSL }}
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
+        run: scripts/build-guest-agent-static.sh
+      - name: Build the image (${{ matrix.distro }} ${{ matrix.arch }})
+        working-directory: fluxvm
+        run: |
+          sudo --preserve-env=PATH env "PATH=$PATH" DISTRO='${{ matrix.distro }}' ARCH='${{ matrix.arch }}' \
+            AGENT_BIN="$PWD/target/${MUSL}/release/fluxvm-guest-agent" \
+            scripts/build-guest-image.sh "$RUNNER_TEMP/out"
+          echo "IMG=$RUNNER_TEMP/out/fluxvm-${{ matrix.distro }}-agent-${{ matrix.arch }}.raw" >> "$GITHUB_ENV"
+      - name: Round trip through a local registry
+        working-directory: fluxvm
+        run: |
+          set -euo pipefail
+          FX=target/release/fluxctl
+          sudo chown "$USER" "$RUNNER_TEMP/out" "$IMG" "$IMG.sha256"
+          # Push a directory holding disk.raw, so a pull always yields <dest>/disk.raw (what the docs tell users to use).
+          mkdir -p "$RUNNER_TEMP/stage"; ln -f "$IMG" "$RUNNER_TEMP/stage/disk.raw"
+          echo "STAGE=$RUNNER_TEMP/stage" >> "$GITHUB_ENV"
+          $FX vm-image push "$RUNNER_TEMP/stage" "localhost:5000/rt/${{ matrix.distro }}:${{ matrix.arch }}" --os linux --name "FluxVM ${{ matrix.distro }} (${{ matrix.arch }}) with guest agent"
+          $FX vm-image pull "localhost:5000/rt/${{ matrix.distro }}:${{ matrix.arch }}" "$RUNNER_TEMP/pulled"
+          want="$(cut -d' ' -f1 "$IMG.sha256")"
+          got="$(sha256sum "$RUNNER_TEMP/pulled/disk.raw" | cut -d' ' -f1)"
+          echo "built=$want pulled=$got"
+          [ "$want" = "$got" ] || { echo "::error::pulled image differs from the built image"; exit 1; }
+      - name: Publish to ghcr.io
+        if: ${{ !inputs.dry_run }}
+        working-directory: fluxvm
+        env:
+          FLUXVM_REGISTRY_USER: ${{ github.actor }}
+          FLUXVM_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/fluxctl/Cargo.toml | head -1)"
+          REPO="ghcr.io/zyvorai/fluxvm-images/${{ matrix.distro }}"
+          for tag in "${VER}-${{ matrix.arch }}" "latest-${{ matrix.arch }}"; do
+            target/release/fluxctl vm-image push "$STAGE" "${REPO}:${tag}" --os linux --name "FluxVM ${{ matrix.distro }} (${{ matrix.arch }}) with guest agent"
+          done
+          echo "${REPO}:${VER}-${{ matrix.arch }}" >> "$GITHUB_STEP_SUMMARY"
