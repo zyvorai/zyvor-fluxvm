@@ -5,7 +5,8 @@ Status: the **default is still plain k3s**; switching it remains a proposal. Kub
 [apple-k3s.md](apple-k3s.md#kubeza-instead-of-plain-k3s-opt-in).
 
 Zyvor Kubeza v1.0.0 was published on 2026-12-02 in `zyvorai/zyvor-kubeza` (not anonymously downloadable: the public
-repository holds only release candidates). FluxVM pins its `zkube` SHA-256 for arm64 and amd64.
+repository, [zyvor-kubeza-public](https://github.com/zyvorai/zyvor-kubeza-public), holds only pre-releases, latest
+`v0.1.0-rc6`, as `zkube` archives without the offline bundle that `--kubeza-bundle` needs). FluxVM pins its `zkube` SHA-256 for arm64 and amd64.
 
 ## The proposal
 

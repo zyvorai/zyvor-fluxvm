@@ -141,7 +141,7 @@ servers on three Macs are needed to survive one Mac failing with embedded etcd. 
 
 ## Kubeza instead of plain k3s (opt-in)
 
-`kube cluster create --distro kubeza` installs [Zyvor Kubeza](https://github.com/zyvorai/zyvor-kubeza) 1.0.0 (pinned
+`kube cluster create --distro kubeza` installs [Zyvor Kubeza](https://github.com/zyvorai/zyvor-kubeza-public) 1.0.0 (pinned
 K3s `v1.36.6+k3s1` plus the Setura Gateway API controller) with its own installer, `zkube`. **k3s stays the default.**
 
 You need the unpacked release bundle for the guests' architecture on this machine. FluxVM checks `zkube` against a pinned
@@ -154,8 +154,11 @@ fluxctl kube cluster create prod --distro kubeza --kubeza-bundle ./zyvor-kubeza-
 fluxctl kube cluster join dev --kubeza-bundle ./zyvor-kubeza-1.0.0-linux-arm64      # an agent
 ```
 
-The release is published in the `zyvorai/zyvor-kubeza` repository, which needs access to it; there is no anonymous
-download of 1.0.0. `--zkube-sha256` names the digest of a different `zkube`.
+The 1.0.0 bundle comes from the private `zyvorai/zyvor-kubeza` repository, which needs access to it. The public
+repository, [zyvorai/zyvor-kubeza-public](https://github.com/zyvorai/zyvor-kubeza-public), has only pre-releases for
+testing (latest `v0.1.0-rc6`). Those archives hold just `zkube` (and `zkube-netd-ebpf`), not the offline bundle with
+`k3s-airgap-images*` that `--kubeza-bundle` needs, so **they cannot be used with `--distro kubeza`** yet. When a public
+offline bundle is published, pass its `zkube` digest with `--zkube-sha256` if it is not 1.0.0.
 
 The systemd units are `zkube-server` and `zkube-agent`. `zkube` owns `/etc/rancher/k3s/config.yaml`; FluxVM adds its
 settings in `config.yaml.d/50-fluxvm.yaml`.
