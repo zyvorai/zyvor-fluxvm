@@ -212,6 +212,9 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("fluxvm-docker-api-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        // bind_unix refuses a group-writable parent, and create_dir_all follows the umask (0775 under 002).
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         let file = dir.join("not-a-socket");
         std::fs::write(&file, b"keep me").unwrap();
         let err = serve(ListenAddr::Unix(file.clone()), Router::new())
