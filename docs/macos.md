@@ -44,9 +44,12 @@ have not all been green; see the pull requests for their state.
 ```bash
 xcode-select --install          # compiler for the Swift runner
 brew install hivex              # linked by guestkit's registry support
-cargo build -p fluxctl          # also builds and ad-hoc signs target/*/build/fluxvm-apple-*/out/fluxvm-vz-runner
+cargo build -p fluxctl -p fluxvm-usernet   # also builds and ad-hoc signs fluxvm-vz-runner under target/*/build/
 ./scripts/macos-live-test.sh    # boots a real Debian VM through the API (downloads the built-in debian-13, about 300 MB)
 ```
+
+The runner is at `target/debug/build/fluxvm-apple/<hash>/out/fluxvm-vz-runner` (older cargo versions:
+`target/debug/build/fluxvm-apple-<hash>/out/`). `fluxvm-usernet` is needed for `apple.usernet` guests.
 
 Before the first VM, `fluxctl vz doctor` checks this Mac (Apple silicon, macOS 14 or newer, a signed runner, Rosetta, free disk, the daemon), prints a fix for each problem and exits 1 when something fails; `--json` for scripts. It runs locally and needs no daemon.
 
