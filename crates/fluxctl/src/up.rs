@@ -16,13 +16,14 @@ use std::path::PathBuf;
 
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct UpArgs {
-    /// Do not ask before changing anything.
+    /// Do not ask before changing anything. Only for the new-user setup: refused with a stack.
     #[arg(long, short = 'y')]
     pub yes: bool,
-    /// Print the plan and change nothing.
+    /// Print the plan and change nothing. Only for the new-user setup: refused with a stack (a `fluxvm.toml` here,
+    /// SERVICES, `-f` or `--fleet`).
     #[arg(long)]
     pub dry_run: bool,
-    /// Machine-readable output (schema version 1).
+    /// Machine-readable output (schema version 1). Only for the new-user setup: refused with a stack.
     #[arg(long)]
     pub json: bool,
 }

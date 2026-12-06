@@ -28,6 +28,15 @@ pub(crate) fn url(cfg: &Config, state_dir_alone: bool) -> Result<String> {
     Ok(crate::remote::Remote::new(&listen, None).base().to_owned())
 }
 
+/// Why a `mac` command that asks a daemon cannot run without one being named, with the flag that names this Mac's.
+pub(crate) fn needs_daemon(cfg: &Config) -> String {
+    let here = url(cfg, false).unwrap_or_else(|_| "http://127.0.0.1:7788".into());
+    format!(
+        "this `fluxctl mac` command needs the daemon: pass `--server {here}` (this Mac's daemon, from `listen`) or select \
+         a context with `fluxctl context use`"
+    )
+}
+
 /// Whether an install was told which daemon: `--daemon` / `--daemon-context` replace the global `--server` / `--context`,
 /// and the current context counts. The context `local` means this Mac.
 pub(crate) fn names_daemon(

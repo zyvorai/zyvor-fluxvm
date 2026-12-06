@@ -11,6 +11,8 @@
 - **`fluxctl status` no longer says `FluxVM: OK` when no daemon is running.** The row only repeated the `listen` address from the config. It now asks the daemon (`GET /healthz`, 2 s) and shows `OK`, `daemon not running` or `unhealthy`. With TLS only the TCP connection is checked, and the row says so. The exit status is unchanged: it is still 1 only when a VM is in the `Failed` state.
 - **`fluxctl vm-spec check` accepts image names.** It warned that a built-in image (`debian-13`) or a catalog entry "does not exist on this machine", which failed `--strict` on a spec the daemon takes. Catalog names come from the catalog of `--config` / `FLUXVM_CONFIG`.
 - **`fluxctl config check` no longer fails on a catalog that has not been created yet.** A `catalog.path` with no file is now a warning, not an error: the daemon reads it as an empty catalog and `fluxctl catalog add` creates it.
+- **A `fluxctl mac` command that needs a daemon says how to name this Mac's.** Every one of them (`mac volume inspect`, say) answered "`fluxctl mac run/ps/rm/exec` need the daemon". The message now gives the `--server` URL of the configured `listen` address.
+- **`fluxctl up --help` says that `--yes`, `--dry-run` and `--json` are refused with a stack.** They are only for the new-user setup; the help did not say so on the flags.
 
 - **`scripts/test-crash-recovery.sh` keeps its eBPF state to itself.** Its daemon used the default pin and metadata directories, so on a host with a running `fluxvm` service each daemon removed the eBPF state of the other's VMs as orphans (seen: a create in the test failing with `can't pin BPF object`). It now uses its own and removes the pins when it ends.
 

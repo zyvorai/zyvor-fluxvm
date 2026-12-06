@@ -100,6 +100,6 @@ A macOS guest cannot be forked. Instead, up to two prepared guests are saved and
 | A third macOS VM is refused | Apple's limit of two |
 | `Permission denied (publickey…)` on a new clone | FileVault is on in the template |
 | First boot of a clone is very slow | Normal on slow external disks; retry SSH |
-| `fluxctl mac run/ps/rm/exec need the daemon` | Pass `--server` or select a context (`mac volume inspect` prints this too) |
+| `this `fluxctl mac` command needs the daemon` (older builds: `mac run/ps/rm/exec need the daemon`, whatever the command) | Pass the `--server` the message names, or select a context |
 
 Next: [10 Stacks and containers](10-stacks-and-containers.md)

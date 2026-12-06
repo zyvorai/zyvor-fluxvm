@@ -1761,8 +1761,8 @@ enum Command {
     /// reachable by name; naming a service brings up only it and what it depends on. With none of those it is for a new
     /// user: check this machine (KVM or Apple Virtualization, disk, memory, tools), reuse or start the daemon, create the
     /// default single-server k3s cluster (the same as `kube cluster create default`), wait until it is healthy and print
-    /// the next three commands. Running it again on a healthy setup changes nothing and says so. `--dry-run` shows the
-    /// plan only; `--yes` does not ask. See docs/up.md.
+    /// the next three commands. Running it again on a healthy setup changes nothing and says so. In that setup only,
+    /// `--dry-run` shows the plan and `--yes` does not ask; with a stack both are refused. See docs/up.md.
     Up {
         #[arg(short = 'f', long, default_value = "fluxvm.toml")]
         file: PathBuf,
@@ -9192,9 +9192,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             command: VznetCommand::Ls { json },
         } => print_vznets(&serde_json::to_value(m.vznets(None).await)?, json)?,
         Command::VmImage { command } => run_vm_image(command).await?,
-        Command::Mac { .. } => anyhow::bail!(
-            "`fluxctl mac run/ps/rm/exec` need the daemon: pass --server (or select a context)"
-        ),
+        // Whatever is left of `mac` here asks a daemon, and none was named.
+        Command::Mac { .. } => anyhow::bail!(mac_local::needs_daemon(&cfg)),
         Command::Image { command } => {
             run_image(command, format, Some(cfg.state_dir.clone())).await?
         }
