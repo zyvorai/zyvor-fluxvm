@@ -398,12 +398,16 @@ pub fn parse_volume(s: &str, cwd: &Path, home: Option<&Path>) -> Result<Value> {
 }
 
 /// The user's first SSH public key, or a new `~/.ssh/fluxvm_ed25519` pair. Returns the key text and, for a
-/// generated key, the private key `ssh` must be told to use.
+/// generated key (or a key under a private `$HOME`), the private key `ssh` must be told to use.
 pub(crate) fn ssh_key(home: &Path) -> Result<(String, Option<PathBuf>)> {
     let ssh = home.join(".ssh");
     for n in ["id_ed25519", "id_ecdsa", "id_rsa"] {
         if let Ok(k) = std::fs::read_to_string(ssh.join(format!("{n}.pub"))) {
-            return Ok((k.trim().to_owned(), None));
+            // `ssh` finds the key itself unless `$HOME` is not the password-database home (see `generated_identity`).
+            return Ok((
+                k.trim().to_owned(),
+                identity_in(home, passwd_home().as_deref()),
+            ));
         }
     }
     let key = ssh.join("fluxvm_ed25519");
@@ -549,14 +553,52 @@ pub async fn ssh_to_code(
         .context("ssh was stopped by a signal before it finished")
 }
 
-/// `~/.ssh/fluxvm_ed25519`, when `fluxctl run` had to create it because the user has no key of their own.
+/// The private key `ssh` must be told to use (`-i`) for the key FluxVM put in a guest, or `None` when plain `ssh` finds it.
+///
+/// That is `~/.ssh/fluxvm_ed25519` when `fluxctl run` had to create it because the user has no key of their own, and
+/// also the user's own key when `$HOME` is not the home folder in the password database: OpenSSH reads its default
+/// identities from the latter, never from `$HOME`, so a private `HOME` (a test, `sudo -E`, a service) would offer other
+/// keys and fail with `Permission denied (publickey)` against a guest that holds the key under `$HOME`.
 pub(crate) fn generated_identity() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
+    identity_in(&home, passwd_home().as_deref())
+}
+
+fn identity_in(home: &Path, passwd_home: Option<&Path>) -> Option<PathBuf> {
+    let ssh = home.join(".ssh");
     let own = ["id_ed25519", "id_ecdsa", "id_rsa"]
         .iter()
-        .any(|n| home.join(".ssh").join(format!("{n}.pub")).exists());
-    let key = home.join(".ssh/fluxvm_ed25519");
-    (!own && key.exists()).then_some(key)
+        .find(|n| ssh.join(format!("{n}.pub")).exists());
+    if let Some(n) = own {
+        let key = ssh.join(n);
+        let same = passwd_home.is_some_and(|p| p == home);
+        return (!same && key.exists()).then_some(key);
+    }
+    let key = ssh.join("fluxvm_ed25519");
+    key.exists().then_some(key)
+}
+
+/// The current user's home folder from the password database, which is where `ssh` looks for `~/.ssh`.
+fn passwd_home() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; 4096];
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: the buffers outlive the call and `pw_dir` is read only while `buf` is alive.
+    unsafe {
+        let rc = libc::getpwuid_r(
+            libc::getuid(),
+            &mut pw,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut out,
+        );
+        if rc != 0 || out.is_null() || pw.pw_dir.is_null() {
+            return None;
+        }
+        let d = std::ffi::CStr::from_ptr(pw.pw_dir);
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(d.to_bytes())))
+    }
 }
 
 pub(crate) fn ssh_base(ip: &str, user: &str, key: &Option<PathBuf>) -> std::process::Command {
@@ -988,6 +1030,25 @@ pub async fn run<A: VmApi>(api: &A, o: RunOptions) -> Result<i32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn identity_is_named_when_home_is_not_the_passwd_home() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path();
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        // Nothing there: nothing to name.
+        assert_eq!(identity_in(home, Some(Path::new("/Users/x"))), None);
+        std::fs::write(home.join(".ssh/id_ed25519"), "k").unwrap();
+        std::fs::write(home.join(".ssh/id_ed25519.pub"), "ssh-ed25519 AAAA").unwrap();
+        // A private HOME: ssh would look in the real home, so it is told.
+        assert_eq!(
+            identity_in(home, Some(Path::new("/Users/x"))),
+            Some(home.join(".ssh/id_ed25519"))
+        );
+        assert_eq!(identity_in(home, None), Some(home.join(".ssh/id_ed25519")));
+        // The ordinary case: ssh finds it itself.
+        assert_eq!(identity_in(home, Some(home)), None);
+    }
+
     #[test]
     fn the_wait_budget_follows_the_backend_and_the_override() {
         use crate::vm_net::Backend;
