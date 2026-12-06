@@ -136,7 +136,7 @@ GET    /v1/pools/{name}
 DELETE /v1/pools/{name}
 POST   /v1/pools/{name}/claim            # ?ready=exec adds first_command_ms + phases
 POST   /v1/pools/{name}/resize
-POST   /v1/sandboxes                     # optional volumes; vz: "offline", "host_gpu" (host-inference.md), "oci": {...} (oci-sandboxes.md)
+POST   /v1/sandboxes                     # an unknown field is refused (422); optional volumes; vz: "offline", "host_gpu" (host-inference.md), "oci": {...} (oci-sandboxes.md)
 GET    /v1/sandboxes
 POST   /v1/sandboxes/{id}/snapshot
 POST   /v1/sandboxes/{id}/fs/read

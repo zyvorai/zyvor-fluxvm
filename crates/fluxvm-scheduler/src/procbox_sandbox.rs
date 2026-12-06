@@ -114,7 +114,7 @@ fn unsupported(what: &str) -> anyhow::Error {
 
 /// What a caller may ask for when creating a procbox sandbox.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ProcboxRequest {
     /// Outbound TCP ports the sandbox may connect to (needs
     /// `sandbox.procbox.allow_net`). Empty = no network.
