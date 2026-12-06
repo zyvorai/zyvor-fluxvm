@@ -4,7 +4,7 @@
 > Read its upgrade warnings, and name the version:
 > `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.27`.
 > Without `--version` the installer on the docs site resolves GitHub's "latest" release, which is
-> [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a separate app. Other version numbers in the
+> [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a separate app. Other version numbers in the
 > examples on this page have no package.
 
 One command, no sudo, no package manager needed:
@@ -19,7 +19,7 @@ The script is [`scripts/install.sh`](https://github.com/zyvorai/zyvor-fluxvm/blo
 unchanged: read it first with `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | less` if you like.
 
 > **macOS:** prebuilt macOS tarballs and the Homebrew formula were withdrawn after 0.4.21, so on a Mac the script stops and
-> says so. [Build from source](#alternatives-homebrew-source), or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a separate app with a 30-day trial.
+> says so. [Build from source](#alternatives-homebrew-source), or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a separate app with a 30-day trial.
 
 > **Setting up several machines?** `install.sh --server` on the first and `install.sh --join URL` on the others build FluxVM's own fleet
 > (no Kubernetes), installing the prerequisites for you: [Cluster quickstart](cluster-quickstart.md).
@@ -43,7 +43,7 @@ unchanged: read it first with `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm
 
 | Host | Package | Needs |
 |---|---|---|
-| macOS (Apple silicon) | none since 0.4.21 | build from source (below), or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0) |
+| macOS (Apple silicon) | none since 0.4.21 | build from source (below), or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) |
 | Linux **x86_64** | `linux-x86_64` | `curl`, `tar`; `libhivex0` and `libsystemd0` (Debian/Ubuntu) or `hivex` and `systemd-libs` (Fedora/RHEL); KVM (`/dev/kvm`) to run VMs. Built on Ubuntu 22.04, so glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora, RHEL-family 10); **RHEL/Rocky/Alma 9 (glibc 2.34) is not supported** |
 | Linux aarch64 | `linux-aarch64` | as above; cross-compiled on x86_64 by the release workflow and still marked experimental, so a failed aarch64 build does not block the x86_64 package or the release (0.4.20 and 0.4.21 each carry an aarch64 tarball) |
 | Intel Macs, Windows, other | none | build from source: `cargo build --release -p fluxctl` (see the [README](https://github.com/zyvorai/zyvor-fluxvm#readme)) |
@@ -235,7 +235,7 @@ the agent that (see [session tokens](agent-sessions-guide.md#4-letting-an-agent-
 ## Alternatives: Homebrew, source
 
 **Homebrew and macOS tarballs** are not published. On a Mac, build from source (below) or use
-[FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0).
+[FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1).
 
 **Linux:** a release will ship tarballs only (`fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz`, each with a `.sha256`); `.deb` and `.rpm`
 packages are no longer built. **None is published today**, so the download commands in this block do not work yet.

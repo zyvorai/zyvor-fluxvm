@@ -662,7 +662,7 @@ esac
 if [ "$OS" = "Darwin" ] && [ "$CLUSTER" = 1 ] && [ "$UNINSTALL" != 1 ]; then
   MACCTL="$(command -v fluxctl || true)"
   [ -n "$MACCTL" ] || { [ -x "$PREFIX/bin/fluxctl" ] && MACCTL="$PREFIX/bin/fluxctl"; } || true
-  [ -n "$MACCTL" ] || die "On macOS install FluxVM for Mac first (https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), then run: fluxctl cluster $([ "$SERVER" = 1 ] && echo init || echo "join $JOIN_URL")" 2
+  [ -n "$MACCTL" ] || die "On macOS install FluxVM for Mac first (https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), then run: fluxctl cluster $([ "$SERVER" = 1 ] && echo init || echo "join $JOIN_URL")" 2
   set -- cluster
   if [ "$SERVER" = 1 ]; then
     set -- "$@" init --port "$PORT" --token-ttl "$TOKEN_TTL"
@@ -681,7 +681,7 @@ if [ "$OS" = "Darwin" ] && [ "$CLUSTER" = 1 ] && [ "$UNINSTALL" != 1 ]; then
   exec "$MACCTL" "$@"
 fi
 if [ "$OS" = "Darwin" ] && [ "$UNINSTALL" != 1 ]; then
-  die "Prebuilt macOS packages are no longer published. Use FluxVM for Mac (30-day trial): https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0 or build from source: xcode-select --install && brew install hivex && cargo build -p fluxctl (see the README, Quickstart)." 2
+  die "Prebuilt macOS packages are no longer published. Use FluxVM for Mac (30-day trial): https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1 or build from source: xcode-select --install && brew install hivex && cargo build -p fluxctl (see the README, Quickstart)." 2
 fi
 if [ "$OS" = "Darwin" ]; then
   MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
