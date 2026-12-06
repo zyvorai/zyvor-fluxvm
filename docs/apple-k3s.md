@@ -447,7 +447,7 @@ Not exercised against real hardware at the time of writing:
 
 `scripts/test-kube-apple.sh` automates 1 to 15 where it can (see above). Its `--self-test` only checks the script itself.
 
-Restoring etcd on several servers is `snapshot restore NAME SNAPSHOT --rejoin-servers --yes` ([apple-k3s-platform.md](apple-k3s-platform.md)); it is unit-tested only, not yet run on three real servers. A plain `snapshot restore` on a cluster with more than one server is refused and points at that flag (the refusal is unit-tested).
+Restoring etcd on several servers is `snapshot restore NAME SNAPSHOT --rejoin-servers --yes` ([apple-k3s-platform.md](apple-k3s-platform.md)); it was run on 2026-12-06 with three server VMs on one Mac, restoring both on the first and on the second server. Not run on three physical Macs. A plain `snapshot restore` on a cluster with more than one server is refused and points at that flag (the refusal is unit-tested).
 
 Also to verify: that a node joined later gets `registries.yaml` from a live server before its k3s starts (unit-tested only; see [apple-k3s-platform.md](apple-k3s-platform.md)).
 
