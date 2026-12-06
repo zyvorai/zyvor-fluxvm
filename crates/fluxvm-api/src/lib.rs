@@ -3117,7 +3117,7 @@ async fn start_vm(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_admin(role)?;
-    Ok(Json(json!(m.start(id).await?)))
+    Ok(Json(json!(m.start(id).await.map_err(change_error)?)))
 }
 #[derive(Debug, serde::Deserialize)]
 struct StartFromSnapshotRequest {
@@ -3130,7 +3130,11 @@ async fn start_vm_from_snapshot(
     Json(req): Json<StartFromSnapshotRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_admin(role)?;
-    Ok(Json(json!(m.start_from_snapshot(id, &req.tag).await?)))
+    Ok(Json(json!(
+        m.start_from_snapshot(id, &req.tag)
+            .await
+            .map_err(change_error)?
+    )))
 }
 
 #[derive(Debug, serde::Deserialize)]

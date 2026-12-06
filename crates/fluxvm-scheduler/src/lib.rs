@@ -1095,6 +1095,14 @@ fn validate_tenant_policy(
     Ok(())
 }
 
+/// True while `vm` is paused and the VMM that holds it is still there.
+async fn paused_with_a_vmm(vm: &VmRecord) -> bool {
+    match vm.pid {
+        Some(pid) if vm.status == VmStatus::Paused => vmm_alive(vm, pid).await,
+        _ => false,
+    }
+}
+
 /// True while `vm`'s VMM is still the process recorded as `pid`. Every backend
 /// names the VM's id, workspace or control socket on its command line.
 pub(crate) async fn vmm_alive(vm: &VmRecord, pid: u32) -> bool {
@@ -3703,6 +3711,18 @@ impl VmManager {
         if let Some(e) = snapshot_backend_error(vm.backend) {
             bail!(e);
         }
+        // A snapshot is loaded by a new VMM: answering for a live one would claim a restore that did not happen.
+        if vm.status == VmStatus::Running || paused_with_a_vmm(&vm).await {
+            return Err(vm_restore::RestoreError::Conflict(format!(
+                "VM {id} is {}; stop it before starting it from a snapshot",
+                if vm.status == VmStatus::Running {
+                    "running"
+                } else {
+                    "paused"
+                }
+            ))
+            .into());
+        }
         match vm.backend {
             BackendKind::Firecracker => self.start_firecracker_from_snapshot(id, tag).await,
             BackendKind::FluxVm => self.start_fluxvm_from_snapshot(id, tag).await,
@@ -3717,9 +3737,6 @@ impl VmManager {
     ) -> Result<VmRecord> {
         let started = std::time::Instant::now();
         let mut vm = self.get(id).await?;
-        if vm.status == VmStatus::Running {
-            return Ok(vm);
-        }
         let dest = vm.workspace.join("snapshots").join(tag);
         fluxvm_firecracker::snapshot::assert_snapshot_dir(&dest)?;
 
@@ -3775,17 +3792,6 @@ impl VmManager {
     async fn start_fluxvm_from_snapshot(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<VmRecord> {
         let started = std::time::Instant::now();
         let mut vm = self.get(id).await?;
-        if vm.status == VmStatus::Running {
-            return Ok(vm);
-        }
-        // A paused VM still has its hypervisor and its network: a second one would take both over, and a failure
-        // below would remove the network from under it.
-        if vm.status == VmStatus::Paused
-            && let Some(pid) = vm.pid
-            && process::process_alive(pid).await
-        {
-            bail!("VM {id} is paused; stop it before starting it from a snapshot");
-        }
         let dest = vm.workspace.join("snapshots").join(tag);
         let meta = dest.join("snap");
         if !meta.exists() {
@@ -4559,6 +4565,13 @@ impl VmManager {
         }
         if vm.status == VmStatus::Running {
             return Ok(vm);
+        }
+        // A second VMM would take over the paused one's record and network, and leak it.
+        if paused_with_a_vmm(&vm).await {
+            return Err(vm_restore::RestoreError::Conflict(format!(
+                "VM {id} is paused; resume it, or stop it first"
+            ))
+            .into());
         }
         fluxvm_core::sockets::check_socket_paths(&self.cfg, &vm.request, id, &vm.workspace)?;
         // A record restored or cloned from another VM's request could name an overlay file that VM still owns.
@@ -7877,6 +7890,43 @@ mod tests {
     mod resize_pool_tests {
         use super::*;
         use std::path::PathBuf;
+
+        #[tokio::test]
+        async fn a_live_vm_is_not_started_again_from_a_snapshot_or_otherwise() {
+            let manager = manager();
+            let mut running = paused_member("running");
+            running.status = VmStatus::Running;
+            let id = running.id;
+            manager.store.insert(running).await.unwrap();
+            let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+            assert!(
+                format!("{err:#}").contains("is running; stop it"),
+                "{err:#}"
+            );
+
+            // A stand-in VMM that names the VM on its command line, as every backend does.
+            let mut paused = paused_member("paused");
+            let id = paused.id;
+            let mut vmm = std::process::Command::new("sh")
+                .args(["-c", "while :; do sleep 1; done", &id.to_string()])
+                .spawn()
+                .unwrap();
+            paused.pid = Some(vmm.id());
+            manager.store.insert(paused).await.unwrap();
+            let from_snapshot = manager.start_from_snapshot(id, "t").await;
+            let plain = manager.start(id).await;
+            let after = manager.get(id).await.unwrap();
+            vmm.kill().unwrap();
+            vmm.wait().unwrap();
+            let err = format!("{:#}", from_snapshot.unwrap_err());
+            assert!(err.contains("is paused; stop it"), "{err}");
+            let err = format!("{:#}", plain.unwrap_err());
+            assert!(err.contains("is paused; resume it"), "{err}");
+            assert_eq!(
+                (after.status, after.pid),
+                (VmStatus::Paused, Some(vmm.id()))
+            );
+        }
 
         fn manager() -> Arc<VmManager> {
             // fluxvm-scheduler has no `tempfile` dev-dependency (unlike
