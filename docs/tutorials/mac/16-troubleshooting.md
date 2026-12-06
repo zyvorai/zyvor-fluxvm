@@ -107,7 +107,7 @@ Nothing is uploaded. Read it before you send it.
 | Symptom | Cause and fix |
 |---|---|
 | Restore, fork, warm start refused | Locked or absent login session ([07](07-suspend-and-restore.md)) |
-| `Address already in use` on a forward | Port taken, possibly by a clone ([06](06-snapshots-clone-fork.md#clone)) or AirPlay (5000) |
+| `Address already in use` on a forward | Port taken, for example by AirPlay (5000), or by a clone made up to 0.4.26-rc.2 ([06](06-snapshots-clone-fork.md#clone)) |
 | `no VM with id, name, or id prefix` | The message ends with where it looked (a server URL or a state directory). If that is not the daemon you meant, check `--server`, `--context`, `--state-dir` and `FLUXVM_CONFIG`. Older builds: [01](01-install.md#a-second-separate-daemon) |
 | `this command is not available with --server` | Run it on the daemon's Mac without `--server` |
 | `exec` or `ping` fails | The guest has no agent; use `ssh` |

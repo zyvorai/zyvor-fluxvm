@@ -1457,8 +1457,8 @@ enum Command {
         id: Uuid,
         new_name: String,
     },
-    /// Copy a stopped VM into a new VM (disk flattened, fresh MAC, labels
-    /// kept). REST: `POST /v1/vms/{id}/clone` `{"name": "..."}`.
+    /// Copy a stopped VM into a new VM and start it (disk flattened, fresh MAC,
+    /// own host ports for its forwards, labels kept). REST: `POST /v1/vms/{id}/clone` `{"name": "..."}`.
     CloneVm {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -3950,7 +3950,8 @@ enum VmCommand {
         id: Uuid,
         new_name: String,
     },
-    /// Copy a stopped VM into a new VM (disk flattened, fresh MAC, labels kept). Same as `clone-vm`.
+    /// Copy a stopped VM into a new VM and start it (disk flattened, fresh MAC, own host ports for its forwards,
+    /// labels kept). Same as `clone-vm`.
     Clone {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
