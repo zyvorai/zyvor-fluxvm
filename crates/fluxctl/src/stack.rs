@@ -588,8 +588,12 @@ pub struct StackVm {
     pub status: String,
 }
 
-/// The address guests reach the Mac at: their NAT subnet's `.1`.
+/// The address guests reach the host at: their NAT subnet's `.1`, or QEMU's user-mode gateway for a guest that is only
+/// reachable through a loopback forward (`127.0.0.1:PORT`), whose `.1` would be the guest itself.
 pub fn gateway_of(guest_ip: &str) -> Option<String> {
+    if guest_ip.starts_with("127.") {
+        return Some("10.0.2.2".into());
+    }
     let o: Vec<&str> = guest_ip.split('.').collect();
     (o.len() == 4).then(|| format!("{}.{}.{}.1", o[0], o[1], o[2]))
 }
@@ -1255,6 +1259,8 @@ depends_on = ["db"]
             Some("192.168.64.1")
         );
         assert_eq!(gateway_of("nope"), None);
+        // A QEMU user-mode guest's address is its SSH forward on the host.
+        assert_eq!(gateway_of("127.0.0.1:22291").as_deref(), Some("10.0.2.2"));
         let block = render_hosts(
             "myapp",
             &[
