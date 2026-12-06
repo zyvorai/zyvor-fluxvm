@@ -76,7 +76,7 @@ deleting demo-db…
 ```
 
 `fluxctl up --dry-run` is only for the first-run setup ([12](12-kubernetes.md)); in a folder with a `fluxvm.toml` it is
-refused. All stack keys: [stacks](../../macos-stacks.md). A bigger example: [`examples/fluxvm.toml`](../../../examples/fluxvm.toml)
+refused, as `fluxctl up --help` says. All stack keys: [stacks](../../macos-stacks.md). A bigger example: [`examples/fluxvm.toml`](../../../examples/fluxvm.toml)
 (it publishes port 5000, which macOS's AirPlay Receiver often holds).
 
 ## Import a Compose file
