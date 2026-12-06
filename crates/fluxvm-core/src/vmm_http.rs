@@ -1,17 +1,13 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Minimal HTTP/1.1-over-Unix-socket client for Firecracker's API. Firecracker
-//! has no crate-friendly UDS transport (`reqwest` doesn't speak Unix
-//! sockets), so this is hand-rolled — but bounded by `timeout` and reading
-//! incrementally (headers, then exactly `Content-Length` more bytes) rather
-//! than waiting for the peer to close the connection: Firecracker keeps its
-//! API connections open (a `Connection: close` request header is only a
-//! hint, and Firecracker doesn't act on it), so a `read_to_end`-based client
-//! — which is what the draft this was ported from used, and what an earlier
-//! version of this file still effectively did despite claiming otherwise —
-//! just hangs until the caller's own timeout fires, even though the request
-//! already succeeded.
+//! Minimal HTTP/1.1-over-Unix-socket client for the Firecracker and Cloud
+//! Hypervisor APIs, neither of which has a crate-friendly UDS transport. It is
+//! bounded by `timeout` and reads incrementally (headers, then exactly
+//! `Content-Length` more bytes) rather than waiting for the peer to close the
+//! connection: Firecracker keeps its API connections open (`Connection: close`
+//! is only a hint, and it doesn't act on it), so a `read_to_end` client hangs
+//! until the timeout although the request already succeeded.
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -19,6 +15,7 @@ use std::{path::Path, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+/// Sends one request and requires a 2xx answer.
 pub async fn request(
     socket: &Path,
     method: &str,
@@ -26,9 +23,21 @@ pub async fn request(
     body: Option<&Value>,
     timeout: Duration,
 ) -> Result<()> {
+    response(socket, method, path, body, timeout).await?;
+    Ok(())
+}
+
+/// Like [`request`], returning the response body.
+pub async fn response(
+    socket: &Path,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
     tokio::time::timeout(timeout, request_inner(socket, method, path, body))
         .await
-        .with_context(|| format!("Firecracker {method} {path} timed out after {timeout:?}"))?
+        .with_context(|| format!("VMM API {method} {path} timed out after {timeout:?}"))?
 }
 
 async fn request_inner(
@@ -36,10 +45,10 @@ async fn request_inner(
     method: &str,
     path: &str,
     body: Option<&Value>,
-) -> Result<()> {
+) -> Result<Vec<u8>> {
     let mut stream = UnixStream::connect(socket)
         .await
-        .with_context(|| format!("connecting to Firecracker API socket {}", socket.display()))?;
+        .with_context(|| format!("connecting to VMM API socket {}", socket.display()))?;
 
     let body_bytes = body
         .map(serde_json::to_vec)
@@ -77,7 +86,7 @@ async fn request_inner(
             .await
             .context("reading response headers")?;
         if n == 0 {
-            bail!("Firecracker closed the connection before sending a complete response header");
+            bail!("the VMM closed the connection before sending a complete response header");
         }
         raw.extend_from_slice(&chunk[..n]);
     };
@@ -113,7 +122,7 @@ async fn request_inner(
             .context("reading response body")?;
         if n == 0 {
             bail!(
-                "Firecracker closed the connection with only {}/{content_length} body bytes sent",
+                "the VMM closed the connection with only {}/{content_length} body bytes sent",
                 body.len()
             );
         }
@@ -125,11 +134,11 @@ async fn request_inner(
 
     if !(200..300).contains(&status) {
         bail!(
-            "Firecracker {method} {path} -> HTTP {status}: {}",
+            "VMM API {method} {path} -> HTTP {status}: {}",
             String::from_utf8_lossy(&body)
         );
     }
-    Ok(())
+    Ok(body)
 }
 
 #[cfg(test)]

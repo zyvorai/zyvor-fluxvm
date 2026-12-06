@@ -25,6 +25,10 @@ const CH_REMOTE_TIMEOUT: Duration = Duration::from_secs(10);
 /// slower than the purely-local `info`/`resize`/`pause` calls that constant
 /// is used for.
 const CH_SEND_MIGRATION_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a new Cloud Hypervisor may take to report its VM as running.
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+/// Same for a launch that restores a snapshot's memory from disk.
+const STARTUP_RESTORE_TIMEOUT: Duration = Duration::from_secs(600);
 /// Upper bound this backend will ever pass to `--cpus boot=N,max=M`.
 /// Deliberately the exact same value as `fluxvm-qemu`'s own
 /// `MAX_VCPUS_CEILING` -- an arbitrary-but-generous shared policy choice
@@ -250,6 +254,26 @@ pub fn build_args(
     Ok(a)
 }
 
+/// Resolves once the API on `api` reports the VM as running, or with
+/// `restoring` as restored (paused). The API answers before the VM is built, so
+/// an answer alone is not enough. Never fails: the caller bounds it and watches
+/// the process.
+async fn wait_for_vm(api: &std::path::Path, restoring: bool, timeout: Duration) -> Result<()> {
+    loop {
+        if let Ok(body) =
+            fluxvm_core::vmm_http::response(api, "GET", "/api/v1/vm.info", None, timeout).await
+            && let Ok(info) = serde_json::from_slice::<Value>(&body)
+        {
+            match info.get("state").and_then(Value::as_str) {
+                Some("Running") => return Ok(()),
+                Some("Paused") if restoring => return Ok(()),
+                _ => {}
+            }
+        }
+        fluxvm_core::process::delay(Duration::from_millis(50)).await;
+    }
+}
+
 #[async_trait]
 impl VmBackend for CloudHypervisorBackend {
     fn kind(&self) -> BackendKind {
@@ -301,6 +325,9 @@ impl VmBackend for CloudHypervisorBackend {
                 return Err(e);
             }
         };
+        let api = ctx.workspace.join("ch-api.sock");
+        let _ = std::fs::remove_file(&api);
+        let log_start = fluxvm_core::process::log_len(&ctx.log_path);
         let spawned = fluxvm_core::process::spawn_vmm(
             &cfg.cloud_hypervisor_binary,
             &args,
@@ -311,7 +338,7 @@ impl VmBackend for CloudHypervisorBackend {
         if let Some(fd) = ctx.network.tap_fd {
             fluxvm_core::process::close_fd(fd);
         }
-        let child = match spawned {
+        let mut child = match spawned {
             Ok(c) => c,
             Err(e) => {
                 fluxvm_core::virtiofs::terminate_virtiofsd_pids(&virtiofsd_pids);
@@ -328,9 +355,31 @@ impl VmBackend for CloudHypervisorBackend {
             }
             bail!("Cloud Hypervisor exited before PID was available");
         };
+        let timeout = if req.loadvm_tag.is_some() {
+            STARTUP_RESTORE_TIMEOUT
+        } else {
+            STARTUP_TIMEOUT
+        };
+        if let Err(e) = fluxvm_core::process::wait_for_vmm(
+            &mut child,
+            "Cloud Hypervisor",
+            wait_for_vm(&api, req.loadvm_tag.is_some(), timeout),
+            &ctx.log_path,
+            log_start,
+            timeout,
+        )
+        .await
+        {
+            fluxvm_core::virtiofs::terminate_virtiofsd_pids(&virtiofsd_pids);
+            if let Some(pid) = swtpm_pid {
+                let _ = fluxvm_core::process::terminate_pid(pid).await;
+            }
+            let _ = std::fs::remove_file(&api);
+            return Err(e);
+        }
         Ok(LaunchResult {
             pid,
-            control_socket: Some(ctx.workspace.join("ch-api.sock")),
+            control_socket: Some(api),
             jail_path: None,
             vsock_socket: ctx.vsock_socket.clone(),
             virtiofsd_pids,
@@ -752,6 +801,55 @@ mod tests {
                 "tap=tap1,mac=02:00:00:00:00:02"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_vmm_that_exits_at_once_fails_the_launch_with_its_log() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("fake-cloud-hypervisor");
+        std::fs::write(&program, "#!/bin/sh\necho 'Error booting VM' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            cloud_hypervisor_binary: program.to_str().unwrap().into(),
+            ..cfg()
+        };
+        let mut c = ctx();
+        c.workspace = dir.path().to_path_buf();
+        c.log_path = dir.path().join("vm.log");
+        c.network.spec = NetworkSpec::None;
+        let err = CloudHypervisorBackend
+            .launch(&cfg, &req(), &c)
+            .await
+            .expect_err("a dead VMM is not a launched VM")
+            .to_string();
+        assert!(
+            err.contains("Cloud Hypervisor exited during startup"),
+            "{err}"
+        );
+        assert!(err.contains("Error booting VM"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_vm_is_started_once_the_api_says_running() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("ch-api.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let server = tokio::spawn(async move {
+            for state in ["Created", "Running"] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await.unwrap();
+                let body = format!("{{\"state\":\"{state}\"}}");
+                let head = format!("HTTP/1.1 200 \r\nContent-Length: {}\r\n\r\n", body.len());
+                stream.write_all((head + &body).as_bytes()).await.unwrap();
+            }
+        });
+        wait_for_vm(&sock, false, Duration::from_secs(5))
+            .await
+            .unwrap();
+        server.await.unwrap();
     }
 
     fn cfg() -> Config {

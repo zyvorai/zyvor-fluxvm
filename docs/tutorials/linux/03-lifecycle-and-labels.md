@@ -151,10 +151,10 @@ Deleting removes the VM's disks and its snapshots. Backups are separate files
 
 ## What can go wrong
 
-- **`create` or `start` says `running`, but the VM is dead.** If QEMU exits right away, for example because a forwarded
-  host port is already in use or `state_dir` is too long, the command can still report `running`, and `get` keeps saying
-  so. Check with `ps -p <pid>` and
-  `fluxctl logs <vm>`. This happened while writing this tutorial and is a bug.
+- **`create` or `start` fails with `QEMU exited during startup`.** The message ends with the last lines of the VM's
+  log, for example `Could not set up host forwarding rule` when a forwarded host port is already in use. Fix the cause
+  and run it again. Releases up to 0.4.26-rc.2 reported `running` here and `get` kept saying so: check with
+  `ps -p <pid>` and `fluxctl logs <vm>`.
 - **A VM left in `creating` or `failed`** can be removed with `fluxctl delete`. Starting the daemon also rolls back
   operations that were interrupted.
 - **`no VM with id, name, or id prefix`**: the message ends with where it looked. With `--server` or a context that is the

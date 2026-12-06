@@ -133,6 +133,7 @@ impl VmBackend for FluxVmBackend {
             &cfg.fluxvm_hypervisor_binary,
             &args,
         );
+        let log_start = fluxvm_core::process::log_len(&ctx.log_path);
         let mut child = spawn_logged_with_env(
             &program,
             &args,
@@ -188,8 +189,10 @@ impl VmBackend for FluxVmBackend {
         }
         .await;
         if let Err(e) = ready {
-            let _ = child.kill().await;
-            return Err(e);
+            // With the Firecracker engine the VMM is a child of this child.
+            fluxvm_core::process::kill_tree(&mut child).await;
+            let tail = fluxvm_core::process::log_tail(&ctx.log_path, log_start);
+            return Err(e.context(format!("see {}{tail}", ctx.log_path.display())));
         }
 
         Ok(LaunchResult {

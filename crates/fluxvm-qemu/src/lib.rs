@@ -34,6 +34,11 @@ const QMP_TIMEOUT: Duration = Duration::from_secs(10);
 const QMP_BOOT_TIMEOUT: Duration = Duration::from_secs(30);
 /// `savevm` writes guest RAM+device state into the qcow2 — can take well over
 /// 10s on multi-GB cloud images, so use a longer budget than other QMP ops.
+/// How long a new QEMU may take to answer QMP, which it does once its devices
+/// are set up. Generous: preallocating a large guest's memory is part of it.
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+/// Same for a launch that first loads a snapshot's memory from disk.
+const STARTUP_LOADVM_TIMEOUT: Duration = Duration::from_secs(600);
 const QMP_SAVEVM_TIMEOUT: Duration = Duration::from_secs(120);
 /// DIMM slots reserved for memory hotplug when `req.max_memory_mib` isn't
 /// set. Each `device_add pc-dimm` (one per hotplug-memory call) consumes
@@ -540,6 +545,23 @@ fn kill_pids(pids: &[u32]) {
     terminate_virtiofsd_pids(pids);
 }
 
+/// Waits until the QEMU in `child` answers a QMP command, which its main loop
+/// does only after every device and port forward was set up (and after
+/// `-loadvm`). `child` is gone on every `Err` return.
+async fn wait_for_qemu(
+    child: &mut tokio::process::Child,
+    qmp_sock: &Path,
+    log: &Path,
+    log_start: u64,
+    timeout: Duration,
+) -> Result<()> {
+    let ready = async {
+        qmp::execute(qmp_sock, "query-status", None, timeout).await?;
+        Ok(())
+    };
+    fluxvm_core::process::wait_for_vmm(child, "QEMU", ready, log, log_start, timeout).await
+}
+
 #[async_trait]
 impl VmBackend for QemuBackend {
     fn kind(&self) -> BackendKind {
@@ -630,6 +652,10 @@ impl VmBackend for QemuBackend {
 
         let args = build_args(cfg, req, ctx, &virtiofs_sockets)?;
         reset_balloon_target(&ctx.workspace);
+        let qmp = qmp_socket_path(cfg, ctx.id);
+        // A socket left by an earlier run must not be what answers below.
+        let _ = std::fs::remove_file(&qmp);
+        let log_start = fluxvm_core::process::log_len(&ctx.log_path);
         let spawned = fluxvm_core::process::spawn_vmm(
             &cfg.qemu_binary,
             &args,
@@ -640,7 +666,7 @@ impl VmBackend for QemuBackend {
         // The child inherits the tap fds across exec (or spawn failed and
         // there's nothing to inherit); either way the parent's copies are done.
         ctx.network.close_launch_fds();
-        let child = match spawned {
+        let mut child = match spawned {
             Ok(c) => c,
             Err(e) => {
                 kill_pids(&sidecar_pids);
@@ -651,7 +677,16 @@ impl VmBackend for QemuBackend {
             kill_pids(&sidecar_pids);
             anyhow::bail!("QEMU exited before PID was available");
         };
-        let qmp = qmp_socket_path(cfg, ctx.id);
+        let timeout = if req.loadvm_tag.is_some() {
+            STARTUP_LOADVM_TIMEOUT
+        } else {
+            STARTUP_TIMEOUT
+        };
+        if let Err(e) = wait_for_qemu(&mut child, &qmp, &ctx.log_path, log_start, timeout).await {
+            kill_pids(&sidecar_pids);
+            let _ = std::fs::remove_file(&qmp);
+            return Err(e);
+        }
         if let Err(e) = disks::apply_boot_throttles(
             &qmp,
             &ctx.workspace,
@@ -1115,6 +1150,95 @@ mod tests {
         Config {
             run_dir: std::env::temp_dir().join("fluxvm-qemu-tests"),
             ..Config::default()
+        }
+    }
+
+    /// A stand-in VMM: an executable shell script.
+    fn script(dir: &Path, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("fake-qemu");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_qemu_that_exits_at_once_fails_the_launch_with_its_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            run_dir: dir.path().join("run"),
+            qemu_binary: script(
+                dir.path(),
+                "echo \"Could not set up host forwarding rule 'tcp::22-:22'\" >&2; exit 1",
+            ),
+            ..Config::default()
+        };
+        let mut ctx = ctx();
+        ctx.workspace = dir.path().to_path_buf();
+        ctx.log_path = dir.path().join("vm.log");
+        std::fs::write(&ctx.log_path, "from an earlier boot\n").unwrap();
+        let err = QemuBackend
+            .launch(&cfg, &req(512), &ctx)
+            .await
+            .expect_err("a dead QEMU is not a launched VM")
+            .to_string();
+        assert!(err.contains("QEMU exited during startup"), "{err}");
+        assert!(
+            err.contains("Could not set up host forwarding rule"),
+            "{err}"
+        );
+        assert!(!err.contains("earlier boot"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_qemu_that_never_answers_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("vm.log");
+        let program = script(dir.path(), "exec sleep 30");
+        let mut child = fluxvm_core::process::spawn_logged(&program, &[], &log)
+            .await
+            .unwrap();
+        let err = wait_for_qemu(
+            &mut child,
+            &dir.path().join("qmp.sock"),
+            &log,
+            0,
+            Duration::from_millis(300),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("did not start and was killed"), "{err}");
+        assert!(child.try_wait().unwrap().is_some(), "child must be reaped");
+    }
+
+    #[tokio::test]
+    async fn an_answer_on_qmp_means_launched() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sock, log) = (dir.path().join("qmp.sock"), dir.path().join("vm.log"));
+        let program = script(dir.path(), "exec sleep 30");
+        let mut child = fluxvm_core::process::spawn_logged(&program, &[], &log)
+            .await
+            .unwrap();
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let server = tokio::spawn(serve_query_status(listener));
+        wait_for_qemu(&mut child, &sock, &log, 0, Duration::from_secs(10))
+            .await
+            .unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().await.unwrap();
+        server.await.unwrap();
+    }
+
+    async fn serve_query_status(listener: tokio::net::UnixListener) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        write.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+        for expected in ["qmp_capabilities", "query-status"] {
+            assert!(lines.next_line().await.unwrap().unwrap().contains(expected));
+            write.write_all(b"{\"return\":{}}\n").await.unwrap();
         }
     }
 

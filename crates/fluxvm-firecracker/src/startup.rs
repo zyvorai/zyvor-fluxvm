@@ -10,27 +10,19 @@
 //! neither a pid nor a socket file says anything: only an answer does.
 
 use anyhow::{Result, bail};
+use fluxvm_core::{process::log_tail, vmm_http as http};
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     time::Duration,
 };
 use tokio::process::Child;
-
-use crate::http;
 
 pub(crate) const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 const POLL: Duration = Duration::from_millis(20);
 /// Size of `sockaddr_un.sun_path` on Linux.
 const SUN_PATH_MAX: usize = 108;
-const LOG_TAIL: u64 = 2048;
-
-/// Length of `log` now, so that an error can quote what this launch wrote.
-pub(crate) fn log_len(log: &Path) -> u64 {
-    std::fs::metadata(log).map(|m| m.len()).unwrap_or(0)
-}
 
 /// Waits until the Firecracker (or jailer) in `child` answers on `api`, which
 /// it does once the microVM is running. `child` is gone on every `Err` return.
@@ -47,7 +39,7 @@ pub(crate) async fn wait_for_microvm(
             bail!(
                 "Firecracker exited during startup ({status}); see {}{}",
                 log.display(),
-                tail(log, log_start)
+                log_tail(log, log_start)
             );
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -57,7 +49,7 @@ pub(crate) async fn wait_for_microvm(
                 "Firecracker did not answer on {} within {timeout:?} and was killed; see {}{}",
                 api.display(),
                 log.display(),
-                tail(log, log_start)
+                log_tail(log, log_start)
             );
         }
         let (path, _dir) = connectable(api);
@@ -88,29 +80,10 @@ pub(crate) fn connectable(api: &Path) -> (PathBuf, Option<File>) {
     (api.to_path_buf(), None)
 }
 
-/// The last lines written to `log` after `start`, as a suffix for an error.
-fn tail(log: &Path, start: u64) -> String {
-    let read = || -> std::io::Result<Vec<u8>> {
-        let mut file = File::open(log)?;
-        let end = file.metadata()?.len();
-        file.seek(SeekFrom::Start(start.max(end.saturating_sub(LOG_TAIL))))?;
-        let mut bytes = Vec::new();
-        file.take(LOG_TAIL).read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    let bytes = read().unwrap_or_default();
-    let text = String::from_utf8_lossy(&bytes);
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    if lines.is_empty() {
-        return String::new();
-    }
-    format!(":\n{}", lines[lines.len().saturating_sub(4)..].join("\n"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fluxvm_core::process::spawn_logged;
+    use fluxvm_core::process::{log_len, spawn_logged};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixListener;
 

@@ -1,7 +1,6 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-mod http;
 mod jail;
 pub mod snapshot;
 mod startup;
@@ -17,6 +16,7 @@ use fluxvm_core::{
     model::{BackendKind, CreateVmRequest, NetworkSpec, VmRecord},
     process::{run_checked, spawn_logged},
 };
+use fluxvm_core::{process::log_len, vmm_http as http};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -364,7 +364,7 @@ async fn launch_direct(
         &cfg.firecracker_binary,
         &args,
     );
-    let log_start = startup::log_len(&ctx.log_path);
+    let log_start = log_len(&ctx.log_path);
     let mut child = spawn_logged(&program, &args, &ctx.log_path).await?;
     let pid = child
         .id()
@@ -517,7 +517,7 @@ async fn launch_jailed(
         &jailer_args,
     );
     let api = chroot_root.join("run/firecracker.socket");
-    let log_start = startup::log_len(&ctx.log_path);
+    let log_start = log_len(&ctx.log_path);
     let mut child = spawn_logged(&program, &jailer_args, &ctx.log_path).await?;
     let pid = child
         .id()
