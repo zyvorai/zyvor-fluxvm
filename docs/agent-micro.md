@@ -27,7 +27,8 @@ a sandbox does not need. The unit is ordered after `cloud-init.service`, because
 
 ## Register it on the Mac
 
-The image is a catalog entry, not a built-in download (there is no published build yet):
+The image is a catalog entry, not a built-in download. Agent-ready images for other distributions and for amd64 are built by
+[`scripts/build-guest-image.sh`](guest-images.md), which also publishes to a registry. To register a local build:
 
 ```bash
 fluxctl catalog add agent-micro --source /path/agent-micro-arm64.raw --format raw

@@ -123,6 +123,7 @@ Eleven use cases map onto what is implemented today — nothing below is aspirat
 | Installing FluxVM on many nodes: signed releases, waves, the pull installer | [docs/fleet-install.md](fleet-install.md) |
 | The container image: how it is assembled, signed and pinned; Kubernetes host prep and its limits | [docs/container-image.md](container-image.md) |
 | Install, run, command, test, debug and take FluxVM to production, on one page | [docs/user-journey.md](user-journey.md) |
+| Guest images that already carry the agent, so `exec` and `ping` work on first boot | [docs/guest-images.md](guest-images.md) |
 | Use FluxVM from a serverless backend, with live events | [docs/serverless-agent.md](serverless-agent.md) |
 | Drive sandboxes from a Convex backend, with live activity | [docs/convex-agent.md](convex-agent.md) |
 | Fleet scale: what `fluxvm-agent central` takes today, and how to measure it | [docs/fleet-scale.md](fleet-scale.md) |

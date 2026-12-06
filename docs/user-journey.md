@@ -16,6 +16,9 @@ paths are shown.
 
 Releases are tarball-only: there is no `.deb` or `.rpm` ([linux-package.md](linux-package.md)).
 
+Guests are separate: a stock cloud image has no FluxVM agent, so `exec` and `ping` need an agent-ready guest image
+([guest-images.md](guest-images.md)), or SSH.
+
 Check the host before and after installing:
 
 ```bash
