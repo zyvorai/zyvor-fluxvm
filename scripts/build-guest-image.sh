@@ -150,10 +150,13 @@ install -D -m755 "$AGENT" "${MNT}/usr/local/bin/fluxvm-guest-agent"
 install -D -m644 "$UNIT" "${MNT}/etc/systemd/system/fluxvm-guest-agent.service"
 # The token arrives through cloud-init (write_files); the agent reads it once at start.
 install -d "${MNT}/etc/systemd/system/fluxvm-guest-agent.service.d"
+# write_files runs in cloud-init's "init" stage. Older cloud-init (and Debian/Ubuntu) name that unit cloud-init.service;
+# newer upstream packaging (Fedora) splits it into cloud-init-local and cloud-init-network. Ordering after a unit that does
+# not exist is a no-op, so name them all: with only cloud-init.service the agent starts before the token exists on Fedora.
 cat > "${MNT}/etc/systemd/system/fluxvm-guest-agent.service.d/10-after-cloud-init.conf" <<'EOF'
 [Unit]
-After=cloud-init.service
-Wants=cloud-init.service
+After=cloud-init.service cloud-init-local.service cloud-init-network.service
+Wants=cloud-init.service cloud-init-network.service
 EOF
 install -d "${MNT}/etc/systemd/system/multi-user.target.wants"
 ln -sf /etc/systemd/system/fluxvm-guest-agent.service \

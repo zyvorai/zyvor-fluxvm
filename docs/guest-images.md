@@ -56,10 +56,18 @@ The older `scripts/build-agent-micro.sh` is the same script pinned to `debian-13
 The images are derived from the distributions' own cloud images, which keep their licences and notices; the guest agent is
 under the FluxVM licence. Nothing in an image is changed except the files listed above.
 
+## What is verified
+
+`scripts/test-guest-image-boot.sh IMAGE.raw` boots an image under QEMU/KVM with a NoCloud seed carrying the agent token, then
+over vsock sends a `ping`, runs an `exec` and checks that a request with a wrong token is refused. On 2026-12-07 all five
+**amd64** images passed it (Debian 12, Debian 13, Ubuntu 24.04, Ubuntu 26.04 and Fedora 45; the agent answered about 11 to 18
+seconds after boot). Fedora failed the first time: newer cloud-init has no `cloud-init.service`, so the agent started before
+cloud-init wrote its token. The images now order the agent after every cloud-init unit name, and Fedora passes.
+
 ## What is not verified yet
 
-- Each image still needs a boot test on real hardware: boot it, then `fluxctl ping` and `fluxctl exec` it. The build script
-  and its download and checksum logic are tested; boot results per image are not recorded here yet.
+- The **arm64** images are built the same way but have not been boot-tested here; the QEMU test needs an x86_64 KVM host, so
+  arm64 is checked on an Apple silicon Mac through the `vz` backend instead.
 - `fluxctl vm-image push` has so far been tested against an in-process registry, so the publish workflow round-trips every
-  image through a local registry and compares checksums before it pushes anything.
+  image through a local registry and compares checksums before it pushes anything. Nothing is published yet.
 - Only these distributions. RHEL-family images other than Fedora, Alpine (no systemd) and SUSE are not built.
