@@ -77,7 +77,7 @@ signal killed it, 1 if it never ran.
 
 ```bash
 echo "hello from the Mac" > hello.txt
-fluxctl copy-to micro hello.txt /root/hello.txt        # --mode 600 sets permissions
+fluxctl copy-to micro hello.txt /root/hello.txt        # --mode 600 (octal) sets permissions
 fluxctl copy-from micro /root/hello.txt back.txt
 ```
 

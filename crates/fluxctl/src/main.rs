@@ -1973,9 +1973,9 @@ enum Command {
         /// Destination path inside the guest; parent directories are
         /// created as needed.
         remote: String,
-        /// Unix permission bits to set on the guest-side file, e.g. `600`.
+        /// Unix permission bits to set on the guest-side file, octal, e.g. `600`.
         /// Defaults to `644` if unset.
-        #[arg(long)]
+        #[arg(long, value_parser = agent_session::parse_octal)]
         mode: Option<u32>,
     },
     /// Copy a file out of the guest over vsock (requires agent.enabled) —
@@ -3450,7 +3450,8 @@ enum SandboxCommand {
         /// Local file to upload.
         #[arg(long)]
         local: PathBuf,
-        #[arg(long)]
+        /// Unix permission bits of the guest file, octal, e.g. `600`.
+        #[arg(long, value_parser = agent_session::parse_octal)]
         mode: Option<u32>,
     },
     /// Run a command in the sandbox guest over vsock. REST:
@@ -10437,11 +10438,48 @@ mod agent_cli_tests {
             "/tmp/key",
             "/etc/app/key",
             "--mode",
-            "384", // 0o600
+            "600",
         ]) else {
             panic!("expected Command::CopyTo");
         };
-        assert_eq!(mode, Some(384));
+        assert_eq!(mode, Some(0o600));
+    }
+
+    #[test]
+    fn file_modes_are_read_as_octal() {
+        let id = Uuid::nil().to_string();
+        let copy =
+            |mode: &str| ["copy-to", &id, "/tmp/a", "/etc/a", "--mode", mode].map(String::from);
+        let write = |mode: &str| {
+            [
+                "sandbox", "fs-write", &id, "--path", "/etc/a", "--local", "/tmp/a", "--mode", mode,
+            ]
+            .map(String::from)
+        };
+        for (text, bits) in [
+            ("644", 0o644),
+            ("0755", 0o755),
+            ("0o600", 0o600),
+            ("4755", 0o4755),
+        ] {
+            let Command::CopyTo { mode, .. } = parse(&copy(text).each_ref().map(String::as_str))
+            else {
+                panic!("expected Command::CopyTo");
+            };
+            assert_eq!(mode, Some(bits), "{text}");
+            let Command::Sandbox {
+                command: SandboxCommand::FsWrite { mode, .. },
+            } = parse(&write(text).each_ref().map(String::as_str))
+            else {
+                panic!("expected SandboxCommand::FsWrite");
+            };
+            assert_eq!(mode, Some(bits), "{text}");
+        }
+        for bad in ["800", "rw", "17777"] {
+            let args = copy(bad);
+            let full = std::iter::once("fluxvm").chain(args.iter().map(String::as_str));
+            assert!(Cli::try_parse_from(full).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -11497,7 +11535,7 @@ mod sandbox_cli_tests {
         assert_eq!(parsed, id);
         assert_eq!(path, "/tmp/out");
         assert_eq!(local, PathBuf::from("/tmp/in"));
-        assert_eq!(mode, Some(600));
+        assert_eq!(mode, Some(0o600));
 
         let Command::Sandbox {
             command:

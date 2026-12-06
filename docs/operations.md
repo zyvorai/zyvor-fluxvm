@@ -358,6 +358,9 @@ sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml copy-to <id> ./local-file.
 sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml copy-from <id> /etc/app/config.yaml ./local-file.txt
 ```
 
+`--mode` is octal, as for `chmod` (`600`, `0755`). Builds up to 0.4.26-rc.2 read it as a **decimal** number, so
+`--mode 600` made a file with mode `1130`; `copy-from` then gave the host copy those bits. Fix such files with `chmod`.
+
 **machinectl-shaped guest access.** Beside `console`/`exec`/`copy-*`, fluxctl also speaks the verbs
 operators reach for from systemd-machined:
 
