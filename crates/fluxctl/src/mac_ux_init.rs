@@ -77,7 +77,10 @@ pub fn parse_ssh_config(text: &str) -> Vec<SshHost> {
             continue;
         }
         let (key, val) = match line.split_once(|c: char| c.is_whitespace() || c == '=') {
-            Some((k, v)) => (k.to_ascii_lowercase(), v.trim_start_matches(['=', ' ', '\t']).trim()),
+            Some((k, v)) => (
+                k.to_ascii_lowercase(),
+                v.trim_start_matches(['=', ' ', '\t']).trim(),
+            ),
             None => continue,
         };
         match key.as_str() {
@@ -95,8 +98,12 @@ pub fn parse_ssh_config(text: &str) -> Vec<SshHost> {
                 }
             }
             "match" => current.clear(),
-            "hostname" => current.iter().for_each(|&i| out[i].hostname = Some(val.trim_matches('"').to_owned())),
-            "user" => current.iter().for_each(|&i| out[i].user = Some(val.to_owned())),
+            "hostname" => current
+                .iter()
+                .for_each(|&i| out[i].hostname = Some(val.trim_matches('"').to_owned())),
+            "user" => current
+                .iter()
+                .for_each(|&i| out[i].user = Some(val.to_owned())),
             "port" => {
                 if let Ok(p) = val.parse::<u16>() {
                     current.iter().for_each(|&i| out[i].port = Some(p));
@@ -196,7 +203,11 @@ pub fn build(
             }
         }
         if !skipped.is_empty() {
-            let _ = writeln!(w, "skipped (not a usable host name): {}", skipped.join(", "));
+            let _ = writeln!(
+                w,
+                "skipped (not a usable host name): {}",
+                skipped.join(", ")
+            );
         }
     }
     if entries.is_empty() && interactive {
@@ -216,30 +227,37 @@ pub fn build(
 
     let mut user = a.user.clone();
     if user.is_none() {
-        let users: std::collections::BTreeSet<_> =
-            entries.iter().map(|e| e.user.clone()).collect();
+        let users: std::collections::BTreeSet<_> = entries.iter().map(|e| e.user.clone()).collect();
         if users.len() == 1 {
             user = users.into_iter().next().flatten();
         } else if interactive {
-            let u = ask.input("Default ssh user of the Macs", &std::env::var("USER").unwrap_or_default());
+            let u = ask.input(
+                "Default ssh user of the Macs",
+                &std::env::var("USER").unwrap_or_default(),
+            );
             user = (!u.is_empty()).then_some(u);
         }
     }
     let mut central = a.central.clone();
     if central.is_none() && interactive {
-        let c = ask.input("Fleet registry URL to enroll into (empty: install only, no enrolment)", "");
+        let c = ask.input(
+            "Fleet registry URL to enroll into (empty: install only, no enrolment)",
+            "",
+        );
         central = (!c.is_empty()).then_some(c);
     }
     let mut token_file = a.token_file.clone();
     if central.is_some() && token_file.is_none() {
         token_file = Some(PathBuf::from(if interactive {
-            ask.input("File with the join token (a path; never the token itself)", "~/join.token")
+            ask.input(
+                "File with the join token (a path; never the token itself)",
+                "~/join.token",
+            )
         } else {
             "~/join.token".to_owned()
         }));
     }
-    let k3s = a.k3s
-        || (interactive && ask.confirm("Prepare a k3s guest on every Mac?", false));
+    let k3s = a.k3s || (interactive && ask.confirm("Prepare a k3s guest on every Mac?", false));
 
     let mut m = Mapping::new();
     let s = |v: &str| Value::String(v.to_owned());
@@ -284,15 +302,18 @@ pub fn build(
         "# Mac fleet inventory, made by `fluxctl mac-fleet init`. It holds no secret: token_file is a path.\n# Read the ssh commands first: fluxctl mac-fleet apply {} --dry-run\n{body}",
         "fleet"
     );
-    Inventory::parse(&text).context("the generated inventory does not validate (this is a bug; the hosts above are the input)")?;
+    Inventory::parse(&text).context(
+        "the generated inventory does not validate (this is a bug; the hosts above are the input)",
+    )?;
     Ok(text)
 }
 
 pub fn run(a: &InitArgs, ask: &dyn Ask) -> Result<()> {
     let cfg = a.from_ssh_config.then(|| {
-        let p = a.ssh_config.clone().or_else(|| {
-            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ssh/config"))
-        });
+        let p = a
+            .ssh_config
+            .clone()
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ssh/config")));
         p.and_then(|p| std::fs::read_to_string(p).ok())
     });
     let mut err = std::io::stderr();
@@ -305,10 +326,18 @@ pub fn run(a: &InitArgs, ask: &dyn Ask) -> Result<()> {
     let file = a.output.display();
     println!("wrote {file} ({} hosts)", text.matches("- host:").count());
     println!("\nNext:");
-    println!("  fluxctl mac-fleet doctor -f {file}              check each Mac over ssh (read-only)");
-    println!("  fluxctl mac-fleet apply {file} --dry-run        read every ssh command, send nothing");
-    println!("  fluxctl mac-fleet apply {file}                  converge, then print the status table");
-    println!("  (a Mac whose host key is not in known_hosts is refused: `fluxctl explain MAC_SSH_HOSTKEY_UNKNOWN`)");
+    println!(
+        "  fluxctl mac-fleet doctor -f {file}              check each Mac over ssh (read-only)"
+    );
+    println!(
+        "  fluxctl mac-fleet apply {file} --dry-run        read every ssh command, send nothing"
+    );
+    println!(
+        "  fluxctl mac-fleet apply {file}                  converge, then print the status table"
+    );
+    println!(
+        "  (a Mac whose host key is not in known_hosts is refused: `fluxctl explain MAC_SSH_HOSTKEY_UNKNOWN`)"
+    );
     Ok(())
 }
 
@@ -363,10 +392,18 @@ Match host foo
         assert_eq!(aliases, ["mini-1", "mini-2", "Studio", "github.com"]);
         let studio = h.iter().find(|h| h.alias == "Studio").unwrap();
         assert_eq!(
-            (studio.hostname.as_deref(), studio.user.as_deref(), studio.port),
+            (
+                studio.hostname.as_deref(),
+                studio.user.as_deref(),
+                studio.port
+            ),
             (Some("studio.local"), Some("ops"), Some(2222))
         );
-        assert!(parse_ssh_config("Host a\n  Port banana\n")[0].port.is_none());
+        assert!(
+            parse_ssh_config("Host a\n  Port banana\n")[0]
+                .port
+                .is_none()
+        );
     }
 
     #[test]
@@ -378,7 +415,10 @@ Match host foo
     #[test]
     fn hosts_on_the_command_line_become_a_valid_inventory() {
         let a = args(|a| {
-            a.hosts = vec!["admin@mini-1.local".into(), "admin@mini-2.local:2222".into()];
+            a.hosts = vec![
+                "admin@mini-1.local".into(),
+                "admin@mini-2.local:2222".into(),
+            ];
             a.central = Some("https://fleet.example:7790".into());
             a.k3s = true;
             a.yes = true;
@@ -388,7 +428,11 @@ Match host foo
         let inv = Inventory::parse(&t).unwrap();
         let tg = inv.targets().unwrap();
         assert_eq!(tg.len(), 2);
-        assert_eq!(inv.user.as_deref(), Some("admin"), "common user is hoisted: {t}");
+        assert_eq!(
+            inv.user.as_deref(),
+            Some("admin"),
+            "common user is hoisted: {t}"
+        );
         assert_eq!(tg[1].port, Some(2222));
         assert!(tg.iter().all(|t| t.k3s));
         assert_eq!(inv.token_file, Some("~/join.token".into()));
@@ -407,7 +451,10 @@ Match host foo
         let t = build(&a, &FakeAsk::new(false, &[]), Some(CONFIG), &mut w).unwrap();
         let tg = Inventory::parse(&t).unwrap().targets().unwrap();
         let studio = tg.iter().find(|t| t.host == "studio.local").unwrap();
-        assert_eq!((studio.name.as_str(), studio.user.as_deref(), studio.port), ("studio", Some("ops"), Some(2222)));
+        assert_eq!(
+            (studio.name.as_str(), studio.user.as_deref(), studio.port),
+            ("studio", Some("ops"), Some(2222))
+        );
         let mini = tg.iter().find(|t| t.host == "10.0.0.11").unwrap();
         assert_eq!(mini.name, "mini-1", "{t}");
         assert!(mini.identity.is_some());
@@ -418,7 +465,12 @@ Match host foo
     fn a_terminal_is_asked_for_what_is_missing() {
         let ask = FakeAsk::new(
             true,
-            &["admin@mini-1.local admin@mini-2.local", "https://f:7790", "", "y"],
+            &[
+                "admin@mini-1.local admin@mini-2.local",
+                "https://f:7790",
+                "",
+                "y",
+            ],
         );
         let a = args(|_| {});
         let mut w = vec![];
@@ -433,8 +485,17 @@ Match host foo
     #[test]
     fn without_hosts_and_without_a_terminal_it_says_what_to_pass() {
         let mut w = vec![];
-        let e = build(&args(|a| a.yes = true), &FakeAsk::new(true, &[]), None, &mut w).unwrap_err();
-        assert!(e.to_string().contains("mac-fleet init admin@mini-1.local"), "{e}");
+        let e = build(
+            &args(|a| a.yes = true),
+            &FakeAsk::new(true, &[]),
+            None,
+            &mut w,
+        )
+        .unwrap_err();
+        assert!(
+            e.to_string().contains("mac-fleet init admin@mini-1.local"),
+            "{e}"
+        );
         let e = build(&args(|_| {}), &FakeAsk::new(false, &[]), None, &mut w).unwrap_err();
         assert!(e.to_string().contains("--from-ssh-config"), "{e}");
     }
@@ -451,7 +512,12 @@ Match host foo
         let out = d.path().join("fleet.yaml");
         std::fs::write(&out, "keep me").unwrap();
         let a = args(|a| a.output = out.clone());
-        assert!(write_inventory(&a, "new").unwrap_err().to_string().contains("--force"));
+        assert!(
+            write_inventory(&a, "new")
+                .unwrap_err()
+                .to_string()
+                .contains("--force")
+        );
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "keep me");
         let a = args(|a| {
             a.output = out.clone();
