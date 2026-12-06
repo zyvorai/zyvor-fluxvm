@@ -149,6 +149,18 @@ fn load_catalog(path: &Path) -> Result<Vec<CatalogEntry>> {
     serde_json::from_str(&raw).with_context(|| format!("parsing catalog {}", path.display()))
 }
 
+/// Whether the daemon would take `name` as the name of an image rather than as a path: an entry of the configured
+/// catalog, or a built-in image on a host that has them. Reads the catalog file only; nothing is fetched or verified.
+pub fn is_image_name(cfg: &Config, name: &str) -> bool {
+    let in_catalog = cfg
+        .catalog
+        .path
+        .as_deref()
+        .and_then(|p| load_catalog(p).ok())
+        .is_some_and(|entries| entries.iter().any(|e| e.name == name));
+    in_catalog || (builtin_host() && crate::builtin::find(name).is_some())
+}
+
 fn save_catalog(path: &Path, entries: &[CatalogEntry]) -> Result<()> {
     // Write-then-rename so a reader never observes a half-written file.
     let tmp = path.with_extension("tmp");

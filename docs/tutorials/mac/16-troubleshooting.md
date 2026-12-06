@@ -52,8 +52,8 @@ fluxctl config path
 For example:
 
 ```console
-error   catalog.path  /Users/you/.../catalog.json does not exist
-        fix: fix the path
+warning catalog.path  /Users/you/.../catalog.json does not exist: the catalog is empty until it does
+        fix: add an entry with `fluxctl catalog add`, or fix the path
 ```
 
 ## Explain an error
