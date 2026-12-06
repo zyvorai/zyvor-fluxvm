@@ -9,7 +9,9 @@
 //! `mac ps`, `mac images`, `mac doctor` and `mac-fleet status` print. [`render`] and [`next_steps`] are pure and tested on made-up
 //! snapshots. Not run against a real daemon, cluster or fleet.
 
-use crate::mac_ux_base::{Cmd, DEFAULT_DAEMON, DoctorCheck, Out, Prog, default_inventory, local_images, parse_doctor};
+use crate::mac_ux_base::{
+    Cmd, DEFAULT_DAEMON, DoctorCheck, Out, Prog, default_inventory, local_images, parse_doctor,
+};
 use anyhow::Result;
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -49,11 +51,16 @@ pub struct StatusArgs {
 }
 
 pub async fn run(a: AppleArgs) -> Result<()> {
-    match a.command.unwrap_or(AppleCommand::Status(StatusArgs::default())) {
+    match a
+        .command
+        .unwrap_or(AppleCommand::Status(StatusArgs::default()))
+    {
         AppleCommand::Quickstart(q) => {
             crate::mac_ux::run(crate::mac_ux::MacUx::Quickstart(q)).await
         }
-        AppleCommand::Cheatsheet => crate::mac_ux::run(crate::mac_ux::MacUx::Cheatsheet { json: false }).await,
+        AppleCommand::Cheatsheet => {
+            crate::mac_ux::run(crate::mac_ux::MacUx::Cheatsheet { json: false }).await
+        }
         AppleCommand::Status(s) => {
             let snap = tokio::task::block_in_place(|| {
                 gather(&s, &crate::mac_ux_base::SelfCmd::from_argv(), &k3s_root())
@@ -82,7 +89,10 @@ pub struct Instance {
 impl Instance {
     /// Holds a macOS slot: anything that is not stopped.
     pub fn active(&self) -> bool {
-        matches!(self.status.as_str(), "running" | "paused" | "starting" | "booting")
+        matches!(
+            self.status.as_str(),
+            "running" | "paused" | "starting" | "booting"
+        )
     }
 }
 
@@ -120,8 +130,14 @@ pub enum Fleet {
     None,
     /// `--no-fleet`.
     Skipped,
-    Rows { file: String, rows: Vec<FleetRow> },
-    Failed { file: String, why: String },
+    Rows {
+        file: String,
+        rows: Vec<FleetRow>,
+    },
+    Failed {
+        file: String,
+        why: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -177,8 +193,16 @@ pub fn gather(a: &StatusArgs, cmd: &dyn Cmd, k3s_root: &Path) -> Snapshot {
                 let file = p.display().to_string();
                 let out = cmd.run(
                     Prog::Fluxctl,
-                    &["mac-fleet", "status", "-f", &file, "--json", "--connect-timeout", "5"]
-                        .map(str::to_owned),
+                    &[
+                        "mac-fleet",
+                        "status",
+                        "-f",
+                        &file,
+                        "--json",
+                        "--connect-timeout",
+                        "5",
+                    ]
+                    .map(str::to_owned),
                 );
                 match parse_fleet(&out.stdout) {
                     Some(rows) => Fleet::Rows { file, rows },
@@ -353,17 +377,28 @@ pub fn render(s: &Snapshot) -> String {
         Daemon::Missing => o.push_str(&format!(
             "macOS instances  no daemon answers on {DEFAULT_DAEMON} (fluxctl service install)\n"
         )),
-        Daemon::Error(e) => o.push_str(&format!("macOS instances  the daemon did not answer: {e}\n")),
+        Daemon::Error(e) => o.push_str(&format!(
+            "macOS instances  the daemon did not answer: {e}\n"
+        )),
     }
     // Templates
     let total: u64 = s.templates.iter().map(|t| t.size_bytes).sum();
     o.push_str(&format!(
         "Templates        {}{}\n",
         s.templates.len(),
-        if s.templates.is_empty() { String::new() } else { format!(" ({})", gb(total)) }
+        if s.templates.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", gb(total))
+        }
     ));
     for t in &s.templates {
-        o.push_str(&format!("  {:<32} {:>9}  {}\n", t.reference, gb(t.size_bytes), t.source));
+        o.push_str(&format!(
+            "  {:<32} {:>9}  {}\n",
+            t.reference,
+            gb(t.size_bytes),
+            t.source
+        ));
     }
     // k3s
     o.push_str(&format!("k3s clusters     {}\n", s.clusters.len()));
@@ -377,16 +412,20 @@ pub fn render(s: &Snapshot) -> String {
     match &s.fleet {
         Fleet::None => o.push_str("Fleet            no inventory (fluxctl mac-fleet init)\n"),
         Fleet::Skipped => o.push_str("Fleet            skipped (--no-fleet)\n"),
-        Fleet::Failed { file, why } => {
-            o.push_str(&format!("Fleet            {file}: could not read status: {why}\n"))
-        }
+        Fleet::Failed { file, why } => o.push_str(&format!(
+            "Fleet            {file}: could not read status: {why}\n"
+        )),
         Fleet::Rows { file, rows } => {
             let bad = rows.iter().filter(|r| r.state != "ok").count();
             o.push_str(&format!(
                 "Fleet            {} Mac{} in {file}{}\n",
                 rows.len(),
                 if rows.len() == 1 { "" } else { "s" },
-                if bad > 0 { format!(", {bad} unreachable") } else { String::new() }
+                if bad > 0 {
+                    format!(", {bad} unreachable")
+                } else {
+                    String::new()
+                }
             ));
             let table: Vec<Vec<String>> = rows
                 .iter()
@@ -401,7 +440,12 @@ pub fn render(s: &Snapshot) -> String {
                     ]
                 })
                 .collect();
-            for l in crate::mac_fleet::render_table(&["HOST", "STATE", "DAEMON", "MACOS", "K3S", "NODE"], &table).lines() {
+            for l in crate::mac_fleet::render_table(
+                &["HOST", "STATE", "DAEMON", "MACOS", "K3S", "NODE"],
+                &table,
+            )
+            .lines()
+            {
                 o.push_str(&format!("  {l}\n"));
             }
             for r in rows.iter().filter(|r| !r.error.is_empty()) {
@@ -428,14 +472,22 @@ pub fn next_steps(s: &Snapshot) -> Vec<String> {
         }
     }
     match &s.daemon {
-        Daemon::Missing => n.push("fluxctl service install    (start the daemon; or pass --server URL)".to_owned()),
-        Daemon::Error(_) => n.push("fluxctl mac host headless-check    (is the session unlocked? is the daemon up?)".to_owned()),
+        Daemon::Missing => {
+            n.push("fluxctl service install    (start the daemon; or pass --server URL)".to_owned())
+        }
+        Daemon::Error(_) => n.push(
+            "fluxctl mac host headless-check    (is the session unlocked? is the daemon up?)"
+                .to_owned(),
+        ),
         Daemon::Up => {}
     }
     if s.templates.is_empty() {
         n.push("fluxctl mac quickstart    (or: fluxctl mac import DIR macos-base:latest | fluxctl mac pull REGISTRY/REPO:TAG)".to_owned());
     } else if s.daemon == Daemon::Up && s.instances.is_empty() {
-        n.push(format!("fluxctl mac run --rm {} -- sw_vers", s.templates[0].reference));
+        n.push(format!(
+            "fluxctl mac run --rm {} -- sw_vers",
+            s.templates[0].reference
+        ));
     }
     if s.active_slots() >= SLOTS {
         n.push("both macOS slots are taken: `fluxctl mac rm NAME` frees one (fluxctl explain MAC_SLOTS_FULL)".to_owned());
@@ -445,9 +497,15 @@ pub fn next_steps(s: &Snapshot) -> Vec<String> {
     }
     for c in &s.clusters {
         if c.phase != "ready" {
-            n.push(format!("fluxctl kube apple create {}    (run the same command again: it resumes)", c.name));
+            n.push(format!(
+                "fluxctl kube apple create {}    (run the same command again: it resumes)",
+                c.name
+            ));
         } else if c.nodes_joined < c.nodes {
-            n.push(format!("fluxctl kube apple status {}    ({} of {} nodes joined)", c.name, c.nodes_joined, c.nodes));
+            n.push(format!(
+                "fluxctl kube apple status {}    ({} of {} nodes joined)",
+                c.name, c.nodes_joined, c.nodes
+            ));
         }
     }
     match &s.fleet {
@@ -471,7 +529,8 @@ mod tests {
 
     const DOCTOR: &str = r#"{"ok":true,"checks":[{"name":"apple-silicon","status":"ok","detail":"arm64","fix":null},{"name":"filevault","status":"warn","detail":"on","fix":"turn it off for unattended use"}]}"#;
     const PS: &str = r#"[{"name":"ci-1","image":"macos-base:latest","status":"running"},{"name":"old","image":"macos-base:latest","status":"stopped"}]"#;
-    const IMAGES: &str = r#"[{"reference":"macos-base:latest","source":"local","size_bytes":21000000000}]"#;
+    const IMAGES: &str =
+        r#"[{"reference":"macos-base:latest","source":"local","size_bytes":21000000000}]"#;
     const FLEET: &str = r#"[{"host":"admin@mini-1","state":"ok","version":"0.4.21","daemon":"up","vms":"1","macos_slots":"1/2","k3s":"running","node":"enrolled","error":null},{"host":"admin@mini-2","state":"unreachable","version":"-","daemon":"-","vms":"-","macos_slots":"-","k3s":"-","node":"-","error":"refused the key"}]"#;
 
     fn journal(dir: &Path) {
@@ -505,11 +564,23 @@ mod tests {
         assert_eq!(s.templates[0].size_bytes, 21_000_000_000);
         assert_eq!(s.clusters.len(), 1, "the broken journal is skipped");
         assert_eq!((s.clusters[0].nodes_joined, s.clusters[0].nodes), (1, 2));
-        let Fleet::Rows { rows, .. } = &s.fleet else { panic!("{:?}", s.fleet) };
+        let Fleet::Rows { rows, .. } = &s.fleet else {
+            panic!("{:?}", s.fleet)
+        };
         assert_eq!(rows.len(), 2);
         let calls = cmd.calls();
-        assert!(calls.iter().any(|c| c.contains("--server http://127.0.0.1:7788 mac ps -a --json")), "{calls:?}");
-        assert!(calls.iter().any(|c| c.contains("mac-fleet status -f") && c.contains("--connect-timeout 5")), "{calls:?}");
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.contains("--server http://127.0.0.1:7788 mac ps -a --json")),
+            "{calls:?}"
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.contains("mac-fleet status -f") && c.contains("--connect-timeout 5")),
+            "{calls:?}"
+        );
     }
 
     #[test]
@@ -524,7 +595,14 @@ mod tests {
             ("mac images", 0, IMAGES),
             ("mac-fleet status", 1, FLEET),
         ]);
-        let s = gather(&StatusArgs { inventory: Some(inv), ..Default::default() }, &cmd, d.path());
+        let s = gather(
+            &StatusArgs {
+                inventory: Some(inv),
+                ..Default::default()
+            },
+            &cmd,
+            d.path(),
+        );
         let t = render(&s);
         for want in [
             "ok, 1 warning",
@@ -545,40 +623,89 @@ mod tests {
 
     #[test]
     fn a_bare_mac_is_told_what_to_do_in_order() {
-        let mut cmd = FakeCmd::new(&[("mac doctor", 1, r#"{"ok":false,"checks":[{"name":"disk","status":"fail","detail":"9 GB","fix":"free 25 GB"}]}"#), ("mac images", 0, "[]")]);
+        let mut cmd = FakeCmd::new(&[
+            (
+                "mac doctor",
+                1,
+                r#"{"ok":false,"checks":[{"name":"disk","status":"fail","detail":"9 GB","fix":"free 25 GB"}]}"#,
+            ),
+            ("mac images", 0, "[]"),
+        ]);
         cmd.daemon_up = false;
         let d = tempfile::tempdir().unwrap();
-        let s = gather(&StatusArgs { no_fleet: true, ..Default::default() }, &cmd, d.path());
+        let s = gather(
+            &StatusArgs {
+                no_fleet: true,
+                ..Default::default()
+            },
+            &cmd,
+            d.path(),
+        );
         assert_eq!(s.daemon, Daemon::Missing);
-        assert!(!cmd.calls().iter().any(|c| c.contains("mac ps")), "no daemon: no ps");
+        assert!(
+            !cmd.calls().iter().any(|c| c.contains("mac ps")),
+            "no daemon: no ps"
+        );
         let n = next_steps(&s);
         assert_eq!(n[0], "fix disk: free 25 GB");
         assert!(n[1].contains("service install"));
         assert!(n[2].contains("mac quickstart"));
-        assert!(n.iter().any(|x| x.contains("--k3s")) && n.iter().any(|x| x.contains("mac-fleet init")) == false);
+        assert!(
+            n.iter().any(|x| x.contains("--k3s"))
+                && n.iter().any(|x| x.contains("mac-fleet init")) == false
+        );
         let t = render(&s);
-        assert!(t.contains("1 problem to fix") && t.contains("Fleet            skipped"), "{t}");
+        assert!(
+            t.contains("1 problem to fix") && t.contains("Fleet            skipped"),
+            "{t}"
+        );
     }
 
     #[test]
     fn full_slots_point_at_the_409_help() {
         let mut s = gather(
-            &StatusArgs { no_fleet: true, ..Default::default() },
-            &FakeCmd::new(&[("mac doctor", 0, DOCTOR), ("mac images", 0, IMAGES), ("mac ps", 0, r#"[{"name":"a","status":"running"},{"name":"b","status":"paused"}]"#)]),
+            &StatusArgs {
+                no_fleet: true,
+                ..Default::default()
+            },
+            &FakeCmd::new(&[
+                ("mac doctor", 0, DOCTOR),
+                ("mac images", 0, IMAGES),
+                (
+                    "mac ps",
+                    0,
+                    r#"[{"name":"a","status":"running"},{"name":"b","status":"paused"}]"#,
+                ),
+            ]),
             Path::new("/nonexistent-k3s-home"),
         );
         assert_eq!(s.active_slots(), 2);
         assert!(next_steps(&s).iter().any(|x| x.contains("MAC_SLOTS_FULL")));
         s.instances.clear();
-        assert!(next_steps(&s).iter().any(|x| x.contains("mac run --rm macos-base:latest")));
+        assert!(
+            next_steps(&s)
+                .iter()
+                .any(|x| x.contains("mac run --rm macos-base:latest"))
+        );
     }
 
     #[test]
     fn a_failing_daemon_is_reported_not_hidden() {
-        let cmd = FakeCmd::new(&[("mac doctor", 0, DOCTOR), ("mac images", 0, "[]"), ("mac ps", 1, "connection refused")]);
+        let cmd = FakeCmd::new(&[
+            ("mac doctor", 0, DOCTOR),
+            ("mac images", 0, "[]"),
+            ("mac ps", 1, "connection refused"),
+        ]);
         let mut cmd = cmd;
         cmd.has_server = true;
-        let s = gather(&StatusArgs { no_fleet: true, ..Default::default() }, &cmd, Path::new("/nonexistent"));
+        let s = gather(
+            &StatusArgs {
+                no_fleet: true,
+                ..Default::default()
+            },
+            &cmd,
+            Path::new("/nonexistent"),
+        );
         assert_eq!(s.daemon, Daemon::Error("connection refused".into()));
         assert!(render(&s).contains("the daemon did not answer: connection refused"));
     }
@@ -586,8 +713,19 @@ mod tests {
     #[test]
     fn json_has_the_same_facts() {
         let d = tempfile::tempdir().unwrap();
-        let cmd = FakeCmd::new(&[("mac doctor", 0, DOCTOR), ("mac ps", 0, PS), ("mac images", 0, IMAGES)]);
-        let s = gather(&StatusArgs { no_fleet: true, ..Default::default() }, &cmd, d.path());
+        let cmd = FakeCmd::new(&[
+            ("mac doctor", 0, DOCTOR),
+            ("mac ps", 0, PS),
+            ("mac images", 0, IMAGES),
+        ]);
+        let s = gather(
+            &StatusArgs {
+                no_fleet: true,
+                ..Default::default()
+            },
+            &cmd,
+            d.path(),
+        );
         let v = s.json();
         assert_eq!(v["macos_slots"], json!({"used": 1, "max": 2}));
         assert_eq!(v["daemon"], "up");
@@ -600,11 +738,29 @@ mod tests {
         let s = Snapshot {
             checks: Some(vec![]),
             daemon: Daemon::Up,
-            instances: vec![Instance { name: "a".into(), image: "i".into(), status: "running".into() }],
-            templates: vec![Template { reference: "i".into(), size_bytes: 1, source: "local".into() }],
-            clusters: vec![Cluster { name: "dev".into(), phase: "ready".into(), nodes_joined: 1, nodes: 1, version: "v".into(), api_port: 1 }],
+            instances: vec![Instance {
+                name: "a".into(),
+                image: "i".into(),
+                status: "running".into(),
+            }],
+            templates: vec![Template {
+                reference: "i".into(),
+                size_bytes: 1,
+                source: "local".into(),
+            }],
+            clusters: vec![Cluster {
+                name: "dev".into(),
+                phase: "ready".into(),
+                nodes_joined: 1,
+                nodes: 1,
+                version: "v".into(),
+                api_port: 1,
+            }],
             fleet: Fleet::Skipped,
         };
-        assert_eq!(next_steps(&s), ["fluxctl mac cheatsheet    (everything is fine)"]);
+        assert_eq!(
+            next_steps(&s),
+            ["fluxctl mac cheatsheet    (everything is fine)"]
+        );
     }
 }
