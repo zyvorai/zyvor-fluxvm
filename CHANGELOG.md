@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.29 (2026-12-07)
+
 - **`fluxctl gateway expose` (and `kube expose`) uses Setura on a cluster that has it, and installs nothing.** It only knew Envoy Gateway, so on a Kubeza cluster it offered to install a second gateway controller next to Zyvor's own. Now, when the cluster has a GatewayClass served by `zyvor.dev/setura-gateway`, it creates a Gateway and an HTTPRoute of that class and forwards to Setura's Service. Several services share port 80, each on its own host. Other clusters behave as before. Tested on a Kubeza cluster: two services answered on their own `*.localhost` hosts, an unknown host returned 404, and `unexpose` removed both.
 
 - **Fix: `fluxctl doctor` no longer says "FluxVM is not running" about a daemon that is running.** A daemon that answers `/healthz` but not `/readyz` (a user install has no eBPF network-policy object, so `/readyz` is 503) was reported as the check "daemon", which health classes as DAEMON_DOWN, and a newcomer was told to start a daemon that was already up. It is now the check "readiness", worded "FluxVM is running on HOST but reports it is not fully ready", with `curl http://LISTEN/readyz` as the way to see what is missing. The stale "0.4.4 answered 503 on a Mac" advice is gone.
@@ -9,7 +11,7 @@
 
 - **`kube lan forward`, `kube share` and `kube host` say they are Mac-only on Linux.** They read the Mac's own network (`ifconfig`, `scutil`, `ipconfig`, Bonjour), so on Linux `kube lan forward` failed with "running ifconfig: No such file or directory". They now stop at once and say what is true: the API is on 127.0.0.1 only there, and an SSH tunnel or `--tls-san` is the way to reach it from another machine. Found on a clean Ubuntu 26.04 host.
 
-## 0.4.28 (2026-12-07)
+## 0.4.29 (2026-12-07)
 
 - `fluxctl kube up` now checks its ports first. If another program holds the API port (or a `--publish` port), it stops at once with the fix (`--api-port`), before creating the VM or touching `~/.kube/config`. Before, the check ran at the last step, after minutes of work and a kubectl context pointing at the wrong cluster.
 - **Fix: three `fluxctl doctor` messages that sent a newcomer nowhere.** (1) "Other host setup … (and 5 more)" said "see the failing checks above" although the summary lists none: it now says to run `fluxctl doctor --host-only`. (2) A Linux machine with no FluxVM systemd service (a user install) was told to run `sudo systemctl start fluxvm`: it is now told to run `fluxctl quickstart` or `fluxctl serve`; with the service installed the command stays. (3) Failures of the container-only checks (`rootless`, `launcher`, `runtime=container`) turned the whole host red although VMs and Kubernetes do not need them: they are now warnings that say so. Found on a clean Ubuntu 26.04 host.
@@ -44,7 +46,7 @@
 
 - **Studio and image import on a Mac.** Studio now recognises a Mac daemon (it lists the Linux backends too, so Studio took every Mac for Linux). The machine Network tab and the Host hibernation card no longer call Linux-only routes there, and the SSH keys card shows only for machines with the QEMU guest agent. `POST /v1/images/import` clones a raw disk with `cp -c` on macOS and skips the Linux-only boot repair with a warning instead of failing. `scripts/oci-udp-ports-live-test.sh` and `scripts/test-direct-datapath.sh` parse under bash 3.2, and three broken doc links are fixed. The Machines page has its own icon.
 
-## 0.4.28 (2026-12-06)
+## 0.4.29 (2026-12-06)
 
 - **Cloud Hypervisor v55: `create` works again, and snapshots fail cleanly.** FluxVM built `--disk path=...` without `image_type`, which v55 refuses (`Image type required for disk`), so every Cloud Hypervisor create failed; the root disk and the cloud-init seed now name their format (`image_type=raw`, or `qcow2` when the disk is one). The parameter exists since Cloud Hypervisor v51; v53 is the oldest release FluxVM documents. A snapshot now checks for `ch-remote` first (a separate download from `cloud-hypervisor`, installed by `scripts/install-cloud-hypervisor.sh`) and says so, and a failed snapshot no longer leaves an empty tag (size 0) in `snapshot-list`. A **paused** VM can be snapshotted (it failed with `InvalidStateTransition(Paused, Paused)`) and stays paused.
 - **A virtual network uplink no longer keeps its program after the last network is removed when TCX is not in use.** Without the `fluxvm-tcx` helper or on a kernel without TCX, the uplink program goes on through legacy clsact/tc, which has no pinned link; the release step only looked for pinned links, so the tc filter stayed on the uplink interface (and kept translating floating-IP and SNAT traffic) after `vnet` removal. The attachment is now recorded under `state_dir/vnet/uplinks/` and released with the last network that names the interface.
