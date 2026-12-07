@@ -1078,19 +1078,36 @@ fn fix_for(code: &str, platform: Platform, raw: &RawCheck) -> Fix {
     f
 }
 
+/// The host checks that only matter for `--runtime container` (rootless user namespaces, the launcher binary).
+fn is_container_only_check(name: &str) -> bool {
+    name == "launcher" || name == "rootless" || name.starts_with("runtime=container")
+}
+
 fn item_from_raw(machine: &str, platform: Platform, raw: &RawCheck) -> Option<Item> {
     if raw.severity == Severity::Ok {
         return None;
     }
     let rule = rule_for(&raw.name);
     let fix = fix_for(rule.code, platform, raw);
+    let container_only = is_container_only_check(&raw.name);
     Some(Item {
         id: String::new(),
         machine: machine.to_owned(),
         source: raw.source.clone(),
-        severity: raw.severity,
+        // Native containers are a separate runtime: a machine that cannot run them still runs VMs and Kubernetes, so
+        // their failures are a warning, not a red host.
+        severity: if container_only && raw.severity == Severity::Fail {
+            Severity::Warn
+        } else {
+            raw.severity
+        },
         // Codes that repeat with different subjects name the subject, so two lines never read the same.
-        message: if matches!(
+        message: if container_only {
+            format!(
+                "Native containers on {machine} are not set up (VMs and Kubernetes do not need them): {}",
+                raw.name
+            )
+        } else if matches!(
             rule.code,
             "SECURITY_SETTING" | "POWER_SETTINGS" | "CHECK_FAILED"
         ) {
@@ -2010,6 +2027,31 @@ mod tests {
     use serde_json::json;
 
     const NOW: u64 = 1_800_000_000;
+
+    #[test]
+    fn container_only_failures_are_a_warning_and_say_vms_do_not_need_them() {
+        for name in ["rootless", "launcher", "runtime=container"] {
+            let i =
+                item_from_raw("m", Platform::Linux, &raw(name, Severity::Fail, "d", None)).unwrap();
+            assert_eq!(i.severity, Severity::Warn, "{name}");
+            assert!(
+                i.message.contains("do not need them") && i.message.contains(name),
+                "{}",
+                i.message
+            );
+        }
+        // A VM check that fails is still red, and a warning is not made louder.
+        let vm =
+            item_from_raw("m", Platform::Linux, &raw("kvm", Severity::Fail, "d", None)).unwrap();
+        assert_eq!(vm.severity, Severity::Fail);
+        let c = item_from_raw(
+            "m",
+            Platform::Linux,
+            &raw("runtime=vm (container image)", Severity::Fail, "d", None),
+        )
+        .unwrap();
+        assert_eq!(c.severity, Severity::Fail);
+    }
 
     fn raw(name: &str, sev: Severity, detail: &str, fix: Option<&str>) -> RawCheck {
         RawCheck {
