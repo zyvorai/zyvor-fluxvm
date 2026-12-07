@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Security: `serde_json` 1.0.154 → 1.0.157**, for RUSTSEC-2026-0649 (deserializing `RawValue` from a map skips JSON validation) and RUSTSEC-2026-0650 (parsing a `Value` from untrusted input can overflow the stack). Lockfile only.
+
 - **Fix: `fluxctl create --image NAME --name NAME` works on Linux.** Without `--spec` it always built a `vz` (Apple) request, so on Linux it made a VM record that could only fail and stayed in `list` as a failed VM. Off a Mac it now lets the daemon pick the backend (QEMU), with user-mode networking and the loopback SSH forward that `fluxctl run` also adds; Apple-only flags without `--spec` are refused (#1056).
 - **Fix: `vm-template create` no longer fails while the VM the template came from is running.** The new VM asked for the same host ports as the source ("Could not set up host forwarding rule"). Each forward now moves to a free host port of its own, as for `vm clone` (#1057).
 - **`exec`, `ping` and the file copies say what to do on a VM without the guest agent.** The message now adds that the stock images do not carry it, that `fluxctl ssh` works without it, and points to docs/guest-images.md. A missing `virtiofsd` on the in-tree hypervisor path now says how to install it (#1058).
