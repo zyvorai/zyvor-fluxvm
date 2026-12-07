@@ -172,8 +172,18 @@ records k3s: do not use it on a Kubeza cluster.
 Verified in December 2026 on one Apple-silicon Mac, with Debian 13 guests that had no registry access: a single server
 (SQLite: backup and restore; `--embedded-etcd`: snapshot save and restore) and three servers (create, a spread
 deployment, first server stopped and started, snapshot, backup, remove a server, join an agent, `persist cycle`,
-delete). **Not verified:** the Setura gateway serving traffic (its image could not be pulled), an install with registry
-access, Linux (QEMU) hosts, and anything on more than one physical machine.
+delete). Run again on 2026-12-07 with guests that could pull images: a single server came up with the Setura gateway Running and
+the `setura` GatewayClass accepted; a `Gateway` and an `HTTPRoute` were Programmed and Accepted, and the gateway answered 200 for the routed
+host and 404 for an unknown one; Kubernetes `NetworkPolicy` is enforced (an ingress policy blocked a non-matching pod and let the matching
+one through). **Not verified:** Linux (QEMU) hosts, a multi-server cluster with the gateway, and anything on more than one physical machine.
+
+### Reaching the gateway from the Mac: `kube cluster publish`
+
+The gateway listens on port 80 of the node, whose address changes when the VM restarts and is not on `localhost`. `fluxctl kube cluster publish
+NAME [HOST[:GUEST]...]` forwards `127.0.0.1:HOST` on the Mac to the node's own `GUEST` port in the foreground until Ctrl-C (default `8080:80`);
+anything open on the node works (a NodePort, a hostPort). It binds loopback only. Tested on a real Kubeza cluster: `curl -H 'Host: web.example.test'
+http://127.0.0.1:8080/` returned 200, an unknown host 404, and the port closed when the command stopped. It does not open the LAN; for that put
+`kube share`-style relaying in front, which is not done for `kube cluster` yet.
 
 ## The kubeconfig and the tunnel
 

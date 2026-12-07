@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`fluxctl kube cluster publish NAME [HOST[:GUEST]...]`.** Publishes ports of a `kube cluster` server on the Mac's 127.0.0.1 (default `8080:80`, the Kubeza Setura gateway), in the foreground, loopback only. Before this a Kubeza cluster's gateway was reachable only at the VM's own changing address. Tested on a real Kubeza 1.0.0 cluster: a routed host answered 200, an unknown host 404.
+
 - **`fluxctl quickstart`.** One command from a fresh install to a Kubernetes cluster: it checks the computer (Apple silicon Mac, or Linux with `/dev/kvm`), starts the daemon if nothing answers, runs `fluxctl kube up`, and prints what to type next. Safe to run again; `--dry-run` shows the steps and changes nothing. It adds no new machinery: it runs `serve` and `kube up`.
 
 - **MCP Registry package.** `server.json` and `Dockerfile.mcp` package `fluxctl mcp serve` as the OCI/stdio server

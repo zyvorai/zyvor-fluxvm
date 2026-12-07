@@ -97,6 +97,8 @@ pub trait Host {
     /// Runs the tunnel in the foreground until it fails or the process is told to stop: one ssh tunnel for a single
     /// server, the failover forwarder over every server's tunnel for several. What a LaunchAgent runs.
     async fn serve_tunnel(&self, st: &State) -> Result<()>;
+    /// Publishes ports of the first server on this Mac's loopback in the foreground until stopped (`HOST, GUEST` pairs).
+    async fn serve_publish(&self, st: &State, ports: &[(u16, u16)]) -> Result<()>;
     /// Installs the LaunchAgent that runs [`Host::serve_tunnel`] at login and restarts it.
     fn install_tunnel_agent(&self, st: &State) -> Result<PathBuf>;
     /// True when there was an agent to remove.
@@ -552,6 +554,42 @@ impl<A: VmApi> Host for RealHost<'_, A> {
             let _ = c.wait();
         }
         proxy.abort();
+        result
+    }
+
+    async fn serve_publish(&self, st: &State, ports: &[(u16, u16)]) -> Result<()> {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).context("installing the SIGTERM handler")?;
+        let server = st
+            .server()
+            .context("this record has no server to publish from")?;
+        let ep = self.endpoint(st, &server.name).await?;
+        let args = script::publish_args(self.base_args(st, &server.name, &ep), ports);
+        let mut child = std::process::Command::new("ssh")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("starting the ssh forward")?;
+        let result = loop {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                    if let Some(code) = child.try_wait()? {
+                        let mut why = String::new();
+                        if let Some(mut e) = child.stderr.take() {
+                            use std::io::Read;
+                            let _ = e.read_to_string(&mut why);
+                        }
+                        break Err(anyhow::anyhow!("the ssh forward exited ({code}): {}", why.trim()));
+                    }
+                }
+                _ = tokio::signal::ctrl_c() => break Ok(()),
+                _ = term.recv() => break Ok(()),
+            }
+        };
+        let _ = child.kill();
+        let _ = child.wait();
         result
     }
 
