@@ -1684,7 +1684,7 @@ async fn instantiate_vm_template(
     Json(body): Json<InstantiateTemplateRequest>,
 ) -> ApiResult<impl IntoResponse> {
     require_admin(role)?;
-    let req = m.vm_template_request(&template, &body.name)?;
+    let req = m.vm_template_request(&template, &body.name).await?;
     let mut vm = create_vm_as(&m, actor, token_tenant, req).await?;
     if !body.labels.is_empty() {
         vm = m
