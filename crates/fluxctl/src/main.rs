@@ -50,6 +50,7 @@ mod docker_builds_cmd;
 mod docker_context_cmd;
 mod docker_host;
 mod doctor;
+mod start_cmd;
 mod events_cmd;
 mod exec_policy_check;
 mod explain;
@@ -1268,6 +1269,16 @@ enum Command {
         /// Only print the URL.
         #[arg(long)]
         no_open: bool,
+    },
+    /// Start here: check this computer, start the daemon if it is not running, create a Kubernetes cluster
+    /// (`kube up`) and say what to type next. Safe to run again; `--dry-run` shows the steps and changes nothing.
+    Quickstart {
+        /// Name of the cluster (default: the one `kube up` uses).
+        #[arg(long)]
+        name: Option<String>,
+        /// Print the steps without doing them.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Run `fluxctl serve` as a launchd LaunchAgent of the logged-in user (macOS): started at login, restarted if it
     /// exits.
@@ -6954,6 +6965,30 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     if let Command::Context { command } = cli.command {
         return run_context(command, format);
     }
+    if let Command::Quickstart { name, dry_run } = &cli.command {
+        anyhow::ensure!(
+            cli.server.is_none() && cli.context.is_none(),
+            "`fluxctl quickstart` sets up this computer; drop --server/--context (use `fluxctl context use` to drive another one)"
+        );
+        let cfg = load_cfg(&cli)?;
+        let mut global = Vec::new();
+        if let Some(c) = &cli.config {
+            global.extend(["--config".to_owned(), c.display().to_string()]);
+        }
+        if let Some(l) = &cli.listen {
+            global.extend(["--listen".to_owned(), l.clone()]);
+        }
+        if let Some(d) = &cli.state_dir {
+            global.extend(["--state-dir".to_owned(), d.display().to_string()]);
+        }
+        return start_cmd::run(start_cmd::Options {
+            name: name.clone(),
+            dry_run: *dry_run,
+            global,
+            listen: cfg.listen,
+            state_dir: cfg.state_dir,
+        });
+    }
     if let Command::Dashboard { no_open } = cli.command {
         let base = match remote::endpoint(cli.server.clone(), None, cli.context.as_deref())? {
             Some(r) => r.base().to_owned(),
@@ -7528,6 +7563,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         | Command::MacFleet { .. }
         | Command::Cluster { .. }
         | Command::Dashboard { .. }
+        | Command::Quickstart { .. }
         | Command::Mcp { .. }
         | Command::Audit { .. }
         | Command::Events(_)
