@@ -902,6 +902,18 @@ fn default_builtin_cloud_init(cfg: &Config, req: &mut CreateVmRequest) {
     });
 }
 
+/// Give a spec copied from another VM its new name. A cloud-init hostname that only repeated the old name (as typed, or as
+/// the DNS label made of it) follows; one the owner chose is kept.
+fn rename_copied_spec(req: &mut CreateVmRequest, old_name: &str, new_name: &str) {
+    if let Some(ci) = req.cloud_init.as_mut()
+        && let Some(host) = ci.hostname.as_deref()
+        && (host == old_name || host == guest_hostname(old_name))
+    {
+        ci.hostname = Some(guest_hostname(new_name));
+    }
+    req.name = new_name.to_string();
+}
+
 /// A VM name as a DNS label.
 fn guest_hostname(name: &str) -> String {
     let label: String = name
@@ -6275,7 +6287,9 @@ impl VmManager {
     ) -> Result<CreateVmRequest> {
         validate_vm_name(vm_name)?;
         let mut req = self.get_vm_template(template)?.spec;
-        req.name = vm_name.to_string();
+        // The template keeps the name of the VM it was saved from, and often that VM's hostname.
+        let saved_name = req.name.clone();
+        rename_copied_spec(&mut req, &saved_name, vm_name);
         let records = self.store.list().await;
         // The reservation is released at once: `create` follows immediately, and a second instantiation in the same instant
         // is the only way to pick the same port twice.
@@ -6502,12 +6516,7 @@ impl VmManager {
                 .retain(|d| !fluxvm_core::policy::path_within(&d.path, &volumes_dir));
         }
         // A clone that kept the source's cloud-init hostname would answer to the old name on the network.
-        if let Some(ci) = req.cloud_init.as_mut()
-            && ci.hostname.as_deref() == Some(src.name.as_str())
-        {
-            ci.hostname = Some(name.clone());
-        }
-        req.name = name;
+        rename_copied_spec(&mut req, &src.name, &name);
         req.image = base.clone();
         req.loadvm_tag = None;
         // The flattened base already carries the source's current virtual
@@ -9100,6 +9109,34 @@ mod dataplane_edge_tests {
 #[cfg(test)]
 mod builtin_cloud_init_tests {
     use super::*;
+
+    #[test]
+    fn a_copied_spec_takes_the_new_name_as_hostname_unless_one_was_chosen() {
+        let spec = |name: &str, host: Option<&str>| -> CreateVmRequest {
+            let mut v = serde_json::json!({"name": name, "backend": "qemu", "image": "/i.qcow2"});
+            if let Some(h) = host {
+                v["cloud_init"] = serde_json::json!({"hostname": h});
+            }
+            serde_json::from_value(v).unwrap()
+        };
+        let renamed = |name: &str, host: Option<&str>, new: &str| {
+            let mut r = spec(name, host);
+            rename_copied_spec(&mut r, name, new);
+            assert_eq!(r.name, new);
+            r.cloud_init.and_then(|c| c.hostname)
+        };
+        assert_eq!(renamed("v1", Some("v1"), "v2").as_deref(), Some("v2"));
+        // The hostname made from a name that is not a DNS label.
+        assert_eq!(
+            renamed("My_VM", Some("my-vm"), "Web_2").as_deref(),
+            Some("web-2")
+        );
+        assert_eq!(
+            renamed("v1", Some("db.internal"), "v2").as_deref(),
+            Some("db.internal")
+        );
+        assert_eq!(renamed("v1", None, "v2"), None);
+    }
 
     fn defaulted(
         cfg: &Config,

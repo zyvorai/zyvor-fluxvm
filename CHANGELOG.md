@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix: a VM made from a template takes its own name as hostname.** `vm-template create t1 v2` booted a guest that called itself `v1`, the name of the VM the template was saved from. A cloud-init hostname that only repeated that name now follows the new one; a hostname you chose is kept. `vm clone` uses the same rule, which also covers names such as `My_VM`.
+- **Fix: `fluxctl doctor` no longer says to run `--runtime container`.** That is a flag, not a command; the whole advice is shown instead.
+
 ## 0.4.30 (2026-12-07)
 
 - **CI on main is green again.** Three `create` tests followed the host OS and failed on Linux (from #1056), and `Cargo.lock` recorded an older `guestkit` than the one CI builds with, so every `--locked` step failed (from #1052). No change to the shipped behaviour.
