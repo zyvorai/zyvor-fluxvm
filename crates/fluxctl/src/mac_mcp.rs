@@ -866,6 +866,7 @@ mod tests {
                 boot_id: "b".into(),
                 written_at: "t".into(),
             }),
+            kubeconfig: None,
             servers_wanted: 1,
             flags: Default::default(),
             endpoint: None,

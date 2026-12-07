@@ -473,7 +473,9 @@ impl<A: VmApi> Host for RealHost<'_, A> {
     }
 
     fn kubeconfig_exists(&self, st: &State) -> bool {
-        self.kubeconfig_path(st).is_ok_and(|p| p.is_file())
+        // A file written with `create --kubeconfig PATH` counts, not only the default place.
+        st.kubeconfig.as_deref().is_some_and(|p| p.is_file())
+            || self.kubeconfig_path(st).is_ok_and(|p| p.is_file())
     }
 
     async fn serve_tunnel(&self, st: &State) -> Result<()> {
