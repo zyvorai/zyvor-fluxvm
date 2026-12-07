@@ -20,6 +20,8 @@ use anyhow::{Context, Result, bail};
 pub struct Options {
     /// Cluster (VM) name; `None` keeps `kube up`'s default.
     pub name: Option<String>,
+    /// Local port for the API; `None` keeps `kube up`'s default (6443).
+    pub api_port: Option<u16>,
     pub dry_run: bool,
     /// Global flags that say where the daemon is (`--config`, `--listen`, `--state-dir`), passed on to child commands.
     pub global: Vec<String>,
@@ -95,6 +97,9 @@ pub fn kube_up_args(o: &Options) -> Vec<String> {
     if let Some(n) = &o.name {
         a.extend(["--name".into(), n.clone()]);
     }
+    if let Some(p) = o.api_port {
+        a.extend(["--api-port".into(), p.to_string()]);
+    }
     a
 }
 
@@ -146,6 +151,21 @@ fn daemon_answers(addr: &str) -> bool {
     let mut buf = [0u8; 256];
     let n = s.read(&mut buf).unwrap_or(0);
     is_http_200(&String::from_utf8_lossy(&buf[..n]))
+}
+
+/// What to say when `kube up` failed. The usual causes differ, so name the ones a newcomer can fix by themselves.
+pub fn cluster_failed_message(o: &Options) -> String {
+    let port = o.api_port.unwrap_or(6443);
+    let retry = match &o.name {
+        Some(n) => format!("fluxctl quickstart --name {n}"),
+        None => "fluxctl quickstart".to_owned(),
+    };
+    format!(
+        "The cluster could not be created (see the message above). If it says port {port} is in use, run it again with another \
+         port: `{retry} --api-port {}`. For anything else `fluxctl doctor` checks the computer and `fluxctl doctor --fix` applies the safe \
+         fixes; then run `{retry}` again, it picks up where it stopped.",
+        if port == 16443 { 26443 } else { 16443 }
+    )
 }
 
 fn step(n: u8, text: &str) {
@@ -222,10 +242,7 @@ pub fn run(o: Options) -> Result<()> {
             .status()
             .context("could not run `fluxctl kube up`")?;
         if !status.success() {
-            bail!(
-                "The cluster could not be created (see the messages above). `fluxctl doctor` checks the computer and \
-                 `fluxctl doctor --fix` applies the safe fixes; then run `fluxctl quickstart` again, it picks up where it stopped."
-            );
+            bail!("{}", cluster_failed_message(&o));
         }
     }
 
@@ -263,6 +280,7 @@ mod tests {
     fn opts(name: Option<&str>) -> Options {
         Options {
             name: name.map(str::to_owned),
+            api_port: None,
             dry_run: false,
             global: vec!["--listen".into(), "127.0.0.1:7790".into()],
             listen: "127.0.0.1:7790".into(),
@@ -317,6 +335,38 @@ mod tests {
             serve_args(&opts(None)),
             ["--listen", "127.0.0.1:7790", "serve"]
         );
+    }
+
+    #[test]
+    fn the_api_port_is_passed_to_kube_up_only_when_given() {
+        let mut o = opts(Some("dev"));
+        assert!(!kube_up_args(&o).contains(&"--api-port".to_owned()));
+        o.api_port = Some(16443);
+        assert_eq!(
+            kube_up_args(&o),
+            [
+                "--listen",
+                "127.0.0.1:7790",
+                "kube",
+                "up",
+                "--name",
+                "dev",
+                "--api-port",
+                "16443"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_cluster_names_the_port_fix_and_no_stale_advice() {
+        let m = cluster_failed_message(&opts(Some("dev")));
+        assert!(
+            m.contains("--api-port 16443") && m.contains("quickstart --name dev"),
+            "{m}"
+        );
+        let mut o = opts(None);
+        o.api_port = Some(16443);
+        assert!(cluster_failed_message(&o).contains("--api-port 26443"));
     }
 
     #[test]

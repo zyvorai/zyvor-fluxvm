@@ -921,7 +921,12 @@ struct Rule {
 fn rule_for(name: &str) -> Rule {
     let n = name.to_ascii_lowercase();
     let has = |s: &str| n.contains(s);
-    let (code, headline) = if has("daemon") {
+    let (code, headline) = if has("readiness") {
+        (
+            "CHECK_FAILED",
+            "FluxVM is running on {m} but reports it is not fully ready",
+        )
+    } else if has("daemon") {
         ("DAEMON_DOWN", "FluxVM is not running properly on {m}")
     } else if has("installed") {
         ("NOT_INSTALLED", "FluxVM is not installed on {m}")
@@ -2126,6 +2131,25 @@ mod tests {
         assert_eq!(m.items[0].explain.as_deref(), Some("MACOS_SLOTS_FULL"));
         assert!(m.capacity.summary.contains("2 of 2 macOS slots in use"));
         assert_eq!(h.headline, "1 of 1 machine needs attention");
+    }
+
+    #[test]
+    fn a_running_daemon_that_is_not_fully_ready_is_not_called_down() {
+        let mut f = mac("box");
+        f.checks.push(raw(
+            "readiness",
+            Severity::Warn,
+            "127.0.0.1:7788 is alive but /readyz returned 503",
+            None,
+        ));
+        let h = assess(&[f], NOW);
+        let i = &h.machines[0].items[0];
+        assert_ne!(i.explain.as_deref(), Some("DAEMON_DOWN"));
+        assert!(
+            i.message.contains("running") && i.message.contains("not fully ready"),
+            "{}",
+            i.message
+        );
     }
 
     #[test]
