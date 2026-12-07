@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: `kube up` no longer reports success when its API port belongs to another program.** `ensure_forward` took "something answers on the port" as proof its own SSH forward worked. With another cluster on 127.0.0.1:6443 the forward died, `kube up` printed "forwarding the API server to 127.0.0.1:6443" and wrote a kubeconfig for the wrong cluster. It now refuses up front, naming the port and `--api-port`, checks the `--publish` ports the same way, and fails if its forwarder exits before the port answers. Found on a clean Linux host that already ran a k3s.
+
 
 - **Fix: `kube cluster doctor` said the kubeconfig was missing after `create --kubeconfig PATH`.** It only looked at the default `~/.kube/fluxvm-apple-NAME.yaml`. The journal now remembers the path `create` wrote to, and `doctor` checks it too. Found while testing a Kubeza cluster end to end.
 
