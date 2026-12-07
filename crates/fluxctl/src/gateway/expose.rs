@@ -29,6 +29,10 @@ const PORT_KEY: &str = "fluxvm.dev/service-port";
 const PROXY_NS: &str = "envoy-gateway-system";
 const EG_CONTROLLER: &str = "gateway.envoyproxy.io/gatewayclass-controller";
 const OUR_CLASS: &str = "fluxvm-envoy";
+/// The controller of Zyvor's own Gateway API implementation, which Kubeza clusters ship.
+const SETURA_CONTROLLER: &str = "zyvor.dev/setura-gateway";
+const SETURA_NS: &str = "setura-system";
+const SETURA_SERVICE: &str = "setura-gateway";
 const LISTENER: &str = "http";
 const GATEWAY_KIND: &str = "gateway.gateway.networking.k8s.io";
 const ROUTE_KIND: &str = "httproute.gateway.networking.k8s.io";
@@ -418,6 +422,27 @@ pub fn manifests(
     ]
 }
 
+/// The Gateway and the HTTPRoute for one Service on Setura. Setura needs no proxy object: its own Service listens on port 80.
+pub fn setura_manifests(
+    ns: &str,
+    name: &str,
+    service: &str,
+    port: i64,
+    host: &str,
+    class: &str,
+) -> Vec<Value> {
+    let m = |n: &str| meta(n, Some(ns), Some((service, host, port)));
+    vec![
+        json!({"apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway", "metadata": m(name),
+            "spec": {"gatewayClassName": class,
+                "listeners": [{"name": LISTENER, "protocol": "HTTP", "port": 80, "hostname": host,
+                    "allowedRoutes": {"namespaces": {"from": "Same"}}}]}}),
+        json!({"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "metadata": m(name),
+            "spec": {"parentRefs": [{"name": name}], "hostnames": [host],
+                "rules": [{"backendRefs": [{"name": service, "port": port}]}]}}),
+    ]
+}
+
 fn yaml_docs(items: &[Value]) -> String {
     items
         .iter()
@@ -514,6 +539,11 @@ fn ensure_envoy(
 
 /// The first GatewayClass on the cluster that Envoy Gateway serves, if any.
 fn find_class(c: &Cluster) -> Result<Option<String>> {
+    find_class_of(c, EG_CONTROLLER)
+}
+
+/// The first GatewayClass on the cluster that `controller` serves, if any.
+fn find_class_of(c: &Cluster, controller: &str) -> Result<Option<String>> {
     let Some(list) = read(
         c,
         None,
@@ -529,7 +559,7 @@ fn find_class(c: &Cluster) -> Result<Option<String>> {
         .map(|a| a.as_slice())
         .unwrap_or(&[])
         .iter()
-        .find(|i| i["spec"]["controllerName"].as_str() == Some(EG_CONTROLLER))
+        .find(|i| i["spec"]["controllerName"].as_str() == Some(controller))
         .and_then(|i| i["metadata"]["name"].as_str().map(str::to_owned)))
 }
 
@@ -616,7 +646,11 @@ pub fn expose(
         return Ok(0);
     }
 
-    ensure_envoy(o, sel, c, env, out)?;
+    // Zyvor's own gateway first: a Kubeza cluster already has it, so installing Envoy Gateway would be a second controller.
+    let setura = find_class_of(c, SETURA_CONTROLLER)?;
+    if setura.is_none() {
+        ensure_envoy(o, sel, c, env, out)?;
+    }
 
     let flags = selection_flags(sel);
     let ns_flag = if ns == "default" {
@@ -631,6 +665,10 @@ pub fn expose(
         );
     };
     let port = service_port(&svc, o.port, o)?;
+
+    if let Some(class) = setura {
+        return expose_setura(o, sel, c, env, out, err, &name, &host, port, &class, local);
+    }
 
     let (class, make_class) = match find_class(c)? {
         Some(n) => (n, false),
@@ -716,6 +754,100 @@ pub fn expose(
     )?;
     out.flush()?;
     forward_loop(first, &mut || find(local), env, err)
+}
+
+/// `expose` on a cluster that runs Setura: a Gateway and an HTTPRoute of the Setura class, then a port-forward to Setura's own
+/// Service. Nothing is installed.
+#[allow(clippy::too_many_arguments)]
+fn expose_setura(
+    o: &ExposeOpts,
+    sel: &Selection,
+    c: &Cluster,
+    env: &dyn ExposeEnv,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    name: &str,
+    host: &str,
+    port: i64,
+    class: &str,
+    local: u16,
+) -> Result<i32> {
+    let ns = o.namespace.as_str();
+    let flags = selection_flags(sel);
+    let ns_flag = if ns == "default" {
+        String::new()
+    } else {
+        format!(" -n {ns}")
+    };
+    for (kind, label_name) in [(ROUTE_KIND, "HTTPRoute"), (GATEWAY_KIND, "Gateway")] {
+        if let Some(existing) = read(c, Some(ns), false, &format!("{kind}/{name}"), None)?
+            && !has_our_label(&existing)
+        {
+            bail!(
+                "a {label_name} named {name} already exists in {ns} and fluxctl did not make it, so it will not be overwritten. Rename or delete it (`kubectl -n {ns} delete {kind} {name}`) and run this command again"
+            );
+        }
+    }
+    let list = json!({"apiVersion": "v1", "kind": "List",
+        "items": setura_manifests(ns, name, &o.service, port, host, class)});
+    writeln!(
+        out,
+        "This cluster runs Setura, so {} goes through it (nothing is installed). Creating the Gateway and HTTPRoute ...",
+        o.service
+    )?;
+    let applied = run(
+        c,
+        &["apply", "-f", "-"],
+        Some(list.to_string().as_bytes()),
+        60,
+    )?;
+    if applied.code != 0 {
+        return Err(stderr_err("kubectl apply", &applied.stderr));
+    }
+    let gw_ref = format!("gateway/{name}");
+    let waited = run(
+        c,
+        &[
+            "-n",
+            ns,
+            "wait",
+            gw_ref.as_str(),
+            "--for=condition=Programmed",
+            "--timeout=60s",
+        ],
+        None,
+        80,
+    )?;
+    if waited.code != 0 {
+        bail!(
+            "the Gateway did not become ready: {}. See why with `kubectl -n {ns} describe gateway {name}` and `kubectl -n {SETURA_NS} get pods`. Undo with `fluxctl gateway unexpose {}{ns_flag}{flags}`",
+            waited.stderr.trim(),
+            o.service
+        );
+    }
+    let mut cmd = c.cmd.clone();
+    cmd.extend([
+        "-n".to_owned(),
+        SETURA_NS.to_owned(),
+        "port-forward".to_owned(),
+        "--address".to_owned(),
+        "127.0.0.1".to_owned(),
+        format!("service/{SETURA_SERVICE}"),
+        format!("{local}:80"),
+    ]);
+    writeln!(out, "{} is exposed.", o.service)?;
+    writeln!(out, "  URL:   http://{host}:{local}/")?;
+    writeln!(
+        out,
+        "  If your browser does not open {host}, use: curl --resolve {host}:{local}:127.0.0.1 http://{host}:{local}/"
+    )?;
+    writeln!(
+        out,
+        "Forwarding until you press Ctrl-C. Stop sharing it with: fluxctl gateway unexpose {}{ns_flag}{flags}",
+        o.service
+    )?;
+    out.flush()?;
+    forward_loop(cmd.clone(), &mut || Ok(cmd.clone()), env, err)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1047,7 +1179,7 @@ mod tests {
 
     #[test]
     fn without_a_terminal_and_without_yes_a_missing_envoy_fails_with_the_command_to_run() {
-        let f = empty(FakeKubectl::default());
+        let f = empty(FakeKubectl::default().json(json!({"items": []})));
         let env = FakeEnv::new(false, true);
         let mut o = opts();
         let s = Selection {
@@ -1065,12 +1197,16 @@ mod tests {
             "{e}"
         );
         assert_eq!(*env.installs.borrow(), 0);
-        assert_eq!(f.calls.borrow().len(), 1, "only the install check ran");
+        assert_eq!(
+            f.calls.borrow().len(),
+            2,
+            "only the Setura lookup and the install check ran"
+        );
     }
 
     #[test]
     fn declining_the_question_installs_nothing() {
-        let f = empty(FakeKubectl::default());
+        let f = empty(FakeKubectl::default().json(json!({"items": []})));
         let env = FakeEnv::new(true, false);
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let e = expose(&opts(), &sel(), &cluster(&f), &env, &mut out, &mut err)
@@ -1108,6 +1244,7 @@ mod tests {
     #[test]
     fn a_missing_service_names_the_next_command() {
         let f = FakeKubectl::default()
+            .json(json!({"items": []}))
             .json(json!({"metadata": {"name": "envoy-gateway"}}))
             .text(0, "", "");
         let env = FakeEnv::new(false, false);
@@ -1124,6 +1261,7 @@ mod tests {
 
     fn happy_fake() -> FakeKubectl {
         FakeKubectl::default()
+            .json(json!({"items": []}))
             .json(json!({"metadata": {"name": "envoy-gateway"}}))
             .json(json!({"spec": {"ports": [{"port": 8000}]}}))
             .json(json!({"items": []}))
@@ -1176,8 +1314,72 @@ mod tests {
     }
 
     #[test]
+    fn on_a_cluster_with_setura_expose_uses_it_and_installs_nothing() {
+        let f = FakeKubectl::default()
+            .json(json!({"items": [{"metadata": {"name": "setura"}, "spec": {"controllerName": SETURA_CONTROLLER}}]}))
+            .json(json!({"spec": {"ports": [{"port": 8000}]}}))
+            .text(0, "", "")
+            .text(0, "", "")
+            .text(0, "applied", "")
+            .text(0, "condition met", "");
+        let env = FakeEnv::new(false, false);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = expose(&opts(), &sel(), &cluster(&f), &env, &mut out, &mut err).unwrap();
+        assert_eq!(code, 0);
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains("goes through it (nothing is installed)")
+                && text.contains("URL:   http://web.localhost:"),
+            "{text}"
+        );
+        assert_eq!(*env.installs.borrow(), 0);
+        let calls = f.calls.borrow();
+        let body = calls
+            .iter()
+            .find(|(a, _)| a.contains(&"apply".to_owned()))
+            .and_then(|(_, b)| b.clone())
+            .expect("an apply");
+        for want in [
+            "\"gatewayClassName\":\"setura\"",
+            "fx-web",
+            "\"port\":8000",
+            "fluxctl-gateway",
+        ] {
+            assert!(body.contains(want), "{want} in {body}");
+        }
+        for never in ["EnvoyProxy", "fluxvm-envoy", "\"kind\":\"GatewayClass\""] {
+            assert!(!body.contains(never), "{never} in {body}");
+        }
+        let fwd = env.forwarded.borrow();
+        assert_eq!(fwd.len(), 1);
+        assert!(
+            fwd[0].contains(
+                "-n setura-system port-forward --address 127.0.0.1 service/setura-gateway "
+            ) && fwd[0].ends_with(":80"),
+            "{}",
+            fwd[0]
+        );
+    }
+
+    #[test]
+    fn a_foreign_object_is_not_overwritten_on_setura_either() {
+        let f = FakeKubectl::default()
+            .json(json!({"items": [{"metadata": {"name": "setura"}, "spec": {"controllerName": SETURA_CONTROLLER}}]}))
+            .json(json!({"spec": {"ports": [{"port": 8000}]}}))
+            .json(json!({"metadata": {"name": "fx-web", "labels": {}}}));
+        let env = FakeEnv::new(false, false);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let e = expose(&opts(), &sel(), &cluster(&f), &env, &mut out, &mut err)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("fluxctl did not make it"), "{e}");
+        assert!(f.argvs().iter().all(|a| !a.contains(" apply ")));
+    }
+
+    #[test]
     fn an_existing_envoy_class_is_reused_and_a_foreign_object_is_never_overwritten() {
         let f = FakeKubectl::default()
+            .json(json!({"items": []}))
             .json(json!({"metadata": {}}))
             .json(json!({"spec": {"ports": [{"port": 8000}]}}))
             .json(json!({"items": [{"metadata": {"name": "eg"}, "spec": {"controllerName": EG_CONTROLLER}}]}))

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`fluxctl gateway expose` (and `kube expose`) uses Setura on a cluster that has it, and installs nothing.** It only knew Envoy Gateway, so on a Kubeza cluster it offered to install a second gateway controller next to Zyvor's own. Now, when the cluster has a GatewayClass served by `zyvor.dev/setura-gateway`, it creates a Gateway and an HTTPRoute of that class and forwards to Setura's Service. Several services share port 80, each on its own host. Other clusters behave as before. Tested on a Kubeza cluster: two services answered on their own `*.localhost` hosts, an unknown host returned 404, and `unexpose` removed both.
+
 - **Fix: `fluxctl doctor` no longer says "FluxVM is not running" about a daemon that is running.** A daemon that answers `/healthz` but not `/readyz` (a user install has no eBPF network-policy object, so `/readyz` is 503) was reported as the check "daemon", which health classes as DAEMON_DOWN, and a newcomer was told to start a daemon that was already up. It is now the check "readiness", worded "FluxVM is running on HOST but reports it is not fully ready", with `curl http://LISTEN/readyz` as the way to see what is missing. The stale "0.4.4 answered 503 on a Mac" advice is gone.
 - **`fluxctl quickstart --api-port PORT`, and a failure message that fits.** `quickstart` could not pass `--api-port` to `kube up`, so on a host where 6443 is taken it had no way forward, and its failure text ("run `fluxctl quickstart` again, it picks up where it stopped") could not help. It now takes `--api-port`, and the failure text names the port fix first.
 
