@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: `fluxctl serve` as a normal user says which directory it cannot create.** The defaults (`state_dir`, `run_dir` = `/run/fluxvm`) belong to root, and the daemon died with only "Permission denied (os error 13)". The error now names the directory and the two ways out (run as root, or a config with directories you own). Found on a clean Linux host.
+
 
 - **Fix: `kube cluster doctor` said the kubeconfig was missing after `create --kubeconfig PATH`.** It only looked at the default `~/.kube/fluxvm-apple-NAME.yaml`. The journal now remembers the path `create` wrote to, and `doctor` checks it too. Found while testing a Kubeza cluster end to end.
 

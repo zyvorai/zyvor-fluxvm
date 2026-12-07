@@ -1343,17 +1343,19 @@ impl Config {
     }
 
     pub fn ensure_dirs(&self) -> Result<()> {
-        fs::create_dir_all(&self.state_dir)?;
+        fs::create_dir_all(&self.state_dir)
+            .map_err(|e| dir_error("state_dir", &self.state_dir, e))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt as _;
             fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)
-                .create(&self.run_dir)?;
+                .create(&self.run_dir)
+                .map_err(|e| dir_error("run_dir", &self.run_dir, e))?;
         }
         #[cfg(not(unix))]
-        fs::create_dir_all(&self.run_dir)?;
+        fs::create_dir_all(&self.run_dir).map_err(|e| dir_error("run_dir", &self.run_dir, e))?;
         Ok(())
     }
 
@@ -1362,6 +1364,62 @@ impl Config {
     /// listen (Firecracker's "jailer only in production" rule).
     pub fn jailer_required(&self) -> bool {
         self.jailer.enforce || (self.auth.require && !is_loopback_listen(&self.listen))
+    }
+}
+
+/// The error for a directory the daemon cannot create. The defaults (`/var/lib/fluxvm`, `/run/fluxvm`) belong to root, so a
+/// bare "Permission denied (os error 13)" is what a normal user saw; this names the directory and the two ways out.
+fn dir_error(key: &str, path: &Path, e: std::io::Error) -> anyhow::Error {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        anyhow::anyhow!(
+            "cannot create {key} {}: permission denied. The daemon's default directories belong to root: run it as root (`sudo fluxctl serve`, or the systemd service), or put `state_dir` and `run_dir` in a config file under a folder you own and start it with `fluxctl --config FILE serve`",
+            path.display()
+        )
+    } else {
+        anyhow::anyhow!("cannot create {key} {}: {e}", path.display())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod ensure_dirs_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn a_directory_that_cannot_be_created_is_named_with_the_way_out() {
+        let d = tempfile::tempdir().unwrap();
+        let ro = d.path().join("ro");
+        fs::create_dir(&ro).unwrap();
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o500)).unwrap();
+        let cfg = Config {
+            state_dir: ro.join("state"),
+            run_dir: d.path().join("run"),
+            ..Config::default()
+        };
+        match cfg.ensure_dirs() {
+            // Running as root: nothing is refused, so there is no message to check.
+            Ok(()) => {}
+            Err(e) => {
+                let m = e.to_string();
+                assert!(m.contains("state_dir") && m.contains("ro/state"), "{m}");
+                assert!(m.contains("--config") && m.contains("sudo"), "{m}");
+            }
+        }
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn other_errors_keep_their_own_text_with_the_path() {
+        let e = dir_error(
+            "run_dir",
+            Path::new("/x/y"),
+            std::io::Error::other("disk on fire"),
+        );
+        let m = e.to_string();
+        assert!(
+            m.contains("/x/y") && m.contains("disk on fire") && !m.contains("sudo"),
+            "{m}"
+        );
     }
 }
 
