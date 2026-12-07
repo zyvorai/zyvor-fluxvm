@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fix: `kube cluster token rotate` names the right flag.** With neither flag it asked for `--server`, which here is the global daemon URL; it now says `--server-secret`.
 - **Fix: `fluxctl ssh VM -- command` no longer forces a terminal.** In a script its output ended in CRLF, stderr arrived on stdout, and a job started in the background died with the session. A terminal is now used only for a shell, or when you run the command from a terminal.
 - **Fix: `kube wake` (and `up`, `status`, `doctor`) remember `--api-port`.** A cluster made with `--api-port 16443` was woken on 6443, which fails when another cluster holds it. The port is read from the cluster's kubeconfig.
 - **Fix: `kube expose` installs Envoy Gateway on a `kube up` cluster.** It called the installer for `kube cluster` clusters and failed with "no apple k3s cluster named ...".
