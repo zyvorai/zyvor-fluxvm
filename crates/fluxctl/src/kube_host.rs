@@ -1244,6 +1244,14 @@ pub fn ensure_forward(o: &KubeOptions, c: &Cluster) -> Result<Option<u32>> {
     }
     std::fs::create_dir_all(run_dir())?;
     dh::stop_recorded_ssh(&pidfile, &api_needle());
+    // Our own forwarder is gone now. A port that still answers belongs to another program (another cluster, a dev server):
+    // starting `ssh -L` onto it fails, and a port that "answers" must not be taken for ours.
+    let wanted: Vec<u16> = std::iter::once(c.api_port)
+        .chain(c.publish.iter().map(|(h, _)| *h))
+        .collect();
+    if let Some(port) = busy_port(&wanted, api_answers) {
+        bail!("{}", port_in_use_message(&o.name, port, port == c.api_port));
+    }
     let mut forwards = vec![format!(
         "127.0.0.1:{}:127.0.0.1:{GUEST_API_PORT}",
         c.api_port
@@ -1253,13 +1261,22 @@ pub fn ensure_forward(o: &KubeOptions, c: &Cluster) -> Result<Option<u32>> {
             .iter()
             .map(|(h, g)| format!("127.0.0.1:{h}:127.0.0.1:{g}")),
     );
-    let child = dh::forward_command(&c.ip, &c.user, &c.identity, &forwards)?
+    let mut child = dh::forward_command(&c.ip, &c.user, &c.identity, &forwards)?
         .spawn()
         .context("starting the SSH forward")?;
     let pid = child.id();
     std::fs::write(&pidfile, format!("{pid}\n{spec}\n"))?;
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
+        // The forwarder must still be running: a port that answers while our ssh has exited is someone else's.
+        if let Ok(Some(status)) = child.try_wait() {
+            let _ = std::fs::remove_file(&pidfile);
+            bail!(
+                "the SSH forward to the cluster exited ({status}) before 127.0.0.1:{} answered; run `fluxctl kube doctor --name {}`, or use another port with --api-port",
+                c.api_port,
+                o.name
+            );
+        }
         if api_answers(c.api_port) {
             return Ok(Some(pid));
         }
@@ -1269,6 +1286,24 @@ pub fn ensure_forward(o: &KubeOptions, c: &Cluster) -> Result<Option<u32>> {
         "the SSH forward started but 127.0.0.1:{} does not answer",
         c.api_port
     )
+}
+
+/// The first of `ports` that already answers on 127.0.0.1, if any.
+fn busy_port(ports: &[u16], answers: impl Fn(u16) -> bool) -> Option<u16> {
+    ports.iter().copied().find(|p| answers(*p))
+}
+
+/// What to tell the user when a port `kube up` needs is taken by another program.
+fn port_in_use_message(name: &str, port: u16, is_api: bool) -> String {
+    if is_api {
+        format!(
+            "127.0.0.1:{port} is already in use by another program (another Kubernetes cluster, perhaps), so the API of cluster {name:?} cannot be forwarded there. Using it would make `kubectl` talk to the wrong cluster. Pick a free port: `fluxctl kube up --name {name} --api-port 16443`"
+        )
+    } else {
+        format!(
+            "127.0.0.1:{port}, a port you asked to publish with --publish, is already in use by another program. Free it or publish another port."
+        )
+    }
 }
 
 /// Marks our forwarder's command line, so a stale pid is never mistaken for another process.
@@ -2762,6 +2797,27 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_busy_port_is_found_and_a_free_one_is_not() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let busy = l.local_addr().unwrap().port();
+        assert_eq!(busy_port(&[1, busy], api_answers), Some(busy));
+        drop(l);
+        assert_eq!(busy_port(&[busy], api_answers), None);
+        assert_eq!(busy_port(&[], api_answers), None);
+    }
+
+    #[test]
+    fn the_port_in_use_message_names_the_port_and_the_fix() {
+        let m = port_in_use_message("dev", 6443, true);
+        assert!(
+            m.contains("127.0.0.1:6443") && m.contains("--api-port") && m.contains("wrong cluster"),
+            "{m}"
+        );
+        let p = port_in_use_message("dev", 8080, false);
+        assert!(p.contains("8080") && p.contains("--publish"), "{p}");
+    }
 
     const K3S_YAML: &str = "apiVersion: v1\nclusters:\n- cluster:\n    certificate-authority-data: QUJD\n    server: https://127.0.0.1:6443\n  name: default\ncontexts:\n- context:\n    cluster: default\n    user: default\n  name: default\ncurrent-context: default\nkind: Config\npreferences: {}\nusers:\n- name: default\n  user:\n    client-certificate-data: REVG\n    client-key-data: R0hJ\n";
 
