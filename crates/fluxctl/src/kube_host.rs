@@ -268,6 +268,56 @@ pub(crate) fn home_kube(o: &KubeOptions) -> Result<PathBuf> {
     })
 }
 
+/// Where the host reaches the API when `--api-port` is not given and the cluster has no kubeconfig yet.
+pub const DEFAULT_API_PORT: u16 = 6443;
+
+/// The `--api-port` a cluster was made with, from the kubeconfig `up` wrote. Without it `wake`, `up` and the checks of a
+/// cluster on another port would all go to 6443, which may be a different cluster's.
+pub(crate) fn recorded_api_port(name: &str, kubeconfig: Option<&Path>) -> Option<u16> {
+    let path = match kubeconfig {
+        Some(p) => p.to_path_buf(),
+        None => dh::home()
+            .ok()?
+            .join(".kube")
+            .join(format!("fluxvm-{name}.yaml")),
+    };
+    api_port_in(&std::fs::read_to_string(path).ok()?)
+}
+
+fn api_port_in(kubeconfig: &str) -> Option<u16> {
+    kubeconfig.lines().find_map(|l| {
+        l.trim_start()
+            .trim_start_matches("- ")
+            .strip_prefix("server: https://127.0.0.1:")?
+            .trim()
+            .parse()
+            .ok()
+    })
+}
+
+/// Envoy Gateway's pinned manifest, applied on the server node the same way `kube cluster platform` applies it.
+pub(crate) async fn install_envoy_gateway<A: VmApi>(api: &A, o: &KubeOptions) -> Result<()> {
+    use crate::kube_apple::pins;
+    let pin = &pins::ENVOY_GATEWAY;
+    guest_sh(
+        api,
+        o,
+        &pins::apply_script(pin, pins::Source::Download, pin.sha256),
+    )
+    .await?;
+    guest_sh(
+        api,
+        o,
+        &format!(
+            "sudo -n {} kubectl -n envoy-gateway-system wait deployment/envoy-gateway --for=condition=Available --timeout=300s",
+            crate::kube_apple::script::K3S_BIN
+        ),
+    )
+    .await?;
+    println!("Envoy Gateway {} is installed on {}", pin.version, o.name);
+    Ok(())
+}
+
 pub(crate) fn run_dir() -> PathBuf {
     dh::default_socket()
         .parent()
@@ -2996,6 +3046,21 @@ mod tests {
             out,
             "rewriting is idempotent"
         );
+    }
+
+    #[test]
+    fn the_api_port_is_read_back_from_the_kubeconfig() {
+        let k = "clusters:\n- cluster:\n    server: https://127.0.0.1:16443\n  name: fxt\n";
+        assert_eq!(api_port_in(k), Some(16443));
+        assert_eq!(
+            api_port_in(&rewrite_kubeconfig(
+                "    server: https://127.0.0.1:6443",
+                "x",
+                7001
+            )),
+            Some(7001)
+        );
+        assert_eq!(api_port_in("    server: https://10.0.0.5:6443\n"), None);
     }
 
     #[test]

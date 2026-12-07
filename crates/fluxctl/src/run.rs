@@ -451,9 +451,25 @@ pub async fn ssh_session(
     local_nat_vm: bool,
     args: &[String],
 ) -> Result<()> {
-    let tty = crate::mac_exec::Tty::Force;
+    use std::io::IsTerminal;
+    let tty = ssh_tty(
+        args.is_empty(),
+        std::io::stdin().is_terminal(),
+        std::io::stdout().is_terminal(),
+    );
     crate::guest_exit::set(ssh_to_code(ip, user, port, local_nat_vm, tty, args).await?);
     Ok(())
+}
+
+/// Whether `fluxctl ssh` asks for a terminal. A shell always does. A command does only when this shell has one on both
+/// sides: a forced terminal gives a script CRLF line endings, mixes stderr into stdout and takes background jobs down
+/// with the session.
+fn ssh_tty(shell: bool, stdin_tty: bool, stdout_tty: bool) -> crate::mac_exec::Tty {
+    if shell {
+        return crate::mac_exec::Tty::Force;
+    }
+    let flags = crate::mac_exec::TtyFlags::default();
+    crate::mac_exec::resolve(flags, stdin_tty, stdout_tty).0
 }
 
 /// [`ssh_to`], optionally forwarding this shell's SSH agent (`ssh -A`) so the guest can use the user's keys without holding them.
@@ -1049,6 +1065,16 @@ pub async fn run<A: VmApi>(api: &A, o: RunOptions) -> Result<i32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_command_over_ssh_gets_a_terminal_only_from_a_terminal() {
+        use crate::mac_exec::Tty;
+        assert_eq!(ssh_tty(true, false, false), Tty::Force);
+        assert_eq!(ssh_tty(false, true, true), Tty::Force);
+        assert_eq!(ssh_tty(false, false, true), Tty::Off);
+        assert_eq!(ssh_tty(false, true, false), Tty::Off);
+        assert_eq!(ssh_tty(false, false, false), Tty::Off);
+    }
+
     #[test]
     fn identity_is_named_when_home_is_not_the_passwd_home() {
         let d = tempfile::tempdir().unwrap();

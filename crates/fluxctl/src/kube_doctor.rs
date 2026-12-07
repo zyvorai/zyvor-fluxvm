@@ -294,16 +294,16 @@ pub fn clock(skew: Option<i64>) -> Check {
         ),
         Some(s) if s.abs() > 60 => Check::fail(
             "VM clock",
-            format!("{s} s off the Mac: certificates and tokens will fail"),
+            format!("{s} s off this computer: certificates and tokens will fail"),
             "fluxctl kube sleep && fluxctl kube wake (the clock is re-synced on every wake and restore)",
         )
         .fixable(Remedy::StepClock),
         Some(s) if s.abs() > 5 => Check::warn(
             "VM clock",
-            format!("{s} s off the Mac"),
+            format!("{s} s off this computer"),
             "it self-corrects within a minute",
         ),
-        Some(s) => Check::ok("VM clock", format!("{s} s off the Mac")),
+        Some(s) => Check::ok("VM clock", format!("{s} s off this computer")),
     }
 }
 
