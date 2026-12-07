@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- **Fix: `vm-template create` no longer fails while the VM the template came from is running.** A template saved from a VM carries its port forwards (on Linux, the loopback SSH forward), and the new VM asked for the same host ports, so QEMU exited with "Could not set up host forwarding rule" and the VM stayed `failed`. Each forward now moves to a free host port of its own, as it already did for `vm clone`. Found on a clean Ubuntu 26.04 host.
 
 ## 0.4.29 (2026-12-07)
 
