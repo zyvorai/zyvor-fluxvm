@@ -382,6 +382,15 @@ pub enum AppleCommand {
         #[arg(long, conflicts_with_all = ["stop", "status", "foreground", "install_agent", "remove_agent"])]
         agent_status: bool,
     },
+    /// Publish services of the first server on this Mac's 127.0.0.1, in the foreground until Ctrl-C: `HOST[:GUEST]`, default
+    /// `8080:80`, which is the Gateway API controller of a Kubeza cluster (HTTPRoute hostnames then work with
+    /// `curl -H 'Host: ...' http://127.0.0.1:8080/`). Anything open on the node works: a NodePort, a hostPort.
+    Publish {
+        name: String,
+        /// `HOST[:GUEST]`, repeatable.
+        #[arg(value_name = "HOST[:GUEST]")]
+        ports: Vec<String>,
+    },
     /// Take a node out of the cluster properly: cordon, drain, stop k3s, delete the node object (k3s then removes an etcd
     /// member), delete the VM and drop it from the journal. Refuses to break etcd quorum or to remove the only server.
     Remove {
@@ -802,6 +811,18 @@ pub async fn run<A: VmApi>(api: &A, command: AppleCommand) -> Result<()> {
             }
             let pid = h.start_tunnel(&st).await?;
             json(&serde_json::json!({"pid": pid, "listen": format!("127.0.0.1:{}", st.api_port)}))
+        }
+        AppleCommand::Publish { name, ports } => {
+            let st = store.require(&name)?;
+            let specs = if ports.is_empty() { vec!["8080:80".to_owned()] } else { ports };
+            let mut pairs = Vec::new();
+            for spec in &specs {
+                pairs.push(script::parse_publish(spec).map_err(|e| anyhow::anyhow!(e))?);
+            }
+            for (host, guest) in &pairs {
+                eprintln!("publishing 127.0.0.1:{host} -> {name} port {guest} (Ctrl-C to stop)");
+            }
+            h.serve_publish(&st, &pairs).await
         }
         AppleCommand::Status { name } => {
             let s = lifecycle::status(&h, &store, &name).await?;

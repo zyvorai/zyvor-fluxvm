@@ -594,6 +594,10 @@ impl Host for Fake {
         self.log("serve tunnel");
         Ok(())
     }
+    async fn serve_publish(&self, _st: &State, ports: &[(u16, u16)]) -> Result<()> {
+        self.log(&format!("publish {ports:?}"));
+        Ok(())
+    }
     fn install_tunnel_agent(&self, st: &State) -> Result<PathBuf> {
         self.log("agent install");
         Ok(self.root.join(format!("{}.plist", st.name)))
