@@ -129,8 +129,13 @@ fn spawn_virtiofsd(bin: &str, host: &Path, socket: &Path) -> Result<u32> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| {
+            let hint = if e.kind() == std::io::ErrorKind::NotFound {
+                "; virtiofsd is not installed (Debian and Ubuntu: `sudo apt install virtiofsd`), or set virtiofsd_binary in the config"
+            } else {
+                ""
+            };
             FluxError::Hypervisor(format!(
-                "spawning virtiofsd ({bin}) for {}: {e}",
+                "spawning virtiofsd ({bin}) for {}: {e}{hint}",
                 host.display()
             ))
         })?;

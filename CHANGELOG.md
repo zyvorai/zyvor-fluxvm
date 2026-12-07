@@ -3,6 +3,7 @@
 ## Unreleased
 
 
+
 ## 0.4.29 (2026-12-07)
 
 - **`fluxctl gateway expose` (and `kube expose`) uses Setura on a cluster that has it, and installs nothing.** It only knew Envoy Gateway, so on a Kubeza cluster it offered to install a second gateway controller next to Zyvor's own. Now, when the cluster has a GatewayClass served by `zyvor.dev/setura-gateway`, it creates a Gateway and an HTTPRoute of that class and forwards to Setura's Service. Several services share port 80, each on its own host. Other clusters behave as before. Tested on a Kubeza cluster: two services answered on their own `*.localhost` hosts, an unknown host returned 404, and `unexpose` removed both.
