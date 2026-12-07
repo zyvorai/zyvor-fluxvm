@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Two error messages that left a newcomer stuck now say what to do.** (1) `exec`, `ping`, `copy-to` and `copy-from` on a VM from a stock image said only "guest agent is not enabled for this VM"; they now add that the stock images do not carry the FluxVM guest agent, that `fluxctl ssh` works without it, and point to docs/guest-images.md. (2) `fluxctl bind` without `virtiofsd` installed said "spawning virtiofsd (virtiofsd) ...: No such file or directory (os error 2)"; it now says virtiofsd is not installed and how to install it. Both found on a clean Ubuntu 26.04 host.
+
 
 ## 0.4.29 (2026-12-07)
 

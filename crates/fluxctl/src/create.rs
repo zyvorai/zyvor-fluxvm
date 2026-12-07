@@ -208,18 +208,36 @@ fn apply_login(
 
 /// The REST create body: the spec file (or a fresh `vz` request) with every flag that was given applied on top.
 pub fn create_body(a: &CreateArgs) -> Result<Value> {
-    create_body_for(a, own_login)
+    create_body_for(a, own_login, cfg!(target_os = "macos"))
+}
+
+/// What `--name` and `--image` start from when there is no `--spec`. On a Mac that is a `vz` VM. Anywhere else it used to be
+/// `vz` too, so `create --image debian-13` on Linux made a VM record that could only fail ("the Apple runner was not found") and
+/// stayed in the list as a failed VM. Now the daemon picks the backend (QEMU on Linux), with user-mode networking and the
+/// loopback SSH forward `fluxctl run` also adds, because a user-mode guest has no address on the host.
+fn default_body(is_mac: bool, name: Option<&str>) -> Value {
+    if is_mac {
+        return json!({"backend": "vz"});
+    }
+    let mut forwards = vec![];
+    if let Some(port) =
+        name.and_then(|n| crate::vm_net::pick_ssh_port(n, &crate::vm_net::loopback_port_free))
+    {
+        forwards.push(json!({"host_port": port, "guest_port": 22, "host_addr": "127.0.0.1"}));
+    }
+    json!({"backend": "auto", "network": {"mode": "user", "forwards": forwards}})
 }
 
 fn create_body_for(
     a: &CreateArgs,
     own: impl FnOnce() -> Result<(String, String)>,
+    is_mac: bool,
 ) -> Result<Value> {
     let mut body = match &a.spec {
         Some(p) => serde_json::from_slice::<Value>(
             &std::fs::read(p).with_context(|| format!("reading {}", p.display()))?,
         )?,
-        None => json!({"backend": "vz"}),
+        None => default_body(is_mac, a.name.as_deref()),
     };
     let obj = body
         .as_object_mut()
@@ -322,6 +340,11 @@ fn create_body_for(
     if let Some(p) = &a.provision_password_file {
         apple.insert("provision_password_file".into(), json!(p));
     }
+    if !apple.is_empty() && !is_mac && a.spec.is_none() {
+        bail!(
+            "the Apple flags (--guest, --display, --rosetta, --provision-*, ...) only apply to a VM on a Mac; this computer runs QEMU. Leave them out, or pass --spec FILE"
+        );
+    }
     if !apple.is_empty() {
         let slot = obj.entry("apple").or_insert_with(|| json!({}));
         let existing = slot.as_object_mut().context("apple must be an object")?;
@@ -380,11 +403,47 @@ mod tests {
     }
 
     #[test]
+    fn on_linux_image_and_name_make_a_qemu_vm_with_an_ssh_forward_not_a_vz_one() {
+        let own = || Ok(("me".to_owned(), "ssh-ed25519 AAAA me".to_owned()));
+        let mut a = args();
+        a.image = Some("debian-13".into());
+        let b = create_body_for(&a, own, false).unwrap();
+        assert_eq!(b["backend"], "auto");
+        assert_eq!(b["network"]["mode"], "user");
+        let f = &b["network"]["forwards"][0];
+        assert_eq!(f["guest_port"], 22);
+        assert_eq!(f["host_addr"], "127.0.0.1");
+        assert!(
+            f["host_port"]
+                .as_u64()
+                .is_some_and(|p| (22000..23000).contains(&p)),
+            "{f}"
+        );
+        assert_eq!(b["cloud_init"]["user"], "me");
+        // The Mac default is unchanged.
+        assert_eq!(create_body_for(&a, own, true).unwrap()["backend"], "vz");
+    }
+
+    #[test]
+    fn apple_flags_without_a_spec_are_refused_off_a_mac() {
+        let own = || Ok(("me".to_owned(), "ssh-ed25519 AAAA me".to_owned()));
+        let mut a = args();
+        a.image = Some("debian-13".into());
+        a.rosetta = true;
+        let e = create_body_for(&a, own, false).unwrap_err().to_string();
+        assert!(
+            e.contains("only apply to a VM on a Mac") && e.contains("--spec"),
+            "{e}"
+        );
+        assert!(create_body_for(&a, own, true).is_ok());
+    }
+
+    #[test]
     fn a_builtin_image_gets_your_user_and_key() {
         let own = || Ok(("me".to_owned(), "ssh-ed25519 AAAA me".to_owned()));
         let mut a = args();
         a.image = Some("debian-13".into());
-        let b = create_body_for(&a, own).unwrap();
+        let b = create_body_for(&a, own, true).unwrap();
         assert_eq!(b["cloud_init"]["user"], "me");
         assert_eq!(
             b["cloud_init"]["ssh_authorized_keys"][0],
@@ -393,7 +452,7 @@ mod tests {
         assert_eq!(b["cloud_init"]["hostname"], "mac");
         a.user = Some("ops".into());
         a.hostname = Some("box".into());
-        let b = create_body_for(&a, own).unwrap();
+        let b = create_body_for(&a, own, true).unwrap();
         assert_eq!(
             (&b["cloud_init"]["user"], &b["cloud_init"]["hostname"]),
             (&json!("ops"), &json!("box"))
@@ -401,7 +460,7 @@ mod tests {
         // Any other disk is left as it is.
         let none = || -> Result<(String, String)> { panic!("no key is read for other images") };
         assert!(
-            create_body_for(&args(), none)
+            create_body_for(&args(), none, true)
                 .unwrap()
                 .get("cloud_init")
                 .is_none()
@@ -412,7 +471,7 @@ mod tests {
         let mut a = args();
         a.ssh_key = vec![bad];
         assert!(
-            create_body_for(&a, none)
+            create_body_for(&a, none, true)
                 .unwrap_err()
                 .to_string()
                 .contains("not an SSH public key")
