@@ -443,8 +443,9 @@ enum DockerAgentCommand {
 /// Options shared by the `fluxctl kube` commands that create or supervise the cluster VM.
 #[derive(clap::Args, Clone)]
 struct KubeArgs {
-    /// Name of the VM, the node and the kubeconfig context (lowercase letters, digits, dashes).
-    #[arg(long, default_value = kube_host::DEFAULT_NAME)]
+    /// Name of the VM, the node and the kubeconfig context (lowercase letters, digits, dashes). `--cluster` is the same flag:
+    /// `kube run` and the other app commands say `--cluster`, and the hints they print name the commands below with it.
+    #[arg(long, visible_alias = "cluster", default_value = kube_host::DEFAULT_NAME)]
     name: String,
     #[arg(long, default_value_t = 2)]
     cpus: u8,
@@ -468,8 +469,10 @@ struct KubeArgs {
     #[arg(long, short = 'p', value_name = "HOST[:GUEST]")]
     publish: Vec<String>,
     /// Where this Mac reaches the Kubernetes API server (127.0.0.1:PORT).
-    #[arg(long, default_value_t = 6443)]
-    api_port: u16,
+    ///
+    /// Default: the port the cluster already has in its kubeconfig, else 6443.
+    #[arg(long)]
+    api_port: Option<u16>,
     /// A k3s release such as v1.31.4+k3s1 (default: the installer's stable channel). Only applies when the VM is created.
     #[arg(long)]
     k3s_version: Option<String>,
@@ -524,7 +527,10 @@ impl KubeArgs {
             shares: self.share.clone(),
             user: self.user.clone(),
             publish: self.publish.clone(),
-            api_port: self.api_port,
+            api_port: self.api_port.unwrap_or_else(|| {
+                kube_host::recorded_api_port(&self.name, self.kubeconfig.as_deref())
+                    .unwrap_or(kube_host::DEFAULT_API_PORT)
+            }),
             k3s_version: self.k3s_version.clone(),
             k3s_args: self.k3s_arg.clone(),
             traefik: self.traefik,
@@ -1115,6 +1121,12 @@ enum KubeCommand {
         every: u64,
         #[command(flatten)]
         flags: kube_host::SuperviseFlags,
+    },
+    /// Install Envoy Gateway on a cluster made by `kube up` (what `kube expose` runs when it is missing).
+    #[command(hide = true)]
+    InstallGateway {
+        #[command(flatten)]
+        cluster: KubeArgs,
     },
     /// Save the running cluster and stop its VM, so it costs no CPU or memory. Single-node clusters only.
     Sleep {
@@ -10134,6 +10146,9 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
             )
             .await?;
         }
+        KubeCommand::InstallGateway { cluster } => {
+            kube_host::install_envoy_gateway(api, &cluster.options()?).await?;
+        }
         KubeCommand::Sleep { cluster } => {
             println!(
                 "{}",
@@ -11972,6 +11987,17 @@ mod backlog_tier1_cli_tests {
             ]
         );
         assert!(Cli::try_parse_from(["fluxctl", "label", &id.to_string(), "bad"]).is_err());
+    }
+
+    #[test]
+    fn the_hints_kube_run_prints_are_commands_that_parse() {
+        // `kube run` prints `kube apps --cluster NAME` and `kube forward APP --cluster NAME`; they must be accepted.
+        for args in [
+            ["fluxctl", "kube", "apps", "--cluster", "q1"].as_slice(),
+            ["fluxctl", "kube", "forward", "web", "--cluster", "q1"].as_slice(),
+        ] {
+            assert!(Cli::try_parse_from(args).is_ok(), "{args:?}");
+        }
     }
 
     #[test]

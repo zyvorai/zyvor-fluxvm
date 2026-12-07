@@ -195,7 +195,7 @@ pub async fn token_rotate<H: Host>(
     req: &RotateReq,
 ) -> Result<RotateReport> {
     if !req.agent && !req.server {
-        bail!("say what to rotate: --agent, --server or both");
+        bail!("say what to rotate: --agent, --server-secret or both");
     }
     let mut st = store.require(name)?;
     st.distro.require_k3s("token rotation")?;

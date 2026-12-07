@@ -89,6 +89,23 @@ pub trait ExposeEnv {
     fn pause(&self, d: Duration);
 }
 
+/// `--config FILE` (or `--config=FILE`) from a command line, to hand to a child `fluxctl`.
+fn config_flag(args: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    let mut args = args;
+    while let Some(a) = args.next() {
+        if a == "--" {
+            break;
+        }
+        if a == "--config" {
+            return args.next().map(|v| vec![a, v]).unwrap_or_default();
+        }
+        if a.to_str().is_some_and(|s| s.starts_with("--config=")) {
+            return vec![a];
+        }
+    }
+    Vec::new()
+}
+
 /// The real terminal and processes.
 pub struct SystemEnv;
 
@@ -113,15 +130,16 @@ impl ExposeEnv for SystemEnv {
                 "fluxctl installs Envoy Gateway only on a FluxVM cluster it created. For this cluster run `helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system --create-namespace` and then run this command again, or name a FluxVM cluster with --cluster NAME"
             );
         };
+        // `--cluster NAME` is a `kube up` cluster. The child needs the same `--config` as this process.
         let exe = std::env::current_exe()?;
         let st = std::process::Command::new(exe)
-            .args(["kube", "cluster", "platform", "envoy-gateway", name])
+            .args(config_flag(std::env::args_os()))
+            .args(["kube", "install-gateway", "--name", name])
             .status()
             .map_err(|e| anyhow!("could not start the installer: {e}"))?;
         if !st.success() {
             bail!(
-                "installing Envoy Gateway failed (see the output above). You can run the installer yourself: {}",
-                crate::kube_apple::gateway_choice::install_command(name)
+                "installing Envoy Gateway failed (see the output above). Check the cluster with `fluxctl kube doctor --name {name}` and run this command again"
             );
         }
         Ok(())

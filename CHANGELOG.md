@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fix: `kube cluster token rotate` names the right flag.** With neither flag it asked for `--server`, which here is the global daemon URL; it now says `--server-secret`.
+- **Fix: `fluxctl ssh VM -- command` no longer forces a terminal.** In a script its output ended in CRLF, stderr arrived on stdout, and a job started in the background died with the session. A terminal is now used only for a shell, or when you run the command from a terminal.
+- **Fix: `kube wake` (and `up`, `status`, `doctor`) remember `--api-port`.** A cluster made with `--api-port 16443` was woken on 6443, which fails when another cluster holds it. The port is read from the cluster's kubeconfig.
+- **Fix: `kube expose` installs Envoy Gateway on a `kube up` cluster.** It called the installer for `kube cluster` clusters and failed with "no apple k3s cluster named ...".
+- **Fix: the hints `kube run` prints now work.** It said "see it with `fluxctl kube apps --cluster q1`", but `kube apps` and `kube forward` took `--name` for the cluster and refused `--cluster` ("unexpected argument"); `kube forward web` without a cluster acted on the default cluster, not the one the app runs on. `--cluster` is now the same flag as `--name` on every `kube` command that takes cluster options, and the hints carry it. Found on a clean Ubuntu 26.04 host.
+
+- **Fix: `kube doctor` no longer says "Certificates: no certificates found" on a healthy cluster.** The check listed k3s's TLS directory (`drwx------ root`) with a glob in the ssh user's shell, which never expands there, so it found nothing and warned. It now lists the directory with `sudo find`. Found on a clean Ubuntu 26.04 host.
 - **Fix: a VM made from a template takes its own name as hostname.** `vm-template create t1 v2` booted a guest that called itself `v1`, the name of the VM the template was saved from. A cloud-init hostname that only repeated that name now follows the new one; a hostname you chose is kept. `vm clone` uses the same rule, which also covers names such as `My_VM`.
 - **Fix: `fluxctl doctor` no longer says to run `--runtime container`.** That is a flag, not a command; the whole advice is shown instead.
 

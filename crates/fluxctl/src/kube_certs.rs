@@ -113,8 +113,10 @@ pub fn parse_script_output(out: &str) -> Vec<(String, i64)> {
 /// The CA roots (`server-ca.crt`, `client-ca.crt`, `request-header-ca.crt`, `etcd/*-ca.crt`) are skipped: they last 10
 /// years and k3s never renews them, so they would only add noise.
 pub fn certs_script() -> String {
+    // The directory is root-only (`drwx------`): a glob in the ssh user's shell never expands, which made this check say "no
+    // certificates found" on a healthy cluster. `sudo find` lists it as root.
     ": fluxvm-op read-cert-expiry; set -u; \
-     for f in /var/lib/rancher/k3s/server/tls/*.crt; do \
+     sudo -n find /var/lib/rancher/k3s/server/tls -maxdepth 1 -name '*.crt' 2>/dev/null | while read -r f; do \
        case \"$f\" in *-ca.crt|*/ca.crt) continue;; esac; \
        d=$(sudo -n openssl x509 -noout -enddate -in \"$f\" 2>/dev/null) || continue; \
        printf '%s\\t%s\\n' \"$f\" \"$d\"; \
@@ -220,5 +222,11 @@ mod tests {
         let s = certs_script();
         assert!(s.contains("fluxvm-op") && s.contains("sudo -n openssl x509 -noout -enddate"));
         assert!(s.contains("*-ca.crt") && !s.contains("rm ") && !s.contains("restart"));
+        // The directory is root-only, so it must be listed with sudo, never with a plain glob.
+        assert!(
+            s.contains("sudo -n find /var/lib/rancher/k3s/server/tls"),
+            "{s}"
+        );
+        assert!(!s.contains("for f in /var/lib"), "{s}");
     }
 }
