@@ -175,7 +175,7 @@ deployment, first server stopped and started, snapshot, backup, remove a server,
 delete). Run again on 2026-12-07 with guests that could pull images: a single server came up with the Setura gateway Running and
 the `setura` GatewayClass accepted; a `Gateway` and an `HTTPRoute` were Programmed and Accepted, and the gateway answered 200 for the routed
 host and 404 for an unknown one; Kubernetes `NetworkPolicy` is enforced (an ingress policy blocked a non-matching pod and let the matching
-one through). **Not verified:** Linux (QEMU) hosts, a multi-server cluster with the gateway, and anything on more than one physical machine.
+one through). On Linux (QEMU, Ubuntu 26.04 x86_64, 2026-12-07) a single-server Kubeza cluster also came up (create, tunnel, a Deployment, the gateway Programmed and answering 200 for the routed host and 404 for an unknown one, `NetworkPolicy` enforced). Image pulls were slow there (nginx took 4.5 minutes). **Not verified:** a multi-server cluster with the gateway, reaching the gateway from the Linux host (`kube cluster publish` is not in a release yet), and anything on more than one physical machine.
 
 ### Reaching the gateway from the Mac: `kube cluster publish`
 
