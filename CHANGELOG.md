@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- **Fix: `fluxctl create --image NAME --name NAME` works on Linux.** Without `--spec` it always built a `vz` (Apple) request, so on Linux it made a VM record that could only fail ("the Apple runner `fluxvm-vz-runner` was not found") and stayed in `list` as a failed VM. Off a Mac it now lets the daemon pick the backend (QEMU), with user-mode networking and the loopback SSH forward (22000-22999) that `fluxctl run` also adds. The Apple flags (`--guest`, `--rosetta`, `--provision-*`, ...) without `--spec` are refused off a Mac with a message instead of being sent. Found by creating a VM on a clean Ubuntu 26.04 host.
 
 ## 0.4.29 (2026-12-07)
 

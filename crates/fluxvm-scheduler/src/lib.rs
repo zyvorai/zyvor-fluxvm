@@ -6264,10 +6264,26 @@ impl VmManager {
     }
 
     /// The template's spec renamed to `vm_name`, ready for `create`.
-    pub fn vm_template_request(&self, template: &str, vm_name: &str) -> Result<CreateVmRequest> {
+    ///
+    /// The template's port forwards name host ports (a template saved from a running VM carries that VM's SSH forward), and two
+    /// VMs cannot listen on one host port, so each forward moves to a port of its own, as for a clone. Without this the new VM
+    /// failed to start ("Could not set up host forwarding rule") for as long as the VM the template came from was running.
+    pub async fn vm_template_request(
+        &self,
+        template: &str,
+        vm_name: &str,
+    ) -> Result<CreateVmRequest> {
         validate_vm_name(vm_name)?;
         let mut req = self.get_vm_template(template)?.spec;
         req.name = vm_name.to_string();
+        let records = self.store.list().await;
+        // The reservation is released at once: `create` follows immediately, and a second instantiation in the same instant
+        // is the only way to pick the same port twice.
+        drop(clone_ports::give_own_ports(
+            &mut req,
+            &records,
+            &clone_ports::host_port_free,
+        )?);
         Ok(req)
     }
 

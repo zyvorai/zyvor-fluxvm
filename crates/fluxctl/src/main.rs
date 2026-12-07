@@ -7831,7 +7831,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 labels,
             } => {
                 let mut vm = m
-                    .create(m.vm_template_request(&template, &vm_name)?)
+                    .create(m.vm_template_request(&template, &vm_name).await?)
                     .await?;
                 if !labels.is_empty() {
                     vm = m
