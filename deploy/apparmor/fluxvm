@@ -32,6 +32,11 @@ profile fluxctl /usr/local/bin/fluxctl flags=(attach_disconnected) {
   /usr/bin/cloud-localds rix,
   # cloud-localds is a shell script; its helpers must inherit too
   /usr/bin/{getopt,cat,cp,mv,mkdir,mktemp,sed,tar,truncate,id,file,mcopy,genisoimage,xorriso} rix,
+  # Ubuntu 26.04 replaces GNU coreutils with uutils: /usr/bin/cat, mkdir, mktemp... are symlinks into
+  # /usr/lib/cargo/bin/coreutils, and AppArmor checks the resolved path, so the rule above alone denies them
+  # (cloud-localds then fails with "mktemp: Permission denied" and no cloud-init VM boots). GNU cp/mv stay as /usr/bin/gnu*.
+  /usr/lib/cargo/bin/coreutils/* rix,
+  /usr/bin/gnu{cp,mv,sed,tar} rix,
   /usr/sbin/mkfs.vfat rix,
   /usr/sbin/mkfs.fat rix,
   /usr/bin/ip rix,
@@ -230,6 +235,11 @@ profile fluxvm /usr/local/bin/fluxvm flags=(attach_disconnected) {
   /usr/bin/cloud-localds rix,
   # cloud-localds is a shell script; its helpers must inherit too
   /usr/bin/{getopt,cat,cp,mv,mkdir,mktemp,sed,tar,truncate,id,file,mcopy,genisoimage,xorriso} rix,
+  # Ubuntu 26.04 replaces GNU coreutils with uutils: /usr/bin/cat, mkdir, mktemp... are symlinks into
+  # /usr/lib/cargo/bin/coreutils, and AppArmor checks the resolved path, so the rule above alone denies them
+  # (cloud-localds then fails with "mktemp: Permission denied" and no cloud-init VM boots). GNU cp/mv stay as /usr/bin/gnu*.
+  /usr/lib/cargo/bin/coreutils/* rix,
+  /usr/bin/gnu{cp,mv,sed,tar} rix,
   /usr/sbin/mkfs.vfat rix,
   /usr/sbin/mkfs.fat rix,
   /usr/bin/ip rix,
