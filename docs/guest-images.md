@@ -64,10 +64,12 @@ over vsock sends a `ping`, runs an `exec` and checks that a request with a wrong
 seconds after boot). Fedora failed the first time: newer cloud-init has no `cloud-init.service`, so the agent started before
 cloud-init wrote its token. The images now order the agent after every cloud-init unit name, and Fedora passes.
 
+The five **arm64** images were booted on an Apple silicon Mac through the `vz` backend with `scripts/vz-agent-files-live-test.sh IMAGE.raw`
+(guest agent reachable, then file upload and download round-trip). All five passed on 2026-12-07. Ubuntu 24.04 arm64 is slow on
+first boot: the agent took longer than the script's 120 second wait (it answered inside 300 seconds), so allow more time there.
+
 ## What is not verified yet
 
-- The **arm64** images are built the same way but have not been boot-tested here; the QEMU test needs an x86_64 KVM host, so
-  arm64 is checked on an Apple silicon Mac through the `vz` backend instead.
 - `fluxctl vm-image push` has so far been tested against an in-process registry, so the publish workflow round-trips every
   image through a local registry and compares checksums before it pushes anything. Nothing is published yet.
 - Only these distributions. RHEL-family images other than Fedora, Alpine (no systemd) and SUSE are not built.
