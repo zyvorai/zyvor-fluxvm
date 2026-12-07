@@ -50,7 +50,6 @@ mod docker_builds_cmd;
 mod docker_context_cmd;
 mod docker_host;
 mod doctor;
-mod start_cmd;
 mod events_cmd;
 mod exec_policy_check;
 mod explain;
@@ -105,6 +104,7 @@ mod kube_policy;
 mod kube_preflight;
 mod kube_project;
 mod kube_prompt;
+mod start_cmd;
 // Not wired to a command yet; only its tests use it.
 #[allow(dead_code)]
 mod kube_provision;
