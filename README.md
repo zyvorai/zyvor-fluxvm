@@ -143,6 +143,13 @@ fluxctl vz doctor                                                   # checks thi
 The `fluxctl` commands elsewhere in this README assume it is on your `PATH`. `fluxvm-usernet` is the userspace network behind
 `apple.usernet` guests (egress policy, fork and branch); FluxVM looks for it next to `fluxctl`, or at `FLUXVM_USERNET`.
 
+### Quickest start: a Kubernetes cluster
+
+```bash
+fluxctl quickstart --dry-run     # shows the steps and changes nothing
+fluxctl quickstart               # checks this computer, starts the daemon, creates a cluster, says what to type next
+```
+
 ### First VM
 
 ```bash
