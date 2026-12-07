@@ -735,6 +735,7 @@ pub fn router(manager: Arc<VmManager>) -> Router {
         .route("/v1/vms/{id}/hotplug/memory", post(hotplug_vm_memory))
         .route("/v1/vms/{id}/hotplug/nic", post(hotplug_vm_nic))
         .route("/v1/vms/{id}/hotplug/nic/unplug", post(unplug_vm_nic))
+        .route("/v1/vms/{id}/network/forwards", put(set_vm_forwards))
         .route("/v1/vms/{id}/hotplug/share", post(hotplug_vm_share))
         .route("/v1/vms/{id}/cpuset", get(vm_cpuset))
         .route("/v1/vms/{id}/numa", get(vm_numa))
@@ -4218,6 +4219,17 @@ async fn hotplug_vm_nic(
         None => m.hotplug_nic(id, req.bridge, req.mac).await?,
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_vm_forwards(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<fluxvm_core::model::SetForwardsRequest>,
+) -> ApiResult<Json<fluxvm_core::model::SetForwardsResult>> {
+    require_admin(role)?;
+    req.validate().map_err(|e| anyhow::anyhow!(e))?;
+    Ok(Json(m.set_port_forwards(id, req.forwards).await?))
 }
 
 async fn unplug_vm_nic(

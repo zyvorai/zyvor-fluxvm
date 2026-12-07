@@ -946,6 +946,22 @@ pub async fn hotplug_nic(vm: &VmRecord, tap: &str, mac: Option<&str>, index: u8)
     qmp::hotplug_nic(&qmp_socket(vm), tap, mac, index, QMP_TIMEOUT).await
 }
 
+/// Hot-add (`add`) or hot-remove one user-mode port forward on a running guest.
+pub async fn set_hostfwd(
+    vm: &VmRecord,
+    f: &fluxvm_core::model::PortForward,
+    add: bool,
+) -> Result<()> {
+    let addr = f.listen_addr().map_err(|e| anyhow::anyhow!(e))?;
+    let rule = qmp::hostfwd_rule(
+        &f.protocol.to_ascii_lowercase(),
+        addr,
+        f.host_port,
+        f.guest_port,
+    );
+    qmp::hostfwd(&qmp_socket(vm), add, &rule, QMP_TIMEOUT).await
+}
+
 /// Hot-remove the extra NIC on `hotplug-pcie-{index}`. The caller removes the TAP.
 pub async fn unplug_nic(vm: &VmRecord, index: u8) -> Result<()> {
     qmp::unplug_nic(&qmp_socket(vm), index, QMP_TIMEOUT).await
@@ -2264,5 +2280,64 @@ mod snapshot_save_tests {
             .await
             .unwrap();
         server.await.unwrap();
+    }
+
+    /// A QEMU monitor that records the HMP command line it was sent and answers with `reply`.
+    fn serve_hmp(listener: UnixListener, reply: &'static str) -> tokio::task::JoinHandle<String> {
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read_half, mut write_half) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            write_half.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+            write_half.write_all(b"{\"return\":{}}\n").await.unwrap();
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            let req: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(req["execute"], "human-monitor-command");
+            write_half
+                .write_all(format!("{}\n", json!({"return": reply})).as_bytes())
+                .await
+                .unwrap();
+            req["arguments"]["command-line"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+    }
+
+    #[tokio::test]
+    async fn hostfwd_add_sends_the_same_rule_as_the_command_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("qmp.sock");
+        let server = serve_hmp(UnixListener::bind(&sock).unwrap(), "");
+        let rule = qmp::hostfwd_rule("tcp", "0.0.0.0".parse().unwrap(), 20022, 22);
+        qmp::hostfwd(&sock, true, &rule, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(
+            server.await.unwrap(),
+            "hostfwd_add net0 tcp:0.0.0.0:20022-:22"
+        );
+    }
+
+    #[tokio::test]
+    async fn hostfwd_remove_and_hmp_failure_text_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("qmp.sock");
+        let server = serve_hmp(
+            UnixListener::bind(&sock).unwrap(),
+            "Could not set up host forwarding rule 'tcp:127.0.0.1:22-:22'\r\n",
+        );
+        let rule = qmp::hostfwd_rule("tcp", "127.0.0.1".parse().unwrap(), 22, 22);
+        let err = qmp::hostfwd(&sock, false, &rule, Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("Could not set up"), "{err:#}");
+        assert_eq!(
+            server.await.unwrap(),
+            "hostfwd_remove net0 tcp:127.0.0.1:22-:22"
+        );
     }
 }

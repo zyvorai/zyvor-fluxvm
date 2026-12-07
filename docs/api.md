@@ -77,6 +77,7 @@ POST   /v1/vms/{uuid}/hotplug/cpu
 POST   /v1/vms/{uuid}/hotplug/memory
 POST   /v1/vms/{uuid}/hotplug/nic
 POST   /v1/vms/{uuid}/hotplug/nic/unplug # {"mac": ...} or {"tap": ...}; extra NICs only
+PUT    /v1/vms/{uuid}/network/forwards   # {"forwards": [...]} the complete desired user-mode forward list; qemu
 POST   /v1/vms/{uuid}/hotplug/share
 GET    /v1/vms/{uuid}/cpuset
 GET    /v1/vms/{uuid}/numa               # qemu; guest NUMA nodes, live vCPU thread affinity, memdev binding; see host-topology.md
@@ -631,6 +632,15 @@ over QMP with `getfd` + `netdev_add fd=` on one session):
 `POST /v1/vms/{uuid}/hotplug/nic/unplug` (admin) removes an extra bridged NIC from a running VM, named
 by `{"mac": "..."}` or `{"tap": "..."}`, and deletes its tap. The guest has 10 s to release the device.
 The primary NIC can't be hot-removed.
+
+### Port forward changes (QEMU, user-mode networking)
+
+`PUT /v1/vms/{uuid}/network/forwards` (admin) with `{"forwards": [{"host_port": 20022, "guest_port": 22,
+"protocol": "tcp", "host_addr": "0.0.0.0"}]}` makes the VM's forwards equal that list. On a running guest the
+difference is applied live through QEMU's `hostfwd_remove` / `hostfwd_add`; a failure part-way restores the
+previous forwards. The new list is recorded on the VM, so stop/start keeps it (a start reuses the recorded
+network). On a VM that is not running the list is only recorded and listens from the next start. The answer is
+`{"added": n, "removed": n, "applied_live": bool}`. Other backends and non-user networking return an error.
 
 ### Share hotplug (QEMU)
 

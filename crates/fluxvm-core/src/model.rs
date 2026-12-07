@@ -2997,6 +2997,47 @@ pub struct HotplugMemoryResult {
     pub memory_mib: u64,
 }
 
+/// `PUT /v1/vms/{id}/network/forwards`: the complete desired list of user-mode port forwards. The daemon
+/// diffs it against the VM's current forwards, hot-adds and hot-removes the difference on a running QEMU
+/// guest (`hostfwd_add` / `hostfwd_remove`), and records the new list on the VM so a later stop/start keeps it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetForwardsRequest {
+    pub forwards: Vec<PortForward>,
+}
+
+impl SetForwardsRequest {
+    /// Protocols are tcp/udp, `host_addr` an IP literal, and no two forwards may claim one host port.
+    pub fn validate(&self) -> Result<(), String> {
+        let mut seen = std::collections::HashSet::new();
+        for f in &self.forwards {
+            let proto = f.protocol.to_ascii_lowercase();
+            if proto != "tcp" && proto != "udp" {
+                return Err(format!(
+                    "forward protocol {:?} must be tcp or udp",
+                    f.protocol
+                ));
+            }
+            if f.host_port == 0 || f.guest_port == 0 {
+                return Err("forward ports must be 1-65535".into());
+            }
+            let addr = f.listen_addr()?;
+            if !seen.insert((proto, addr, f.host_port)) {
+                return Err(format!("host port {} is forwarded twice", f.host_port));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a `SetForwardsRequest` changed. `applied_live` is false when the VM was not running, so the forwards
+/// take effect at its next start; true when they are already listening.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetForwardsResult {
+    pub added: usize,
+    pub removed: usize,
+    pub applied_live: bool,
+}
+
 /// Request body for `POST /v1/vms/{id}/hotplug/nic`. QEMU only: creates a
 /// TAP on `bridge` and `device_add`s `virtio-net-pci` onto the next free
 /// `hotplug-pcie-*` root port. Used by Secure Containers after a warm-pool
@@ -3794,5 +3835,53 @@ mod hibernation_tests {
         let mut m = manifest(facts(&[]));
         m.format = HIBERNATION_FORMAT + 1;
         assert_eq!(hibernation_incompatibilities(&m, &facts(&[])).len(), 1);
+    }
+
+    #[test]
+    fn set_forwards_request_validation() {
+        let pf = |h: u16, g: u16, p: &str| PortForward {
+            host_port: h,
+            guest_port: g,
+            protocol: p.into(),
+            guests: false,
+            host_addr: None,
+        };
+        assert!(
+            SetForwardsRequest {
+                forwards: vec![pf(20022, 22, "tcp"), pf(20022, 22, "udp")]
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            SetForwardsRequest {
+                forwards: vec![pf(20022, 22, "tcp"), pf(20022, 80, "TCP")]
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            SetForwardsRequest {
+                forwards: vec![pf(1, 2, "sctp")]
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            SetForwardsRequest {
+                forwards: vec![pf(0, 2, "tcp")]
+            }
+            .validate()
+            .is_err()
+        );
+        let mut bad = pf(1, 2, "tcp");
+        bad.host_addr = Some("not-an-ip".into());
+        assert!(
+            SetForwardsRequest {
+                forwards: vec![bad]
+            }
+            .validate()
+            .is_err()
+        );
     }
 }

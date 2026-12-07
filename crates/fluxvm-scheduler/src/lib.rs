@@ -163,6 +163,38 @@ pub(crate) async fn plug_direct_nic(
     Ok(prepared)
 }
 
+/// What turns `current` into `desired`: (forwards to remove, forwards to add). Forwards are the same
+/// when protocol, listen address, host port and guest port all match.
+fn diff_forwards(
+    current: &[fluxvm_core::model::PortForward],
+    desired: &[fluxvm_core::model::PortForward],
+) -> (
+    Vec<fluxvm_core::model::PortForward>,
+    Vec<fluxvm_core::model::PortForward>,
+) {
+    let key = |f: &fluxvm_core::model::PortForward| {
+        (
+            f.protocol.to_ascii_lowercase(),
+            f.listen_addr().ok(),
+            f.host_port,
+            f.guest_port,
+        )
+    };
+    let want: std::collections::HashSet<_> = desired.iter().map(key).collect();
+    let have: std::collections::HashSet<_> = current.iter().map(key).collect();
+    let remove = current
+        .iter()
+        .filter(|f| !want.contains(&key(f)))
+        .cloned()
+        .collect();
+    let add = desired
+        .iter()
+        .filter(|f| !have.contains(&key(f)))
+        .cloned()
+        .collect();
+    (remove, add)
+}
+
 fn nic_hotplug_index(spec: &NetworkSpec) -> u8 {
     match spec {
         NetworkSpec::Tap {
@@ -1774,6 +1806,79 @@ impl VmManager {
         record_hotplugged_nic(&mut vm, tap, bridge, mac);
         self.store.update(vm).await?;
         Ok(())
+    }
+
+    /// Makes the VM's user-mode port forwards equal `desired`. On a running QEMU guest the difference
+    /// is applied live (`hostfwd_remove` then `hostfwd_add`); either way the new list is recorded on the
+    /// VM, so a stop/start (which reuses the recorded network) keeps it. A failure part-way rolls the
+    /// live guest back to the forwards it had.
+    pub async fn set_port_forwards(
+        &self,
+        id: Uuid,
+        desired: Vec<fluxvm_core::model::PortForward>,
+    ) -> Result<fluxvm_core::model::SetForwardsResult> {
+        let mut vm = self.get(id).await?;
+        if vm.backend != BackendKind::Qemu {
+            bail!("port forward changes are supported for the QEMU backend only");
+        }
+        let NetworkSpec::User { forwards } = &vm.request.network else {
+            bail!("port forwards exist only with network.mode=user");
+        };
+        let (remove, add) = diff_forwards(forwards, &desired);
+        let live = vm.status == VmStatus::Running;
+        if live {
+            let mut removed_ok: Vec<&fluxvm_core::model::PortForward> = Vec::new();
+            let mut added_ok: Vec<&fluxvm_core::model::PortForward> = Vec::new();
+            let mut failure = None;
+            for f in &remove {
+                match fluxvm_qemu::set_hostfwd(&vm, f, false).await {
+                    Ok(()) => removed_ok.push(f),
+                    Err(e) => {
+                        failure = Some(e);
+                        break;
+                    }
+                }
+            }
+            if failure.is_none() {
+                for f in &add {
+                    match fluxvm_qemu::set_hostfwd(&vm, f, true).await {
+                        Ok(()) => added_ok.push(f),
+                        Err(e) => {
+                            failure = Some(e);
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some(e) = failure {
+                for f in added_ok {
+                    let _ = fluxvm_qemu::set_hostfwd(&vm, f, false).await;
+                }
+                for f in removed_ok {
+                    let _ = fluxvm_qemu::set_hostfwd(&vm, f, true).await;
+                }
+                return Err(e).context("applying port forwards (rolled back)");
+            }
+        }
+        let (n_added, n_removed) = (add.len(), remove.len());
+        if let NetworkSpec::User { forwards } = &mut vm.request.network {
+            *forwards = desired;
+        }
+        self.store.update(vm).await?;
+        audit_event(
+            "vm.forwards.set",
+            &[
+                ("vm_id", &id.to_string()),
+                ("added", &n_added.to_string()),
+                ("removed", &n_removed.to_string()),
+                ("live", &live.to_string()),
+            ],
+        );
+        Ok(fluxvm_core::model::SetForwardsResult {
+            added: n_added,
+            removed: n_removed,
+            applied_live: live,
+        })
     }
 
     /// Hot-removes an extra bridged NIC (by MAC or tap name) from a running
@@ -9049,5 +9154,41 @@ mod usb_input_tests {
         let own = std::path::Path::new("/x/kali-1.raw");
         assert_eq!(defaulted(&cfg, "vz", own, none.clone()), None);
         assert_eq!(defaulted(&cfg, "qemu", &kali, none), None);
+    }
+
+    fn pf(host: u16, guest: u16) -> fluxvm_core::model::PortForward {
+        fluxvm_core::model::PortForward {
+            host_port: host,
+            guest_port: guest,
+            protocol: "tcp".into(),
+            guests: false,
+            host_addr: None,
+        }
+    }
+
+    #[test]
+    fn diff_forwards_adds_removes_and_keeps() {
+        let current = [pf(20022, 22), pf(8080, 80)];
+        let desired = [pf(20022, 22), pf(23389, 3389)];
+        let (remove, add) = diff_forwards(&current, &desired);
+        assert_eq!(remove.len(), 1);
+        assert_eq!(remove[0].host_port, 8080);
+        assert_eq!(add.len(), 1);
+        assert_eq!(add[0].guest_port, 3389);
+    }
+
+    #[test]
+    fn diff_forwards_treats_protocol_case_and_default_addr_as_the_same_forward() {
+        let mut upper = pf(20022, 22);
+        upper.protocol = "TCP".into();
+        let mut explicit = pf(20022, 22);
+        explicit.host_addr = Some("0.0.0.0".into());
+        let (remove, add) = diff_forwards(&[upper], &[explicit]);
+        assert!(remove.is_empty() && add.is_empty());
+        // Narrowing the listen address is a real change.
+        let mut loopback = pf(20022, 22);
+        loopback.host_addr = Some("127.0.0.1".into());
+        let (remove, add) = diff_forwards(&[pf(20022, 22)], &[loopback]);
+        assert_eq!((remove.len(), add.len()), (1, 1));
     }
 }

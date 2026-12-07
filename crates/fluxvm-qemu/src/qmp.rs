@@ -1258,6 +1258,33 @@ pub async fn delvm(socket: &Path, name: &str, timeout: Duration) -> Result<()> {
     }
 }
 
+/// The rule QEMU's `hostfwd_add` / `hostfwd_remove` take, in the same form `-netdev user,hostfwd=` uses.
+pub fn hostfwd_rule(
+    protocol: &str,
+    host_addr: std::net::IpAddr,
+    host_port: u16,
+    guest_port: u16,
+) -> String {
+    format!("{protocol}:{host_addr}:{host_port}-:{guest_port}")
+}
+
+/// Add (`add = true`) or remove a user-mode port forward on the running guest's primary netdev (`net0`).
+/// HMP reports a failure ("Could not set up host forwarding rule ...") as text in the return value.
+pub async fn hostfwd(socket: &Path, add: bool, rule: &str, timeout: Duration) -> Result<()> {
+    let verb = if add { "hostfwd_add" } else { "hostfwd_remove" };
+    let out = execute(
+        socket,
+        "human-monitor-command",
+        Some(json!({"command-line": format!("{verb} net0 {rule}")})),
+        timeout,
+    )
+    .await?;
+    match out.as_str().map(str::trim) {
+        None | Some("") => Ok(()),
+        Some(msg) => bail!("{verb} {rule}: {msg}"),
+    }
+}
+
 /// Alias for callers that prefer snapshot-oriented naming.
 #[allow(dead_code)]
 pub async fn snapshot_create(socket: &Path, name: &str, timeout: Duration) -> Result<Value> {
