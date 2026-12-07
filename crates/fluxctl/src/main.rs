@@ -7250,7 +7250,10 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             KubeCommand::Uncordon(a) => tokio::task::block_in_place(|| kube_drain::run_uncordon(a)),
             KubeCommand::Lan {
                 command: KubeLanCommand::Forward { cluster, args },
-            } => kube_lan::forward(&cluster.options()?, &args).await,
+            } => {
+                kube_lan::require_macos(std::env::consts::OS, "kube lan forward")?;
+                kube_lan::forward(&cluster.options()?, &args).await
+            }
             KubeCommand::Resolver {
                 command: KubeResolverCommand::Remove { confirm },
             } => kube_resolver::remove(&confirm),
@@ -9970,6 +9973,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
             port,
             minutes,
         } => {
+            kube_lan::require_macos(std::env::consts::OS, "kube share")?;
             kube_share::run(api, &cluster.options()?, &service, port, minutes).await?;
         }
         KubeCommand::Diff { cluster, a, b } => {
@@ -10000,6 +10004,7 @@ async fn kube_command<A: run::VmApi>(api: &A, command: KubeCommand) -> Result<()
             namespace,
             remove,
         } => {
+            kube_lan::require_macos(std::env::consts::OS, "kube host")?;
             let o = cluster.options()?;
             if remove {
                 println!(

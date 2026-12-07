@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`kube lan forward`, `kube share` and `kube host` say they are Mac-only on Linux.** They read the Mac's own network (`ifconfig`, `scutil`, `ipconfig`, Bonjour), so on Linux `kube lan forward` failed with "running ifconfig: No such file or directory". They now stop at once and say what is true: the API is on 127.0.0.1 only there, and an SSH tunnel or `--tls-san` is the way to reach it from another machine. Found on a clean Ubuntu 26.04 host.
+
 ## 0.4.28 (2026-12-07)
 
 - `fluxctl kube up` now checks its ports first. If another program holds the API port (or a `--publish` port), it stops at once with the fix (`--api-port`), before creating the VM or touching `~/.kube/config`. Before, the check ran at the last step, after minutes of work and a kubectl context pointing at the wrong cluster.
