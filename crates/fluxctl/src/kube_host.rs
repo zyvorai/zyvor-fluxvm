@@ -1288,6 +1288,39 @@ pub fn ensure_forward(o: &KubeOptions, c: &Cluster) -> Result<Option<u32>> {
     )
 }
 
+/// Refuses at the start of `up` when the API port (or a `--publish` host port) is held by another program. A port our own
+/// forwarder holds is fine: `up` is idempotent.
+fn check_ports_free(o: &KubeOptions) -> Result<()> {
+    let ours = std::fs::read_to_string(forwarder_pid(o))
+        .ok()
+        .and_then(|t| t.lines().next()?.trim().parse::<i32>().ok())
+        .is_some_and(|pid| pid > 1 && dh::is_our_ssh(pid, &api_needle()));
+    let wanted: Vec<u16> = std::iter::once(o.api_port)
+        .chain(
+            parse_publish_all(&o.publish)
+                .unwrap_or_default()
+                .iter()
+                .map(|(h, _)| *h),
+        )
+        .collect();
+    match foreign_busy_port(&wanted, ours, api_answers) {
+        Some(port) => bail!("{}", port_in_use_message(&o.name, port, port == o.api_port)),
+        None => Ok(()),
+    }
+}
+
+/// The first of `ports` that answers and is not held by our own forwarder.
+fn foreign_busy_port(
+    ports: &[u16],
+    held_by_us: bool,
+    answers: impl Fn(u16) -> bool,
+) -> Option<u16> {
+    if held_by_us {
+        return None;
+    }
+    busy_port(ports, answers)
+}
+
 /// The first of `ports` that already answers on 127.0.0.1, if any.
 fn busy_port(ports: &[u16], answers: impl Fn(u16) -> bool) -> Option<u16> {
     ports.iter().copied().find(|p| answers(*p))
@@ -1367,6 +1400,9 @@ pub async fn up<A: VmApi>(api: &A, o: &KubeOptions) -> Result<PathBuf> {
         // `wake` ends in `up`, so the future is boxed; by then the VM runs and this branch is not taken again.
         eprintln!("{}", Box::pin(crate::kube_checkpoint::wake(api, o)).await?);
     }
+    // Before anything is created: a port taken by another program would only be found at the last step, after minutes of
+    // work and a kubectl context pointing at the wrong cluster.
+    check_ports_free(o)?;
     let existed = api.find(&o.name).await?.is_some();
     steps.next("starting the VM and waiting for Kubernetes (first boot installs k3s)");
     let cluster = ensure_vm(api, o).await?;
@@ -2806,6 +2842,14 @@ mod tests {
         drop(l);
         assert_eq!(busy_port(&[busy], api_answers), None);
         assert_eq!(busy_port(&[], api_answers), None);
+    }
+
+    #[test]
+    fn our_own_forwarder_holding_the_ports_is_not_a_conflict() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let busy = l.local_addr().unwrap().port();
+        assert_eq!(foreign_busy_port(&[busy], false, api_answers), Some(busy));
+        assert_eq!(foreign_busy_port(&[busy], true, api_answers), None);
     }
 
     #[test]

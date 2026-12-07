@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fluxctl kube up` now checks its ports first. If another program holds the API port (or a `--publish` port), it stops at once with the fix (`--api-port`), before creating the VM or touching `~/.kube/config`. Before, the check ran at the last step, after minutes of work and a kubectl context pointing at the wrong cluster.
 - **Fix: three `fluxctl doctor` messages that sent a newcomer nowhere.** (1) "Other host setup … (and 5 more)" said "see the failing checks above" although the summary lists none: it now says to run `fluxctl doctor --host-only`. (2) A Linux machine with no FluxVM systemd service (a user install) was told to run `sudo systemctl start fluxvm`: it is now told to run `fluxctl quickstart` or `fluxctl serve`; with the service installed the command stays. (3) Failures of the container-only checks (`rootless`, `launcher`, `runtime=container`) turned the whole host red although VMs and Kubernetes do not need them: they are now warnings that say so. Found on a clean Ubuntu 26.04 host.
 
 - **Fix: `kube up` (and `run`) no longer print a screenful of `kex_exchange_identification` errors while the guest boots.** `wait_ssh` let ssh write its complaint to the terminal on every failed try, but a forwarded port accepts connections before sshd runs, so a Linux first boot printed dozens of "Connection reset by peer" lines. The messages are now kept, and the last one is named if ssh never comes up.
