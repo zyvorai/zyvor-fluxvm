@@ -480,8 +480,12 @@ pub async fn create<H: Host>(h: &H, store: &Store, req: &CreateReq) -> Result<Cr
             }
             // A multi-server cluster whose extra servers did not all join: finish them.
             let servers = add_servers(h, store, &req.name, &req.install).await?;
-            let st = store.require(&req.name)?;
+            let mut st = store.require(&req.name)?;
             let kc = export_kubeconfig(h, &st, req.kubeconfig.as_deref()).await?;
+            if req.kubeconfig.is_some() && st.kubeconfig.as_deref() != Some(kc.as_path()) {
+                st.kubeconfig = Some(kc.clone());
+                store.save(&st)?;
+            }
             return Ok(CreateReport {
                 name: st.name.clone(),
                 kubeconfig: kc,
@@ -508,6 +512,7 @@ pub async fn create<H: Host>(h: &H, store: &Store, req: &CreateReq) -> Result<Cr
                 params: req.params.clone(),
                 nodes: vec![new_node(&req.name, Role::Server)],
                 canary: None,
+        kubeconfig: None,
                 servers_wanted: req.servers,
                 flags: req.flags.clone(),
                 endpoint: endpoint.clone(),
@@ -572,8 +577,12 @@ pub async fn create<H: Host>(h: &H, store: &Store, req: &CreateReq) -> Result<Cr
     store.save(&st)?;
     // The other control-plane nodes, one at a time (etcd admits one new member at a time).
     let servers = add_servers(h, store, &req.name, &req.install).await?;
-    let st = store.require(&req.name)?;
+    let mut st = store.require(&req.name)?;
     let kc = export_kubeconfig(h, &st, req.kubeconfig.as_deref()).await?;
+    if req.kubeconfig.is_some() && st.kubeconfig.as_deref() != Some(kc.as_path()) {
+        st.kubeconfig = Some(kc.clone());
+        store.save(&st)?;
+    }
     Ok(CreateReport {
         name: st.name.clone(),
         kubeconfig: kc,
@@ -744,6 +753,7 @@ async fn join_inner<H: Host>(h: &H, store: &Store, req: &JoinReq) -> Result<Join
                     params: req.params.clone(),
                     nodes: vec![],
                     canary: None,
+        kubeconfig: None,
                     servers_wanted: 1,
                     flags: SharedFlags::default(),
                     endpoint: None,

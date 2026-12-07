@@ -120,6 +120,9 @@ pub struct State {
     pub nodes: Vec<Node>,
     #[serde(default)]
     pub canary: Option<Canary>,
+    /// Where `create --kubeconfig PATH` wrote the kubeconfig, so `doctor` looks there and not only at the default place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kubeconfig: Option<PathBuf>,
     /// Control-plane nodes the cluster is meant to have (`create --servers N`); 1 for an ordinary cluster.
     #[serde(default = "one_server")]
     pub servers_wanted: u8,
@@ -543,6 +546,7 @@ pub(crate) fn sample_state(name: &str) -> State {
             version: None,
         }],
         canary: None,
+        kubeconfig: None,
         servers_wanted: 1,
         flags: SharedFlags::default(),
         endpoint: None,

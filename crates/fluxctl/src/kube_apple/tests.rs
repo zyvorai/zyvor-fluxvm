@@ -707,6 +707,21 @@ async fn create_orders_journal_vm_labels_pin_install_ready_kubeconfig() {
 }
 
 #[tokio::test]
+async fn a_kubeconfig_path_given_to_create_is_remembered_for_doctor() {
+    let (d, s, f) = setup();
+    let mut req = create_req("dev");
+    req.kubeconfig = Some(d.path().join("custom-kc.yaml"));
+    create(&f, &s, &req).await.unwrap();
+    assert_eq!(
+        s.require("dev").unwrap().kubeconfig.as_deref(),
+        Some(d.path().join("custom-kc.yaml").as_path())
+    );
+    // Without --kubeconfig nothing is recorded: the default place is used.
+    create(&f, &s, &create_req("other")).await.unwrap();
+    assert!(s.require("other").unwrap().kubeconfig.is_none());
+}
+
+#[tokio::test]
 async fn create_refuses_an_existing_ready_cluster_and_bad_names() {
     let (_d, s, f) = setup();
     create(&f, &s, &create_req("dev")).await.unwrap();
@@ -766,6 +781,7 @@ async fn crash_after_vm_creation_is_adopted_by_owner_label_on_rerun() {
         params: params(),
         nodes: vec![],
         canary: None,
+        kubeconfig: None,
         servers_wanted: 1,
         flags: SharedFlags::default(),
         endpoint: None,

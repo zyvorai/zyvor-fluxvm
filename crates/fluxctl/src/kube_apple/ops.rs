@@ -654,6 +654,7 @@ pub async fn rebuild<H: Host>(
         params: req.params.clone(),
         nodes,
         canary: None,
+        kubeconfig: None,
         servers_wanted: 1,
         flags: SharedFlags::default(),
         endpoint: None,

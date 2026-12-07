@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: `kube cluster doctor` said the kubeconfig was missing after `create --kubeconfig PATH`.** It only looked at the default `~/.kube/fluxvm-apple-NAME.yaml`. The journal now remembers the path `create` wrote to, and `doctor` checks it too. Found while testing a Kubeza cluster end to end.
+
 - **`fluxctl quickstart`.** One command from a fresh install to a Kubernetes cluster: it checks the computer (Apple silicon Mac, or Linux with `/dev/kvm`), starts the daemon if nothing answers, runs `fluxctl kube up`, and prints what to type next. Safe to run again; `--dry-run` shows the steps and changes nothing. It adds no new machinery: it runs `serve` and `kube up`.
 
 - **MCP Registry package.** `server.json` and `Dockerfile.mcp` package `fluxctl mcp serve` as the OCI/stdio server
