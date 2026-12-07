@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`fluxctl quickstart`.** One command from a fresh install to a Kubernetes cluster: it checks the computer (Apple silicon Mac, or Linux with `/dev/kvm`), starts the daemon if nothing answers, runs `fluxctl kube up`, and prints what to type next. Safe to run again; `--dry-run` shows the steps and changes nothing. It adds no new machinery: it runs `serve` and `kube up`.
+
 - **MCP Registry package.** `server.json` and `Dockerfile.mcp` package `fluxctl mcp serve` as the OCI/stdio server
   `io.github.zyvorai/fluxvm` (read-only by default; `FLUXVM_URL`, `FLUXVM_TOKEN`). `publish-mcp.yml` is manual-only
   (`workflow_dispatch`, `dry_run` on by default): no tag publishes anything. See `docs/mcp.md`.
