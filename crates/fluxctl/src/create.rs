@@ -382,6 +382,11 @@ mod tests {
         }
     }
 
+    /// The flags of a Mac VM, whatever computer runs the test: `create_body` follows the host, and CI runs these on Linux.
+    fn mac_body(a: &CreateArgs) -> Result<Value> {
+        create_body_for(a, own_login, true)
+    }
+
     #[test]
     fn builds_a_vz_request_from_flags() {
         let mut a = args();
@@ -390,7 +395,7 @@ mod tests {
         a.install = true;
         a.mute = true;
         a.vcpus = Some(6);
-        let b = create_body(&a).unwrap();
+        let b = mac_body(&a).unwrap();
         assert_eq!(b["backend"], "vz");
         assert_eq!(b["name"], "mac");
         assert_eq!(b["vcpus"], 6);
@@ -483,17 +488,17 @@ mod tests {
         let mut a = args();
         a.secure_boot = true;
         a.custom_virtio = true;
-        let b = create_body(&a).unwrap();
+        let b = mac_body(&a).unwrap();
         assert_eq!(b["secure_boot"], true);
         assert_eq!(b["apple"]["custom_virtio"], true);
-        assert!(create_body(&args()).unwrap().get("secure_boot").is_none());
+        assert!(mac_body(&args()).unwrap().get("secure_boot").is_none());
     }
 
     #[test]
     fn vsock_services_from_flags() {
         let mut a = args();
         a.vsock_service = vec!["5001=metadata".into(), "5003=socket:echo".into()];
-        let b = create_body(&a).unwrap();
+        let b = mac_body(&a).unwrap();
         assert_eq!(b["apple"]["vsock_services"][0]["builtin"], "metadata");
         assert_eq!(b["apple"]["vsock_services"][1]["socket"], "echo");
         assert_eq!(b["apple"]["vsock_services"][1]["port"], 5003);
@@ -509,13 +514,13 @@ mod tests {
         let mut a = args();
         a.instancetype = Some("large:1".into());
         a.preference = Some("linux".into());
-        let b = create_body(&a).unwrap();
+        let b = mac_body(&a).unwrap();
         assert_eq!(b["instancetype"], "large:1");
         assert_eq!(b["preference"], "linux");
         assert!(b.get("vcpus").is_none());
         // With --vcpus the body carries both, which the daemon refuses as a conflict.
         a.vcpus = Some(2);
-        assert!(create_body(&a).unwrap().get("vcpus").is_some());
+        assert!(mac_body(&a).unwrap().get("vcpus").is_some());
     }
 
     #[test]
@@ -524,7 +529,7 @@ mod tests {
             name: Some("x".into()),
             ..Default::default()
         };
-        assert!(create_body(&a).is_err());
+        assert!(mac_body(&a).is_err());
     }
 
     #[test]
