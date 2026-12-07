@@ -631,6 +631,40 @@ pub fn tunnel_args(base: Vec<String>, port: u16) -> Vec<String> {
     a
 }
 
+/// One `HOST[:GUEST]` publish request: `127.0.0.1:HOST` on the Mac to the server's own `127.0.0.1:GUEST`.
+pub fn parse_publish(spec: &str) -> Result<(u16, u16), String> {
+    let port = |t: &str| -> Result<u16, String> {
+        match t.trim().parse::<u16>() {
+            Ok(0) | Err(_) => Err(format!("`{t}` is not a port number (1-65535) in `{spec}`")),
+            Ok(p) => Ok(p),
+        }
+    };
+    match spec.split_once(':') {
+        None => port(spec).map(|p| (p, p)),
+        Some((h, g)) => Ok((port(h)?, port(g)?)),
+    }
+}
+
+/// The arguments that publish ports of the server on this Mac's loopback, for services that are open on the node (the
+/// Gateway API controller's port 80, a NodePort, a hostPort). Loopback only, never a wildcard address.
+pub fn publish_args(base: Vec<String>, ports: &[(u16, u16)]) -> Vec<String> {
+    let mut a = vec![
+        "-N".into(),
+        "-o".into(),
+        "ExitOnForwardFailure=yes".into(),
+        "-o".into(),
+        "ServerAliveInterval=15".into(),
+        "-o".into(),
+        "ServerAliveCountMax=3".into(),
+    ];
+    for (host, guest) in ports {
+        a.push("-L".into());
+        a.push(format!("127.0.0.1:{host}:127.0.0.1:{guest}"));
+    }
+    a.extend(base);
+    a
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -930,6 +964,30 @@ mod tests {
         );
         assert!(b.windows(2).any(|w| w == ["-p", "2222"]));
         assert!(b.contains(&"IdentitiesOnly=yes".to_owned()));
+    }
+
+    #[test]
+    fn publish_specs_parse_and_refuse_nonsense() {
+        assert_eq!(parse_publish("8080:80"), Ok((8080, 80)));
+        assert_eq!(parse_publish("8080"), Ok((8080, 8080)));
+        assert!(parse_publish("0:80").is_err());
+        assert!(parse_publish("8080:0").is_err());
+        assert!(parse_publish("http").is_err());
+        assert!(parse_publish("70000:80").is_err());
+        assert!(parse_publish("").is_err());
+    }
+
+    #[test]
+    fn publish_binds_loopback_only_for_every_port() {
+        let a = publish_args(vec!["u@h".into()], &[(8080, 80), (8443, 443)]);
+        assert!(a.contains(&"127.0.0.1:8080:127.0.0.1:80".to_string()));
+        assert!(a.contains(&"127.0.0.1:8443:127.0.0.1:443".to_string()));
+        assert!(a.iter().filter(|x| x.as_str() == "-L").count() == 2);
+        assert!(
+            !a.iter()
+                .any(|x| x.starts_with("0.0.0.0") || x.starts_with('*'))
+        );
+        assert_eq!(a.last().unwrap(), "u@h");
     }
 
     #[test]
