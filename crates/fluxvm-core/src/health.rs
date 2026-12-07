@@ -1026,12 +1026,13 @@ fn rule_for(name: &str) -> Rule {
     Rule { code, headline }
 }
 
-/// The first `` `command` `` in a doctor's fix text.
+/// The first `` `command` `` in a doctor's fix text. Backticks around a flag alone (`` `--runtime container` ``) are not a
+/// command: the whole sentence is shown instead.
 fn backticked(text: &str) -> Option<String> {
     let start = text.find('`')? + 1;
     let end = start + text[start..].find('`')?;
     let c = text[start..end].trim();
-    (!c.is_empty()).then(|| c.to_owned())
+    (!c.is_empty() && !c.starts_with('-')).then(|| c.to_owned())
 }
 
 fn fix_for(code: &str, platform: Platform, raw: &RawCheck) -> Fix {
@@ -2056,6 +2057,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.severity, Severity::Fail);
+    }
+
+    #[test]
+    fn a_flag_in_backticks_is_not_offered_as_a_command_to_run() {
+        let text = "on Linux use `--runtime container` for images or `fluxctl sandbox create` for a VM sandbox";
+        assert_eq!(backticked(text), None);
+        let c = raw(
+            "runtime=vm (container image)",
+            Severity::Warn,
+            "d",
+            Some(text),
+        );
+        let fix = item_from_raw("m", Platform::Linux, &c)
+            .unwrap()
+            .fix
+            .unwrap();
+        let shown = serde_json::to_string(&fix).unwrap();
+        assert!(
+            shown.contains("on Linux use") && !shown.contains("\"command\":\"--runtime"),
+            "{shown}"
+        );
+        assert_eq!(
+            backticked("run `fluxctl doctor --fix`").as_deref(),
+            Some("fluxctl doctor --fix")
+        );
     }
 
     fn raw(name: &str, sev: Severity, detail: &str, fix: Option<&str>) -> RawCheck {
