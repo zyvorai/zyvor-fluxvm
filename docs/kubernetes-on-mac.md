@@ -159,7 +159,7 @@ kubectl --kubeconfig fluxvm-NAME.yaml --server https://MAC-ADDRESS:6443 --tls-se
 
 Nothing is written or installed, and no LaunchAgent is made. `--announce` runs `dns-sd -R` (`_fluxvm-kube._tcp`, cluster name and port only) for as long as the relay runs; Bonjour shows it on every network the Mac is on, not only the chosen one. Only the API is relayed, never Services (use `kube share` for one, with its time limit). The kubeconfig must point at `--api-port` on 127.0.0.1, so a wrong port cannot expose something else. A k3s node on another Mac cannot join through this relay.
 
-Status: address, port and kubeconfig checks and the plan are unit-tested; the relay itself is the one `kube share` uses (loopback test). **Not run with `--yes` on a network, and not tried from a second machine.**
+Status: address, port and kubeconfig checks and the plan are unit-tested; the relay itself is the one `kube share` uses (loopback test). Run with `--yes` on a Mac's Wi-Fi address (2026-12-07, Apple silicon, 2-node and 1-node clusters): the API answered on `<address>:<API port>` (the relay listens on the cluster's own API port, for example 16453, not 6443), no other port was opened, and the API stopped answering on the LAN address once the relay was stopped. **Tested from the same Mac only, not from a second machine.** macOS may ask whether `fluxctl` may accept incoming connections the first time.
 
 ## Maintenance on a node: `kube drain`
 
@@ -802,7 +802,7 @@ It is meant for your own network, and says so: only this Mac and private or link
 connections at once; nothing stays open after it stops. Anyone on the same Wi-Fi who knows the address can reach the service while it
 runs. The service must already be open on the Mac (`kube forward`, `kube add`, or a published NodePort).
 
-Unit-tested: picking the service, the allowed addresses, the Bonjour name, the QR code, and a relay between two local sockets.
+Unit-tested: picking the service, the allowed addresses, the Bonjour name, the QR code, and a relay between two local sockets. Run on a real cluster (2026-12-07, flannel and Cilium): a NodePort service is not open on the LAN address by default; `kube share` opened a port that answered 200 at the Mac's Wi-Fi address, and the port was closed again after it stopped. **Tested from the same Mac only, not from a phone or a second machine.**
 
 ## In your shell prompt: `kube prompt`
 
