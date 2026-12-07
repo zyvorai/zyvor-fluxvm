@@ -17,7 +17,7 @@ sudo usermod -aG kvm "$USER"      # then log out and in again
 ## Option A: the prebuilt release
 
 ```bash
-curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.30
+curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.31
 ```
 
 `--version` is required today. GitHub's "latest" release is the Mac app, and the installer published on the website is
@@ -27,12 +27,12 @@ older than `scripts/install.sh` in the repository. Read [the data-loss notes](#b
 (trimmed):
 
 ```console
-$ bash scripts/install.sh --version 0.4.30 --dry-run
-==> FluxVM 0.4.30 for linux-x86_64
-==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.30/fluxvm-0.4.30-linux-x86_64.tar.gz
+$ bash scripts/install.sh --version 0.4.31 --dry-run
+==> FluxVM 0.4.31 for linux-x86_64
+==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.31/fluxvm-0.4.31-linux-x86_64.tar.gz
 would download: ...tar.gz
 ...sha256
-would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.30,
+would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.31,
 link /home/you/.local/share/fluxvm/current/bin/* into /home/you/.local/bin
 ```
 
@@ -119,7 +119,7 @@ failures concern **containers**, not VMs, and the VM steps in this tutorial stil
 
 ## Before you upgrade an existing host
 
-From the v0.4.30 release notes. Read these if the host already holds VMs you care about.
+From the v0.4.31 release notes. Read these if the host already holds VMs you care about.
 
 - **Restarting a jailed Firecracker VM could wipe its disk.** Starting a stopped one truncated the root disk to 0 bytes,
   and could do the same to a linked kernel or cloud-init seed. If you were hit, restore from a snapshot or backup and
