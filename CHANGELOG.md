@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: `fluxctl create --image NAME --name NAME` works on Linux.** Without `--spec` it always built a `vz` (Apple) request, so on Linux it made a VM record that could only fail ("the Apple runner `fluxvm-vz-runner` was not found") and stayed in `list` as a failed VM. Off a Mac it now lets the daemon pick the backend (QEMU), with user-mode networking and the loopback SSH forward (22000-22999) that `fluxctl run` also adds. The Apple flags (`--guest`, `--rosetta`, `--provision-*`, ...) without `--spec` are refused off a Mac with a message instead of being sent. Found by creating a VM on a clean Ubuntu 26.04 host.
+
 ## 0.4.29 (2026-12-07)
 
 - **`fluxctl gateway expose` (and `kube expose`) uses Setura on a cluster that has it, and installs nothing.** It only knew Envoy Gateway, so on a Kubeza cluster it offered to install a second gateway controller next to Zyvor's own. Now, when the cluster has a GatewayClass served by `zyvor.dev/setura-gateway`, it creates a Gateway and an HTTPRoute of that class and forwards to Setura's Service. Several services share port 80, each on its own host. Other clusters behave as before. Tested on a Kubeza cluster: two services answered on their own `*.localhost` hosts, an unknown host returned 404, and `unexpose` removed both.
