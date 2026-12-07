@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: three `fluxctl doctor` messages that sent a newcomer nowhere.** (1) "Other host setup … (and 5 more)" said "see the failing checks above" although the summary lists none: it now says to run `fluxctl doctor --host-only`. (2) A Linux machine with no FluxVM systemd service (a user install) was told to run `sudo systemctl start fluxvm`: it is now told to run `fluxctl quickstart` or `fluxctl serve`; with the service installed the command stays. (3) Failures of the container-only checks (`rootless`, `launcher`, `runtime=container`) turned the whole host red although VMs and Kubernetes do not need them: they are now warnings that say so. Found on a clean Ubuntu 26.04 host.
+
 
 - **Fix: `fluxctl serve` as a normal user says which directory it cannot create.** The defaults (`state_dir`, `run_dir` = `/run/fluxvm`) belong to root, and the daemon died with only "Permission denied (os error 13)". The error now names the directory and the two ways out (run as root, or a config with directories you own). Found on a clean Linux host.
 

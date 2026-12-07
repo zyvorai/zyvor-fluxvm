@@ -160,6 +160,44 @@ fn next_of(f: Option<&Fix>, code: Option<&str>) -> (Option<String>, String) {
     }
 }
 
+/// Whether FluxVM was installed as a systemd service (a package or `install.sh --server`), as opposed to a user install.
+fn systemd_unit_installed() -> bool {
+    [
+        "/etc/systemd/system/fluxvm.service",
+        "/usr/lib/systemd/system/fluxvm.service",
+        "/lib/systemd/system/fluxvm.service",
+    ]
+    .iter()
+    .any(|p| std::path::Path::new(p).exists())
+}
+
+/// Two next steps that sent a newcomer nowhere. A check that only says "see the failing checks above" (the checks are
+/// not above in this summary) now names the command that lists them; and `sudo systemctl start fluxvm` is not offered on
+/// a Linux machine that has no such service, where the daemon is started with `fluxctl quickstart` or `fluxctl serve`.
+fn refine_next(
+    code: Option<&str>,
+    command: Option<String>,
+    advice: String,
+    unit_installed: bool,
+) -> (Option<String>, String) {
+    if command.is_none() && advice.trim().trim_end_matches('.') == "see the failing checks above" {
+        return (
+            None,
+            "Run `fluxctl doctor --host-only` to list every check with its fix.".into(),
+        );
+    }
+    if code == Some("DAEMON_DOWN")
+        && !unit_installed
+        && command.as_deref() == Some("sudo systemctl start fluxvm")
+    {
+        return (
+            None,
+            "FluxVM is not running, and this machine has no FluxVM systemd service (a user install). Run `fluxctl quickstart` (it starts the daemon and a cluster) or `fluxctl serve`.".into(),
+        );
+    }
+    (command, advice)
+}
+
 fn green_text(area: &str, local_count: usize) -> String {
     match area {
         "virtualization" => "This machine can start virtual machines.".into(),
@@ -192,6 +230,12 @@ fn line(
         return SetupCheck::ok(area, title, worst.message.clone());
     }
     let (command, advice) = next_of(worst.fix.as_ref(), worst.explain.as_deref());
+    let (command, advice) = refine_next(
+        worst.explain.as_deref(),
+        command,
+        advice,
+        systemd_unit_installed(),
+    );
     let more = items.iter().filter(|i| i.severity != Severity::Ok).count() - 1;
     let message = if more > 0 {
         format!("{} (and {more} more in this area)", worst.message)
@@ -408,6 +452,43 @@ mod tests {
     fn report(n: NodeFacts, host: HostFacts) -> SetupReport {
         let h = health::assess(&[n], 1_700_000_000);
         build(&h, &host, vec![], 0, 1)
+    }
+
+    #[test]
+    fn a_dead_end_next_step_names_the_command_that_lists_the_checks() {
+        let (c, a) = refine_next(
+            Some("CHECK_FAILED"),
+            None,
+            "see the failing checks above".into(),
+            true,
+        );
+        assert!(c.is_none());
+        assert!(a.contains("fluxctl doctor --host-only"), "{a}");
+        // Anything else is left alone.
+        let (c2, a2) = refine_next(
+            Some("X"),
+            Some("do it".into()),
+            "see the failing checks above".into(),
+            true,
+        );
+        assert_eq!(
+            (c2.as_deref(), a2.as_str()),
+            (Some("do it"), "see the failing checks above")
+        );
+    }
+
+    #[test]
+    fn a_user_install_is_not_told_to_start_a_service_it_does_not_have() {
+        let cmd = Some("sudo systemctl start fluxvm".to_owned());
+        let (c, a) = refine_next(Some("DAEMON_DOWN"), cmd.clone(), String::new(), false);
+        assert!(c.is_none());
+        assert!(
+            a.contains("fluxctl quickstart") && a.contains("fluxctl serve"),
+            "{a}"
+        );
+        // With the service installed the command stays.
+        let (c, _) = refine_next(Some("DAEMON_DOWN"), cmd, String::new(), true);
+        assert_eq!(c.as_deref(), Some("sudo systemctl start fluxvm"));
     }
 
     #[test]
