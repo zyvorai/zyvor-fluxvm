@@ -811,6 +811,15 @@ pub(crate) fn with_guest_report(msg: String, report: Option<String>) -> String {
     }
 }
 
+/// The last non-empty line of what ssh printed to stderr, for the message when it never came up.
+fn last_ssh_error(stderr: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .map(str::to_owned)
+}
+
 /// Waits for the guest's address and for sshd to accept a login.
 pub(crate) async fn wait_ssh<A: VmApi>(
     api: &A,
@@ -839,22 +848,32 @@ pub(crate) async fn wait_ssh<A: VmApi>(
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     eprintln!("waiting for ssh on {ip}…");
+    // ssh's own complaints ("kex_exchange_identification: Connection reset by peer", "Connection refused") are expected
+    // while the guest boots: the forwarded port accepts before sshd runs. They are kept, not printed on every try.
+    let mut last_error = String::new();
     loop {
-        let ready = tokio::process::Command::from(ssh_base(&ip, user, identity))
+        let probe = tokio::process::Command::from(ssh_base(&ip, user, identity))
             .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "true"])
             .stdin(std::process::Stdio::null())
-            .status()
+            .output()
             .await
-            .context("running ssh (is the OpenSSH client installed?)")?
-            .success();
-        if ready {
+            .context("running ssh (is the OpenSSH client installed?)")?;
+        if probe.status.success() {
             return Ok(ip);
+        }
+        if let Some(e) = last_ssh_error(&probe.stderr) {
+            last_error = e;
         }
         if Instant::now() > deadline {
             bail!(
-                "ssh did not come up within {}s: the guest may still be installing packages (`fluxctl serial` shows its console); \
+                "ssh did not come up within {}s{}: the guest may still be installing packages (`fluxctl serial` shows its console); \
                  run the command again to keep waiting, or set FLUXVM_WAIT_SECS",
-                wait_budget().as_secs()
+                wait_budget().as_secs(),
+                if last_error.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (last ssh message: {last_error})")
+                }
             );
         }
         if let Some(n) = progress_note("waiting for ssh", started.elapsed(), &mut last, 15) {
@@ -1077,6 +1096,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_last_ssh_error_is_the_last_non_empty_line() {
+        assert_eq!(
+            last_ssh_error(
+                b"warning\nkex_exchange_identification: read: Connection reset by peer\n\n"
+            )
+            .as_deref(),
+            Some("kex_exchange_identification: read: Connection reset by peer")
+        );
+        assert_eq!(last_ssh_error(b""), None);
+        assert_eq!(last_ssh_error(b"  \n\n"), None);
+    }
 
     #[test]
     fn a_user_mode_guest_is_reached_through_its_loopback_ssh_forward() {
