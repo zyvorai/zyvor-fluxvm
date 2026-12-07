@@ -13,7 +13,7 @@
 
 </div>
 
-> **Install status:** Linux has a release, [v0.4.29](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.29) (`x86_64`; `aarch64` is experimental): `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.29`. Keep the `--version`: GitHub's "latest" is [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source** as below.
+> **Install status:** Linux has a release, [v0.4.30](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.30) (`x86_64`; `aarch64` is experimental): `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.30`. Keep the `--version`: GitHub's "latest" is [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source** as below.
 
 > **New here?** Follow the step-by-step tutorials: [Linux](docs/tutorials/linux/README.md) · [Mac](docs/tutorials/mac/README.md).
 
