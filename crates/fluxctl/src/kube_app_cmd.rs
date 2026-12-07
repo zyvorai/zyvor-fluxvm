@@ -250,6 +250,15 @@ pub(crate) fn selection(t: &Target) -> Result<(Selection, Vec<String>)> {
     Ok((sel, prefix))
 }
 
+/// Just `--cluster NAME`, for the commands (`kube forward`, `kube apps`) that take no `--kube-context`. Without it they act on
+/// the default cluster, which is not the one the app was started on.
+fn cluster_flag(sel: &Selection) -> String {
+    sel.cluster
+        .as_ref()
+        .map(|c| format!(" --cluster {c}"))
+        .unwrap_or_default()
+}
+
 fn flags(sel: &Selection) -> String {
     let mut s = String::new();
     if let Some(c) = &sel.cluster {
@@ -670,8 +679,9 @@ pub fn run_app(
     if o.detach {
         writeln!(
             out,
-            "It is starting. Watch it with `fluxctl kube apps{0}`, reach it with `fluxctl kube forward {name}` or `fluxctl kube expose {name}{0}`.",
-            flags(sel)
+            "It is starting. Watch it with `fluxctl kube apps{0}`, reach it with `fluxctl kube forward {name}{1}` or `fluxctl kube expose {name}{0}`.",
+            flags(sel),
+            cluster_flag(sel)
         )?;
         return Ok(0);
     }
@@ -724,14 +734,16 @@ pub fn run_app(
     let Some(local) = local else {
         writeln!(
             out,
-            "Reach it with `fluxctl kube forward {name}` (or `fluxctl kube expose {name}{}` for a name), or see it with `fluxctl kube apps{0}`.",
-            flags(sel)
+            "Reach it with `fluxctl kube forward {name}{1}` (or `fluxctl kube expose {name}{0}` for a name), or see it with `fluxctl kube apps{1}`.",
+            flags(sel),
+            cluster_flag(sel)
         )?;
         return Ok(0);
     };
     writeln!(
         out,
-        "Open http://127.0.0.1:{local}/  (Ctrl-C stops this forward; {name} keeps running. Logs: `fluxctl kube logs {name}`; remove: `fluxctl kube rm {name}`)"
+        "Open http://127.0.0.1:{local}/  (Ctrl-C stops this forward; {name} keeps running. Logs: `fluxctl kube logs {name}{f}`; remove: `fluxctl kube rm {name}{f}`)",
+        f = flags(sel)
     )?;
     out.flush()?;
     let mut argv = c.cmd.clone();

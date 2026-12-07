@@ -443,8 +443,9 @@ enum DockerAgentCommand {
 /// Options shared by the `fluxctl kube` commands that create or supervise the cluster VM.
 #[derive(clap::Args, Clone)]
 struct KubeArgs {
-    /// Name of the VM, the node and the kubeconfig context (lowercase letters, digits, dashes).
-    #[arg(long, default_value = kube_host::DEFAULT_NAME)]
+    /// Name of the VM, the node and the kubeconfig context (lowercase letters, digits, dashes). `--cluster` is the same flag:
+    /// `kube run` and the other app commands say `--cluster`, and the hints they print name the commands below with it.
+    #[arg(long, visible_alias = "cluster", default_value = kube_host::DEFAULT_NAME)]
     name: String,
     #[arg(long, default_value_t = 2)]
     cpus: u8,
@@ -11972,6 +11973,17 @@ mod backlog_tier1_cli_tests {
             ]
         );
         assert!(Cli::try_parse_from(["fluxctl", "label", &id.to_string(), "bad"]).is_err());
+    }
+
+    #[test]
+    fn the_hints_kube_run_prints_are_commands_that_parse() {
+        // `kube run` prints `kube apps --cluster NAME` and `kube forward APP --cluster NAME`; they must be accepted.
+        for args in [
+            ["fluxctl", "kube", "apps", "--cluster", "q1"].as_slice(),
+            ["fluxctl", "kube", "forward", "web", "--cluster", "q1"].as_slice(),
+        ] {
+            assert!(Cli::try_parse_from(args).is_ok(), "{args:?}");
+        }
     }
 
     #[test]
