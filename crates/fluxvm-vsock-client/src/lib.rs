@@ -48,6 +48,10 @@ impl std::fmt::Display for AgentClosedConnection {
 
 impl std::error::Error for AgentClosedConnection {}
 
+/// What `exec`, `ping` and the file copies say when the VM has no guest agent, with the way forward: the stock cloud images
+/// (`debian-13`, ...) do not carry it, so on a fresh host these commands fail until an image built with the agent is used.
+const AGENT_OFF: &str = "guest agent is not enabled for this VM. The stock images do not carry the FluxVM guest agent: `fluxctl ssh` works without it; for exec, ping and file copy use an image built with the agent (docs/guest-images.md)";
+
 pub async fn call(
     vm: &VmRecord,
     request: AgentRequest,
@@ -58,7 +62,7 @@ pub async fn call(
         .agent
         .as_ref()
         .filter(|a| a.enabled)
-        .context("guest agent is not enabled for this VM")?;
+        .context(AGENT_OFF)?;
     let port = agent.port;
     let envelope = Envelope::new(agent.token.clone(), request);
     let cid = vm.guest_cid.context("VM has no vsock CID assigned")?;
@@ -374,7 +378,7 @@ pub async fn open_shell(
         .agent
         .as_ref()
         .filter(|a| a.enabled)
-        .context("guest agent is not enabled for this VM")?;
+        .context(AGENT_OFF)?;
     let port = agent.port;
     let envelope = Envelope::new(agent.token.clone(), AgentRequest::OpenShell { cols, rows });
 

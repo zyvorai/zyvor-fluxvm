@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Two error messages that left a newcomer stuck now say what to do.** (1) `exec`, `ping`, `copy-to` and `copy-from` on a VM from a stock image said only "guest agent is not enabled for this VM"; they now add that the stock images do not carry the FluxVM guest agent, that `fluxctl ssh` works without it, and point to docs/guest-images.md. (2) `fluxctl bind` without `virtiofsd` installed said "spawning virtiofsd (virtiofsd) ...: No such file or directory (os error 2)"; it now says virtiofsd is not installed and how to install it. Both found on a clean Ubuntu 26.04 host.
+
 ## 0.4.29 (2026-12-07)
 
 - **`fluxctl gateway expose` (and `kube expose`) uses Setura on a cluster that has it, and installs nothing.** It only knew Envoy Gateway, so on a Kubeza cluster it offered to install a second gateway controller next to Zyvor's own. Now, when the cluster has a GatewayClass served by `zyvor.dev/setura-gateway`, it creates a Gateway and an HTTPRoute of that class and forwards to Setura's Service. Several services share port 80, each on its own host. Other clusters behave as before. Tested on a Kubeza cluster: two services answered on their own `*.localhost` hosts, an unknown host returned 404, and `unexpose` removed both.
