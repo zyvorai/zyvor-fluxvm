@@ -186,6 +186,17 @@ fn prepare(
     Ok((bind, port, render_plan(o, a, bind, port, &kc)))
 }
 
+/// `kube lan`, `kube share` and `kube host` read this Mac's network (ifconfig, scutil, ipconfig, Bonjour). On another system
+/// they would fail with "running ifconfig: No such file or directory", so say what is true instead.
+pub fn require_macos(os: &str, command: &str) -> Result<()> {
+    if os == "macos" {
+        return Ok(());
+    }
+    bail!(
+        "`fluxctl {command}` works on a Mac only: it opens the cluster to other machines on the Mac's own network. On {os} the API is on 127.0.0.1 only, which is the safe default. To reach it from another machine, use an SSH tunnel (`ssh -L 6443:127.0.0.1:6443 THIS-HOST`) or add the address to the API certificate with `--tls-san` and forward the port yourself"
+    )
+}
+
 fn interface_addresses(iface: &str) -> Result<Vec<IpAddr>> {
     if !interface_ok(iface) {
         bail!("--interface {iface:?} is not an interface name");
@@ -247,6 +258,18 @@ pub async fn forward(o: &KubeOptions, a: &ForwardArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lan_commands_say_they_are_mac_only_elsewhere() {
+        assert!(require_macos("macos", "kube lan forward").is_ok());
+        let e = require_macos("linux", "kube lan forward")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Mac only") && e.contains("linux") && e.contains("ssh -L"),
+            "{e}"
+        );
+    }
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
