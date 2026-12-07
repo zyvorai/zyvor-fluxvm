@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix: `fluxctl doctor` no longer says "FluxVM is not running" about a daemon that is running.** A daemon that answers `/healthz` but not `/readyz` (a user install has no eBPF network-policy object, so `/readyz` is 503) was reported as the check "daemon", which health classes as DAEMON_DOWN, and a newcomer was told to start a daemon that was already up. It is now the check "readiness", worded "FluxVM is running on HOST but reports it is not fully ready", with `curl http://LISTEN/readyz` as the way to see what is missing. The stale "0.4.4 answered 503 on a Mac" advice is gone.
+- **`fluxctl quickstart --api-port PORT`, and a failure message that fits.** `quickstart` could not pass `--api-port` to `kube up`, so on a host where 6443 is taken it had no way forward, and its failure text ("run `fluxctl quickstart` again, it picks up where it stopped") could not help. It now takes `--api-port`, and the failure text names the port fix first.
+
 - **`kube lan forward`, `kube share` and `kube host` say they are Mac-only on Linux.** They read the Mac's own network (`ifconfig`, `scutil`, `ipconfig`, Bonjour), so on Linux `kube lan forward` failed with "running ifconfig: No such file or directory". They now stop at once and say what is true: the API is on 127.0.0.1 only there, and an SSH tunnel or `--tls-san` is the way to reach it from another machine. Found on a clean Ubuntu 26.04 host.
 
 ## 0.4.28 (2026-12-07)

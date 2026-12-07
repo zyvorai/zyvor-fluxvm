@@ -1276,6 +1276,9 @@ enum Command {
         /// Name of the cluster (default: the one `kube up` uses).
         #[arg(long)]
         name: Option<String>,
+        /// The local port for the cluster's API (default 6443). Use it when another program already holds 6443.
+        #[arg(long)]
+        api_port: Option<u16>,
         /// Print the steps without doing them.
         #[arg(long)]
         dry_run: bool,
@@ -6965,7 +6968,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     if let Command::Context { command } = cli.command {
         return run_context(command, format);
     }
-    if let Command::Quickstart { name, dry_run } = &cli.command {
+    if let Command::Quickstart {
+        name,
+        api_port,
+        dry_run,
+    } = &cli.command
+    {
         anyhow::ensure!(
             cli.server.is_none() && cli.context.is_none(),
             "`fluxctl quickstart` sets up this computer; drop --server/--context (use `fluxctl context use` to drive another one)"
@@ -6983,6 +6991,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         }
         return start_cmd::run(start_cmd::Options {
             name: name.clone(),
+            api_port: *api_port,
             dry_run: *dry_run,
             global,
             listen: cfg.listen,

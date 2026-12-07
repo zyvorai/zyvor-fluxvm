@@ -136,13 +136,18 @@ pub fn check_daemon(
         ),
         Ok(_) => match readyz {
             Ok(200) => Check::ok("daemon", format!("{listen}: healthy and ready")),
+            // Not named "daemon": the daemon is running, and health classes every check with that word as "not running".
             Ok(code) => Check::warn(
-                "daemon",
-                format!("{listen} is alive but /readyz returned {code}"),
-                "0.4.4 answered 503 on a Mac: upgrade the package; otherwise read the daemon log",
+                "readiness",
+                format!(
+                    "{listen} is alive but /readyz returned {code}, so something optional is not set up"
+                ),
+                &format!(
+                    "`curl http://{listen}/readyz` says what is missing (often the eBPF network-policy dataplane); virtual machines and Kubernetes work without it"
+                ),
             ),
             Err(e) => Check::warn(
-                "daemon",
+                "readiness",
                 format!("{listen} answered /healthz but /readyz failed ({e})"),
                 "retry; if it persists read the daemon log",
             ),
@@ -796,6 +801,8 @@ mod tests {
         let c = check_daemon("h", &Ok(200), &Ok(503));
         assert_eq!(level(&c), Level::Warn);
         assert!(c.detail.contains("503"));
+        // A running daemon must never be classed as "not running" (health matches the word "daemon" in a check's name).
+        assert!(!c.name.contains("daemon"), "{}", c.name);
         assert_eq!(level(&check_daemon("h", &Ok(200), &Ok(200))), Level::Ok);
     }
 
