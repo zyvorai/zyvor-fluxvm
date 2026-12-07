@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **CI on main is green again.** Three `create` tests followed the host OS and failed on Linux (from #1056), and `Cargo.lock` recorded an older `guestkit` than the one CI builds with, so every `--locked` step failed (from #1052). No change to the shipped behaviour.
+
 - **Security: `serde_json` 1.0.154 → 1.0.157**, for RUSTSEC-2026-0649 (deserializing `RawValue` from a map skips JSON validation) and RUSTSEC-2026-0650 (parsing a `Value` from untrusted input can overflow the stack). Lockfile only.
 
 - **Fix: `fluxctl create --image NAME --name NAME` works on Linux.** Without `--spec` it always built a `vz` (Apple) request, so on Linux it made a VM record that could only fail and stayed in `list` as a failed VM. Off a Mac it now lets the daemon pick the backend (QEMU), with user-mode networking and the loopback SSH forward that `fluxctl run` also adds; Apple-only flags without `--spec` are refused (#1056).
