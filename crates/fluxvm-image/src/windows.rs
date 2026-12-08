@@ -237,6 +237,7 @@ fn protocol_number(proto: &str) -> Result<u8> {
 
 /// Build the Windows FirewallRules REG_SZ blob used by stock/offline plans.
 pub fn firewall_rule_blob(name: &str, port: u16, protocol: &str, active: bool) -> Result<String> {
+    crate::qga::validate_firewall_rule_name(name)?;
     let proto = protocol_number(protocol)?;
     let active_s = if active { "TRUE" } else { "FALSE" };
     Ok(format!(
@@ -373,6 +374,11 @@ mod tests {
         let b = firewall_rule_blob("Dns", 53, "udp", false).unwrap();
         assert!(b.contains("Active=FALSE"));
         assert!(b.contains("Protocol=17"));
+    }
+
+    #[test]
+    fn firewall_blob_refuses_a_name_that_adds_fields() {
+        assert!(firewall_rule_blob("x|Action=Block", 80, "tcp", true).is_err());
     }
 
     #[test]
