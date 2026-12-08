@@ -14,7 +14,7 @@ use fluxvm_core::{
     backend::{LaunchContext, LaunchResult, VmBackend},
     config::Config,
     model::{BackendKind, CreateVmRequest, NetworkSpec, VmRecord},
-    process::{run_checked, spawn_logged},
+    process::{run_checked, spawn_in_cgroup},
 };
 use fluxvm_core::{process::log_len, vmm_http as http};
 use serde_json::{Value, json};
@@ -365,7 +365,8 @@ async fn launch_direct(
         &args,
     );
     let log_start = log_len(&ctx.log_path);
-    let mut child = spawn_logged(&program, &args, &ctx.log_path).await?;
+    let mut child =
+        spawn_in_cgroup(&program, &args, &ctx.log_path, &[], ctx.cgroup.as_deref()).await?;
     let pid = child
         .id()
         .context("Firecracker exited before PID was available")?;
@@ -518,7 +519,14 @@ async fn launch_jailed(
     );
     let api = chroot_root.join("run/firecracker.socket");
     let log_start = log_len(&ctx.log_path);
-    let mut child = spawn_logged(&program, &jailer_args, &ctx.log_path).await?;
+    let mut child = spawn_in_cgroup(
+        &program,
+        &jailer_args,
+        &ctx.log_path,
+        &[],
+        ctx.cgroup.as_deref(),
+    )
+    .await?;
     let pid = child
         .id()
         .context("jailer exited before PID was available")?;
@@ -608,6 +616,7 @@ mod tests {
             disk_format: "raw".into(),
             nbd_export: None,
             machine_type: None,
+            cgroup: None,
         }
     }
 
@@ -629,6 +638,26 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(err.contains("exited during startup"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn firecracker_joins_the_vm_cgroup_before_exec() {
+        let dir = tempfile::tempdir().unwrap();
+        // A stand-in cgroup: the backend only has to have the child write to it.
+        let procs = dir.path().join("cgroup.procs");
+        std::fs::write(&procs, "").unwrap();
+        let cfg = Config {
+            firecracker_binary: "false".into(),
+            ..Config::default()
+        };
+        let mut req = bare_req();
+        req.kernel = Some("/nonexistent/vmlinux".into());
+        let mut ctx = bare_ctx();
+        ctx.workspace = dir.path().to_path_buf();
+        ctx.log_path = dir.path().join("vm.log");
+        ctx.cgroup = Some(dir.path().to_path_buf());
+        assert!(FirecrackerBackend.launch(&cfg, &req, &ctx).await.is_err());
+        assert_eq!(fs::read_to_string(&procs).unwrap(), "0");
     }
 
     /// What a restart finds: the previous run's jail, with the disk linked
@@ -657,6 +686,9 @@ mod tests {
         ctx.workspace = dir.path().to_path_buf();
         ctx.disk = disk.clone();
         ctx.log_path = dir.path().join("vm.log");
+        let procs = dir.path().join("cgroup.procs");
+        fs::write(&procs, "").unwrap();
+        ctx.cgroup = Some(dir.path().to_path_buf());
         let jail = cfg
             .jailer
             .chroot_base_dir
@@ -669,6 +701,8 @@ mod tests {
         fs::hard_link(&disk, jail.join("rootfs")).unwrap();
 
         assert!(FirecrackerBackend.launch(&cfg, &req, &ctx).await.is_err());
+        // The jailer, and so the Firecracker it execs, started in the cgroup.
+        assert_eq!(fs::read_to_string(&procs).unwrap(), "0");
         assert_eq!(fs::read_to_string(&disk).unwrap(), "disk");
         assert_eq!(fs::read_to_string(&kernel).unwrap(), "kernel");
         assert!(jail.join("rootfs").exists(), "an existing jail is kept");

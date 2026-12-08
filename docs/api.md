@@ -848,6 +848,19 @@ Two read-only routes feed a dashboard without scraping `/metrics`:
   `min_macos`, `available_here` (`null` when the host has not been probed) and `reason` (macOS version, chip generation,
   missing `com.apple.vm.networking`, missing Rosetta).
 
+### VM memory figures
+
+On Linux, `memory_usage_bytes` of `GET /v1/vms/{uuid}/stats` and `memory_used_bytes` of a `cgroup` entry in node stats are
+the VM cgroup's `memory.current`. That is what the kernel charges to the VM: guest memory it has touched, the VMM's own
+memory, page cache of files the VM read or wrote first, and kernel memory. It is not the VMM process's RSS and can be
+higher (page cache) or lower (pages another cgroup had already touched, such as shared libraries or a cached snapshot
+file). `GET /v1/vms/{uuid}/memory` reports the process's PSS and private memory.
+
+The VMM joins `fluxvm.slice/{id}.scope` before it executes, so its memory is charged and limited there from the start.
+A VM started by FluxVM 0.4.32 or earlier was moved there after it had started, and cgroup v2 does not move charges: what
+it had already allocated (nearly all guest memory after a snapshot restore) stays charged to `fluxvm.service`, outside
+the VM's `memory.max`, until the VM is stopped and started again. Restarting the daemon does not change that.
+
 ### Node stats
 
 `GET /v1/stats` is one cheap sample of this host and every VM on it, for the fleet's metrics collector

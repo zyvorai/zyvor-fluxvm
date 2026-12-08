@@ -93,6 +93,36 @@ jobs:
         working-directory: fluxvm
         run: cargo clippy --workspace --all-targets || true
 
+  # The kernel half of VMM cgroup placement. Needs root on a real cgroup v2 root, which the self-hosted docker
+  # builders do not give, so it runs on a GitHub-hosted runner.
+  cgroup-placement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the cgroup tests
+        working-directory: fluxvm
+        run: cargo test -p fluxvm-cgroup --no-run
+
+      - name: Run the real cgroup tests as root
+        working-directory: fluxvm
+        # sudo resets PATH (secure_path), CARGO_HOME and HOME, so root cannot find the runner user's rustup toolchain: pass them through.
+        run: sudo env "PATH=$PATH" "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" cargo test -p fluxvm-cgroup --test real_cgroup -- --ignored
+
   # Real-hardware regression test for `fluxctl build-image`'s guestkit-based
   # customization path (see scripts/test-image-customize.sh) across every
   # package-manager branch install_packages() supports. Doesn't need KVM —

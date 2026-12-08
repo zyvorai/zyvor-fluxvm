@@ -1240,6 +1240,23 @@ async fn terminate_sidecar(workspace: &std::path::Path, pid: u32) {
     }
 }
 
+/// A VMM that did not join its scope before exec is still moved there, but
+/// what it allocated before that stays charged to the daemon's cgroup.
+fn warn_if_outside_scope(id: Uuid, pid: u32) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let scope = fluxvm_cgroup::CgroupPath::for_vm(&id.to_string());
+    let members = fs::read_to_string(scope.path().join("cgroup.procs")).unwrap_or_default();
+    if !members.lines().any(|line| line == pid.to_string()) {
+        tracing::warn!(
+            vm = %id,
+            pid,
+            "the VMM did not start in its cgroup; memory it has already allocated is not counted or limited there"
+        );
+    }
+}
+
 pub struct VmManager {
     pub cfg: Config,
     pub store: Arc<Store>,
@@ -1514,8 +1531,35 @@ impl VmManager {
         }
     }
 
+    /// The VM's cgroup, made before its VMM is spawned so that the VMM can
+    /// join it before exec, with the memory limit already in place. `None`
+    /// when it cannot be made; [`Self::attach_cgroup`] then says why.
+    fn prepare_scope(
+        &self,
+        id: Uuid,
+        backend: BackendKind,
+        memory_mib: u64,
+    ) -> Option<fluxvm_cgroup::PendingScope> {
+        if !cfg!(target_os = "linux") || backend == BackendKind::Vz {
+            return None;
+        }
+        let scope = fluxvm_cgroup::PendingScope::create(&id.to_string()).ok()?;
+        if self.cfg.policy.memory_max_equals_guest {
+            self.limit_to_guest_memory(id, scope.path(), memory_mib);
+        }
+        Some(scope)
+    }
+
+    fn limit_to_guest_memory(&self, id: Uuid, cgroup: &std::path::Path, memory_mib: u64) {
+        let bytes = memory_mib.saturating_mul(1024 * 1024);
+        if let Err(e) = fluxvm_cgroup::MemoryController::new(cgroup.to_path_buf()).set_max(bytes) {
+            tracing::warn!(vm = %id, error = %e, "policy memory_max_equals_guest apply failed");
+        }
+    }
+
     /// Create the VM's cgroup and migrate `pid` into it, storing the
-    /// resulting path on `record`. Best-effort and non-fatal: a VM whose
+    /// resulting path on `record`. A VMM spawned with
+    /// [`Self::prepare_scope`]'s path is in it already. Best-effort and non-fatal: a VM whose
     /// cgroup setup fails still runs — it just can't be resource-controlled
     /// or have its metrics read later (`set_resources`/`freeze`/`metrics`/
     /// `pressure` all report a clear "no cgroup" error rather than a
@@ -1525,6 +1569,7 @@ impl VmManager {
         if record.backend == BackendKind::Vz {
             return;
         }
+        warn_if_outside_scope(id, pid);
         match fluxvm_cgroup::CgroupManager::create_and_migrate(&id.to_string(), pid) {
             Ok(mgr) => {
                 let cgroup_path = mgr.path().to_path_buf();
@@ -1539,10 +1584,7 @@ impl VmManager {
                     }
                 }
                 if self.cfg.policy.memory_max_equals_guest {
-                    let bytes = record.request.memory_mib.saturating_mul(1024 * 1024);
-                    if let Err(e) = mgr.memory().set_max(bytes) {
-                        tracing::warn!(vm = %id, error = %e, "policy memory_max_equals_guest apply failed");
-                    }
+                    self.limit_to_guest_memory(id, &cgroup_path, record.request.memory_mib);
                 }
                 // Sentinel Set 7S: device-cgroup + outbound-IP hardening for
                 // the QEMU process, layered on the cgroup we just created.
@@ -3689,6 +3731,7 @@ impl VmManager {
             }
 
             vm_ops::ensure_not_being_deleted(id)?;
+            let scope = self.prepare_scope(id, req.backend, req.memory_mib);
             let ctx = LaunchContext {
                 id,
                 workspace: workspace.clone(),
@@ -3701,6 +3744,7 @@ impl VmManager {
                 disk_format: fluxvm_image::storage::disk_format(req.backend, req.storage),
                 nbd_export: provisioned.nbd_export,
                 machine_type: None,
+                cgroup: scope.as_ref().map(|s| s.path().to_path_buf()),
             };
             let launch = backend(req.backend)?.launch(&self.cfg, &req, &ctx).await?;
             record.pid = Some(launch.pid);
@@ -3713,6 +3757,9 @@ impl VmManager {
                 record.qga_socket = Some(workspace.join("qga.sock"));
             }
             self.attach_cgroup(id, launch.pid, &mut record, &req.vfio_devices);
+            if let Some(scope) = scope {
+                scope.keep();
+            }
             self.pin_numa_vcpus(id, &req, &fluxvm_qemu::qmp_socket(&record))
                 .await;
             record.status = VmStatus::Running;
@@ -4052,6 +4099,7 @@ impl VmManager {
 
         let log_path = vm.workspace.join("vm.log");
         let vsock = vm.vsock_socket.clone();
+        let scope = self.prepare_scope(id, vm.backend, vm.request.memory_mib);
         let result = fluxvm_firecracker::snapshot::snapshot_restore(
             &self.cfg,
             &vm.workspace,
@@ -4059,6 +4107,7 @@ impl VmManager {
             &log_path,
             vsock.as_deref(),
             network.netns.as_deref(),
+            scope.as_ref().map(|s| s.path()),
         )
         .await;
 
@@ -4068,6 +4117,9 @@ impl VmManager {
                 vm.control_socket = Some(api);
                 let vfio = vm.request.vfio_devices.clone();
                 self.attach_cgroup(id, pid, &mut vm, &vfio);
+                if let Some(scope) = scope {
+                    scope.keep();
+                }
                 vm.status = VmStatus::Running;
                 vm.error = None;
                 self.store.update(vm.clone()).await?;
@@ -4142,8 +4194,15 @@ impl VmManager {
             let placed = snapshot_disk::SnapshotDisk::put_in_place(&meta, &vm.disk).await;
             op.finish();
             let metadata = disk.insert(placed?).metadata().to_path_buf();
+            let scope = self.prepare_scope(id, vm.backend, vm.request.memory_mib);
             let mut child = self
-                .restore_in_new_hypervisor(network.netns.as_deref(), &api, &log_path, metadata)
+                .restore_in_new_hypervisor(
+                    network.netns.as_deref(),
+                    &api,
+                    &log_path,
+                    metadata,
+                    scope.as_ref().map(|s| s.path()),
+                )
                 .await?;
             let pid = child
                 .id()
@@ -4152,6 +4211,9 @@ impl VmManager {
             vm.control_socket = Some(api.clone());
             let vfio = vm.request.vfio_devices.clone();
             self.attach_cgroup(id, pid, &mut vm, &vfio);
+            if let Some(scope) = scope {
+                scope.keep();
+            }
             vm.status = VmStatus::Running;
             vm.error = None;
             if let Err(e) = self.store.update(vm.clone()).await {
@@ -4215,11 +4277,12 @@ impl VmManager {
         api: &std::path::Path,
         log_path: &std::path::Path,
         meta: std::path::PathBuf,
+        cgroup: Option<&std::path::Path>,
     ) -> Result<tokio::process::Child> {
         let _ = tokio::fs::remove_file(api).await;
         let args = vec!["--api-sock".into(), api.display().to_string()];
         let (program, args) = process::netns_wrap(netns, &self.cfg.fluxvm_hypervisor_binary, &args);
-        let mut child = process::spawn_logged_with_env(
+        let mut child = process::spawn_in_cgroup(
             &program,
             &args,
             log_path,
@@ -4236,6 +4299,7 @@ impl VmManager {
                     },
                 ),
             ],
+            cgroup,
         )
         .await?;
 
@@ -4525,6 +4589,7 @@ impl VmManager {
         // Short path under run_dir: state_dir/migration-receivers/<uuid>/qmp.sock overflows
         // sockaddr_un (~104 bytes) on macOS Application Support layouts.
         let workspace = self.cfg.run_dir.join("mr").join(id.to_string());
+        let scope = self.prepare_scope(id, BackendKind::Qemu, req.memory_mib);
         let launched = fluxvm_qemu::receiver::launch(
             &self.cfg,
             &workspace,
@@ -4535,8 +4600,10 @@ impl VmManager {
             &req.listen_host,
             &req.advertise_host,
             req.listen_port,
+            scope.as_ref().map(|s| s.path()),
         )
         .await?;
+        warn_if_outside_scope(id, launched.pid);
         let cgroup_path =
             match fluxvm_cgroup::CgroupManager::create_and_migrate(&id.to_string(), launched.pid) {
                 Ok(mgr) => Some(mgr.path().to_path_buf()),
@@ -4552,6 +4619,9 @@ impl VmManager {
                     bail!("migration receiver cgroup reservation failed: {e}");
                 }
             };
+        if let Some(scope) = scope {
+            scope.keep();
+        }
         let ttl = req.expires_in_seconds.unwrap_or(600);
         let rec = fluxvm_core::model::MigrationReceiver {
             id,
@@ -5048,6 +5118,7 @@ impl VmManager {
             if oci_sandbox::is_oci(&vm) {
                 oci_sandbox::clear_console(&vm.log_path).await?;
             }
+            let scope = self.prepare_scope(id, vm.backend, vm.request.memory_mib);
             let ctx = LaunchContext {
                 id,
                 workspace: vm.workspace.clone(),
@@ -5063,6 +5134,7 @@ impl VmManager {
                 machine_type: resume_state
                     .as_ref()
                     .and_then(|_| vm.labels.get(live_migration::MACHINE_TYPE_LABEL).cloned()),
+                cgroup: scope.as_ref().map(|s| s.path().to_path_buf()),
             };
             // Cloned, not mutated in place: `vm.request` is the VM's
             // original creation-time request and gets persisted below via
@@ -5110,6 +5182,9 @@ impl VmManager {
             }
             let vfio_devices = vm.request.vfio_devices.clone();
             self.attach_cgroup(id, launch.pid, &mut vm, &vfio_devices);
+            if let Some(scope) = scope {
+                scope.keep();
+            }
             self.pin_numa_vcpus(id, &vm.request, &fluxvm_qemu::qmp_socket(&vm))
                 .await;
             if let Some(state) = &resume_state {

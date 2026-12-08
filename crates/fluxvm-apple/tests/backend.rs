@@ -67,6 +67,7 @@ fn context(dir: &Path) -> LaunchContext {
         disk_format: "raw".into(),
         nbd_export: None,
         machine_type: None,
+        cgroup: None,
     }
 }
 

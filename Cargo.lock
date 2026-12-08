@@ -2219,6 +2219,7 @@ name = "fluxvm-cgroup"
 version = "0.4.32"
 dependencies = [
  "anyhow",
+ "libc",
  "serde",
  "tempfile",
  "thiserror 2.0.21",

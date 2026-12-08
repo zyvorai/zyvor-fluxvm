@@ -129,6 +129,7 @@ pub async fn launch(
     listen_host: &str,
     advertise_host: &str,
     listen_port: u16,
+    cgroup: Option<&Path>,
 ) -> Result<LaunchedReceiver> {
     let disk_format = normalize_disk_format(disk_format)?;
     validate_receiver("host", "q35", disk)?;
@@ -139,7 +140,8 @@ pub async fn launch(
     let port = reserve_tcp_port(listen_host, listen_port)?;
     let (uri, listen_uri) = advertised_uri(listen_host, advertise_host, port)?;
     let args = incoming_argv(disk, disk_format, vcpus, memory_mib, &qmp);
-    let mut child = fluxvm_core::process::spawn_vmm(&cfg.qemu_binary, &args, &log, None).await?;
+    let mut child =
+        fluxvm_core::process::spawn_vmm(&cfg.qemu_binary, &args, &log, None, cgroup).await?;
     let pid = match child.id() {
         Some(pid) => pid,
         None => {

@@ -92,6 +92,9 @@ pub struct LaunchContext {
     /// instead of the host's `q35` alias, so a migration receiver matches
     /// the device model of a source on a different QEMU release.
     pub machine_type: Option<String>,
+    /// The VM's cgroup directory, already created. The VMM process must join it
+    /// before exec: memory it allocates elsewhere is never moved to it.
+    pub cgroup: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]

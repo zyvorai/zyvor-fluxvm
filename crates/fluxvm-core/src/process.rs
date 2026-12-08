@@ -212,17 +212,28 @@ pub async fn spawn_logged(program: &str, args: &[String], log: &Path) -> Result<
     spawn_logged_with_env(program, args, log, &[]).await
 }
 
+/// Has the child join the VM's cgroup before exec, so that everything it
+/// allocates is charged there. Best-effort like the rest of cgroup setup: a VM
+/// still starts without one, and the scheduler warns.
+fn join_cgroup(cmd: &mut Command, cgroup: Option<&Path>) {
+    if let Some(dir) = cgroup {
+        let _ = fluxvm_cgroup::join_before_exec(cmd.as_std_mut(), dir);
+    }
+}
+
 /// Spawn a QEMU or Cloud Hypervisor process.
 ///
 /// `netns` joins that network namespace in the child, then installs the
 /// seccomp allowlist, so the filter covers the VMM and not an `ip` wrapper.
 /// The API process is never filtered. The mode is captured here because
 /// reading the environment is not safe inside `pre_exec`.
+/// `cgroup` is joined first (see `join_cgroup`).
 pub async fn spawn_vmm(
     program: &str,
     args: &[String],
     log: &Path,
     netns: Option<&str>,
+    cgroup: Option<&Path>,
 ) -> Result<Child> {
     let stdout = OpenOptions::new().create(true).append(true).open(log)?;
     let stderr = stdout.try_clone()?;
@@ -242,6 +253,7 @@ pub async fn spawn_vmm(
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
         .process_group(0);
+    join_cgroup(&mut cmd, cgroup);
     if netns_fd.is_some() || install {
         // SAFETY: pre_exec runs in the forked child. setns and the filter
         // installer do not allocate. The netns file stays open until spawn
@@ -297,6 +309,18 @@ pub async fn spawn_logged_with_env(
     log: &Path,
     env: &[(&str, &str)],
 ) -> Result<Child> {
+    spawn_in_cgroup(program, args, log, env, None).await
+}
+
+/// [`spawn_logged_with_env`] for a VMM: the child joins `cgroup` before exec.
+/// Sidecars (virtiofsd, swtpm, dnsmasq) are not spawned through this.
+pub async fn spawn_in_cgroup(
+    program: &str,
+    args: &[String],
+    log: &Path,
+    env: &[(&str, &str)],
+    cgroup: Option<&Path>,
+) -> Result<Child> {
     let stdout = OpenOptions::new().create(true).append(true).open(log)?;
     let stderr = stdout.try_clone()?;
     let mut cmd = Command::new(program);
@@ -308,6 +332,7 @@ pub async fn spawn_logged_with_env(
     for (k, v) in env {
         cmd.env(k, v);
     }
+    join_cgroup(&mut cmd, cgroup);
     cmd.spawn().with_context(|| format!("spawning {program}"))
 }
 

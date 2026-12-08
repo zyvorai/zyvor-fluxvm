@@ -9,6 +9,7 @@ license = "LicenseRef-Zyvor-Production-2.0"
 description = "cgroup v2 resource control and metrics for FluxVM-managed VMs"
 
 [dependencies]
+libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 tracing = "0.1"

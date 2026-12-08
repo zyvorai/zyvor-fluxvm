@@ -1108,6 +1108,7 @@ mod one_shot_tests {
             disk_format: "raw".into(),
             nbd_export: None,
             machine_type: None,
+            cgroup: None,
         };
         let conf = RunnerConfig::for_launch(&req, &ctx).unwrap();
         let share = conf.shares.iter().find(|s| s.tag == "fluxvm-meta").unwrap();
@@ -1144,6 +1145,7 @@ mod one_shot_tests {
                 disk_format: "raw".into(),
                 nbd_export: None,
                 machine_type: None,
+                cgroup: None,
             };
             RunnerConfig::for_launch(&req, &ctx)
                 .unwrap()
@@ -1212,6 +1214,7 @@ mod one_shot_tests {
                 disk_format: "raw".into(),
                 nbd_export: None,
                 machine_type: None,
+                cgroup: None,
             };
             RunnerConfig::for_launch(&req, &ctx).unwrap().usernet_mtu
         };
