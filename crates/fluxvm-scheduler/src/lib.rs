@@ -369,12 +369,10 @@ const FIRST_GUEST_CID: u32 = 3;
 
 const GRACEFUL_SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long a VM may sit in `Creating` status before `reconcile()` assumes
-/// its creating process crashed and reclaims it. Generous on purpose —
-/// nothing in a normal `create()` should take anywhere near this long, even
-/// under load (the slowest real path observed, a non-reflinkable Firecracker
-/// raw-disk clone, took under a minute) — the cost of guessing wrong is a
-/// legitimately-slow create getting cut off, so this errs long.
+/// How long a VM may sit in `Creating` status, with no create holding its
+/// lock, before `reconcile()` reclaims it. A running `create()` holds the lock
+/// however long it takes; this only covers one that died and left no journal
+/// intent behind.
 const STUCK_CREATING_GRACE: Duration = Duration::seconds(300);
 
 /// How long past its TTL a migration receiver last seen receiving is kept,
@@ -3165,6 +3163,10 @@ impl VmManager {
         )
         .context("journaling create intent")?;
         fs::create_dir_all(&workspace)?;
+        // Held until this create returns: a delete waits for it (and asks it to
+        // give up), and `reconcile()` leaves the record alone however long the
+        // image takes.
+        let _lock = vm_lock::acquire(&self.cfg.state_dir, id).await?;
         let disk = workspace.join(if req.backend == BackendKind::Qemu {
             "root.qcow2"
         } else {
@@ -3511,6 +3513,7 @@ impl VmManager {
             }
             record.lvm_lv = provisioned.lvm_lv.clone();
             record.nbd_pid = provisioned.nbd_pid;
+            vm_ops::ensure_not_being_deleted(id)?;
             if let Some(pid) = provisioned.nbd_pid {
                 let start_time = journal::proc_start_time(pid);
                 let _ = op.record(journal::Resource::NbdPid { pid, start_time });
@@ -3636,6 +3639,7 @@ impl VmManager {
                 }
             }
 
+            vm_ops::ensure_not_being_deleted(id)?;
             let ctx = LaunchContext {
                 id,
                 workspace: workspace.clone(),
@@ -6390,6 +6394,15 @@ impl VmManager {
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<()> {
+        // A VM still being created: that create gives up at its next step
+        // instead of finishing a VM nobody wants.
+        let _give_up = match self.get(id).await {
+            Ok(vm) if vm.status == VmStatus::Creating => {
+                fluxvm_core::protect::guard_delete(&vm.name, &vm.labels)?;
+                Some(vm_ops::DeleteWaiting::new(id))
+            }
+            _ => None,
+        };
         let lock = self.lock_vm(id).await?;
         let mut vm = self.get(id).await?;
         // `fluxctl protect`: a protected VM is only removable after `fluxctl unprotect`.
@@ -7116,6 +7129,7 @@ impl VmManager {
                     .receiver_dir()
                     .join(format!("{}.json", vm.id))
                     .exists()
+                && !vm_lock::is_held(&self.cfg.state_dir, vm.id)?
             {
                 // `create()` sets this placeholder's status to Running or
                 // Failed as its very last step — a record still Creating

@@ -92,6 +92,9 @@ What each operation journals:
 | fork | the parent's fork snapshot dir | one `fork_child` per child, recorded before its workspace is made |
 | restore | `temp_file` `<disk>.restore.tmp` | nothing |
 
+A client disconnect does not cancel a create made over the REST API (`detach.rs`
+in `fluxvm-api`), and a create holds the VM's lifecycle lock until it returns.
+
 ### OpGuard
 
 `OpGuard` is the RAII handle for one journaled operation.
@@ -102,7 +105,7 @@ What each operation journals:
   recording the same resource twice is a no-op.
 - `finish()` clears the intent: the operation completed, or cleaned up after
   itself.
-- Dropping the guard any other way (early `?`, a cancelled request future, a
+- Dropping the guard any other way (early `?`, a cancelled future, a
   panic) rewrites the intent with `owner_pid = 0`: *abandoned*, roll back at the
   next reconcile.
 - A hard crash runs neither; the intent then names a dead owner and is treated

@@ -124,6 +124,42 @@ fn busy(o: &VmOp) -> RestoreError {
     ))
 }
 
+/// VMs a delete is waiting for, once per waiting delete.
+static DELETE_WAITING: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+
+fn delete_waiting() -> MutexGuard<'static, Vec<Uuid>> {
+    DELETE_WAITING.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Held by a delete of a VM that is still being created, until it returns.
+pub(crate) struct DeleteWaiting(Uuid);
+
+impl DeleteWaiting {
+    pub(crate) fn new(vm_id: Uuid) -> Self {
+        delete_waiting().push(vm_id);
+        Self(vm_id)
+    }
+}
+
+impl Drop for DeleteWaiting {
+    fn drop(&mut self) {
+        let mut waiting = delete_waiting();
+        if let Some(i) = waiting.iter().position(|id| *id == self.0) {
+            waiting.swap_remove(i);
+        }
+    }
+}
+
+/// A create calls this between its slow steps, so that it does not finish
+/// building (and boot) a VM that is only going to be deleted.
+pub(crate) fn ensure_not_being_deleted(vm_id: Uuid) -> Result<()> {
+    anyhow::ensure!(
+        !delete_waiting().contains(&vm_id),
+        "VM {vm_id} was deleted while it was being created"
+    );
+    Ok(())
+}
+
 /// Marks its operation failed unless [`Ticket::finish`] ran: a panic.
 struct Ticket(Uuid);
 

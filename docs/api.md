@@ -206,6 +206,14 @@ Sandbox routes are the agent-sandbox surface on the FluxVm backend — see
 [agent-sandbox-gaps.md](agent-sandbox-gaps.md) and the
 [Feature highlights](index.md#feature-highlights).
 
+**Slow creates.** `POST /v1/vms`, `POST /v1/sandboxes`, `POST /v1/vm-templates/{name}/instantiate`,
+`POST /v1/vms/{uuid}/start` and `DELETE /v1/vms/{uuid}` finish even if the client disconnects. A client whose
+timeout expires should not assume the create failed: look the VM up by name (its status is `creating` until it
+is `running` or `failed`). It has no record until its image is resolved (downloaded or verified), so add
+`?unique_name=true` to a create or sandbox create to have a retry answered 409 (`CONFLICT`) while one with that
+name is in progress or the name exists in the tenant. A delete of a `creating` VM waits until the create has
+given up. A create that fails before it has a record is only reported in the daemon's log if nobody is waiting.
+
 `GET /v1/vms?name=<name>` exact-matches on `VmRecord.name` server-side. `POST /v1/vms/{uuid}/start`
 relaunches a `Stopped` VM from its existing disk/seed, skipping the image-clone/cloud-init/token-inject
 work `create` does — for a name-keyed register-then-start caller that already has a VM on disk it just

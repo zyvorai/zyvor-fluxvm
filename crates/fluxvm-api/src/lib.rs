@@ -34,6 +34,7 @@ use std::time::Duration;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
+mod detach;
 pub mod docker_adapter;
 pub mod docker_build;
 pub mod docker_context;
@@ -91,6 +92,7 @@ mod speculate_api;
 mod studio;
 mod support_bundle;
 mod tunnel_api;
+mod unique_name;
 mod up_plan;
 mod volumes_api;
 mod vz_api;
@@ -1102,6 +1104,8 @@ pub fn router(manager: Arc<VmManager>) -> Router {
             manager.clone(),
             idempotency::middleware,
         ))
+        // Outside it, so a key stays in progress while a detached create runs.
+        .layer(middleware::from_fn(detach::middleware))
         .merge(speculate_api::routes())
         .merge(instancetypes_api::routes())
         // Its own `Idempotency-Key` layer: the one above only wraps routes added before it.
@@ -1514,6 +1518,15 @@ struct CreateVmQuery {
     ready: Option<String>,
     #[serde(default)]
     wait_first_command: bool,
+    /// Refuse (409) a second VM of this name; see [`unique_name`].
+    #[serde(default)]
+    unique_name: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct UniqueNameQuery {
+    #[serde(default)]
+    unique_name: bool,
 }
 
 /// `?ready=exec` / `?wait_first_command=true` on fork and pool claim.
@@ -1549,6 +1562,13 @@ async fn create_vm(
     }
     .wants_exec();
     require_admin(role)?;
+    let _name = match q.unique_name {
+        true => {
+            let tenant = token_tenant.as_ref().map(|t| t.0.0.as_str());
+            Some(unique_name::claim(&m, tenant.or(req.tenant.as_deref()), &req.name).await?)
+        }
+        false => None,
+    };
     if q.shared_takeover {
         if req.storage != fluxvm_core::model::StorageBackend::Shared {
             return Err(anyhow::anyhow!("shared_takeover applies to storage=shared only").into());
@@ -1714,11 +1734,16 @@ async fn create_sandbox(
     Extension(role): Extension<Role>,
     actor: Option<Extension<AuditActor>>,
     token_tenant: Option<Extension<TokenTenant>>,
+    Query(q): Query<UniqueNameQuery>,
     Json(req): Json<fluxvm_scheduler::SandboxCreateRequest>,
 ) -> ApiResult<impl IntoResponse> {
     require_admin(role)?;
     let token_tenant = token_tenant.map(|Extension(TokenTenant(t))| t);
     let actor_name = actor.as_ref().map(|a| a.0.0.as_str());
+    let _name = match req.name.as_deref().filter(|_| q.unique_name) {
+        Some(name) => Some(unique_name::claim(&m, token_tenant.as_deref(), name).await?),
+        None => None,
+    };
     let record = m
         .create_sandbox(req, token_tenant.as_deref(), actor_name)
         .await?;
@@ -6625,6 +6650,122 @@ mod tests {
                 .await
                 .unwrap();
             out
+        }
+
+        /// A daemon whose `qemu-img` holds every create until the test writes the exit code to `go`.
+        struct SlowImage {
+            dir: tempfile::TempDir,
+            m: Arc<VmManager>,
+            addr: std::net::SocketAddr,
+            body: String,
+        }
+
+        impl SlowImage {
+            async fn new() -> Self {
+                use std::os::unix::fs::PermissionsExt;
+                let dir = tempfile::tempdir_in("/tmp").unwrap();
+                let at = dir.path().display().to_string();
+                let stub = dir.path().join("qemu-img");
+                std::fs::write(
+                    &stub,
+                    format!(
+                        "#!/bin/sh\necho x >> {at}/started\nwhile [ ! -e {at}/go ]; do sleep 0.02; done\nexit $(cat {at}/go)\n"
+                    ),
+                )
+                .unwrap();
+                std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+                let image = dir.path().join("base.raw");
+                std::fs::write(&image, [0u8; 4096]).unwrap();
+                let m = VmManager::new(Config {
+                    state_dir: dir.path().join("s"),
+                    run_dir: dir.path().join("r"),
+                    qemu_img_binary: stub.display().to_string(),
+                    ..Config::default()
+                })
+                .unwrap();
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let app = router(m.clone());
+                tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+                let body = json!({"name": "slow", "backend": "qemu", "image": image}).to_string();
+                Self { dir, m, addr, body }
+            }
+
+            /// Sends a create, waits until it is provisioning, then hangs up.
+            async fn abandoned_create(&self) -> fluxvm_core::model::VmRecord {
+                let client = send(self.addr, "POST /v1/vms?unique_name=true", &self.body).await;
+                until(|| self.dir.path().join("started").exists()).await;
+                drop(client);
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                self.m.reconcile().await.unwrap();
+                let mut vms = self.m.list().await;
+                assert_eq!(vms.len(), 1, "the create was rolled back");
+                vms.pop().unwrap()
+            }
+
+            fn release(&self, code: u8) {
+                let tmp = self.dir.path().join("go.tmp");
+                std::fs::write(&tmp, code.to_string()).unwrap();
+                std::fs::rename(tmp, self.dir.path().join("go")).unwrap();
+            }
+
+            fn pending(&self) -> usize {
+                fluxvm_scheduler::journal::pending_ops(&self.m.cfg.state_dir).len()
+            }
+        }
+
+        #[tokio::test]
+        async fn a_create_outlives_the_client_that_asked_for_it() {
+            let t = SlowImage::new().await;
+            let mut vm = t.abandoned_create().await;
+            assert_eq!(vm.status, VmStatus::Creating);
+            assert_eq!(t.pending(), 1);
+            // Older than the stuck-Creating grace: still being worked on, so kept.
+            vm.created_at -= chrono::Duration::hours(1);
+            t.m.store.update(vm.clone()).await.unwrap();
+            t.m.reconcile().await.unwrap();
+            assert!(t.m.get(vm.id).await.is_ok(), "a slow create was reaped");
+            // A retry does not make a second VM.
+            let retry = answer(t.addr, "POST /v1/vms?unique_name=true", &t.body).await;
+            assert!(retry.starts_with("HTTP/1.1 409"), "{retry}");
+            assert!(retry.contains("still in progress"), "{retry}");
+            assert_eq!(t.m.list().await.len(), 1);
+
+            // The create runs to its own end with nobody waiting for it.
+            t.release(1);
+            until(|| t.pending() == 0).await;
+            let done = t.m.get(vm.id).await.unwrap();
+            assert_eq!(done.status, VmStatus::Failed);
+            assert!(done.error.unwrap().contains("provisioning VM disk"));
+            // The name stays taken while the record exists.
+            let retry = answer(t.addr, "POST /v1/vms?unique_name=true", &t.body).await;
+            assert!(retry.starts_with("HTTP/1.1 409"), "{retry}");
+            assert!(retry.contains("already exists"), "{retry}");
+        }
+
+        #[tokio::test]
+        async fn a_vm_can_be_deleted_while_it_is_being_created() {
+            let t = SlowImage::new().await;
+            let vm = t.abandoned_create().await;
+            let delete = send(t.addr, &format!("DELETE /v1/vms/{}", vm.id), "").await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(
+                t.m.get(vm.id).await.is_ok(),
+                "removed from under its create"
+            );
+            // The deleting client gives up too.
+            drop(delete);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            // The disk is provisioned; the create then gives up instead of launching.
+            t.release(0);
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while t.m.get(vm.id).await.is_ok() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the delete did not happen");
+            until(|| t.pending() == 0 && !vm.workspace.exists()).await;
         }
 
         #[tokio::test]
