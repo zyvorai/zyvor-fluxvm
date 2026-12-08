@@ -18,7 +18,7 @@ All routes are admin-only.
 
 | Field | Default | |
 |---|---|---|
-| `pcap_seconds` | 0 | 0-30 seconds of `tcpdump` on the VM's dataplane interface (needs the eBPF dataplane) |
+| `pcap_seconds` | 0 | 0-30 seconds of packet capture: `tcpdump` on the dataplane interface, or QEMU `filter-dump` for a user-mode NAT guest (see [vm-edge-contract.md](vm-edge-contract.md)) |
 | `pcap_filter` | | tcpdump filter |
 | `memory_dump` | false | QEMU `dump-guest-memory` as an ELF core, kept on the host |
 | `redact` | true | fingerprint secrets, see below |

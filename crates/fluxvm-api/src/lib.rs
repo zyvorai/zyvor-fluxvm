@@ -4423,10 +4423,7 @@ async fn vm_network_capture(
     Json(session): Json<fluxvm_network::edge_contract::CaptureSession>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_admin(role)?;
-    m.get(id).await?;
-    Ok(Json(json!(fluxvm_network::edge_contract::start_capture(
-        &m.cfg, id, session
-    )?)))
+    Ok(Json(json!(m.start_capture(id, session).await?)))
 }
 
 async fn vm_network_captures(
@@ -4435,9 +4432,10 @@ async fn vm_network_captures(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_admin(role)?;
-    m.get(id).await?;
+    let vm = m.get(id).await?;
     Ok(Json(json!({
-        "items": fluxvm_network::edge_contract::captures(&m.cfg, id)?
+        "items": fluxvm_network::edge_contract::captures(&m.cfg, id)?,
+        "support": fluxvm_scheduler::capture::capture_support(&m.cfg, &vm),
     })))
 }
 
@@ -4472,6 +4470,10 @@ async fn vm_network_capture_file(
         CaptureFile::Running => Err(ApiError {
             status: StatusCode::CONFLICT,
             message: "capture is still running".into(),
+        }),
+        CaptureFile::Expired => Err(ApiError {
+            status: StatusCode::NOT_FOUND,
+            message: format!("capture '{token}' has expired and its file was deleted"),
         }),
         CaptureFile::Missing => Err(ApiError {
             status: StatusCode::NOT_FOUND,

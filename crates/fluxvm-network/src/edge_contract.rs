@@ -10,7 +10,7 @@
 //! the live maps.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -117,7 +117,7 @@ pub struct CaptureSession {
     #[serde(default)]
     pub filter: String,
     pub expires_at: String,
-    /// `running`, `done`, `failed` or `interrupted`; set by FluxVM.
+    /// `running`, `done`, `failed`, `interrupted` or `expired`; set by FluxVM.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub state: String,
     #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -126,6 +126,12 @@ pub struct CaptureSession {
     pub packets: u64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error: String,
+    /// `tcpdump` or `qemu-filter-dump`; set by FluxVM.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    /// Something the reader of the pcap should know, such as an early stop.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -171,6 +177,11 @@ pub struct EdgeState {
 }
 
 const MAX_CAPTURES: usize = 16;
+/// A pcap is never kept longer than this after its capture started.
+pub const CAPTURE_MAX_AGE_SECS: u64 = 15 * 60;
+/// ... and is always downloadable for at least this long after it should have
+/// ended, whatever `expiresAt` says (some callers send the end of the capture).
+const CAPTURE_MIN_RETENTION_SECS: u64 = 5 * 60;
 
 /// Serializes read-modify-write of the state files within the daemon.
 fn lock() -> std::sync::MutexGuard<'static, ()> {
@@ -238,7 +249,9 @@ fn native(cfg: &Config) -> bool {
     cfg.sandbox.dataplane.mode != DataplaneMode::Legacy
 }
 
-fn attached(cfg: &Config, id: Uuid) -> bool {
+/// Whether the VM has an interface attached to the eBPF dataplane, which is
+/// what the `tcpdump` capture method needs.
+pub fn attached(cfg: &Config, id: Uuid) -> bool {
     native(cfg) && crate::ebpf::edge_attached(&cfg.sandbox.dataplane, id)
 }
 
@@ -481,27 +494,81 @@ fn effective_state(c: &CaptureSession, now: u64) -> &str {
     }
 }
 
-/// Starts `tcpdump` on the VM's dataplane interface for `seconds` and records
-/// the session; a background thread records the outcome when it stops. One
-/// capture runs per VM at a time.
-pub fn start_capture(
-    cfg: &Config,
-    id: Uuid,
-    mut session: CaptureSession,
-) -> Result<CaptureSession> {
+/// The Unix time after which a session's pcap is deleted.
+fn retention_deadline(c: &CaptureSession) -> u64 {
+    let latest = c.started_unix + CAPTURE_MAX_AGE_SECS;
+    let earliest = c.started_unix + u64::from(c.seconds) + CAPTURE_MIN_RETENTION_SECS;
+    let asked = chrono::DateTime::parse_from_rfc3339(&c.expires_at)
+        .ok()
+        .map(|t| t.timestamp().max(0) as u64)
+        .unwrap_or(latest);
+    asked.clamp(earliest.min(latest), latest)
+}
+
+/// Deletes the pcaps of sessions past their retention and marks them
+/// `expired`. Call with the lock held; returns whether anything changed.
+fn expire(dir: &Path, state: &mut EdgeState, now: u64) -> bool {
+    let mut changed = false;
+    for c in &mut state.captures {
+        // QEMU may still be writing: the daemon has to stop that dump first,
+        // and it finds it by this state.
+        let dumping = c.state == crate::edge_capture::STATE_RUNNING
+            && c.method == crate::edge_capture::METHOD_FILTER_DUMP;
+        if !dumping && c.state != crate::edge_capture::STATE_EXPIRED && now > retention_deadline(c)
+        {
+            let _ = fs::remove_file(dir.join(format!("{}.pcap", c.token)));
+            c.state = crate::edge_capture::STATE_EXPIRED.to_string();
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Expires old pcaps of every VM; run periodically by the daemon.
+pub fn sweep_captures(cfg: &Config) {
+    let root = cfg.state_dir.join("network-edge").join("captures");
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for id in entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().and_then(|n| n.parse::<Uuid>().ok()))
+    {
+        if let Err(e) = captures(cfg, id) {
+            warn!(%id, error = %e, "expiring packet captures failed");
+        }
+    }
+}
+
+/// The checks that do not depend on how the capture is taken.
+pub fn validate_capture(session: &CaptureSession) -> Result<()> {
     if session.seconds < 1 || session.seconds > 30 {
         bail!("seconds must be 1-30");
     }
     if session.token.is_empty() {
         bail!("capture token is required");
     }
-    crate::edge_capture::validate(&session.token, &session.filter)?;
-    if !attached(cfg, id) {
-        bail!("VM is not attached to the eBPF dataplane; there is no interface to capture on");
-    }
-    let iface =
-        crate::ebpf::read_recorded_iface(id).context("VM has no recorded dataplane interface")?;
-    let guard = lock();
+    crate::edge_capture::validate(&session.token, &session.filter)
+}
+
+/// A session recorded as running whose capture has not started yet.
+pub struct Reservation {
+    pub session: CaptureSession,
+    /// Where the finished pcap goes.
+    pub file: PathBuf,
+    previous: Option<CaptureSession>,
+}
+
+/// Claims the VM's single capture slot and records `session` as running, so a
+/// second request is refused while the first is still being set up.
+pub fn reserve_capture(
+    cfg: &Config,
+    id: Uuid,
+    mut session: CaptureSession,
+    method: &str,
+) -> Result<Reservation> {
+    validate_capture(&session)?;
+    let _guard = lock();
     let mut state = load(cfg, id)?;
     let now = unix_now();
     if state
@@ -512,50 +579,138 @@ pub fn start_capture(
         bail!("a capture is already running for this VM");
     }
     let dir = captures_dir(cfg, id);
-    fs::create_dir_all(&dir)
-        .with_context(|| format!("creating capture directory {}", dir.display()))?;
+    crate::edge_capture::private_dir(&cfg.state_dir.join("network-edge").join("captures"))?;
+    crate::edge_capture::private_dir(&dir)?;
     let file = dir.join(format!("{}.pcap", session.token));
-    let child = {
-        let _netns = crate::ebpf::vm_netns_scope(id);
-        crate::edge_capture::spawn(&iface, &file, &session.filter)?
-    };
     session.state = crate::edge_capture::STATE_RUNNING.to_string();
     session.started_unix = now;
     session.packets = 0;
     session.error.clear();
-    state.captures.retain(|c| c.token != session.token);
+    session.note.clear();
+    session.method = method.to_string();
+    expire(&dir, &mut state, now);
+    let previous = state
+        .captures
+        .iter()
+        .position(|c| c.token == session.token)
+        .map(|i| state.captures.remove(i));
     state.captures.push(session.clone());
     let excess = state.captures.len().saturating_sub(MAX_CAPTURES);
     for old in state.captures.drain(..excess) {
         let _ = fs::remove_file(dir.join(format!("{}.pcap", old.token)));
     }
     save(cfg, id, &state)?;
-    drop(guard);
+    Ok(Reservation {
+        session,
+        file,
+        previous,
+    })
+}
 
-    let path = state_path(cfg, id);
+/// Forgets a reservation whose capture failed to start.
+pub fn release_capture(cfg: &Config, id: Uuid, reservation: Reservation) {
+    let _guard = lock();
+    let result = load(cfg, id).and_then(|mut state| {
+        state
+            .captures
+            .retain(|c| c.token != reservation.session.token);
+        state.captures.extend(reservation.previous);
+        save(cfg, id, &state)
+    });
+    if let Err(e) = result {
+        warn!(%id, error = %e, "releasing a failed capture failed");
+    }
+}
+
+/// How a capture ended.
+pub struct CaptureResult {
+    pub state: &'static str,
+    pub packets: u64,
+    pub error: String,
+    pub note: String,
+}
+
+/// Whether the session is still on record (false once the VM is deleted).
+pub fn capture_recorded(cfg: &Config, id: Uuid, token: &str) -> bool {
+    load(cfg, id).is_ok_and(|s| s.captures.iter().any(|c| c.token == token))
+}
+
+/// Records how `token` ended. A VM deleted meanwhile stays deleted: nothing is
+/// written back and the pcap is removed.
+pub fn finish_capture(cfg: &Config, id: Uuid, token: &str, result: CaptureResult) {
+    let _guard = lock();
+    let saved = load(cfg, id).and_then(|mut state| {
+        let Some(c) = state.captures.iter_mut().find(|c| c.token == token) else {
+            let _ = fs::remove_file(captures_dir(cfg, id).join(format!("{token}.pcap")));
+            return Ok(());
+        };
+        c.state = result.state.to_string();
+        c.packets = result.packets;
+        c.error = result.error;
+        c.note = result.note;
+        save(cfg, id, &state)
+    });
+    if let Err(e) = saved {
+        warn!(%id, %token, error = %e, "recording capture outcome failed");
+    }
+}
+
+/// Starts `tcpdump` on the VM's dataplane interface for `seconds` and records
+/// the session; a background thread records the outcome when it stops. One
+/// capture runs per VM at a time. Blocks for a few hundred milliseconds.
+pub fn start_capture(cfg: &Config, id: Uuid, session: CaptureSession) -> Result<CaptureSession> {
+    validate_capture(&session)?;
+    if !attached(cfg, id) {
+        bail!("VM is not attached to the eBPF dataplane; there is no interface to capture on");
+    }
+    let iface =
+        crate::ebpf::read_recorded_iface(id).context("VM has no recorded dataplane interface")?;
+    let reservation = reserve_capture(cfg, id, session, crate::edge_capture::METHOD_TCPDUMP)?;
+    let spawned = {
+        let _netns = crate::ebpf::vm_netns_scope(id);
+        crate::edge_capture::spawn(&iface, &reservation.file, &reservation.session.filter)
+    };
+    let child = match spawned {
+        Ok(child) => child,
+        Err(e) => {
+            release_capture(cfg, id, reservation);
+            return Err(e);
+        }
+    };
+    let session = reservation.session;
+    let cfg = cfg.clone();
     let token = session.token.clone();
     let seconds = session.seconds;
     std::thread::spawn(move || {
         let outcome = crate::edge_capture::wait(child, seconds);
-        let _guard = lock();
-        let result = load_at(&path).and_then(|mut state| {
-            if let Some(c) = state.captures.iter_mut().find(|c| c.token == token) {
-                c.state = outcome.state.to_string();
-                c.packets = outcome.packets;
-                c.error = outcome.error;
-            }
-            save_at(&path, &state)
-        });
-        if let Err(e) = result {
-            warn!(%id, %token, error = %e, "recording capture outcome failed");
-        }
+        finish_capture(
+            &cfg,
+            id,
+            &token,
+            CaptureResult {
+                state: outcome.state,
+                packets: outcome.packets,
+                error: outcome.error,
+                note: String::new(),
+            },
+        );
     });
     Ok(session)
 }
 
+/// The sessions as stored, without expiry or the stale-running rewrite.
+pub fn stored_captures(cfg: &Config, id: Uuid) -> Result<Vec<CaptureSession>> {
+    Ok(load(cfg, id)?.captures)
+}
+
 pub fn captures(cfg: &Config, id: Uuid) -> Result<Vec<CaptureSession>> {
     let now = unix_now();
-    Ok(load(cfg, id)?
+    let _guard = lock();
+    let mut state = load(cfg, id)?;
+    if expire(&captures_dir(cfg, id), &mut state, now) {
+        save(cfg, id, &state)?;
+    }
+    Ok(state
         .captures
         .into_iter()
         .map(|mut c| {
@@ -568,6 +723,7 @@ pub fn captures(cfg: &Config, id: Uuid) -> Result<Vec<CaptureSession>> {
 pub enum CaptureFile {
     Ready(PathBuf),
     Running,
+    Expired,
     Missing,
 }
 
@@ -579,6 +735,9 @@ pub fn capture_file(cfg: &Config, id: Uuid, token: &str) -> Result<CaptureFile> 
     };
     if session.state == crate::edge_capture::STATE_RUNNING {
         return Ok(CaptureFile::Running);
+    }
+    if session.state == crate::edge_capture::STATE_EXPIRED {
+        return Ok(CaptureFile::Expired);
     }
     let file = captures_dir(cfg, id).join(format!("{token}.pcap"));
     Ok(if file.is_file() {
@@ -795,6 +954,117 @@ mod tests {
     }
 
     #[test]
+    fn retention_follows_expires_at_within_bounds() {
+        let mut c = session("a");
+        c.started_unix = 1_000_000;
+        c.seconds = 10;
+        let at = |secs: u64| rfc3339(secs);
+        // Absent or unparseable: the maximum.
+        c.expires_at = "soon".into();
+        assert_eq!(retention_deadline(&c), 1_000_000 + 900);
+        // Longer than the maximum is capped.
+        c.expires_at = at(1_000_000 + 86_400);
+        assert_eq!(retention_deadline(&c), 1_000_000 + 900);
+        // A value in range is honoured.
+        c.expires_at = at(1_000_000 + 600);
+        assert_eq!(retention_deadline(&c), 1_000_000 + 600);
+        // The end of the capture window still leaves time to download.
+        c.expires_at = at(1_000_000 + 10);
+        assert_eq!(retention_deadline(&c), 1_000_000 + 310);
+    }
+
+    #[test]
+    fn expired_capture_is_deleted_and_not_served() {
+        let (_tmp, cfg) = test_cfg();
+        let id = Uuid::new_v4();
+        let mut old = session("old");
+        old.state = crate::edge_capture::STATE_DONE.into();
+        old.started_unix = unix_now() - CAPTURE_MAX_AGE_SECS - 1;
+        save(
+            &cfg,
+            id,
+            &EdgeState {
+                captures: vec![old],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let file = captures_dir(&cfg, id).join("old.pcap");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "x").unwrap();
+        sweep_captures(&cfg);
+        assert!(!file.exists());
+        assert!(matches!(
+            capture_file(&cfg, id, "old").unwrap(),
+            CaptureFile::Expired
+        ));
+        assert_eq!(captures(&cfg, id).unwrap()[0].state, "expired");
+    }
+
+    #[test]
+    fn an_old_running_filter_dump_is_left_for_the_daemon_to_stop() {
+        let (_tmp, cfg) = test_cfg();
+        let id = Uuid::new_v4();
+        let mut c = session("orphan");
+        c.state = crate::edge_capture::STATE_RUNNING.into();
+        c.method = crate::edge_capture::METHOD_FILTER_DUMP.into();
+        c.started_unix = unix_now() - CAPTURE_MAX_AGE_SECS - 1;
+        save(
+            &cfg,
+            id,
+            &EdgeState {
+                captures: vec![c],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(captures(&cfg, id).unwrap()[0].state, "interrupted");
+        assert_eq!(stored_captures(&cfg, id).unwrap()[0].state, "running");
+    }
+
+    #[test]
+    fn one_capture_per_vm_and_release_frees_the_slot() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, cfg) = test_cfg();
+        let id = Uuid::new_v4();
+        let first = reserve_capture(&cfg, id, session("one"), "qemu-filter-dump").unwrap();
+        assert_eq!(first.session.state, "running");
+        assert_eq!(first.session.method, "qemu-filter-dump");
+        let dir = captures_dir(&cfg, id);
+        assert_eq!(
+            fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        let err = reserve_capture(&cfg, id, session("two"), "qemu-filter-dump")
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("already running"));
+        release_capture(&cfg, id, first);
+        assert!(captures(&cfg, id).unwrap().is_empty());
+        reserve_capture(&cfg, id, session("two"), "qemu-filter-dump").unwrap();
+    }
+
+    #[test]
+    fn finishing_a_deleted_vms_capture_writes_nothing_back() {
+        let (_tmp, cfg) = test_cfg();
+        let id = Uuid::new_v4();
+        reserve_capture(&cfg, id, session("gone"), "tcpdump").unwrap();
+        delete(&cfg, id).unwrap();
+        finish_capture(
+            &cfg,
+            id,
+            "gone",
+            CaptureResult {
+                state: crate::edge_capture::STATE_DONE,
+                packets: 1,
+                error: String::new(),
+                note: String::new(),
+            },
+        );
+        assert!(!state_path(&cfg, id).exists());
+    }
+
+    #[test]
     fn stale_running_capture_reads_interrupted() {
         let (_tmp, cfg) = test_cfg();
         let id = Uuid::new_v4();
@@ -805,9 +1075,11 @@ mod tests {
         let mut stale = session("stale");
         stale.state = crate::edge_capture::STATE_RUNNING.into();
         stale.started_unix = now - 120;
+        stale.expires_at = String::new();
         let mut done = session("done");
         done.state = crate::edge_capture::STATE_DONE.into();
         done.started_unix = now - 120;
+        done.expires_at = String::new();
         save(
             &cfg,
             id,

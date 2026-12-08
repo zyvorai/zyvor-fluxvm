@@ -194,12 +194,37 @@ the packet was let through.
  "seconds": 15, "filter": "tcp port 443", "expiresAt": "2026-10-04T01:00:00Z"}
 ```
 
-FluxVM runs `tcpdump` on the VM's recorded dataplane interface (the
-`vh<8hex>` veth for a netns VM, the tap otherwise), inside the VM's
-network namespace, and writes a pcap under
-`<state_dir>/network-edge/captures/<uuid>/<token>.pcap`. The capture
-stops after `seconds` (SIGINT, then a kill after 5 s), or at 20,000
-packets. Frames are cut at 1,600 bytes.
+How the capture is taken depends on the VM, and the session records it in
+`method`:
+
+| VM | `method` | What happens |
+| --- | --- | --- |
+| tap or macvtap, attached to the eBPF dataplane | `tcpdump` | `tcpdump` on the recorded dataplane interface (the `vh<8hex>` veth for a netns VM, the tap otherwise), inside the VM's network namespace. |
+| QEMU with `network.mode=user` (NAT) | `qemu-filter-dump` | The guest has no host interface, so FluxVM adds a QEMU `filter-dump` object on `net0` over QMP and removes it when the window ends. Only the primary NIC is recorded. |
+| anything else | none | The `POST` fails with 400 and the reason: `network.mode=none`, a VM that is not running, user-mode networking on another backend, or a tap that is not attached. |
+
+The pcap is written under
+`<state_dir>/network-edge/captures/<uuid>/<token>.pcap`, in directories only
+FluxVM can read (0700, files 0600). A capture stops after `seconds`, or at
+20,000 packets (`tcpdump`) or about 31 MiB (`qemu-filter-dump`). Frames are
+cut at 1,600 bytes.
+
+For `qemu-filter-dump`:
+
+- QEMU writes a raw dump into the VM's own workspace; FluxVM checks its size
+  every 100 ms, so the raw file can pass the limit briefly. The served pcap
+  never does.
+- QEMU cannot filter. The `filter` is checked before the capture starts and
+  applied afterwards with `tcpdump -r`, so the size limit counts all traffic,
+  not only matching traffic. Without `tcpdump` on the host a filter is refused;
+  an unfiltered capture still works.
+- The served pcap keeps at most 20,000 packets (`note` says so when cut).
+- QEMU stamps frames with its start time plus the guest's uptime. FluxVM moves
+  them to the host clock, accurate to about 0.1 s; intervals between packets
+  are unchanged.
+- If FluxVM restarts mid-capture, the daemon removes the object a few seconds
+  after the window and keeps what was recorded (`interrupted`, timestamps only
+  approximate). While the daemon is down nothing stops QEMU writing.
 
 | Rule | Value |
 | --- | --- |
@@ -207,26 +232,37 @@ packets. Frames are cut at 1,600 bytes.
 | `token` | 1-128 characters from `[A-Za-z0-9_-]` (it names the file) |
 | `filter` | a tcpdump expression, at most 512 bytes, no control characters; passed as one argument after `--` |
 | Concurrency | one running capture per VM; a second request returns 400 |
-| VM state | must be attached to the eBPF dataplane |
+| VM state | running or paused |
 | Kept | the newest 16 sessions per VM; older pcaps are deleted |
+| Expiry | the pcap is deleted at `expiresAt`, but never sooner than 5 minutes after the capture window and never later than 15 minutes after it started |
 
-A bad filter, or a host without `tcpdump`, fails the `POST` with 400 and
-tcpdump's message, because FluxVM checks that tcpdump is still running
-300 ms after it starts.
+A bad filter, or a host without `tcpdump` where it is needed, fails the `POST`
+with 400 and tcpdump's message.
 
-Each session carries `state`, `startedUnix`, `packets` and `error`:
+`GET /network/capture` also says whether a capture would be accepted now, so a
+UI can hide the button and show the reason:
+
+```json
+{"items": [], "support": {"supported": true, "method": "qemu-filter-dump", "filter": true, "maxSeconds": 30}}
+{"items": [], "support": {"supported": false, "filter": false, "maxSeconds": 30,
+  "reason": "VM has no network interface (network.mode=none), so there is nothing to capture"}}
+```
+
+Each session carries `state`, `startedUnix`, `packets`, `method`, `error` and
+`note`:
 
 | `state` | Meaning |
 | --- | --- |
-| `running` | tcpdump is running. |
-| `done` | Finished; `packets` is tcpdump's count. |
-| `failed` | tcpdump exited with an error; see `error`. |
-| `interrupted` | Still marked running 30 s after it should have ended, usually because FluxVM restarted mid-capture. |
+| `running` | The capture is in progress. |
+| `done` | Finished; `packets` counts the packets in the pcap. |
+| `failed` | The capture ended with an error; see `error`. |
+| `interrupted` | FluxVM restarted mid-capture. |
+| `expired` | Past its retention; the pcap is deleted. |
 
 `GET /network/capture/{token}` returns the file as
 `application/vnd.tcpdump.pcap` with a `Content-Disposition` filename,
-409 `capture is still running` while tcpdump runs, and 404 for an
-unknown token or a capture that wrote no file.
+409 `capture is still running` while it runs, and 404 for an unknown token, an
+expired capture, or a capture that wrote no file.
 
 ```bash
 curl -s -X POST localhost:7788/v1/vms/$ID/network/capture \

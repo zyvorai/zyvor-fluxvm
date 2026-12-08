@@ -1285,6 +1285,41 @@ pub async fn hostfwd(socket: &Path, add: bool, rule: &str, timeout: Duration) ->
     }
 }
 
+/// `object-add` a `filter-dump` on `net0`; see `netdev_dump_add`.
+pub async fn dump_add(
+    socket: &Path,
+    id: &str,
+    file: &Path,
+    snaplen: u32,
+    timeout: Duration,
+) -> Result<()> {
+    let file = file
+        .to_str()
+        .with_context(|| format!("capture path {} is not UTF-8", file.display()))?;
+    execute(
+        socket,
+        "object-add",
+        Some(json!({
+            "qom-type": "filter-dump",
+            "id": id,
+            "netdev": "net0",
+            "file": file,
+            "maxlen": snaplen,
+        })),
+        timeout,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn dump_remove(socket: &Path, id: &str, timeout: Duration) -> Result<()> {
+    match execute(socket, "object-del", Some(json!({"id": id})), timeout).await {
+        // QEMU: "object '<id>' not found".
+        Err(e) if e.to_string().contains(&format!("object '{id}' not found")) => Ok(()),
+        other => other.map(|_| ()),
+    }
+}
+
 /// Alias for callers that prefer snapshot-oriented naming.
 #[allow(dead_code)]
 pub async fn snapshot_create(socket: &Path, name: &str, timeout: Duration) -> Result<Value> {
