@@ -424,6 +424,7 @@ mod tests {
             .unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("taking the backup snapshot"), "{msg}");
+        assert!(msg.contains("snapshotting the disks"), "{msg}");
         assert!(msg.contains("boom"), "{msg}");
         assert!(!manager.backups_dir().join("b1").exists());
     }

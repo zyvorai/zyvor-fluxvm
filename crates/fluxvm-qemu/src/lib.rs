@@ -162,12 +162,15 @@ pub fn build_args(
     // export this VM owns. Every other storage backend (including the
     // Default qcow2 overlay) opens `ctx.disk` directly, just with a format
     // that varies by backend (see `fluxvm_image::storage::disk_format`).
-    let root_args = disks::root_args(
+    let mut root_args = disks::root_args(
         &ctx.disk,
         &ctx.disk_format,
         ctx.nbd_export.as_deref(),
         req.root_disk_io.as_ref(),
     )?;
+    if req.loadvm_tag.is_some() && qcow2_version(&ctx.disk).is_some_and(|v| v >= 3) {
+        disks::lazy_refcounts(&mut root_args);
+    }
     let disk_ports = req.disk_hotplug_ports.unwrap_or(0);
     if disk_ports > disks::MAX_DISK_HOTPLUG_PORTS {
         anyhow::bail!(
@@ -1073,17 +1076,6 @@ pub async fn hotplug_nic_fd(
 /// The caller's wait is bounded: once QEMU has not answered `stop` or `savevm`
 /// in time it gets the error at once, and the resume goes on in the background.
 pub async fn snapshot_save(_cfg: &Config, vm: &VmRecord, name: &str) -> Result<()> {
-    spawn_snapshot(vm, name, false).await
-}
-
-/// [`snapshot_save`] for a snapshot the caller only needs while it reads it (a
-/// live backup): one that fails is removed, also when `savevm` finishes after
-/// the caller was told that it did not.
-pub async fn snapshot_save_temporary(_cfg: &Config, vm: &VmRecord, name: &str) -> Result<()> {
-    spawn_snapshot(vm, name, true).await
-}
-
-async fn spawn_snapshot(vm: &VmRecord, name: &str, temporary: bool) -> Result<()> {
     let save = fluxvm_core::process::snapshot_write_timeout(vm.request.memory_mib);
     let timeouts = SnapshotTimeouts {
         command: QMP_TIMEOUT,
@@ -1092,11 +1084,9 @@ async fn spawn_snapshot(vm: &VmRecord, name: &str, temporary: bool) -> Result<()
     let sock = live_qmp_socket(vm).await?;
     let was_running = vm.status == fluxvm_core::model::VmStatus::Running;
     let (pid, name) = (vm.pid, name.to_string());
-    tokio::spawn(
-        async move { save_paused(&sock, pid, was_running, &name, temporary, timeouts).await },
-    )
-    .await
-    .context("snapshot task")?
+    tokio::spawn(async move { save_paused(&sock, pid, was_running, &name, timeouts).await })
+        .await
+        .context("snapshot task")?
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1112,13 +1102,12 @@ async fn save_paused(
     pid: Option<u32>,
     was_running: bool,
     name: &str,
-    temporary: bool,
     timeouts: SnapshotTimeouts,
 ) -> Result<()> {
     if was_running && let Err(e) = qmp::execute(sock, "stop", None, timeouts.command).await {
         // `stop` flushes the disks, and still takes effect after we gave up on it.
         if timed_out(&e) {
-            clean_up_later(sock, pid, true, None, timeouts);
+            resume_later(sock, pid, timeouts);
             return Err(e.context(format!(
                 "snapshot '{name}' was not taken: QEMU did not answer `stop`. FluxVM keeps trying to resume the VM; if it stays paused, use `fluxctl resume`"
             )));
@@ -1136,7 +1125,9 @@ async fn save_paused(
     {
         // QEMU is still busy or stuck: waiting here for it to take `cont`
         // would keep the caller as long again.
-        clean_up_later(sock, pid, was_running, temporary.then_some(name), timeouts);
+        if was_running {
+            resume_later(sock, pid, timeouts);
+        }
         return save_result.map(drop).with_context(|| {
             format!(
                 "snapshot '{name}' did not finish within {:?}: QEMU is still saving or is stuck. FluxVM keeps trying to resume the VM; if it stays paused, use `fluxctl resume`, and restart the VM if QEMU stays unresponsive",
@@ -1144,44 +1135,26 @@ async fn save_paused(
             )
         });
     }
-    let result = match was_running {
-        true => match resume_when_able(sock, pid, timeouts).await {
-            Ok(()) => save_result.map(drop),
-            Err(resume_err) => match save_result {
-                Ok(_) => Err(resume_err).context(format!(
-                    "snapshot '{name}' saved, but the VM failed to resume afterward and is now paused, not running (resume it with `fluxctl resume`)"
-                )),
-                Err(save_err) => Err(save_err.context(format!(
-                    "snapshot '{name}' failed, and the VM also failed to resume afterward (resume it with `fluxctl resume`): {resume_err:#}"
-                ))),
-            },
-        },
-        false => save_result.map(drop),
-    };
-    if result.is_err() && temporary {
-        clean_up_later(sock, pid, false, Some(name), timeouts);
+    if was_running && let Err(resume_err) = resume_when_able(sock, pid, timeouts).await {
+        return match save_result {
+            Ok(_) => Err(resume_err).context(format!(
+                "snapshot '{name}' saved, but the VM failed to resume afterward and is now paused, not running (resume it with `fluxctl resume`)"
+            )),
+            Err(save_err) => Err(save_err.context(format!(
+                "snapshot '{name}' failed, and the VM also failed to resume afterward (resume it with `fluxctl resume`): {resume_err:#}"
+            ))),
+        };
     }
-    result
+    save_result?;
+    Ok(())
 }
 
-/// What is still owed to a QEMU the caller has stopped waiting for: the resume,
-/// then removing the snapshot nobody will read.
-fn clean_up_later(
-    sock: &Path,
-    pid: Option<u32>,
-    resume: bool,
-    delete: Option<&str>,
-    timeouts: SnapshotTimeouts,
-) {
-    let (sock, delete) = (sock.to_path_buf(), delete.map(str::to_string));
+/// The resume still owed to a QEMU the caller has stopped waiting for.
+fn resume_later(sock: &Path, pid: Option<u32>, timeouts: SnapshotTimeouts) {
+    let sock = sock.to_path_buf();
     tokio::spawn(async move {
-        if resume && let Err(e) = resume_when_able(&sock, pid, timeouts).await {
+        if let Err(e) = resume_when_able(&sock, pid, timeouts).await {
             tracing::error!(socket=%sock.display(), "resuming the VM after a failed snapshot failed; it may be paused: {e:#}");
-        }
-        if let Some(name) = delete
-            && let Err(e) = qmp::delvm(&sock, &name, timeouts.save).await
-        {
-            tracing::warn!(socket=%sock.display(), snapshot=%name, "removing the temporary snapshot failed: {e:#}");
         }
     });
 }
@@ -1206,6 +1179,41 @@ async fn resume_when_able(sock: &Path, pid: Option<u32>, timeouts: SnapshotTimeo
         return Err(e);
     }
     qmp::execute(sock, "cont", None, timeouts.save).await?;
+    Ok(())
+}
+
+/// The qcow2 format version in `path`'s header, if it is a qcow2 file.
+fn qcow2_version(path: &Path) -> Option<u32> {
+    let mut header = [0u8; 8];
+    std::io::Read::read_exact(&mut std::fs::File::open(path).ok()?, &mut header).ok()?;
+    let [b'Q', b'F', b'I', 0xfb, version @ ..] = header else {
+        return None;
+    };
+    Some(u32::from_be_bytes(version))
+}
+
+/// A disk-only internal snapshot `name` of the root disk and `data_disks`, all
+/// at one point in time. No memory is saved, so the guest keeps running; remove
+/// it with [`snapshot_delete`].
+pub async fn snapshot_disks(vm: &VmRecord, name: &str, data_disks: &[&str]) -> Result<()> {
+    let nodes = data_disks.iter().map(|d| disks::node_name(d));
+    let actions: Vec<_> = std::iter::once(disks::ROOT_BLOCK_DEVICE.to_string())
+        .chain(nodes)
+        .map(|device| {
+            serde_json::json!({
+                "type": "blockdev-snapshot-internal-sync",
+                "data": {"device": device, "name": name},
+            })
+        })
+        .collect();
+    qmp::execute(
+        &qmp_socket(vm),
+        "transaction",
+        Some(serde_json::json!({"actions": actions})),
+        QMP_SAVEVM_TIMEOUT,
+    )
+    .await
+    .with_context(|| format!("snapshotting the disks as '{name}'"))?;
     Ok(())
 }
 
@@ -1776,6 +1784,30 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_qcow2_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = dir.path().join("d.qcow2");
+        std::fs::write(&disk, [b'Q', b'F', b'I', 0xfb, 0, 0, 0, 3]).unwrap();
+        assert_eq!(qcow2_version(&disk), Some(3));
+        std::fs::write(&disk, b"not a qcow2 image").unwrap();
+        assert_eq!(qcow2_version(&disk), None);
+    }
+
+    #[test]
+    fn lazy_refcounts_only_on_the_named_qcow2_root() {
+        let disk = Path::new("/vm/root.qcow2");
+        let mut qcow2 = disks::root_args(disk, "qcow2", None, None).unwrap();
+        disks::lazy_refcounts(&mut qcow2);
+        assert!(
+            qcow2[1].ends_with(",node-name=root,lazy-refcounts=on"),
+            "{qcow2:?}"
+        );
+        let mut raw = disks::root_args(disk, "raw", None, None).unwrap();
+        disks::lazy_refcounts(&mut raw);
+        assert!(!raw[1].contains("lazy-refcounts"), "{raw:?}");
+    }
+
+    #[test]
     fn appends_loadvm_when_tag_set() {
         let mut r = req(2048);
         r.loadvm_tag = Some("hibernate-20260101".into());
@@ -2253,7 +2285,7 @@ mod snapshot_save_tests {
                 ("cont", Some(json!({}))),
             ],
         );
-        let err = save_paused(&sock, Some(std::process::id()), true, "tag1", false, SHORT)
+        let err = save_paused(&sock, Some(std::process::id()), true, "tag1", SHORT)
             .await
             .unwrap_err();
         let msg = format!("{err:#}");
@@ -2263,8 +2295,7 @@ mod snapshot_save_tests {
     }
 
     /// The caller of a hung `savevm` is answered after the save budget, not
-    /// after a second one spent on `cont`; a temporary snapshot is removed once
-    /// QEMU answers again.
+    /// after a second one spent on `cont`, which still reaches QEMU.
     #[tokio::test]
     async fn a_hung_save_answers_the_caller_before_the_cleanup_ends() {
         let dir = tempfile::tempdir().unwrap();
@@ -2276,7 +2307,6 @@ mod snapshot_save_tests {
                 ("savevm", None),
                 ("cont", None),
                 ("cont", Some(json!({}))),
-                ("delvm", Some(json!(""))),
             ],
         );
         let timeouts = SnapshotTimeouts {
@@ -2285,33 +2315,13 @@ mod snapshot_save_tests {
         };
         let started = std::time::Instant::now();
         let me = Some(std::process::id());
-        save_paused(&sock, me, true, "backup-1", true, timeouts)
+        save_paused(&sock, me, true, "tag1", timeouts)
             .await
             .unwrap_err();
         assert!(started.elapsed() < Duration::from_secs(4));
         tokio::time::timeout(Duration::from_secs(10), server)
             .await
             .expect("no cleanup after the caller was answered")
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_failed_temporary_snapshot_is_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("qmp.sock");
-        let server = serve_busy(
-            UnixListener::bind(&sock).unwrap(),
-            vec![
-                ("savevm", Some(json!("Error: No space left on device\r\n"))),
-                ("delvm", Some(json!(""))),
-            ],
-        );
-        save_paused(&sock, None, false, "backup-1", true, SHORT)
-            .await
-            .unwrap_err();
-        tokio::time::timeout(Duration::from_secs(5), server)
-            .await
-            .expect("no delvm")
             .unwrap();
     }
 
@@ -2323,7 +2333,7 @@ mod snapshot_save_tests {
             UnixListener::bind(&sock).unwrap(),
             vec![("stop", None), ("cont", Some(json!({})))],
         );
-        let err = save_paused(&sock, Some(std::process::id()), true, "tag1", false, SHORT)
+        let err = save_paused(&sock, Some(std::process::id()), true, "tag1", SHORT)
             .await
             .unwrap_err();
         assert!(format!("{err:#}").contains("was not taken"), "{err:#}");
@@ -2383,7 +2393,7 @@ mod snapshot_save_tests {
             UnixListener::bind(&sock).unwrap(),
             vec![("savevm", Some(json!("Error: No space left on device\r\n")))],
         );
-        let err = save_paused(&sock, None, false, "tag1", false, SHORT)
+        let err = save_paused(&sock, None, false, "tag1", SHORT)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("No space left"), "{err:#}");

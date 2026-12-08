@@ -626,8 +626,9 @@ started before this change need a restart to get the socket.
 
 **Backup** writes a standalone (no backing file) qcow2, for any engine on
 default storage or a `shared` disk file. Running VMs (QEMU on default storage
-only; stop the others first) are captured via a temporary internal snapshot
-(`backup-<utc>`, deleted afterwards), so the copy is crash-consistent. REST backups always land in
+only; stop the others first) are captured via a temporary disk-only internal
+snapshot (`backup-<utc>`, deleted afterwards), so the copy is crash-consistent
+and the guest keeps running; no memory is saved. REST backups always land in
 `state_dir/backups/<name>-<utc>.qcow2`; only the local CLI accepts `--dest`.
 With `--all-disks` the destination is a directory holding `root.qcow2` and one
 `<disk>.qcow2` per data disk; a live VM's disks all come from the same

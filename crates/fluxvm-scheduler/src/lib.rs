@@ -4631,7 +4631,7 @@ impl VmManager {
         }
         let op = self.begin_snapshot_op(id, tag).await?;
         if memory {
-            self.create_vm_snapshot_inner(id, tag, false).await?;
+            self.create_vm_snapshot_inner(id, tag).await?;
         } else {
             self.create_vm_disk_snapshot_inner(id, tag).await?;
         }
@@ -4671,14 +4671,7 @@ impl VmManager {
         fluxvm_apple::snapshot_save_disk(&vm, tag, vm.status == VmStatus::Running).await
     }
 
-    /// `temporary` marks a snapshot a live backup deletes again; only QEMU can
-    /// finish one after giving up on it, so only QEMU acts on it.
-    async fn create_vm_snapshot_inner(
-        self: &Arc<Self>,
-        id: Uuid,
-        tag: &str,
-        temporary: bool,
-    ) -> Result<()> {
+    async fn create_vm_snapshot_inner(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<()> {
         let vm = self.get(id).await?;
         fluxvm_core::security::check_operation(
             vm.requested_security_profile,
@@ -4694,9 +4687,6 @@ impl VmManager {
             bail!(e);
         }
         match vm.backend {
-            BackendKind::Qemu if temporary => {
-                fluxvm_qemu::snapshot_save_temporary(&self.cfg, &vm, tag).await
-            }
             BackendKind::Qemu => fluxvm_qemu::snapshot_save(&self.cfg, &vm, tag).await,
             BackendKind::Vz => fluxvm_apple::snapshot_save(&vm, tag).await,
             BackendKind::CloudHypervisor => {
@@ -5262,8 +5252,8 @@ impl VmManager {
     /// (default `state_dir/backups/<name>-<utc>.qcow2`), or with `all_disks`
     /// the root and every data disk into a directory. A stopped VM on any
     /// engine is read straight off its disk files; a running QEMU VM is
-    /// captured through one short-lived internal snapshot (savevm covers all
-    /// its qcow2 disks), so the copies are crash-consistent with each other;
+    /// captured through one short-lived disk-only internal snapshot of the
+    /// disks being copied, so the copies are crash-consistent with each other;
     /// with the guest agent answering, filesystems are frozen around that
     /// snapshot (see [`fluxvm_core::model::BackupQuiesce`]). A metadata
     /// sidecar (`<file>.json` or `<dir>/backup.json`) records the source VM.
@@ -5370,12 +5360,23 @@ impl VmManager {
                     let _ = fs::remove_dir(&dest);
                 }
             };
+            fluxvm_core::security::check_operation(
+                vm.requested_security_profile,
+                fluxvm_core::security::VmOperation::SnapshotSave,
+            )
+            .inspect_err(|_| drop_dir())?;
             quiesced = self
                 .backup_freeze(&vm, quiesce)
                 .await
                 .inspect_err(|_| drop_dir())?;
-            tracing::info!(vm=%id, tag, "saving the backup snapshot");
-            let snap = self.create_vm_snapshot_inner(id, &tag, true).await;
+            // Disks only: saving memory too would pause the guest while it is
+            // written, and a backup does not keep it.
+            let data_names: Vec<&str> = targets
+                .iter()
+                .map(|(n, _, _)| n.as_str())
+                .filter(|n| *n != fluxvm_qemu::disks::ROOT_DISK)
+                .collect();
+            let snap = fluxvm_qemu::snapshot_disks(&vm, &tag, &data_names).await;
             if quiesced {
                 let sock = Self::qga_socket_for(&vm)?;
                 let thawed =
@@ -5386,6 +5387,10 @@ impl VmManager {
                 }
             }
             if let Err(e) = snap {
+                // A snapshot that outlived its caller's patience may have completed: it must not stay on the disk.
+                if let Err(e) = fluxvm_qemu::snapshot_delete(&self.cfg, &vm, &tag).await {
+                    tracing::debug!(vm=%id, tag, error=?e, "no backup snapshot to drop");
+                }
                 drop_dir();
                 tracing::warn!(vm=%id, tag, "backup snapshot failed: {e:#}");
                 return Err(e.context("taking the backup snapshot"));

@@ -3737,7 +3737,12 @@ async fn backup_vm(
         all_disks: req.all_disks,
         quiesce: req.quiesce,
     };
-    Ok((StatusCode::CREATED, Json(m.backup_vm(id, opts).await?)))
+    // Its own task: a client that gives up must not leave the guest frozen, or
+    // the backup's snapshot on the disk.
+    let out = tokio::spawn(async move { m.backup_vm(id, opts).await })
+        .await
+        .map_err(anyhow::Error::from)??;
+    Ok((StatusCode::CREATED, Json(out)))
 }
 
 async fn list_backups(
