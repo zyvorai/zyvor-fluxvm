@@ -4,7 +4,7 @@
 # The in-tree KVM engine ("native", no QEMU): real guest boots on hosted
 # runners (the repo is public, so /dev/kvm is available), the static guest
 # agent, and -- on the self-hosted lab runner -- the full fluxctl golden-
-# template gate.
+# template gate. Also a real packet capture of a user-NAT QEMU guest on KVM.
 name: native-kvm
 
 on:
@@ -20,6 +20,10 @@ on:
       - 'scripts/test-native-kvm-no-qemu.sh'
       - 'examples/fluxvm-native-*.json'
       - 'systemd/fluxvm-guest-agent.service'
+      - 'crates/fluxvm-qemu/**'
+      - 'crates/fluxvm-network/src/edge_*.rs'
+      - 'crates/fluxvm-scheduler/src/capture.rs'
+      - 'scripts/test-capture-smoke.sh'
       - '.github/workflows/native-kvm.yml'
   push:
     branches: [main]
@@ -34,6 +38,10 @@ on:
       - 'scripts/test-native-kvm-no-qemu.sh'
       - 'examples/fluxvm-native-*.json'
       - 'systemd/fluxvm-guest-agent.service'
+      - 'crates/fluxvm-qemu/**'
+      - 'crates/fluxvm-network/src/edge_*.rs'
+      - 'crates/fluxvm-scheduler/src/capture.rs'
+      - 'scripts/test-capture-smoke.sh'
       - '.github/workflows/native-kvm.yml'
   workflow_dispatch:
   schedule:
@@ -153,6 +161,46 @@ jobs:
         with:
           name: kvm-smoke-logs
           path: ${{ runner.temp }}/logs/
+
+  # Packet capture of a QEMU guest with user-mode networking, through the API:
+  # QEMU filter-dump, the tcpdump post-filter and download. A SKIP is a failure
+  # on the same terms as above.
+  capture-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install system dependencies
+        run: >-
+          fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
+          qemu-system-x86 qemu-utils ipxe-qemu tcpdump
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fluxvm
+          key: native-kvm-capture
+      - name: Build fluxctl
+        working-directory: fluxvm
+        run: cargo build --locked -p fluxctl
+      - name: Capture from a user-NAT guest
+        working-directory: fluxvm
+        env:
+          KVM_OPTIONAL: ${{ vars.FLUXVM_CI_KVM_OPTIONAL }}
+        run: |
+          set -o pipefail
+          sudo env FLUXCTL="$PWD/target/debug/fluxctl" scripts/test-capture-smoke.sh 2>&1 | tee "$RUNNER_TEMP/capture.log"
+          if grep -q '^SKIP' "$RUNNER_TEMP/capture.log" && [ "$KVM_OPTIONAL" != "1" ]; then
+            echo "::error::capture smoke skipped instead of running"; exit 1
+          fi
 
   # The guest agent must run in any guest regardless of its glibc (a modern-
   # host build failed to exec in Ubuntu 18.04). No KVM needed.
