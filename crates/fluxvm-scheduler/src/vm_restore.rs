@@ -26,6 +26,7 @@
 use crate::VmManager;
 use crate::changes::{diff_manifests, validate_paths};
 use crate::procbox_sandbox::DryRunReport;
+use crate::vm_ops::{Detached, VmOpKind};
 use anyhow::{Context, Result, bail};
 use fluxvm_core::model::{BackendKind, VmRecord, VmStatus};
 use fluxvm_guest_protocol::AgentResponse;
@@ -131,6 +132,36 @@ impl VmManager {
         id: Uuid,
         tag: &str,
     ) -> Result<SafeRestore> {
+        self.spawn_vm_restore(id, tag, true)?.wait().await
+    }
+
+    /// A restore without waiting for it, with or without the safety checkpoint of [`Self::restore_vm_snapshot_safe`].
+    /// It runs in its own task ([`crate::vm_ops`]) and finishes even if the caller stops waiting.
+    pub fn spawn_vm_restore(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+        safety_checkpoint: bool,
+    ) -> Result<Detached<SafeRestore>> {
+        crate::validate_snapshot_tag(tag)?;
+        let (m, owned) = (self.clone(), tag.to_string());
+        crate::vm_ops::detach(id, VmOpKind::Restore, tag, async move {
+            if safety_checkpoint {
+                return m.restore_with_safety_checkpoint(id, &owned).await;
+            }
+            Ok(SafeRestore {
+                vm: m.restore_vm_snapshot_inner(id, &owned).await?,
+                safety_checkpoint: None,
+                safety_has_memory: false,
+            })
+        })
+    }
+
+    async fn restore_with_safety_checkpoint(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+    ) -> Result<SafeRestore> {
         let vm = self.get(id).await?;
         let mut safety: Option<(String, bool)> = None;
         if vm.backend == BackendKind::Vz && !crate::procbox_sandbox::is_procbox(&vm) {
@@ -149,7 +180,7 @@ impl VmManager {
                 safety = Some(self.take_safety_checkpoint(&vm).await?);
             }
         }
-        let vm = self.restore_vm_snapshot(id, tag).await?;
+        let vm = self.restore_vm_snapshot_inner(id, tag).await?;
         if let Some((saved, _)) = &safety {
             let removed = fluxvm_apple::prune_auto_checkpoints(
                 &vm.workspace,
@@ -201,6 +232,10 @@ impl VmManager {
     /// is disk-only); a stopped VM of any other backend takes the existing
     /// relaunch path; other running backends must be stopped first.
     pub async fn restore_vm_snapshot(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<VmRecord> {
+        Ok(self.spawn_vm_restore(id, tag, false)?.wait().await?.vm)
+    }
+
+    async fn restore_vm_snapshot_inner(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<VmRecord> {
         crate::validate_snapshot_tag(tag)?;
         let vm = self.get(id).await?;
         fluxvm_core::security::check_operation(
@@ -231,7 +266,7 @@ impl VmManager {
                     .await
                     .with_context(|| format!("stopping {id} before the restore"))?;
             }
-            let out = self.start_from_snapshot(id, tag).await;
+            let out = self.start_from_snapshot_inner(id, tag).await;
             if out.is_ok() {
                 crate::audit_event(
                     "vm.snapshot.restore",
@@ -241,7 +276,7 @@ impl VmManager {
             return out;
         }
         if !running {
-            return self.start_from_snapshot(id, tag).await;
+            return self.start_from_snapshot_inner(id, tag).await;
         }
         // Say so now, before the caller stops the VM for a restore that cannot work.
         self.check_snapshot_restorable(id, tag).await?;

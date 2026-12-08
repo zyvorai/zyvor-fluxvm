@@ -105,6 +105,8 @@ impl VmManager {
     pub(crate) async fn wake_sandbox(self: &Arc<Self>, id: Uuid) -> Result<VmRecord> {
         let vm = match self.start_from_snapshot(id, HIBERNATE_TAG).await {
             Ok(vm) => vm,
+            // An earlier wake is still restoring: a cold boot would start a second VMM.
+            Err(e) if crate::vm_ops::is_running(id) => return Err(e),
             Err(e) => {
                 tracing::warn!(vm = %id, error = %format!("{e:#}"), why = ?crate::restore_blocked_hint(), "restoring a hibernated sandbox failed; cold-booting it");
                 self.start(id).await.context("waking the sandbox")?

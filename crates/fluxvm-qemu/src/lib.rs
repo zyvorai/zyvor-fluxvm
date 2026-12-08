@@ -170,7 +170,7 @@ pub fn build_args(
         ctx.nbd_export.as_deref(),
         req.root_disk_io.as_ref(),
     )?;
-    if req.loadvm_tag.is_some() && qcow2_version(&ctx.disk).is_some_and(|v| v >= 3) {
+    if qcow2_may_share_vm_state(&ctx.disk) {
         disks::lazy_refcounts(&mut root_args);
     }
     let disk_ports = req.disk_hotplug_ports.unwrap_or(0);
@@ -1206,6 +1206,21 @@ fn qcow2_version(path: &Path) -> Option<u32> {
     Some(u32::from_be_bytes(version))
 }
 
+/// True for a qcow2 v3 image with internal snapshots. Once one has been loaded
+/// (`-loadvm`), the active disk keeps sharing its saved memory, across later
+/// plain boots too, until a `savevm` writes over it; see
+/// [`disks::lazy_refcounts`]. The header does not say whether that happened, so
+/// any image with a snapshot counts.
+fn qcow2_may_share_vm_state(path: &Path) -> bool {
+    let mut count = [0u8; 4];
+    qcow2_version(path).is_some_and(|v| v >= 3)
+        && std::fs::File::open(path).is_ok_and(|f| {
+            // `nb_snapshots`
+            std::os::unix::fs::FileExt::read_exact_at(&f, &mut count, 60).is_ok()
+        })
+        && u32::from_be_bytes(count) > 0
+}
+
 /// A disk-only internal snapshot `name` of the root disk and `data_disks`, all
 /// at one point in time. No memory is saved, so the guest keeps running; remove
 /// it with [`snapshot_delete`].
@@ -1805,6 +1820,29 @@ mod tests {
         assert_eq!(qcow2_version(&disk), Some(3));
         std::fs::write(&disk, b"not a qcow2 image").unwrap();
         assert_eq!(qcow2_version(&disk), None);
+    }
+
+    /// A VM restored once and then power-cycled boots without `-loadvm` and
+    /// still shares the saved memory with its snapshot.
+    #[test]
+    fn a_plain_boot_of_a_disk_with_snapshots_uses_lazy_refcounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = ctx();
+        ctx.disk = dir.path().join("root.qcow2");
+        ctx.disk_format = "qcow2".into();
+        for (version, snapshots, lazy) in [(3, 0, false), (3, 1, true), (2, 1, false)] {
+            let mut header = [0u8; 72];
+            header[..4].copy_from_slice(b"QFI\xfb");
+            header[4..8].copy_from_slice(&u32::to_be_bytes(version));
+            header[60..64].copy_from_slice(&u32::to_be_bytes(snapshots));
+            std::fs::write(&ctx.disk, header).unwrap();
+            let args = build_args(&cfg(), &req(2048), &ctx, &[]).unwrap();
+            assert_eq!(
+                args.iter().any(|a| a.ends_with(",lazy-refcounts=on")),
+                lazy,
+                "version {version}, {snapshots} snapshots: {args:?}"
+            );
+        }
     }
 
     #[test]

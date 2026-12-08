@@ -375,18 +375,21 @@ impl VmManager {
     }
 
     /// Rolls back operation intents whose owner is gone. Safe to call on
-    /// every reconcile tick: intents of live owners are skipped.
+    /// every reconcile tick: intents of live owners are skipped, as are VMs
+    /// with a snapshot or restore still running here.
     pub(crate) async fn replay_pending_ops(&self) {
         let state_dir = self.cfg.state_dir.clone();
         for mut intent in journal::pending_ops(&state_dir) {
-            if journal::owner_alive(intent.owner_pid, intent.owner_start) {
+            if journal::owner_alive(intent.owner_pid, intent.owner_start)
+                || crate::vm_ops::in_progress(&intent)
+            {
                 continue;
             }
             tracing::warn!(
                 op = intent.op.as_str(),
                 id = %intent.op_id,
                 vm = %intent.vm_id,
-                "rolling back an operation interrupted by a crash"
+                "rolling back an operation that failed, was cancelled or was interrupted by a crash"
             );
             let done = match intent.op {
                 OpKind::Create => self.rollback_create(&intent).await,

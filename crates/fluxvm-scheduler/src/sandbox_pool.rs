@@ -104,6 +104,10 @@ impl VmManager {
                 continue;
             }
             if let Err(e) = self.start_from_snapshot(slot.id, WARM_TAG).await {
+                // Someone else is restoring this slot: leave it alone.
+                if crate::vm_ops::is_running(slot.id) {
+                    continue;
+                }
                 let why = crate::restore_blocked_hint();
                 tracing::warn!(slot = %slot.id, error = %format!("{e:#}"), ?why, "restoring a warm sandbox failed; cold-booting instead");
                 // A slot that will not restore while the session allows it never will: the refill builds a new one.

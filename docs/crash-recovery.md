@@ -128,7 +128,9 @@ usual per-VM repair, and ends with `sweep_orphans`. The interval is
 
 ### replay_pending_ops
 
-For each intent whose owner is gone:
+For each intent whose owner is gone, unless a snapshot or restore is still
+running on the VM (or fork child) in this daemon: those run in their own task and
+finish even if the client that asked for them goes away.
 
 - **create**: if a record exists and its status is no longer `Creating`, the
   create finished (or cleaned up itself) and only the intent is stale. Otherwise
