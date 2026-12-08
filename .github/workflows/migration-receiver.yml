@@ -7,6 +7,10 @@ on:
       - 'crates/fluxvm-qemu/**'
       - 'crates/fluxvm-scheduler/**'
       - 'crates/fluxvm-api/**'
+      # A dependency change alone can fail clippy -D warnings (new deprecations).
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/*/Cargo.toml'
       - '.github/workflows/migration-receiver.yml'
   push:
     branches: [main]
@@ -15,6 +19,10 @@ on:
       - 'crates/fluxvm-qemu/**'
       - 'crates/fluxvm-scheduler/**'
       - 'crates/fluxvm-api/**'
+      # A dependency change alone can fail clippy -D warnings (new deprecations).
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/*/Cargo.toml'
       - '.github/workflows/migration-receiver.yml'
 
 # Collapse superseded runs of this workflow on the same ref so queued duplicates do not hold the org's runners.
