@@ -1308,6 +1308,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_deleted_qmp_socket_is_reported_and_fails_fast() {
+        let td = short_tempdir();
+        let m = manager(td.path());
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        // Stands in for a live QEMU: the VM's id is on its command line.
+        let mut qemu = tokio::process::Command::new("sh")
+            .args(["-c", "sleep 60; :", &id.to_string()])
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let socket = fluxvm_qemu::qmp_socket_path(&m.cfg, id);
+        fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let mut rec = creating_record(id, &ws, 0);
+        rec.status = VmStatus::Running;
+        rec.pid = qemu.id();
+        rec.control_socket = Some(socket.clone());
+        m.store.insert_with_cid(rec, false, 3).await.unwrap();
+
+        m.reconcile().await.unwrap();
+        let vm = m.store.get(id).await.unwrap();
+        assert_eq!(vm.status, VmStatus::Running);
+        let error = vm.error.unwrap();
+        assert!(error.starts_with(fluxvm_qemu::QMP_SOCKET_LOST), "{error}");
+        assert!(error.contains(&format!("fluxctl restart {id}")), "{error}");
+
+        // Well under the QMP timeout.
+        let paused = tokio::time::timeout(std::time::Duration::from_secs(3), m.pause(id))
+            .await
+            .expect("pause waited for the missing socket");
+        let why = format!("{:#}", paused.unwrap_err());
+        assert!(why.contains(fluxvm_qemu::QMP_SOCKET_LOST), "{why}");
+
+        // Something at the path again: the report is withdrawn.
+        fs::write(&socket, "").unwrap();
+        m.reconcile().await.unwrap();
+        assert_eq!(m.store.get(id).await.unwrap().error, None);
+
+        // Stop still ends the VM, and takes the report with it.
+        fs::remove_file(&socket).unwrap();
+        m.reconcile().await.unwrap();
+        assert!(m.store.get(id).await.unwrap().error.is_some());
+        // Reaped as it exits, as a QEMU whose daemon restarted is.
+        let reaper = tokio::spawn(async move { qemu.wait().await });
+        let stopped = m.stop(id).await.unwrap();
+        assert_eq!(stopped.status, VmStatus::Stopped);
+        assert_eq!(stopped.error, None);
+        reaper.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
     async fn reconcile_records_a_running_qemu_machine_type() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let td = short_tempdir();

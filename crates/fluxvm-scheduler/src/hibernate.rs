@@ -182,6 +182,8 @@ impl VmManager {
         if let Some(why) = hibernate_unsupported(&vm) {
             bail!(why);
         }
+        // Before anything is cleared or written: the state is saved over QMP.
+        let qmp = fluxvm_qemu::live_qmp_socket(&vm).await?;
         let facts = self
             .host_hibernation_facts()
             .await
@@ -193,7 +195,6 @@ impl VmManager {
         }
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
-        let qmp = fluxvm_qemu::qmp_socket(&vm);
         let state_bytes =
             match fluxvm_qemu::hibernate::save_state(&qmp, &dir.join(STATE_FILE), SAVE_DEADLINE)
                 .await

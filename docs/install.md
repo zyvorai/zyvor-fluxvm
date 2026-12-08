@@ -203,7 +203,7 @@ curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --unin
 ```
 
 Re-running the installer on Linux does not touch the systemd service: after an upgrade copy the new `bin/fluxctl` to where the unit
-runs it (`/usr/local/bin/fluxctl`) and `sudo systemctl restart fluxvm` (the unit uses `KillMode=process`, so running VMs are left alone).
+runs it (`/usr/local/bin/fluxctl`), install the new unit (`sudo install -m 0644 ~/.local/share/fluxvm/current/share/systemd/fluxvm.service /etc/systemd/system/ && sudo systemctl daemon-reload`) and `sudo systemctl restart fluxvm` (the unit uses `KillMode=process` and `RuntimeDirectoryPreserve=yes`, so running VMs and their control sockets are left alone).
 For many nodes use the pull installer instead ([fleet-install.md](fleet-install.md)).
 
 `--uninstall` removes the links it created and `~/.local/share/fluxvm`, and stops the LaunchAgent on macOS. **VM images and

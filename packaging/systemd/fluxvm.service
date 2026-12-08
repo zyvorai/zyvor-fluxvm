@@ -16,6 +16,11 @@ Type=simple
 # RuntimeDirectory/StateDirectory create paths before ProtectSystem mount
 # namespaces are applied.
 RuntimeDirectory=fluxvm
+# Required with KillMode=process below. Without it systemd deletes /run/fluxvm on every stop and restart while the
+# VMs keep running: their QMP sockets (/run/fluxvm/qmp/) are gone for good and they cannot be controlled until
+# power-cycled. Also kept: DHCP leases of per-VM namespaces, eBPF/XDP attachment records, Secure Containers pod
+# state. /run is a tmpfs, so a reboot still clears it all.
+RuntimeDirectoryPreserve=yes
 StateDirectory=fluxvm
 # /run/netns (gone after every boot) and /var/lib/kubelet (absent without
 # Kubernetes) may not exist yet. systemd builds the mount namespace before it

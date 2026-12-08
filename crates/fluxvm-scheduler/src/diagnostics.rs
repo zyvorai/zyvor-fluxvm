@@ -428,6 +428,8 @@ impl VmManager {
             for (name, v) in fluxvm_qemu::diagnostics::query_state(&qmp).await {
                 b.json_value(&format!("qmp/{name}.json"), v);
             }
+        } else if let Some(socket) = fluxvm_qemu::missing_qmp_socket(vm) {
+            b.skip("qmp", &fluxvm_qemu::qmp_socket_lost_message(vm, &socket));
         } else {
             b.skip("qmp", "no live QEMU monitor for this VM");
         }
@@ -562,7 +564,7 @@ impl VmManager {
             bail!("{why}");
         }
         let took = fluxvm_qemu::diagnostics::dump_memory(
-            &fluxvm_qemu::qmp_socket(&current),
+            &fluxvm_qemu::live_qmp_socket(&current).await?,
             path,
             DUMP_DEADLINE,
         )

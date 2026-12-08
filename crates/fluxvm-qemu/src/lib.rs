@@ -84,6 +84,51 @@ pub fn qmp_socket(vm: &VmRecord) -> PathBuf {
         .unwrap_or_else(|| vm.workspace.join("qmp.sock"))
 }
 
+/// Start of every report of a deleted QMP socket; `reconcile` recognises its own
+/// `VmRecord::error` by it.
+pub const QMP_SOCKET_LOST: &str = "QEMU control socket is missing";
+
+/// `vm`'s QMP socket path, if the record says its QEMU is up but nothing is at
+/// that path. A launch returns only after QMP answered, so the file was deleted
+/// later; QEMU keeps listening on the unlinked socket and cannot bind it again.
+pub fn missing_qmp_socket(vm: &VmRecord) -> Option<PathBuf> {
+    use fluxvm_core::model::VmStatus;
+    if vm.backend != BackendKind::Qemu || !matches!(vm.status, VmStatus::Running | VmStatus::Paused)
+    {
+        return None;
+    }
+    let socket = qmp_socket(vm);
+    // Only "not found": an unprivileged reader's "permission denied" says nothing.
+    matches!(std::fs::symlink_metadata(&socket), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        .then_some(socket)
+}
+
+/// What to tell the operator about [`missing_qmp_socket`].
+pub fn qmp_socket_lost_message(vm: &VmRecord, socket: &Path) -> String {
+    format!(
+        "{QMP_SOCKET_LOST}: {} was deleted while QEMU was running (a restart of a fluxvm.service \
+         without RuntimeDirectoryPreserve=yes does this), so FluxVM cannot control this VM. \
+         Power-cycle it: shut the guest down from inside, then `fluxctl start {id}`. \
+         `fluxctl restart {id}` also works but powers the guest off without a clean shutdown",
+        socket.display(),
+        id = vm.id,
+    )
+}
+
+/// [`qmp_socket`] for a command to a VM: fails at once, saying what to do,
+/// instead of retrying a deleted path until the QMP timeout.
+pub async fn live_qmp_socket(vm: &VmRecord) -> Result<PathBuf> {
+    if let Some(socket) = missing_qmp_socket(vm)
+        && let Some(pid) = vm.pid
+    {
+        if fluxvm_core::process::process_alive(pid).await {
+            anyhow::bail!(qmp_socket_lost_message(vm, &socket));
+        }
+        anyhow::bail!("the QEMU process of VM {} is no longer running", vm.id);
+    }
+    Ok(qmp_socket(vm))
+}
+
 pub struct QemuBackend;
 
 /// One `virtiofsd` instance's device-facing identity, resolved before QEMU
@@ -520,7 +565,7 @@ pub async fn hotplug_virtiofs(
     index: usize,
 ) -> Result<u32> {
     let tag = format!("fs{index}");
-    let qmp_socket = qmp_socket(vm);
+    let qmp_socket = live_qmp_socket(vm).await?;
     let mut last_err = None;
     for port in (SHARE_PORTS_START..HOTPLUG_PCIE_PORTS).rev() {
         // A `virtiofsd` serves exactly one vhost-user connection and exits when it drops, so a failed
@@ -710,17 +755,23 @@ impl VmBackend for QemuBackend {
     }
 
     async fn pause(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
-        qmp::execute(&qmp_socket(vm), "stop", None, QMP_TIMEOUT).await?;
+        qmp::execute(&live_qmp_socket(vm).await?, "stop", None, QMP_TIMEOUT).await?;
         Ok(())
     }
 
     async fn resume(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
-        qmp::execute(&qmp_socket(vm), "cont", None, QMP_TIMEOUT).await?;
+        qmp::execute(&live_qmp_socket(vm).await?, "cont", None, QMP_TIMEOUT).await?;
         Ok(())
     }
 
     async fn graceful_shutdown(&self, _cfg: &Config, vm: &VmRecord) -> Result<()> {
-        qmp::execute(&qmp_socket(vm), "system_powerdown", None, QMP_TIMEOUT).await?;
+        qmp::execute(
+            &live_qmp_socket(vm).await?,
+            "system_powerdown",
+            None,
+            QMP_TIMEOUT,
+        )
+        .await?;
         Ok(())
     }
 }
@@ -731,21 +782,21 @@ pub async fn migration_start(
     vm: &VmRecord,
     request: &fluxvm_core::model::MigrationStartRequest,
 ) -> Result<fluxvm_core::model::MigrationStatus> {
-    qmp::migration_start(&qmp_socket(vm), request, QMP_SAVEVM_TIMEOUT).await
+    qmp::migration_start(&live_qmp_socket(vm).await?, request, QMP_SAVEVM_TIMEOUT).await
 }
 
 pub async fn migration_status(
     _cfg: &Config,
     vm: &VmRecord,
 ) -> Result<fluxvm_core::model::MigrationStatus> {
-    qmp::migration_status(&qmp_socket(vm), QMP_TIMEOUT).await
+    qmp::migration_status(&live_qmp_socket(vm).await?, QMP_TIMEOUT).await
 }
 
 pub async fn migration_cancel(
     _cfg: &Config,
     vm: &VmRecord,
 ) -> Result<fluxvm_core::model::MigrationStatus> {
-    qmp::migration_cancel(&qmp_socket(vm), QMP_TIMEOUT).await
+    qmp::migration_cancel(&live_qmp_socket(vm).await?, QMP_TIMEOUT).await
 }
 
 pub async fn migration_tune(
@@ -753,14 +804,14 @@ pub async fn migration_tune(
     vm: &VmRecord,
     req: &fluxvm_core::model::MigrationTuneRequest,
 ) -> Result<fluxvm_core::model::MigrationStatus> {
-    qmp::migration_tune(&qmp_socket(vm), req, QMP_TIMEOUT).await
+    qmp::migration_tune(&live_qmp_socket(vm).await?, req, QMP_TIMEOUT).await
 }
 
 pub async fn migration_start_postcopy(
     _cfg: &Config,
     vm: &VmRecord,
 ) -> Result<fluxvm_core::model::MigrationStatus> {
-    qmp::migration_start_postcopy(&qmp_socket(vm), QMP_TIMEOUT).await
+    qmp::migration_start_postcopy(&live_qmp_socket(vm).await?, QMP_TIMEOUT).await
 }
 
 /// `(major, minor)` of `cfg.qemu_binary`, probed once per binary path.
@@ -852,20 +903,21 @@ fn parse_machine_types(help: &str) -> Vec<String> {
 /// Hot-add `add_vcpus` vCPUs. Returns the realized vCPU count after adding
 /// (bounded by `max_vcpus`'s headroom reserved at launch — see `build_args`).
 pub async fn hotplug_cpu(_cfg: &Config, vm: &VmRecord, add_vcpus: u8) -> Result<u8> {
-    qmp::hotplug_cpu(&qmp_socket(vm), add_vcpus, QMP_TIMEOUT).await
+    qmp::hotplug_cpu(&live_qmp_socket(vm).await?, add_vcpus, QMP_TIMEOUT).await
 }
 
 /// Hot-add `add_memory_mib` MiB of RAM. Returns the VM's new *total* live
 /// memory (boot-time `memory_mib` plus every hot-added DIMM so far), not
 /// just what this one call added.
 pub async fn hotplug_memory(_cfg: &Config, vm: &VmRecord, add_memory_mib: u64) -> Result<u64> {
-    let hotplugged = qmp::hotplug_memory(&qmp_socket(vm), add_memory_mib, QMP_TIMEOUT).await?;
+    let hotplugged =
+        qmp::hotplug_memory(&live_qmp_socket(vm).await?, add_memory_mib, QMP_TIMEOUT).await?;
     Ok(vm.request.memory_mib.saturating_add(hotplugged))
 }
 
 /// Live guest memory of a QEMU VM: boot memory plus hot-added DIMMs.
 pub async fn live_memory_mib(vm: &VmRecord) -> Result<u64> {
-    let devices = qmp::query_memory_devices(&qmp_socket(vm), QMP_TIMEOUT).await?;
+    let devices = qmp::query_memory_devices(&live_qmp_socket(vm).await?, QMP_TIMEOUT).await?;
     Ok(vm
         .request
         .memory_mib
@@ -883,7 +935,7 @@ pub async fn balloon_control(
     if vm.request.balloon.is_none() {
         anyhow::bail!("this VM was created without a balloon device");
     }
-    let sock = qmp_socket(vm);
+    let sock = live_qmp_socket(vm).await?;
     let memory_mib = live_memory_mib(vm).await?;
     let target = match balloon_mib {
         Some(mib) => {
@@ -937,13 +989,18 @@ pub async fn balloon_guest_stats(vm: &VmRecord) -> Result<Option<GuestMemoryStat
     let Some(spec) = &vm.request.balloon else {
         return Ok(None);
     };
-    qmp::balloon_guest_stats(&qmp_socket(vm), spec.stats_interval_secs, QMP_TIMEOUT).await
+    qmp::balloon_guest_stats(
+        &live_qmp_socket(vm).await?,
+        spec.stats_interval_secs,
+        QMP_TIMEOUT,
+    )
+    .await
 }
 
 /// Hot-add a virtio-net NIC on an already-created TAP. `index` selects
 /// `hotplug-pcie-{index}` (0..HOTPLUG_PCIE_PORTS). The caller owns the TAP.
 pub async fn hotplug_nic(vm: &VmRecord, tap: &str, mac: Option<&str>, index: u8) -> Result<()> {
-    qmp::hotplug_nic(&qmp_socket(vm), tap, mac, index, QMP_TIMEOUT).await
+    qmp::hotplug_nic(&live_qmp_socket(vm).await?, tap, mac, index, QMP_TIMEOUT).await
 }
 
 /// Hot-add (`add`) or hot-remove one user-mode port forward on a running guest.
@@ -959,7 +1016,7 @@ pub async fn set_hostfwd(
         f.host_port,
         f.guest_port,
     );
-    qmp::hostfwd(&qmp_socket(vm), add, &rule, QMP_TIMEOUT).await
+    qmp::hostfwd(&live_qmp_socket(vm).await?, add, &rule, QMP_TIMEOUT).await
 }
 
 /// Record every frame on the primary netdev (`net0`), both directions, into the
@@ -973,17 +1030,24 @@ pub async fn netdev_dump_add(
     file: &Path,
     snaplen: u32,
 ) -> Result<()> {
-    qmp::dump_add(&qmp_socket(vm), object_id, file, snaplen, QMP_TIMEOUT).await
+    qmp::dump_add(
+        &live_qmp_socket(vm).await?,
+        object_id,
+        file,
+        snaplen,
+        QMP_TIMEOUT,
+    )
+    .await
 }
 
 /// Stop and close a [`netdev_dump_add`] dump. Succeeds if it is already gone.
 pub async fn netdev_dump_remove(vm: &VmRecord, object_id: &str) -> Result<()> {
-    qmp::dump_remove(&qmp_socket(vm), object_id, QMP_TIMEOUT).await
+    qmp::dump_remove(&live_qmp_socket(vm).await?, object_id, QMP_TIMEOUT).await
 }
 
 /// Hot-remove the extra NIC on `hotplug-pcie-{index}`. The caller removes the TAP.
 pub async fn unplug_nic(vm: &VmRecord, index: u8) -> Result<()> {
-    qmp::unplug_nic(&qmp_socket(vm), index, QMP_TIMEOUT).await
+    qmp::unplug_nic(&live_qmp_socket(vm).await?, index, QMP_TIMEOUT).await
 }
 
 /// [`hotplug_nic`] for a TAP the daemon already opened, passed as a descriptor because it lives in
@@ -995,7 +1059,7 @@ pub async fn hotplug_nic_fd(
     mac: Option<&str>,
     index: u8,
 ) -> Result<()> {
-    qmp::hotplug_nic_fd(&qmp_socket(vm), tap_fd, mac, index, QMP_TIMEOUT).await
+    qmp::hotplug_nic_fd(&live_qmp_socket(vm).await?, tap_fd, mac, index, QMP_TIMEOUT).await
 }
 
 /// Pause, save an internal snapshot tagged `name`, then resume if the VM was
@@ -1025,7 +1089,7 @@ async fn spawn_snapshot(vm: &VmRecord, name: &str, temporary: bool) -> Result<()
         command: QMP_TIMEOUT,
         save,
     };
-    let sock = qmp_socket(vm);
+    let sock = live_qmp_socket(vm).await?;
     let was_running = vm.status == fluxvm_core::model::VmStatus::Running;
     let (pid, name) = (vm.pid, name.to_string());
     tokio::spawn(
@@ -1197,7 +1261,7 @@ fn parse_qemu_img_snapshots(json: &[u8]) -> Result<Vec<fluxvm_core::model::VmSna
 pub async fn snapshot_delete(cfg: &Config, vm: &VmRecord, tag: &str) -> Result<()> {
     use fluxvm_core::model::VmStatus;
     if matches!(vm.status, VmStatus::Running | VmStatus::Paused) {
-        return qmp::delvm(&qmp_socket(vm), tag, QMP_SAVEVM_TIMEOUT).await;
+        return qmp::delvm(&live_qmp_socket(vm).await?, tag, QMP_SAVEVM_TIMEOUT).await;
     }
     let out = tokio::process::Command::new(&cfg.qemu_img_binary)
         .args(["snapshot", "-d", tag])
