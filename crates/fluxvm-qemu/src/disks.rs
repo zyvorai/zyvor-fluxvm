@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 
 pub const ROOT_DISK: &str = "root";
 /// `-drive if=virtio` without an id gets the BlockBackend name `virtio0`.
-const ROOT_BLOCK_DEVICE: &str = "virtio0";
+pub(crate) const ROOT_BLOCK_DEVICE: &str = "virtio0";
 /// Node name of a local qcow2 root's format node. Persistent dirty bitmaps
 /// live on it, so it has to be the same on every boot. VMs started before
 /// the name was set have an auto-generated one until their next boot.
@@ -55,6 +55,19 @@ pub fn root_drive(disk: &Path, disk_format: &str, nbd_export: Option<&Path>) -> 
             "file={},if=virtio,format={disk_format},cache=writeback",
             path_arg(disk)
         ),
+    }
+}
+
+/// For a VM started with `-loadvm`: the active disk then shares the loaded
+/// snapshot's saved memory, so the next `savevm` copies every cluster of it on
+/// write, and with eager refcounts flushes the disk for each one (minutes for a
+/// few hundred MiB, with the guest paused). Lazy refcounts drop those flushes;
+/// QEMU rebuilds the refcounts if the image was not closed cleanly. Only a
+/// local qcow2 root ([`ROOT_NODE`]) takes the option.
+pub(crate) fn lazy_refcounts(root_args: &mut [String]) {
+    let node = format!(",node-name={ROOT_NODE}");
+    for arg in root_args.iter_mut().filter(|a| a.contains(&node)) {
+        arg.push_str(",lazy-refcounts=on");
     }
 }
 
