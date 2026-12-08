@@ -196,6 +196,12 @@ pub fn build_args(
     if qcow2_may_share_vm_state(&ctx.disk) {
         disks::lazy_refcounts(&mut root_args);
     }
+    let has_data_disks = !disks::data_disks(&ctx.workspace).is_empty();
+    let root_device = if has_data_disks {
+        disks::boot_from_root(&mut root_args)
+    } else {
+        vec![]
+    };
     let disk_ports = req.disk_hotplug_ports.unwrap_or(0);
     if disk_ports > disks::MAX_DISK_HOTPLUG_PORTS {
         anyhow::bail!(
@@ -358,7 +364,7 @@ pub fn build_args(
     if let Some(seed) = &ctx.seed_disk {
         // An explicit root drive owns the `virtio0` id an unindexed
         // `if=virtio` seed would also take.
-        let index = if disks::root_is_split(req.root_disk_io.as_ref()) {
+        let index = if has_data_disks || disks::root_is_split(req.root_disk_io.as_ref()) {
             ",index=1"
         } else {
             ""
@@ -591,6 +597,8 @@ pub fn build_args(
         }
         a.extend(["-loadvm".into(), tag.clone()]);
     }
+    // Last, see `boot_from_root`.
+    a.extend(root_device);
     Ok(a)
 }
 
@@ -1660,6 +1668,41 @@ mod tests {
         );
         assert!(!args.iter().any(|a| a.contains("hotplug-disk-")));
         assert!(!args.iter().any(|a| a.contains("iothread")));
+    }
+
+    #[test]
+    fn a_vm_with_data_disks_boots_from_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = ctx();
+        c.workspace = dir.path().into();
+        c.seed_disk = Some("/tmp/eph-fixture/seed.img".into());
+        let args = build_args(&cfg(), &req(2048), &c, &[]).unwrap();
+        assert!(!args.join(" ").contains("bootindex"));
+
+        std::fs::create_dir_all(disks::disks_dir(dir.path())).unwrap();
+        std::fs::write(disks::disks_dir(dir.path()).join("extra.qcow2"), "").unwrap();
+        let args = build_args(&cfg(), &req(2048), &c, &[]).unwrap();
+        let j = args.join(" ");
+        assert!(j.contains("root.qcow2,if=none,id=virtio0,format=qcow2,"));
+        assert!(j.contains("if=virtio,format=raw,readonly=on,index=1"));
+        // The root device follows every other one, keeping its PCI address.
+        assert_eq!(
+            args.iter().rposition(|a| a == "-device"),
+            Some(args.len() - 2)
+        );
+        assert_eq!(
+            args.last().unwrap(),
+            "virtio-blk-pci,drive=virtio0,bootindex=0"
+        );
+
+        let mut r = req(2048);
+        r.root_disk_io = Some(fluxvm_core::model::DiskIo {
+            iothread: true,
+            ..Default::default()
+        });
+        let j = build_args(&cfg(), &r, &c, &[]).unwrap().join(" ");
+        assert!(j.contains("id=disk-root,bus=pcie.0,iothread=io-root,bootindex=0"));
+        assert_eq!(j.matches("drive=virtio0").count(), 1);
     }
 
     #[test]
