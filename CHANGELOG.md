@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix, serious: a start that raced a restore could leave a running VM with no control socket.** A plain `start` arriving while `start-from-snapshot` was still loading saw the record `stopped`, launched a second QEMU, and removed the first one's QMP socket; the restore then reported success. Start, stop, restart, kill, pause, resume, hibernate, delete and the restores of one VM now run one at a time (a lock file under `<state_dir>/vm-locks/`, shared with `fluxctl`). `start` and `restart` answer 409 while a restore or start-from-snapshot runs; the others wait. A QEMU VM is never launched, and no socket or network is touched, while another QEMU listens on its control socket (409). A start or restore whose QEMU does not answer on its control socket now fails, ends that QEMU and, for a restore, puts the disks back. A client that restores with separate `stop` and `start-from-snapshot` calls still has a gap between them that FluxVM cannot recognise: a `start` there boots the VM, and `start-from-snapshot` then answers 409.
+- **Fix: the temporary `fluxvm-before-restore-*` snapshot is no longer listed as a checkpoint**, and the prefix is reserved. One that cannot be removed after a successful restore is removed at the VM's next start. One left by a failed or interrupted restore is kept, as it may hold the only copy of the disks.
+
 ## 0.4.32 (2026-12-08)
 
 - **Fix, serious: `fluxctl kube down --purge` no longer deletes `~/.kube/config`.** A kubeconfig with no clusters, users or contexts was removed, with its comments and preferences, even if FluxVM never added anything to it; one holding other clusters was rewritten, dropping comments. It is now left byte for byte unless this cluster is in it, and is never deleted.

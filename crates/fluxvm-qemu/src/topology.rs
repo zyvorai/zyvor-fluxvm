@@ -468,6 +468,50 @@ pub(crate) fn apply(args: &mut Vec<String>, t: &Topology) {
     }
 }
 
+/// Start of the name of every [`DiskGuard`] snapshot.
+pub const GUARD_PREFIX: &str = "fluxvm-before-restore-";
+
+/// In the workspace: guards of restores that succeeded but could not be
+/// dropped then, one name a line.
+const FINISHED_GUARDS: &str = "restore-guards-to-drop";
+
+/// For a stopped VM: removes the guards [`DiskGuard::discard`] could not. A
+/// guard not listed may be the only copy of what a failed restore overwrote,
+/// and is left alone.
+pub async fn drop_finished_guards(cfg: &Config, vm: &VmRecord) {
+    let list = vm.workspace.join(FINISHED_GUARDS);
+    let Ok(names) = std::fs::read_to_string(&list) else {
+        return;
+    };
+    let data = disks::data_disks(&vm.workspace)
+        .into_iter()
+        .filter(|(n, _)| !disks::is_vhost_user(&vm.workspace, n))
+        .map(|(_, p)| p);
+    let all: Vec<PathBuf> = std::iter::once(vm.disk.clone()).chain(data).collect();
+    let mut left = String::new();
+    for name in names.lines().filter(|n| n.starts_with(GUARD_PREFIX)) {
+        for disk in all.iter().filter(|d| crate::qcow2_version(d).is_some()) {
+            if let Err(e) = snapshot_cmd(cfg, "-d", name, disk).await {
+                // A disk without it (added since) fails the same way every time.
+                if !format!("{e:#}").contains("not found") {
+                    tracing::warn!(vm = %vm.id, "dropping {name}: {e:#}");
+                    left.push_str(name);
+                    left.push('\n');
+                    break;
+                }
+            }
+        }
+    }
+    let written = if left.is_empty() {
+        std::fs::remove_file(&list)
+    } else {
+        std::fs::write(&list, left)
+    };
+    if let Err(e) = written {
+        tracing::warn!(vm = %vm.id, "updating {}: {e}", list.display());
+    }
+}
+
 /// An internal snapshot of the disks as they are, taken before `-loadvm` so a
 /// restore that fails can give them back.
 pub struct DiskGuard {
@@ -480,7 +524,7 @@ impl DiskGuard {
     pub async fn take(cfg: &Config, vm: &VmRecord) -> Result<Self> {
         let mut guard = Self {
             name: format!(
-                "fluxvm-before-restore-{}",
+                "{GUARD_PREFIX}{}",
                 &uuid::Uuid::new_v4().simple().to_string()[..8]
             ),
             disks: vec![],
@@ -537,7 +581,14 @@ impl DiskGuard {
             return;
         }
         if let Err(e) = crate::snapshot_delete(cfg, vm, &self.name).await {
-            tracing::warn!(vm = %vm.id, "dropping {}: {e:#}", self.name);
+            tracing::warn!(vm = %vm.id, "dropping {} at the next start: {e:#}", self.name);
+            let list = vm.workspace.join(FINISHED_GUARDS);
+            let mut names = std::fs::read_to_string(&list).unwrap_or_default();
+            names.push_str(&self.name);
+            names.push('\n');
+            if let Err(e) = std::fs::write(&list, names) {
+                tracing::warn!(vm = %vm.id, "writing {}: {e}", list.display());
+            }
         }
     }
 }

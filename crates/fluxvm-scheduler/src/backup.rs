@@ -277,6 +277,7 @@ impl VmManager {
     }
 
     async fn restore_backup_inner(&self, id: Uuid, name: &str) -> Result<serde_json::Value> {
+        let _lock = self.lock_vm(id).await?;
         let vm = self.get(id).await?;
         if let Some(why) = backup_refusal(
             vm.backend,
