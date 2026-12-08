@@ -876,7 +876,7 @@ pub fn tools(remote: Arc<Remote>) -> Vec<Tool> {
         ),
         tool(
             "vm_capture",
-            "Run a bounded tcpdump capture (1-30 s) on a VM's dataplane interface. With output, waits and writes the pcap to that local path; otherwise returns the token (check with vm_network kind=capture).",
+            "Run a bounded packet capture (1-30 s) on a VM: tcpdump on its dataplane interface, or QEMU filter-dump for a user-mode NAT guest. With output, waits and writes the pcap to that local path; otherwise returns the token (check with vm_network kind=capture).",
             object(
                 json!({
                     "vm": vm_prop,

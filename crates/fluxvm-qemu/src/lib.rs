@@ -962,6 +962,25 @@ pub async fn set_hostfwd(
     qmp::hostfwd(&qmp_socket(vm), add, &rule, QMP_TIMEOUT).await
 }
 
+/// Record every frame on the primary netdev (`net0`), both directions, into the
+/// pcap `file` with QEMU's `filter-dump` object `object_id`. This is the only
+/// way to see a user-mode (slirp) guest's traffic: it has no host interface.
+/// QEMU opens `file` itself, truncating it, and appends until the object is
+/// removed; it applies no size limit and no packet filter.
+pub async fn netdev_dump_add(
+    vm: &VmRecord,
+    object_id: &str,
+    file: &Path,
+    snaplen: u32,
+) -> Result<()> {
+    qmp::dump_add(&qmp_socket(vm), object_id, file, snaplen, QMP_TIMEOUT).await
+}
+
+/// Stop and close a [`netdev_dump_add`] dump. Succeeds if it is already gone.
+pub async fn netdev_dump_remove(vm: &VmRecord, object_id: &str) -> Result<()> {
+    qmp::dump_remove(&qmp_socket(vm), object_id, QMP_TIMEOUT).await
+}
+
 /// Hot-remove the extra NIC on `hotplug-pcie-{index}`. The caller removes the TAP.
 pub async fn unplug_nic(vm: &VmRecord, index: u8) -> Result<()> {
     qmp::unplug_nic(&qmp_socket(vm), index, QMP_TIMEOUT).await

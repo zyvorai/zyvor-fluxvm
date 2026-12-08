@@ -29,6 +29,7 @@ pub mod audit;
 pub mod backup;
 pub mod backup_verify;
 pub mod branch;
+pub mod capture;
 pub mod cbt;
 pub mod changes;
 mod clone_ports;
@@ -6842,6 +6843,7 @@ impl VmManager {
                 me.run_pending_restarts().await;
                 me.ensure_crash_watchers().await;
                 me.run_power_schedules().await;
+                me.sweep_captures().await;
                 // Opt-in (`FLUXVM_KEEPAWAKE_WHILE_RUNNING=1`): hold a sleep assertion only while a vz VM runs.
                 {
                     let running = me

@@ -387,14 +387,19 @@ impl VmManager {
         Ok(())
     }
 
-    async fn collect(&self, vm: &VmRecord, job: &mut DiagnosticsBundle, dir: &Path) -> Result<()> {
+    async fn collect(
+        self: &Arc<Self>,
+        vm: &VmRecord,
+        job: &mut DiagnosticsBundle,
+        dir: &Path,
+    ) -> Result<()> {
         let id = vm.id;
         let req = job.request.clone();
         let mut b = Bundle::new(req.redact);
 
         // Started first so it runs while everything else is read.
         let capture = if req.pcap_seconds > 0 {
-            Some(self.start_bundle_capture(vm, &job.token, &req))
+            Some(self.start_bundle_capture(vm, &job.token, &req).await)
         } else {
             None
         };
@@ -506,8 +511,8 @@ impl VmManager {
         Ok(())
     }
 
-    fn start_bundle_capture(
-        &self,
+    async fn start_bundle_capture(
+        self: &Arc<Self>,
         vm: &VmRecord,
         token: &str,
         req: &DiagnosticsRequest,
@@ -526,8 +531,10 @@ impl VmManager {
             started_unix: 0,
             packets: 0,
             error: String::new(),
+            method: String::new(),
+            note: String::new(),
         };
-        let started = fluxvm_network::edge_contract::start_capture(&self.cfg, vm.id, session)?;
+        let started = self.start_capture(vm.id, session).await?;
         Ok(started.token)
     }
 
@@ -540,6 +547,7 @@ impl VmManager {
                     return fs::read(&path).with_context(|| format!("reading {}", path.display()));
                 }
                 CaptureFile::Missing => bail!("capture {token} produced no pcap"),
+                CaptureFile::Expired => bail!("capture {token} expired before it was read"),
                 CaptureFile::Running if tokio::time::Instant::now() > deadline => {
                     bail!("capture {token} still running after {}s", seconds + 30)
                 }

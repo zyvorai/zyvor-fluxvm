@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Fix: packet capture works on QEMU VMs with user-mode (NAT) networking.** `POST /v1/vms/{id}/network/capture` refused them because they have no host interface. FluxVM now records their primary NIC with QEMU's `filter-dump` object over QMP, behind the same start, list and download calls; a `filter` is applied afterwards with `tcpdump`.
+- **`GET /v1/vms/{id}/network/capture` reports `support`:** whether a capture would be accepted, how it is taken, whether a filter is allowed, and otherwise why not. Refusals (`network.mode=none`, a VM that is not running, another backend, a tap that is not attached) name the reason.
+- **Fix: capture files expire.** `expiresAt` was stored and ignored, so pcaps stayed until 16 newer captures or VM deletion. They are now deleted at `expiresAt` (at least 5 minutes after the window, at most 15 minutes after the start), including ones left from earlier releases.
+- **Security: capture files are private.** pcaps and their directories were created with default permissions (readable by other local users where the state directory is); they are now 0600 and 0700.
+- **Fix: deleting a VM during a capture no longer recreates its network-edge state file.**
+
 ## 0.4.31 (2026-12-08)
 
 - **Fix: `kube cluster token rotate` names the right flag.** With neither flag it asked for `--server`, which here is the global daemon URL; it now says `--server-secret`.
