@@ -209,7 +209,7 @@ to `~/.kube/fluxvm-NAME.yaml`.
 IDE plugins see it with no `KUBECONFIG` to export. It never switches you behind your back: the new context becomes the current one only
 if you had none, so a `kubectl` pointed at another cluster stays pointed there. `fluxctl kube use` makes this cluster current. Your
 file is backed up once as `~/.kube/config.pre-fluxvm`, other entries are kept untouched, and `down --purge` takes this cluster out again
-(and deletes the file if it was created for it and nothing else is left). `up --no-merge-kubeconfig` leaves `~/.kube/config` alone, as does
+(the file itself is never deleted, and is left as it was if the cluster is not in it). `up --no-merge-kubeconfig` leaves `~/.kube/config` alone, as does
 `--kubeconfig PATH`; then to use both files:
 
 ```bash

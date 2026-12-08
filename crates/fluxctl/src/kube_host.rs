@@ -713,33 +713,30 @@ pub fn merge_kubeconfig(
     Ok(serde_yaml::to_string(&merged)?)
 }
 
-/// Removes this cluster's entries from a kubeconfig; `current-context` is cleared if it named this cluster.
-pub fn unmerge_kubeconfig(existing: &str, name: &str) -> Result<String> {
+/// Removes this cluster's entries from a kubeconfig; `current-context` is cleared if it named this cluster. Returns
+/// `None` when there is nothing of this cluster's in it, so that the caller leaves the file byte for byte.
+pub fn unmerge_kubeconfig(existing: &str, name: &str) -> Result<Option<String>> {
     use serde_yaml::Value;
     let mut v: Value = serde_yaml::from_str(existing).context("reading ~/.kube/config")?;
     let Value::Mapping(top) = &mut v else {
         bail!("~/.kube/config is not a kubeconfig");
     };
+    let mut changed = false;
     for key in ["clusters", "users", "contexts"] {
         if let Some(Value::Sequence(items)) = top.get_mut(key) {
+            let before = items.len();
             items.retain(|i| i.get("name").and_then(Value::as_str) != Some(name));
+            changed |= items.len() != before;
         }
     }
     if top.get("current-context").and_then(Value::as_str) == Some(name) {
         top.insert("current-context".into(), "".into());
+        changed = true;
     }
-    Ok(serde_yaml::to_string(&v)?)
-}
-
-/// A kubeconfig with no clusters, users or contexts left.
-fn kubeconfig_is_empty(text: &str) -> bool {
-    let Ok(v) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
-        return false;
-    };
-    ["clusters", "users", "contexts"].iter().all(|k| {
-        v.get(*k)
-            .and_then(serde_yaml::Value::as_sequence)
-            .is_none_or(|l| l.is_empty())
+    Ok(if changed {
+        Some(serde_yaml::to_string(&v)?)
+    } else {
+        None
     })
 }
 
@@ -773,20 +770,18 @@ pub fn merge_default_kubeconfig(o: &KubeOptions, use_it: bool) -> Result<bool> {
 
 /// Takes this cluster out of `~/.kube/config` again (best effort; `down --purge` calls it).
 pub fn unmerge_default_kubeconfig(o: &KubeOptions) {
-    let Ok(path) = default_kubeconfig() else {
-        return;
-    };
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return;
-    };
-    if let Ok(out) = unmerge_kubeconfig(&text, &o.name)
-        && out != text
+    if let Ok(path) = default_kubeconfig() {
+        unmerge_file(&path, &o.name);
+    }
+}
+
+/// The file is never deleted, even when this cluster's entries were the only ones: nothing records who created it,
+/// and it may hold the owner's preferences. It is not rewritten at all when it holds nothing of this cluster's.
+fn unmerge_file(path: &Path, name: &str) {
+    if let Ok(text) = std::fs::read_to_string(path)
+        && let Ok(Some(out)) = unmerge_kubeconfig(&text, name)
     {
-        if kubeconfig_is_empty(&out) {
-            let _ = std::fs::remove_file(&path); // we created it, and nothing else is left in it
-        } else {
-            let _ = write_private(&path, &out);
-        }
+        let _ = write_private(path, &out);
     }
 }
 
@@ -3728,7 +3723,7 @@ mod tests {
     fn merging_into_nothing_makes_it_current_and_unmerging_removes_it() {
         let out = merge_kubeconfig(None, OURS, "dev", false).unwrap();
         assert!(out.contains("current-context: dev"));
-        let back = unmerge_kubeconfig(&out, "dev").unwrap();
+        let back = unmerge_kubeconfig(&out, "dev").unwrap().unwrap();
         let v: serde_yaml::Value = serde_yaml::from_str(&back).unwrap();
         assert!(v["clusters"].as_sequence().unwrap().is_empty());
         assert_eq!(v["current-context"].as_str(), Some(""));
@@ -3736,6 +3731,7 @@ mod tests {
             &merge_kubeconfig(Some(MINE), OURS, "dev", false).unwrap(),
             "dev",
         )
+        .unwrap()
         .unwrap();
         assert!(
             kept.contains("name: prod")
@@ -3743,8 +3739,27 @@ mod tests {
                 && kept.contains("current-context: prod")
         );
         assert!(merge_kubeconfig(Some("- not a mapping"), OURS, "dev", false).is_err());
-        assert!(kubeconfig_is_empty(&back));
-        assert!(!kubeconfig_is_empty(&kept));
+    }
+
+    #[test]
+    fn purge_never_deletes_a_kubeconfig_or_rewrites_one_without_this_cluster() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config");
+        let untouched = [
+            "# my notes\napiVersion: v1\nkind: Config\npreferences:\n  colors: true\nclusters: []\nusers: []\ncontexts: []\n",
+            "apiVersion: v1\nclusters: null\ncontexts: null\ncurrent-context: \"\"\nkind: Config\nusers: null\n",
+            "# keep\nclusters:\n- name: other\n  cluster: {server: \"https://x:6443\"}\n",
+        ];
+        for text in untouched {
+            std::fs::write(&path, text).unwrap();
+            unmerge_file(&path, "dev");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+
+        std::fs::write(&path, merge_kubeconfig(None, OURS, "dev", false).unwrap()).unwrap();
+        unmerge_file(&path, "dev");
+        let left = std::fs::read_to_string(&path).expect("the emptied file is kept");
+        assert!(!left.contains("name: dev"));
     }
 
     #[test]
