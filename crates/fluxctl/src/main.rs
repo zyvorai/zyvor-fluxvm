@@ -6655,7 +6655,9 @@ async fn name_is_free(m: &fluxvm_scheduler::VmManager, name: &str) -> Result<()>
 
 /// [`name_is_free`] against a remote daemon (the VMs this token can see).
 async fn remote_name_is_free(r: &remote::Remote, name: &str) -> Result<()> {
-    let list = r.call(Method::GET, "/v1/vms?all=true", None).await?;
+    let list = r
+        .call(reqwest::Method::GET, "/v1/vms?all=true", None)
+        .await?;
     let index: Vec<(Uuid, String)> = list["items"]
         .as_array()
         .into_iter()
