@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix, serious: `fluxctl kube down --purge` no longer deletes `~/.kube/config`.** A kubeconfig with no clusters, users or contexts was removed, with its comments and preferences, even if FluxVM never added anything to it; one holding other clusters was rewritten, dropping comments. It is now left byte for byte unless this cluster is in it, and is never deleted.
+
 - **Fix, serious: a failed QEMU snapshot restore no longer discards what was written since the snapshot.** QEMU reverts the disks before it loads the rest of the saved state, so a restore that failed there left the VM stopped on the old disk. FluxVM now saves the disks first, puts them back when the restore fails, and leaves the VM `stopped`.
 - **Fix: a snapshot taken after a vCPU or memory hot-add can be restored.** `start-from-snapshot` booted only the created size and QEMU failed with `Unknown section or instance 'apic' 1`. Each snapshot now records its devices (`<workspace>/snapshot-devices/<tag>.json`), and a restore recreates hot-added vCPUs and memory, keeps NIC and SCSI disk addresses, and runs the same machine type.
 - **A QEMU snapshot that cannot load is refused up front**, before anything changes and while the VM still runs (`POST /v1/vms/{id}/restore` answers 409 with the reason): data disks or NICs added or removed since it was taken, or, for a snapshot from an earlier release, vCPUs or memory it holds that the VM does not boot with. A missing tag is now 404. A snapshot of a VM with a hot-added virtiofs share is refused when it is taken.
