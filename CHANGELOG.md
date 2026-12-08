@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.32 (2026-12-08)
+
 - **Fix, serious: `fluxctl kube down --purge` no longer deletes `~/.kube/config`.** A kubeconfig with no clusters, users or contexts was removed, with its comments and preferences, even if FluxVM never added anything to it; one holding other clusters was rewritten, dropping comments. It is now left byte for byte unless this cluster is in it, and is never deleted.
 
 - **Fix, serious: a failed QEMU snapshot restore no longer discards what was written since the snapshot.** QEMU reverts the disks before it loads the rest of the saved state, so a restore that failed there left the VM stopped on the old disk. FluxVM now saves the disks first, puts them back when the restore fails, and leaves the VM `stopped`.

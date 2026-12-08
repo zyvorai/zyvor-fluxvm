@@ -8,8 +8,8 @@ Kubernetes is not involved. [k3s](#optional-add-ons) is an add-on you can switch
 > end to end on a real Linux or Mac pair**: expect a rough edge, and use `--dry-run` first. See
 > [What is verified, and what is not](#what-is-verified-and-what-is-not).
 
-> **Add `--version`.** GitHub's "latest" release is the Mac app, not the Linux build `v0.4.31`, and "latest" resolves to the Mac
-> app, so `bash -s -- --server` alone fails: use `--server --version v0.4.31`. No macOS engine package is published.
+> **Add `--version`.** GitHub's "latest" release is the Mac app, not the Linux build `v0.4.32`, and "latest" resolves to the Mac
+> app, so `bash -s -- --server` alone fails: use `--server --version v0.4.32`. No macOS engine package is published.
 > Worked layouts, and what has been tested: [Cluster guide](cluster-guide.md).
 
 ## Three commands
