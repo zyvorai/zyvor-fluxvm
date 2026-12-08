@@ -15,6 +15,7 @@ use anyhow::{Context, Result, bail};
 use fluxvm_core::model::{BackendKind, BackupQuiesce, StorageBackend, VmRecord, VmStatus};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use uuid::Uuid;
 
 const DIR_SIDECAR: &str = "backup.json";
@@ -257,7 +258,25 @@ impl VmManager {
     /// and every data disk the backup holds are replaced (a data disk the
     /// VM no longer has is recreated). Disks attached from an existing
     /// image are skipped; their source is not the VM's to overwrite.
-    pub async fn restore_backup(&self, id: Uuid, name: &str) -> Result<serde_json::Value> {
+    ///
+    /// Runs in its own task ([`crate::vm_ops`]): a caller that stops waiting does not leave the disks half restored.
+    pub async fn restore_backup(
+        self: &Arc<Self>,
+        id: Uuid,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let (m, owned) = (self.clone(), name.to_string());
+        crate::vm_ops::detach(
+            id,
+            crate::vm_ops::VmOpKind::RestoreBackup,
+            name,
+            async move { m.restore_backup_inner(id, &owned).await },
+        )?
+        .wait()
+        .await
+    }
+
+    async fn restore_backup_inner(&self, id: Uuid, name: &str) -> Result<serde_json::Value> {
         let vm = self.get(id).await?;
         if let Some(why) = backup_refusal(
             vm.backend,

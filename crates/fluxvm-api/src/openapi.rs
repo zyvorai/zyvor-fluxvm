@@ -268,6 +268,12 @@ fn ops() -> Vec<Op> {
         op("get", "/v1/vms/{id}/snapshots", "List snapshots", SNAPSHOTS).returns("SnapshotList"),
         op(
             "get",
+            "/v1/vms/{id}/operations",
+            "Snapshots and restores running now or finished since the daemon started",
+            SNAPSHOTS,
+        ),
+        op(
+            "get",
             "/v1/host/overview",
             "One-call dashboard: daemon, host memory/CPU, VM counts, per-VM runner usage, helper availability",
             HOST,
@@ -905,7 +911,9 @@ fn schemas() -> Value {
         "SnapshotRequest": {"type": "object", "required": ["tag"], "properties": {
             "tag": {"type": "string"},
             "memory": {"type": "boolean", "default": true,
-                "description": "false: a disk-only snapshot (vz), which a stopped VM can take too and which restores by booting cold"}
+                "description": "false: a disk-only snapshot (vz), which a stopped VM can take too and which restores by booting cold"},
+            "async": {"type": "boolean", "default": false,
+                "description": "true: answer 202 at once with {operation}; poll GET /v1/vms/{id}/operations"}
         }},
         "VmSnapshotInfo": {"type": "object", "properties": {
             "tag": {"type": "string"},

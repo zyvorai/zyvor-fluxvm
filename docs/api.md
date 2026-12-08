@@ -40,6 +40,7 @@ POST   /v1/vms/{uuid}/snapshot           # Idempotency-Key honored
 POST   /v1/vms/{uuid}/restore            # {"tag": "..."}; admin; running flux-vm restores in place (memory + disk)
 GET    /v1/vms/{uuid}/snapshots
 DELETE /v1/vms/{uuid}/snapshots/{tag}
+GET    /v1/vms/{uuid}/operations         # snapshots and restores, running or finished (see below)
 GET    /v1/vms/{uuid}/disks
 POST   /v1/vms/{uuid}/disks              # {"name": "data", "size_gib": 10}, {"name": "pvc", "path": "/dev/rbd0"} or {"name": "disk1", "backing": "/var/lib/fluxvm/images/imported/web01/disk1.raw"} (qcow2 overlay); optional "io" (QEMU disk I/O, below)
 PATCH  /v1/vms/{uuid}/disks/{name}       # {"size_gib": 20}; name "root" = boot disk
@@ -230,6 +231,17 @@ Highlights:
 - `GET /v1/vms/{uuid}/serial` is a websocket to the QEMU serial port: binary
   and text frames are written to the guest verbatim, guest output comes back
   as binary frames. One client at a time; no guest agent needed.
+- `snapshot`, `restore`, `start-from-snapshot` and `restore-backup` can take
+  minutes. Each runs in its own task: closing the connection stops only the wait
+  for it. `snapshot`, `restore` and `start-from-snapshot` also take
+  `"async": true` and then answer `202 {"operation": {...}}` at once.
+  `GET /v1/vms/{uuid}/operations` returns `{"items": [{id, vm_id, op, tag,
+  state, started_at, finished_at, error}]}`, oldest first; `op` is `snapshot`,
+  `restore`, `start-from-snapshot` or `restore-backup`, `state` is `running`,
+  `succeeded` or `failed`. While one runs, another on the same tag, a second
+  restore, or deleting that tag answers 409. The list is kept in memory (the
+  newest 500 finished ones), so it is empty after a daemon restart. There is no
+  percentage: QEMU answers nothing while `savevm` runs.
 - `POST /v1/vms/{uuid}/backup` always writes under `state_dir/backups/` (the
   API never takes a destination path) and returns `{name, path, size_bytes,
   live, quiesced, disks[]}`. An optional `name` replaces the default

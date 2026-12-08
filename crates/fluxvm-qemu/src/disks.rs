@@ -58,10 +58,11 @@ pub fn root_drive(disk: &Path, disk_format: &str, nbd_export: Option<&Path>) -> 
     }
 }
 
-/// For a VM started with `-loadvm`: the active disk then shares the loaded
-/// snapshot's saved memory, so the next `savevm` copies every cluster of it on
-/// write, and with eager refcounts flushes the disk for each one (minutes for a
-/// few hundred MiB, with the guest paused). Lazy refcounts drop those flushes;
+/// After `-loadvm` the active disk shares the loaded snapshot's saved memory,
+/// and goes on doing so after a plain restart. The next `savevm` then copies
+/// every cluster of it on write, and with eager refcounts flushes the disk for
+/// each one (minutes for a few hundred MiB, with the guest paused). Lazy
+/// refcounts drop those flushes;
 /// QEMU rebuilds the refcounts if the image was not closed cleanly. Only a
 /// local qcow2 root ([`ROOT_NODE`]) takes the option.
 pub(crate) fn lazy_refcounts(root_args: &mut [String]) {

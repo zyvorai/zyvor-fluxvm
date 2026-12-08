@@ -647,6 +647,7 @@ pub fn router(manager: Arc<VmManager>) -> Router {
         .route("/v1/cbt/delete", post(cbt_delete))
         .route("/v1/cbt-jobs/{id}", get(cbt_job))
         .route("/v1/vms/{id}/snapshots", get(list_vm_snapshots))
+        .route("/v1/vms/{id}/operations", get(list_vm_operations))
         .route("/v1/vms/{id}/snapshots/{tag}", delete(delete_vm_snapshot))
         .route(
             "/v1/vms/{id}/disks",
@@ -3123,19 +3124,43 @@ async fn start_vm(
 #[derive(Debug, serde::Deserialize)]
 struct StartFromSnapshotRequest {
     tag: String,
+    #[serde(default, rename = "async")]
+    run_async: bool,
 }
 async fn start_vm_from_snapshot(
     State(m): State<Arc<VmManager>>,
     Extension(role): Extension<Role>,
     Path(id): Path<Uuid>,
     Json(req): Json<StartFromSnapshotRequest>,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Response> {
     require_admin(role)?;
+    if req.run_async {
+        m.get(id).await?;
+        let started = m
+            .spawn_start_from_snapshot(id, &req.tag)
+            .map_err(change_error)?;
+        return Ok(accepted(started.op));
+    }
     Ok(Json(json!(
         m.start_from_snapshot(id, &req.tag)
             .await
             .map_err(change_error)?
-    )))
+    ))
+    .into_response())
+}
+
+/// The answer to `"async": true`: the work goes on, poll `/v1/vms/{id}/operations`.
+fn accepted(op: fluxvm_scheduler::vm_ops::VmOp) -> Response {
+    (StatusCode::ACCEPTED, Json(json!({"operation": op}))).into_response()
+}
+
+/// Snapshots and restores of this VM that run now or ran since the daemon started.
+async fn list_vm_operations(
+    State(m): State<Arc<VmManager>>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    m.get(id).await?;
+    Ok(Json(json!({"items": fluxvm_scheduler::vm_ops::list(id)})))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -3144,6 +3169,9 @@ struct VmSnapshotRequest {
     /// `false`: a disk-only snapshot (vz), which a stopped VM can take too. Default `true`: memory and disk.
     #[serde(default)]
     memory: Option<bool>,
+    /// `true`: answer 202 at once with the operation to poll.
+    #[serde(default, rename = "async")]
+    run_async: bool,
 }
 
 async fn snapshot_vm(
@@ -3151,11 +3179,20 @@ async fn snapshot_vm(
     Extension(role): Extension<Role>,
     Path(id): Path<Uuid>,
     Json(req): Json<VmSnapshotRequest>,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Response> {
     require_admin(role)?;
     let memory = req.memory.unwrap_or(true);
-    m.create_vm_snapshot_with(id, &req.tag, memory).await?;
-    Ok(Json(json!({"ok": true, "tag": req.tag, "memory": memory})))
+    if req.run_async {
+        m.get(id).await?;
+    }
+    let started = m
+        .spawn_vm_snapshot(id, &req.tag, memory)
+        .map_err(change_error)?;
+    if req.run_async {
+        return Ok(accepted(started.op));
+    }
+    started.wait().await.map_err(change_error)?;
+    Ok(Json(json!({"ok": true, "tag": req.tag, "memory": memory})).into_response())
 }
 
 /// Restore a VM from a snapshot tag. A running flux-vm VM is restored in place
@@ -3165,30 +3202,30 @@ async fn restore_vm(
     Extension(role): Extension<Role>,
     Path(id): Path<Uuid>,
     Json(req): Json<RestoreVmRequest>,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Response> {
     require_admin(role)?;
     // A macOS guest's current state is saved as an automatic checkpoint first (`safety_checkpoint: false` opts out), and the
     // answer says under which tag, so the caller can tell the user how to roll back.
-    if req.safety_checkpoint.unwrap_or(true) {
-        let done = m
-            .restore_vm_snapshot_safe(id, &req.tag)
-            .await
-            .map_err(change_error)?;
-        let mut body = json!(done.vm);
-        if let (Some(tag), Some(obj)) = (done.safety_checkpoint, body.as_object_mut()) {
-            obj.insert("safety_checkpoint".into(), json!(tag));
-            obj.insert(
-                "safety_checkpoint_memory".into(),
-                json!(done.safety_has_memory),
-            );
-        }
-        return Ok(Json(body));
+    let safety = req.safety_checkpoint.unwrap_or(true);
+    if req.run_async {
+        m.get(id).await?;
     }
-    let vm = m
-        .restore_vm_snapshot(id, &req.tag)
-        .await
+    let started = m
+        .spawn_vm_restore(id, &req.tag, safety)
         .map_err(change_error)?;
-    Ok(Json(json!(vm)))
+    if req.run_async {
+        return Ok(accepted(started.op));
+    }
+    let done = started.wait().await.map_err(change_error)?;
+    let mut body = json!(done.vm);
+    if let (Some(tag), Some(obj)) = (done.safety_checkpoint, body.as_object_mut()) {
+        obj.insert("safety_checkpoint".into(), json!(tag));
+        obj.insert(
+            "safety_checkpoint_memory".into(),
+            json!(done.safety_has_memory),
+        );
+    }
+    Ok(Json(body).into_response())
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -3197,6 +3234,8 @@ struct RestoreVmRequest {
     /// Default `true`: save the current state of a macOS guest as an automatic checkpoint before restoring.
     #[serde(default)]
     safety_checkpoint: Option<bool>,
+    #[serde(default, rename = "async")]
+    run_async: bool,
 }
 
 async fn stop_vm(
@@ -3705,7 +3744,7 @@ async fn delete_vm_snapshot(
     Path((id, tag)): Path<(Uuid, String)>,
 ) -> ApiResult<StatusCode> {
     require_admin(role)?;
-    m.delete_vm_snapshot(id, &tag).await?;
+    m.delete_vm_snapshot(id, &tag).await.map_err(change_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -6542,6 +6581,119 @@ mod tests {
     use super::*;
     use fluxvm_core::model::{AgentSpec, CreateVmRequest, NetworkSpec};
     use std::path::PathBuf;
+
+    /// A flux-vm snapshot whose VMM holds its answer, driven over real TCP by clients that go away.
+    mod detached_snapshot {
+        use super::*;
+        use fluxvm_core::config::Config;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        async fn until(mut done: impl FnMut() -> bool) {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !done() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("timed out");
+        }
+
+        async fn send(addr: std::net::SocketAddr, head: &str, body: &str) -> tokio::net::TcpStream {
+            let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let req = format!(
+                "{head} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            s.write_all(req.as_bytes()).await.unwrap();
+            s
+        }
+
+        async fn answer(addr: std::net::SocketAddr, head: &str, body: &str) -> String {
+            let mut out = String::new();
+            send(addr, head, body)
+                .await
+                .read_to_string(&mut out)
+                .await
+                .unwrap();
+            out
+        }
+
+        #[tokio::test]
+        async fn a_snapshot_outlives_the_client_that_asked_for_it() {
+            let state = tempfile::tempdir().unwrap();
+            let ws = tempfile::tempdir().unwrap();
+            let m = VmManager::new(Config {
+                state_dir: state.path().join("state"),
+                run_dir: state.path().join("run"),
+                ..Config::default()
+            })
+            .unwrap();
+            let sock = ws.path().join("s");
+            let vmm = tokio::net::UnixListener::bind(&sock).unwrap();
+            let mut vm = fixture(BackendKind::FluxVm, VmStatus::Running, false);
+            // Where the real daemon keeps it, so the journal accepts the path as its own.
+            vm.workspace = m.cfg.state_dir.join("instances").join(vm.id.to_string());
+            vm.control_socket = Some(sock);
+            let id = vm.id;
+            let dir = vm.workspace.join("snapshots/t");
+            m.store.insert(vm).await.unwrap();
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let app = router(m.clone());
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+            let post = format!("POST /v1/vms/{id}/snapshot");
+            let client = send(addr, &post, r#"{"tag":"t"}"#).await;
+            let (stream, _) = vmm.accept().await.unwrap();
+            let (reader, mut writer) = stream.into_split();
+            let mut line = String::new();
+            BufReader::new(reader).read_line(&mut line).await.unwrap();
+            std::fs::write(dir.join("snap.mem"), "half").unwrap();
+
+            // The client gives up; the server notices and drops the request.
+            drop(client);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            m.reconcile().await.unwrap();
+            assert!(
+                dir.join("snap.mem").exists(),
+                "a running snapshot was rolled back"
+            );
+            assert_eq!(
+                fluxvm_scheduler::journal::pending_ops(&m.cfg.state_dir).len(),
+                1
+            );
+
+            let ops = answer(addr, &format!("GET /v1/vms/{id}/operations"), "").await;
+            assert!(ops.contains(r#""state":"running""#), "{ops}");
+            // A retry does not start a second save, and the tag cannot be removed under it.
+            let retry = answer(addr, &post, r#"{"tag":"t","async":true}"#).await;
+            assert!(retry.starts_with("HTTP/1.1 409"), "{retry}");
+            let delete = answer(addr, &format!("DELETE /v1/vms/{id}/snapshots/t"), "").await;
+            assert!(delete.starts_with("HTTP/1.1 409"), "{delete}");
+
+            writer
+                .write_all(b"{\"status\":\"ok\",\"message\":\"saved\"}\n")
+                .await
+                .unwrap();
+            writer.shutdown().await.unwrap();
+            until(|| {
+                fluxvm_scheduler::vm_ops::list(id)[0].state
+                    != fluxvm_scheduler::vm_ops::VmOpState::Running
+            })
+            .await;
+            let ops = answer(addr, &format!("GET /v1/vms/{id}/operations"), "").await;
+            assert!(ops.contains(r#""state":"succeeded""#), "{ops}");
+            assert!(fluxvm_scheduler::journal::pending_ops(&m.cfg.state_dir).is_empty());
+            assert!(dir.join("snap.mem").exists());
+
+            // `async` answers at once with the operation.
+            let started = answer(addr, &post, r#"{"tag":"u","async":true}"#).await;
+            assert!(started.starts_with("HTTP/1.1 202"), "{started}");
+            assert!(started.contains(r#""operation""#), "{started}");
+        }
+    }
 
     fn fixture(backend: BackendKind, status: VmStatus, agent_enabled: bool) -> VmRecord {
         // A path that does not exist and is unique to the fixture; a fixed `/tmp/x` broke these tests on any machine

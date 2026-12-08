@@ -73,6 +73,7 @@ pub mod storage_report;
 pub mod supervisor;
 pub mod templates;
 pub mod usage;
+pub mod vm_ops;
 pub mod vm_restore;
 pub mod vz_devices;
 mod vz_disks;
@@ -3896,7 +3897,30 @@ impl VmManager {
     /// Same as [`Self::start`], but restores from a prior [`Self::create_vm_snapshot`]
     /// tag. QEMU/CH use `loadvm_tag` / `--restore`; Firecracker and FluxVm use
     /// dedicated snapshot-load paths (they ignore `loadvm_tag` on cold launch).
+    ///
+    /// Runs in its own task ([`vm_ops`]): it finishes even if the caller stops waiting.
     pub async fn start_from_snapshot(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<VmRecord> {
+        self.spawn_start_from_snapshot(id, tag)?.wait().await
+    }
+
+    /// [`Self::start_from_snapshot`] without waiting for it.
+    pub fn spawn_start_from_snapshot(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+    ) -> Result<vm_ops::Detached<VmRecord>> {
+        validate_snapshot_tag(tag)?;
+        let (m, owned) = (self.clone(), tag.to_string());
+        vm_ops::detach(id, vm_ops::VmOpKind::StartFromSnapshot, tag, async move {
+            m.start_from_snapshot_inner(id, &owned).await
+        })
+    }
+
+    pub(crate) async fn start_from_snapshot_inner(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+    ) -> Result<VmRecord> {
         let vm = self.get(id).await?;
         fluxvm_core::security::check_operation(
             vm.requested_security_profile,
@@ -4653,7 +4677,25 @@ impl VmManager {
         tag: &str,
         memory: bool,
     ) -> Result<()> {
+        self.spawn_vm_snapshot(id, tag, memory)?.wait().await
+    }
+
+    /// [`Self::create_vm_snapshot_with`] without waiting for it. Either way the snapshot runs in its own task
+    /// ([`vm_ops`]) and finishes even if the caller stops waiting.
+    pub fn spawn_vm_snapshot(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+        memory: bool,
+    ) -> Result<vm_ops::Detached<()>> {
         validate_snapshot_tag(tag)?;
+        let (m, owned) = (self.clone(), tag.to_string());
+        vm_ops::detach(id, vm_ops::VmOpKind::Snapshot, tag, async move {
+            m.take_vm_snapshot(id, &owned, memory).await
+        })
+    }
+
+    async fn take_vm_snapshot(self: &Arc<Self>, id: Uuid, tag: &str, memory: bool) -> Result<()> {
         // A macOS guest's checkpoint is an APFS clone plus (with memory) the guest's RAM: refuse early, in plain words, when the
         // volume is too full to take it. An unreadable free-space figure never blocks.
         if let Ok(vm) = self.get(id).await
@@ -5322,6 +5364,7 @@ impl VmManager {
     pub async fn delete_vm_snapshot(&self, id: Uuid, tag: &str) -> Result<()> {
         validate_snapshot_tag(tag)?;
         let vm = self.get(id).await?;
+        vm_ops::ensure_tag_idle(id, tag)?;
         if vm.backend == BackendKind::Qemu {
             fluxvm_qemu::snapshot_delete(&self.cfg, &vm, tag).await?;
             fluxvm_qemu::topology::remove(&vm.workspace, tag);
