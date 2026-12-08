@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Security, behaviour change: a bare image name is never opened as a file.** An `image` without a `/` that matched no catalog entry or built-in image was opened relative to the daemon's working directory. Create now refuses it. To boot a file there, write its path (`./disk.qcow2`). Ceph RBD references are unaffected.
 - **Security: Windows firewall rule names are validated.** `qga` firewall open and close put the name, and the protocol, into a PowerShell command unescaped, so a quote ran further commands in the guest and `*` on close matched every rule; `build-image` let `|` add registry rule fields. Names are now limited to ASCII letters, digits, spaces and `._-()/:+#,` (1-128), and the protocol to `tcp` or `udp`. A rule with another name has to be managed with `qga powershell`.
 
 - **Fix: packet capture works on QEMU VMs with user-mode (NAT) networking.** `POST /v1/vms/{id}/network/capture` refused them because they have no host interface. FluxVM now records their primary NIC with QEMU's `filter-dump` object over QMP, behind the same start, list and download calls; a `filter` is applied afterwards with `tcpdump`.
