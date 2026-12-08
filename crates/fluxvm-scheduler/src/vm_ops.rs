@@ -82,6 +82,15 @@ pub(crate) fn is_running(vm_id: Uuid) -> bool {
     running(&ops(), vm_id).next().is_some()
 }
 
+/// Refuses to boot `vm_id` while an operation is replacing its state: that
+/// operation starts the VM itself, or leaves it stopped on purpose.
+pub(crate) fn ensure_no_restore(vm_id: Uuid) -> Result<(), RestoreError> {
+    match running(&ops(), vm_id).find(|o| o.op != VmOpKind::Snapshot) {
+        Some(o) => Err(busy(o)),
+        None => Ok(()),
+    }
+}
+
 /// True while something this intent covers is still being worked on here, so
 /// rolling it back would remove files from under it.
 pub(crate) fn in_progress(intent: &OpIntent) -> bool {

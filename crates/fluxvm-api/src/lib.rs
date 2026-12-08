@@ -119,6 +119,14 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
                 message: format!("{:#}", e),
             };
         }
+        // Another lifecycle operation, or a live VMM, holds the VM.
+        use fluxvm_scheduler::vm_restore::RestoreError;
+        if matches!(e.downcast_ref(), Some(RestoreError::Conflict(_))) {
+            return Self {
+                status: StatusCode::CONFLICT,
+                message: format!("{:#}", e),
+            };
+        }
         // A control call that needs a live runner on a VM that is not running: a state conflict.
         if e.downcast_ref::<fluxvm_scheduler::VmNotLive>().is_some()
             || e.downcast_ref::<fluxvm_core::mdev::MdevConflict>()

@@ -237,6 +237,8 @@ impl VmManager {
 
     async fn restore_vm_snapshot_inner(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<VmRecord> {
         crate::validate_snapshot_tag(tag)?;
+        // Dropped before the guest agent is waited for: that may resume the VM.
+        let lock = self.lock_vm(id).await?;
         let vm = self.get(id).await?;
         fluxvm_core::security::check_operation(
             vm.requested_security_profile,
@@ -262,7 +264,7 @@ impl VmManager {
             }
             let _guard = BusyGuard::acquire(id)?;
             if running {
-                self.stop(id)
+                self.stop_locked(id, true)
                     .await
                     .with_context(|| format!("stopping {id} before the restore"))?;
             }
@@ -305,6 +307,7 @@ impl VmManager {
         if out.is_ok() {
             op.finish();
         }
+        drop(lock);
         if let Ok(vm) = &out {
             if vm.request.agent.as_ref().is_some_and(|a| a.enabled) {
                 if let Err(e) = self.wait_for_agent(id).await {
@@ -395,7 +398,7 @@ impl VmManager {
 
     /// Restore a running QEMU, Cloud Hypervisor or Firecracker VM from a
     /// snapshot tag by stopping the VMM process and relaunching it from the
-    /// snapshot (reusing the same well-tested `stop`/`start_from_snapshot`
+    /// snapshot (reusing the same well-tested stop and start-from-snapshot
     /// paths a stopped-VM restore already takes). Unlike flux-vm's in-place
     /// restore this gets a new pid and, for network VMs, a fresh tap/netns —
     /// but the VM id, workspace and vsock socket path are unchanged, so the
@@ -418,13 +421,20 @@ impl VmManager {
         tag: &str,
     ) -> Result<VmRecord> {
         self.check_snapshot_restorable(id, tag).await?;
-        self.stop(id)
-            .await
-            .context("stopping the VM before restoring it from a snapshot")?;
-        let vm = self
-            .start_from_snapshot(id, tag)
-            .await
-            .context("relaunching the VM from the snapshot")?;
+        // One operation, locked across the stop and the relaunch, so that
+        // nothing else starts the VM in between.
+        let (m, owned) = (self.clone(), tag.to_string());
+        let vm = crate::vm_ops::detach(id, VmOpKind::Restore, tag, async move {
+            let _lock = m.lock_vm(id).await?;
+            m.stop_locked(id, true)
+                .await
+                .context("stopping the VM before restoring it from a snapshot")?;
+            m.start_from_snapshot_inner(id, &owned)
+                .await
+                .context("relaunching the VM from the snapshot")
+        })?
+        .wait()
+        .await?;
         if vm.status != VmStatus::Running {
             bail!(
                 "VM did not come back up after the snapshot relaunch (status={:?})",
@@ -603,7 +613,11 @@ impl VmManager {
 
         // Always try to put the guest back, whatever the command did.
         let restored = if vm.backend == BackendKind::FluxVm {
-            self.restore_fluxvm_in_place(id, &tag).await
+            async {
+                let _lock = self.lock_vm(id).await?;
+                self.restore_fluxvm_in_place(id, &tag).await
+            }
+            .await
         } else {
             self.restore_other_backend_by_relaunch(id, &tag).await
         };

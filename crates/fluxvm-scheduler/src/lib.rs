@@ -73,6 +73,7 @@ pub mod storage_report;
 pub mod supervisor;
 pub mod templates;
 pub mod usage;
+mod vm_lock;
 pub mod vm_ops;
 pub mod vm_restore;
 pub mod vz_devices;
@@ -3890,8 +3891,20 @@ impl VmManager {
     /// stop). Added for consumers keyed by a name/register-then-start model
     /// (zyvor-fabric's `driver-core::VMDriver::start`) that need to resume a
     /// VM without repeating create-time work.
+    ///
+    /// Refused with a conflict while a restore or a start from a snapshot runs
+    /// on the VM; otherwise waits for any other lifecycle operation to end.
     pub async fn start(self: &Arc<Self>, id: Uuid) -> Result<VmRecord> {
+        vm_ops::ensure_no_restore(id)?;
+        let _lock = self.lock_vm(id).await?;
         self.start_impl(id, None).await
+    }
+
+    /// See [`vm_lock`]: held by everything that starts, stops or replaces a VM.
+    pub(crate) async fn lock_vm(&self, id: Uuid) -> Result<vm_lock::VmLock> {
+        // An unknown id must not leave a lock file behind.
+        self.get(id).await?;
+        vm_lock::acquire(&self.cfg.state_dir, id).await
     }
 
     /// Same as [`Self::start`], but restores from a prior [`Self::create_vm_snapshot`]
@@ -3912,10 +3925,12 @@ impl VmManager {
         validate_snapshot_tag(tag)?;
         let (m, owned) = (self.clone(), tag.to_string());
         vm_ops::detach(id, vm_ops::VmOpKind::StartFromSnapshot, tag, async move {
+            let _lock = m.lock_vm(id).await?;
             m.start_from_snapshot_inner(id, &owned).await
         })
     }
 
+    /// The caller holds [`Self::lock_vm`].
     pub(crate) async fn start_from_snapshot_inner(
         self: &Arc<Self>,
         id: Uuid,
@@ -4689,6 +4704,12 @@ impl VmManager {
         memory: bool,
     ) -> Result<vm_ops::Detached<()>> {
         validate_snapshot_tag(tag)?;
+        if tag.starts_with(fluxvm_qemu::topology::GUARD_PREFIX) {
+            bail!(
+                "snapshot tags starting with {:?} are reserved",
+                fluxvm_qemu::topology::GUARD_PREFIX
+            );
+        }
         let (m, owned) = (self.clone(), tag.to_string());
         vm_ops::detach(id, vm_ops::VmOpKind::Snapshot, tag, async move {
             m.take_vm_snapshot(id, &owned, memory).await
@@ -4848,6 +4869,23 @@ impl VmManager {
             .into());
         }
         fluxvm_core::sockets::check_socket_paths(&self.cfg, &vm.request, id, &vm.workspace)?;
+        // Before the network is prepared: cleaning up after a refused launch
+        // would take it away from the QEMU that has it.
+        if vm.backend == BackendKind::Qemu {
+            for socket in [
+                fluxvm_qemu::qmp_socket_path(&self.cfg, id),
+                fluxvm_qemu::qmp_socket(&vm),
+            ] {
+                if fluxvm_qemu::socket_in_use(&socket).await {
+                    return Err(vm_restore::RestoreError::Conflict(format!(
+                        "VM {id} is not started: a QEMU is already listening on {}",
+                        socket.display()
+                    ))
+                    .into());
+                }
+            }
+            fluxvm_qemu::topology::drop_finished_guards(&self.cfg, &vm).await;
+        }
         // A record restored or cloned from another VM's request could name an overlay file that VM still owns.
         if vm.backend == BackendKind::Vz
             && let Some(a) = vm.request.apple.as_ref()
@@ -5024,6 +5062,19 @@ impl VmManager {
             if let Some(state) = &resume_state {
                 self.finish_resume(&vm, launch.pid, state).await?;
             }
+            if vm.backend == BackendKind::Qemu
+                && let Err(mut e) = fluxvm_qemu::check_control_socket(&vm).await
+            {
+                // A VM nothing can control is not a started one.
+                self.discard_launched(id, &mut vm).await?;
+                if let Some(guard) = &guard
+                    && let Err(undo) = guard.undo(&self.cfg).await
+                {
+                    disks_unchanged = false;
+                    e = e.context(format!("{undo:#}"));
+                }
+                return Err(e);
+            }
             vm.status = VmStatus::Running;
             vm.error = None;
             vm.labels.remove(oci_sandbox::CREATED_LABEL);
@@ -5114,12 +5165,40 @@ impl VmManager {
         Ok(vm)
     }
 
+    /// Ends a VMM just launched for `vm` that will not be kept.
+    async fn discard_launched(&self, id: Uuid, vm: &mut VmRecord) -> Result<()> {
+        if let Some(pid) = vm.pid.take() {
+            process::terminate_pid(pid).await?;
+        }
+        vm.control_socket = None;
+        for pid in std::mem::take(&mut vm.virtiofsd_pids) {
+            terminate_sidecar(&vm.workspace, pid).await;
+        }
+        if let Some(pid) = vm.swtpm_pid.take() {
+            terminate_sidecar(&vm.workspace, pid).await;
+        }
+        if let Some(cgroup_path) = vm.cgroup_path.take() {
+            let _ =
+                fluxvm_network::qemu_cgroup::detach(&self.cfg.sandbox.dataplane, id, &cgroup_path);
+            if let Ok(mgr) = fluxvm_cgroup::CgroupManager::from_path(cgroup_path) {
+                let _ = mgr.remove();
+            }
+        }
+        Ok(())
+    }
+
     pub async fn stop(&self, id: Uuid) -> Result<VmRecord> {
         self.stop_with(id, true).await
     }
 
     /// `graceful` asks the guest to shut down before the VMM is killed.
     pub(crate) async fn stop_with(&self, id: Uuid, graceful: bool) -> Result<VmRecord> {
+        let _lock = self.lock_vm(id).await?;
+        self.stop_locked(id, graceful).await
+    }
+
+    /// [`Self::stop_with`] for a caller that holds [`Self::lock_vm`].
+    pub(crate) async fn stop_locked(&self, id: Uuid, graceful: bool) -> Result<VmRecord> {
         let mut vm = self.get(id).await?;
         // A native container has no `pid` on its record: without this, stop only changed the status.
         if let Some(m) = container_sandbox::load(&vm)? {
@@ -5202,6 +5281,7 @@ impl VmManager {
     }
 
     pub async fn pause(&self, id: Uuid) -> Result<VmRecord> {
+        let _lock = self.lock_vm(id).await?;
         let mut vm = self.get(id).await?;
         procbox_sandbox::require_guest(&vm, "pausing")?;
         require_live(&vm, true)?;
@@ -5213,6 +5293,7 @@ impl VmManager {
     }
 
     pub async fn resume(&self, id: Uuid) -> Result<VmRecord> {
+        let _lock = self.lock_vm(id).await?;
         let mut vm = self.get(id).await?;
         procbox_sandbox::require_guest(&vm, "resuming")?;
         require_live(&vm, true)?;
@@ -5225,11 +5306,13 @@ impl VmManager {
 
     /// Stop (graceful, then forced) and start again as one operation.
     pub async fn restart(self: &Arc<Self>, id: Uuid) -> Result<VmRecord> {
+        vm_ops::ensure_no_restore(id)?;
+        let _lock = self.lock_vm(id).await?;
         let vm = self.get(id).await?;
         if matches!(vm.status, VmStatus::Running | VmStatus::Paused) {
-            self.stop(id).await.context("restart: stop")?;
+            self.stop_locked(id, true).await.context("restart: stop")?;
         }
-        let vm = self.start(id).await.context("restart: start")?;
+        let vm = self.start_impl(id, None).await.context("restart: start")?;
         audit_event("vm.restart", &[("vm_id", &id.to_string())]);
         Ok(vm)
     }
@@ -5335,7 +5418,10 @@ impl VmManager {
     ) -> Result<Vec<fluxvm_core::model::VmSnapshotInfo>> {
         let vm = self.get(id).await?;
         if vm.backend == BackendKind::Qemu {
-            return fluxvm_qemu::snapshot_list(&self.cfg, &vm).await;
+            let mut snaps = fluxvm_qemu::snapshot_list(&self.cfg, &vm).await?;
+            // A restore's temporary copy of the disks is not a checkpoint.
+            snaps.retain(|s| !s.tag.starts_with(fluxvm_qemu::topology::GUARD_PREFIX));
+            return Ok(snaps);
         }
         let dir = vm.workspace.join("snapshots");
         let mut out = Vec::new();
@@ -6060,6 +6146,15 @@ impl VmManager {
     /// powerdown (machinectl `kill` / hard stop). Prefer [`Self::stop`] for
     /// a clean shutdown.
     pub async fn kill(&self, id: Uuid) -> Result<VmRecord> {
+        // The signal does not wait: kill is what ends an operation stuck on
+        // this VMM. The bookkeeping after it does.
+        let vm = self.get(id).await?;
+        if let Some(pid) = vm.pid
+            && vmm_alive(&vm, pid).await
+        {
+            process::terminate_pid(pid).await?;
+        }
+        let _lock = self.lock_vm(id).await?;
         let mut vm = self.get(id).await?;
         if let Some(m) = container_sandbox::load(&vm)? {
             return self.container_stop(vm, &m, true).await;
@@ -6295,6 +6390,7 @@ impl VmManager {
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<()> {
+        let lock = self.lock_vm(id).await?;
         let mut vm = self.get(id).await?;
         // `fluxctl protect`: a protected VM is only removable after `fluxctl unprotect`.
         fluxvm_core::protect::guard_delete(&vm.name, &vm.labels)?;
@@ -6309,7 +6405,10 @@ impl VmManager {
         // `pid.is_some()` is the right test for "there's a process to kill"
         // regardless of which of those two statuses got it there.
         if vm.pid.is_some() {
-            vm = self.stop(id).await.context("stopping VM before delete")?;
+            vm = self
+                .stop_locked(id, true)
+                .await
+                .context("stopping VM before delete")?;
         }
         // Defense in depth: `stop()` already falls back from graceful
         // shutdown to a waited SIGTERM/SIGKILL, so this should never fire —
@@ -6349,6 +6448,7 @@ impl VmManager {
         self.reclaim_deleted(&intent, false).await?;
         journal::finish_delete(&self.cfg.state_dir, id)?;
         delete_finished(&intent);
+        lock.remove();
         Ok(())
     }
 
@@ -8742,6 +8842,11 @@ mod qemu_snapshot_start_tests {
     /// stand-in QEMU that writes to the disk and dies, as a failed `-loadvm`
     /// does after reverting it. `None` without the qemu tools.
     async fn setup() -> Option<(Arc<VmManager>, Uuid, PathBuf)> {
+        setup_with("touch 'DIR/launched'\nqemu-io -c 'write -P 0x11 0 64k' 'DISK'\nexit 1").await
+    }
+
+    /// [`setup`] with another stand-in QEMU.
+    async fn setup_with(script: &str) -> Option<(Arc<VmManager>, Uuid, PathBuf)> {
         if !run("qemu-img", &["--version"]) || !run("qemu-io", &["--version"]) {
             eprintln!("skipping: qemu-img and qemu-io are needed");
             return None;
@@ -8762,10 +8867,9 @@ mod qemu_snapshot_start_tests {
             &["-c", "write -P 0xab 0 64k", "-f", "qcow2", disk_str]
         ));
         let binary = dir.join("qemu");
-        let script = format!(
-            "#!/bin/sh\ntouch '{}'\nqemu-io -c 'write -P 0x11 0 64k' '{disk_str}'\nexit 1",
-            dir.join("launched").display()
-        );
+        let script = format!("#!/bin/sh\n{script}")
+            .replace("DIR", dir.to_str().unwrap())
+            .replace("DISK", disk_str);
         // Written by another process, see `fluxvm_snapshot_start_tests`.
         assert!(run(
             "sh",
@@ -8808,6 +8912,199 @@ mod qemu_snapshot_start_tests {
             .output()
             .unwrap();
         out.status.success() && !String::from_utf8_lossy(&out.stdout).contains("failed")
+    }
+
+    /// A stand-in QEMU that stays up; [`Monitor`] plays its QMP socket.
+    const STAYS_UP: &str = "echo $$ >> 'DIR/launched'\nexec sleep 30";
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Monitor {
+        Healthy,
+        /// The socket file is deleted right after the launch's readiness check.
+        LosesSocket,
+        /// `delvm` fails.
+        CannotDelete,
+    }
+
+    /// Serves the VM's QMP socket once the stand-in QEMU has been launched and
+    /// `release` fires.
+    fn monitor(
+        manager: &VmManager,
+        id: Uuid,
+        dir: &Path,
+        kind: Monitor,
+        release: tokio::sync::oneshot::Receiver<()>,
+    ) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let socket = fluxvm_qemu::qmp_socket_path(&manager.cfg, id);
+        let launched = dir.join("launched");
+        tokio::spawn(async move {
+            while !launched.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            release.await.unwrap();
+            std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            while let Ok((stream, _)) = listener.accept().await {
+                let (read, mut write) = stream.into_split();
+                let mut lines = BufReader::new(read).lines();
+                if write.write_all(b"{\"QMP\":{}}\n").await.is_err() {
+                    continue;
+                }
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let reply: &[u8] = match (line.contains("delvm"), kind) {
+                        (true, Monitor::CannotDelete) => b"{\"return\":\"Error: busy\"}\n",
+                        (true, _) => b"{\"return\":\"\"}\n",
+                        _ => b"{\"return\":{}}\n",
+                    };
+                    if kind == Monitor::LosesSocket && line.contains("query-status") {
+                        let _ = std::fs::remove_file(&socket);
+                    }
+                    if write.write_all(reply).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    fn released() -> tokio::sync::oneshot::Receiver<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tx.send(()).unwrap();
+        rx
+    }
+
+    fn conflict(e: &anyhow::Error) -> bool {
+        matches!(
+            e.downcast_ref(),
+            Some(vm_restore::RestoreError::Conflict(_))
+        )
+    }
+
+    async fn finish(manager: &VmManager, id: Uuid, dir: PathBuf) {
+        for pid in std::fs::read_to_string(dir.join("launched"))
+            .unwrap_or_default()
+            .split_whitespace()
+        {
+            let _ = process::terminate_pid(pid.parse().unwrap()).await;
+        }
+        assert!(manager.get(id).await.is_ok());
+        let _ = std::fs::remove_dir_all(&manager.cfg.run_dir);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn launches(dir: &Path) -> usize {
+        std::fs::read_to_string(dir.join("launched"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+
+    /// The race seen live: a plain start while a start from a snapshot is
+    /// still loading, with the record saying Stopped.
+    #[tokio::test]
+    async fn a_start_during_a_start_from_snapshot_is_refused_and_harms_nothing() {
+        let Some((manager, id, dir)) = setup_with(STAYS_UP).await else {
+            return;
+        };
+        let (release, held) = tokio::sync::oneshot::channel();
+        monitor(&manager, id, &dir, Monitor::Healthy, held);
+        let restore = manager.spawn_start_from_snapshot(id, "t").unwrap();
+        while launches(&dir) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        for refused in [
+            manager.start(id).await.unwrap_err(),
+            manager.restart(id).await.unwrap_err(),
+        ] {
+            assert!(conflict(&refused), "{refused:#}");
+        }
+        // A stop waits for the restore instead of running through it.
+        let wait = std::time::Duration::from_millis(100);
+        assert!(
+            tokio::time::timeout(wait, manager.stop(id)).await.is_err(),
+            "stop did not wait"
+        );
+        release.send(()).unwrap();
+        let vm = restore.wait().await.unwrap();
+        assert_eq!(vm.status, VmStatus::Running);
+        assert_eq!(launches(&dir), 1);
+        assert!(fluxvm_qemu::qmp_socket(&vm).exists());
+        assert_eq!(manager.start(id).await.unwrap().pid, vm.pid);
+        let tags = manager.list_vm_snapshots(id).await.unwrap();
+        assert_eq!(tags.iter().map(|s| &s.tag).collect::<Vec<_>>(), ["t"]);
+        finish(&manager, id, dir).await;
+    }
+
+    #[tokio::test]
+    async fn a_start_over_a_live_qemu_changes_nothing() {
+        let Some((manager, id, dir)) = setup_with(STAYS_UP).await else {
+            return;
+        };
+        let socket = fluxvm_qemu::qmp_socket_path(&manager.cfg, id);
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let live = tokio::net::UnixListener::bind(&socket).unwrap();
+        let err = manager.start(id).await.unwrap_err();
+        assert!(conflict(&err), "{err:#}");
+        let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+        assert!(conflict(&err), "{err:#}");
+        assert_eq!(launches(&dir), 0);
+        assert!(socket.exists(), "the live QEMU's socket was removed");
+        let vm = manager.get(id).await.unwrap();
+        assert_eq!((vm.status, vm.error), (VmStatus::Stopped, None));
+        // A socket file nobody listens on is no obstacle.
+        drop(live);
+        assert!(socket.exists());
+        assert!(!fluxvm_qemu::socket_in_use(&socket).await);
+        finish(&manager, id, dir).await;
+    }
+
+    #[tokio::test]
+    async fn a_restore_that_ends_without_a_control_socket_fails_and_gives_the_disk_back() {
+        let Some((manager, id, dir)) = setup_with(STAYS_UP).await else {
+            return;
+        };
+        monitor(&manager, id, &dir, Monitor::LosesSocket, released());
+        let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains(fluxvm_qemu::QMP_SOCKET_LOST),
+            "{err:#}"
+        );
+        let vm = manager.get(id).await.unwrap();
+        assert_eq!((vm.status, vm.pid), (VmStatus::Stopped, None));
+        let pid = std::fs::read_to_string(dir.join("launched")).unwrap();
+        assert!(!process::process_alive(pid.trim().parse().unwrap()).await);
+        assert!(holds(&vm.disk, "0xab"));
+        let left = fluxvm_qemu::snapshot_list(&manager.cfg, &vm).await.unwrap();
+        assert_eq!(left.iter().map(|s| &s.tag).collect::<Vec<_>>(), ["t"]);
+        finish(&manager, id, dir).await;
+    }
+
+    #[tokio::test]
+    async fn a_guard_that_could_not_be_dropped_is_hidden_and_dropped_later() {
+        let Some((manager, id, dir)) = setup_with(STAYS_UP).await else {
+            return;
+        };
+        monitor(&manager, id, &dir, Monitor::CannotDelete, released());
+        let vm = manager.start_from_snapshot(id, "t").await.unwrap();
+        let on_disk = fluxvm_qemu::snapshot_list(&manager.cfg, &vm).await.unwrap();
+        assert_eq!(on_disk.len(), 2, "the guard stayed in the image");
+        let listed = manager.list_vm_snapshots(id).await.unwrap();
+        assert_eq!(listed.iter().map(|s| &s.tag).collect::<Vec<_>>(), ["t"]);
+        // One from a restore that failed is not on the list, and stays.
+        let disk = vm.disk.to_str().unwrap();
+        let kept = "fluxvm-before-restore-kept";
+        assert!(run("qemu-img", &["snapshot", "-c", kept, disk]));
+        fluxvm_qemu::topology::drop_finished_guards(&manager.cfg, &vm).await;
+        let on_disk = fluxvm_qemu::snapshot_list(&manager.cfg, &vm).await.unwrap();
+        assert_eq!(
+            on_disk.iter().map(|s| &s.tag).collect::<Vec<_>>(),
+            ["t", kept]
+        );
+        assert!(!vm.workspace.join("restore-guards-to-drop").exists());
+        let err = manager.create_vm_snapshot(id, kept).await.unwrap_err();
+        assert!(format!("{err:#}").contains("reserved"), "{err:#}");
+        finish(&manager, id, dir).await;
     }
 
     #[tokio::test]

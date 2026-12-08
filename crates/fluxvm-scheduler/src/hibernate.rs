@@ -169,6 +169,7 @@ impl VmManager {
     /// `<hibernation_dir>/<id>/`, then stops QEMU and frees its resources.
     /// The next [`Self::start`] restores the state.
     pub async fn hibernate(self: &Arc<Self>, id: Uuid) -> Result<VmRecord> {
+        let _lock = self.lock_vm(id).await?;
         let vm = self.get(id).await?;
         if vm.hibernation.is_some() && vm.status == VmStatus::Stopped {
             return Ok(vm);
@@ -250,7 +251,7 @@ impl VmManager {
         if let Some(pid) = vm.pid {
             process::wait_for_exit(pid, 100).await;
         }
-        let mut vm = self.stop_with(id, false).await?;
+        let mut vm = self.stop_locked(id, false).await?;
         vm.hibernation = Some(info);
         vm.error = None;
         self.store.update(vm.clone()).await?;
@@ -298,6 +299,7 @@ impl VmManager {
 
     /// Drops a hibernated VM's saved state; the next `start` boots from disk.
     pub async fn discard_hibernation(&self, id: Uuid) -> Result<VmRecord> {
+        let _lock = self.lock_vm(id).await?;
         let mut vm = self.get(id).await?;
         let Some(h) = vm.hibernation.take() else {
             return Ok(vm);

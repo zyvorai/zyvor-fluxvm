@@ -86,6 +86,29 @@ pub fn qmp_socket(vm: &VmRecord) -> PathBuf {
         .unwrap_or_else(|| vm.workspace.join("qmp.sock"))
 }
 
+/// True when something accepts connections on `socket`, or may: a live QEMU
+/// owns it, and neither removing it nor launching over it is safe. A socket
+/// file left by a dead process refuses the connection.
+pub async fn socket_in_use(socket: &Path) -> bool {
+    let connect = tokio::net::UnixStream::connect(socket);
+    match tokio::time::timeout(Duration::from_secs(2), connect).await {
+        Ok(Ok(_)) | Err(_) => true,
+        // A full backlog.
+        Ok(Err(e)) => e.kind() == std::io::ErrorKind::WouldBlock,
+    }
+}
+
+/// Fails unless `vm`'s QEMU answers on its control socket.
+pub async fn check_control_socket(vm: &VmRecord) -> Result<()> {
+    let socket = qmp_socket(vm);
+    std::fs::symlink_metadata(&socket)
+        .with_context(|| format!("{QMP_SOCKET_LOST}: {}", socket.display()))?;
+    qmp::execute(&socket, "query-status", None, QMP_TIMEOUT)
+        .await
+        .with_context(|| format!("QEMU does not answer on {}", socket.display()))?;
+    Ok(())
+}
+
 /// Start of every report of a deleted QMP socket; `reconcile` recognises its own
 /// `VmRecord::error` by it.
 pub const QMP_SOCKET_LOST: &str = "QEMU control socket is missing";
@@ -636,6 +659,16 @@ impl VmBackend for QemuBackend {
         req: &CreateVmRequest,
         ctx: &LaunchContext,
     ) -> Result<LaunchResult> {
+        let qmp = qmp_socket_path(cfg, ctx.id);
+        // First of all: the sidecars and QEMU itself replace the sockets of
+        // this VM, and a second QEMU removes them again when it exits.
+        if socket_in_use(&qmp).await {
+            ctx.network.close_launch_fds();
+            anyhow::bail!(
+                "a QEMU is already listening on {}; not launching a second one",
+                qmp.display()
+            );
+        }
         let (mut virtiofsd_pids, virtiofs_sockets) =
             match spawn_virtiofsd_instances(cfg, req, ctx).await {
                 Ok(v) => v,
@@ -714,7 +747,6 @@ impl VmBackend for QemuBackend {
 
         let args = build_args(cfg, req, ctx, &virtiofs_sockets)?;
         reset_balloon_target(&ctx.workspace);
-        let qmp = qmp_socket_path(cfg, ctx.id);
         // A socket left by an earlier run must not be what answers below.
         let _ = std::fs::remove_file(&qmp);
         let log_start = fluxvm_core::process::log_len(&ctx.log_path);
@@ -746,7 +778,9 @@ impl VmBackend for QemuBackend {
         };
         if let Err(e) = wait_for_qemu(&mut child, &qmp, &ctx.log_path, log_start, timeout).await {
             kill_pids(&sidecar_pids);
-            let _ = std::fs::remove_file(&qmp);
+            if !socket_in_use(&qmp).await {
+                let _ = std::fs::remove_file(&qmp);
+            }
             return Err(e);
         }
         if let Err(e) = disks::apply_boot_throttles(

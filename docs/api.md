@@ -242,6 +242,12 @@ Highlights:
   restore, or deleting that tag answers 409. The list is kept in memory (the
   newest 500 finished ones), so it is empty after a daemon restart. There is no
   percentage: QEMU answers nothing while `savevm` runs.
+- Lifecycle calls on one VM (start, stop, restart, kill, pause, resume,
+  hibernate, delete and the restores) run one at a time. `start` and `restart`
+  answer 409 while a restore or start-from-snapshot runs; the others wait.
+  `start` also answers 409 while another QEMU listens on the VM's control
+  socket. `stop` followed by `start-from-snapshot` is two operations: a `start`
+  between them boots the VM and the second call then answers 409.
 - `POST /v1/vms/{uuid}/backup` always writes under `state_dir/backups/` (the
   API never takes a destination path) and returns `{name, path, size_bytes,
   live, quiesced, disks[]}`. An optional `name` replaces the default
