@@ -127,6 +127,33 @@ pub fn root_args(
     Ok(a)
 }
 
+/// Makes firmware boot the root when there are other disks. Without a
+/// `bootindex` it takes disks in PCI order, and QEMU creates an `if=virtio`
+/// device after every `-device`, so a data disk comes first.
+///
+/// A split root only gains the property. A plain root becomes `if=none`, and
+/// the returned arguments are its device: append them after every other
+/// `-device`, with no `id` or `bus`, so it keeps the PCI address (and saved
+/// state) it had as `if=virtio`.
+pub(crate) fn boot_from_root(root_args: &mut [String]) -> Vec<String> {
+    let split = format!("virtio-blk-pci,drive={ROOT_BLOCK_DEVICE},");
+    if let Some(device) = root_args.iter_mut().find(|a| a.starts_with(&split)) {
+        device.push_str(",bootindex=0");
+        return vec![];
+    }
+    for arg in root_args.iter_mut() {
+        *arg = arg.replacen(
+            ",if=virtio,",
+            &format!(",if=none,id={ROOT_BLOCK_DEVICE},"),
+            1,
+        );
+    }
+    vec![
+        "-device".into(),
+        format!("virtio-blk-pci,drive={ROOT_BLOCK_DEVICE},bootindex=0"),
+    ]
+}
+
 /// True when [`root_args`] gives the root an explicit `disk-root` device.
 pub fn root_is_split(io: Option<&DiskIo>) -> bool {
     io.is_some_and(DiskIo::has_device_settings)
