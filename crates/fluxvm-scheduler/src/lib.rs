@@ -367,6 +367,15 @@ fn label_restored_devices(vm: &mut VmRecord, devices: &fluxvm_qemu::topology::To
 /// at 3 and must be unique across the whole host.
 const FIRST_GUEST_CID: u32 = 3;
 
+/// True when `bin` (a path, or a name looked up on PATH) is a file.
+fn binary_exists(bin: &str) -> bool {
+    if bin.contains('/') {
+        return std::path::Path::new(bin).is_file();
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|dir| dir.join(bin).is_file()))
+}
+
 const GRACEFUL_SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long a VM may sit in `Creating` status, with no create holding its
@@ -2329,7 +2338,39 @@ impl VmManager {
             "state_dir": self.cfg.state_dir,
             "dataplane": health,
             "secure_containers": Self::secure_containers_status(kvm),
+            "backends": self.backend_availability(),
         }))
+    }
+
+    /// Whether the microVM backends can create a VM from this host's defaults.
+    /// A request that brings its own `kernel` needs no configured one.
+    pub fn backend_availability(&self) -> Vec<fluxvm_core::model::RuntimeBackendAvailability> {
+        let kvm = std::path::Path::new("/dev/kvm").exists();
+        [BackendKind::Firecracker, BackendKind::FluxVm]
+            .into_iter()
+            .map(|backend| {
+                let binary = match backend {
+                    BackendKind::Firecracker => Some(self.cfg.firecracker_binary.as_str()),
+                    _ => None,
+                };
+                let reason = if !cfg!(target_os = "linux") {
+                    Some("needs a Linux host".to_string())
+                } else if !kvm {
+                    Some("/dev/kvm is missing".to_string())
+                } else if let Some(b) = binary.filter(|b| !binary_exists(b)) {
+                    Some(format!(
+                        "{b} is not installed (scripts/install-firecracker.sh)"
+                    ))
+                } else {
+                    self.cfg.guest_kernel(backend, None).err()
+                };
+                fluxvm_core::model::RuntimeBackendAvailability {
+                    backend,
+                    available: reason.is_none(),
+                    reason,
+                }
+            })
+            .collect()
     }
 
     /// FluxVM Secure Containers node-capability probe, surfaced under
@@ -2998,6 +3039,14 @@ impl VmManager {
         // (the disk filename, the persisted record, the launch dispatch)
         // assumes a concrete backend and must never see Auto.
         req.backend = resolve_backend(&req, &self.cfg);
+        // Checked before the image is fetched, converted or copied: without a
+        // kernel the launch fails after all of that, often after the client
+        // has stopped waiting for the reason.
+        if matches!(req.backend, BackendKind::Firecracker | BackendKind::FluxVm) {
+            self.cfg
+                .guest_kernel(req.backend, req.kernel.as_deref())
+                .map_err(anyhow::Error::msg)?;
+        }
         if req.backend == BackendKind::Vz {
             if let Some(apple) = req.apple.as_mut()
                 && apple.host_gpu

@@ -61,7 +61,20 @@ Neither Cloud Hypervisor nor Firecracker is packaged by `apt`/`dnf`, so this rep
 scripts that fetch the upstream release binary for your CPU architecture (x86_64 or aarch64) and
 verify it against the SHA-256 digest GitHub records for that release asset before installing it.
 
-For Firecracker, provide a compatible uncompressed guest kernel (`vmlinux`) and a Linux rootfs. For Cloud Hypervisor, use either direct kernel boot or firmware boot. The project's Rust Hypervisor Firmware (`hypervisor-fw`) is passed through the request's `kernel` field, matching the Cloud Hypervisor quick-start; `firmware` is reserved for firmware loaded through the VMM's `--firmware` option.
+For Firecracker, provide a compatible uncompressed guest kernel (`vmlinux`) and a Linux rootfs.
+
+```bash
+sudo ./scripts/install-guest-kernel.sh           # /var/lib/fluxvm/kernels/vmlinux, pinned SHA-256
+# then in /etc/fluxvm.toml, and restart FluxVM:
+#   firecracker_kernel = "/var/lib/fluxvm/kernels/vmlinux"
+```
+
+Without a kernel, `firecracker` and `flux-vm` creates are refused and `GET /v1/runtime/capabilities` reports the
+backend unavailable. Setting `firecracker_kernel` also makes `backend: "auto"` choose Firecracker.
+
+**The rootfs must be a whole-disk filesystem** (one ext4 filesystem, no partition table): the default command line is
+`root=/dev/vda`. A partitioned cloud image, including a `containerdisks` qcow2, is converted to raw but does not boot
+with those defaults; use backend `qemu` for it. For Cloud Hypervisor, use either direct kernel boot or firmware boot. The project's Rust Hypervisor Firmware (`hypervisor-fw`) is passed through the request's `kernel` field, matching the Cloud Hypervisor quick-start; `firmware` is reserved for firmware loaded through the VMM's `--firmware` option.
 
 ### Installing (or updating) a single VMM
 

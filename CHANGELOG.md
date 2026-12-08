@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: a `firecracker` or `flux-vm` create with no guest kernel is refused at once**, before the image is fetched, converted or copied, saying what is missing. It used to fail only at launch, after the disk was ready, which on a slow host was after the client had given up. `GET /v1/runtime/capabilities` and `/readyz` now list `backends` with `available` and a `reason`.
+- **`scripts/install-guest-kernel.sh`** installs a Firecracker CI `vmlinux` (5.10.225) under `/var/lib/fluxvm/kernels/`, verified against a pinned SHA-256. `bootstrap-host.sh` and `deploy-remote.sh` run it. It does not edit `/etc/fluxvm.toml`: set `firecracker_kernel` yourself (this also makes `backend: "auto"` pick Firecracker).
 - **Fix, serious: a create slower than the client's timeout can now finish.** It ran inside the request, so a client that gave up cancelled it, reconcile rolled it back, and the retry started over. `POST /v1/vms`, `POST /v1/sandboxes`, `vm-templates/{name}/instantiate`, `start` and `DELETE /v1/vms/{id}` now run to completion when the client disconnects. While it runs the VM is listed as `creating`. `fork`, `clone` and hot-add still stop with the client.
 - **`?unique_name=true` on `POST /v1/vms` and `POST /v1/sandboxes`** answers 409 while a flagged create of that name runs or a VM of that name exists in the tenant, so a retry cannot make a second VM.
 - **Fix: a VM can be deleted while it is being created.** The delete waits for the create, which gives up at its next step. A create also holds the VM's lifecycle lock, so reconcile no longer removes one that is still running after 5 minutes.

@@ -2654,6 +2654,7 @@ async fn runtime_capabilities(
     let cbt = m.qemu_version().is_some_and(|v| v >= (5, 1));
     let io = m.host_io_support();
     Json(RuntimeCapabilities {
+        backends: m.backend_availability(),
         api_version: "runtime.fluxvm.zyvor.io/v1".into(),
         scope: "node-local".into(),
         orchestration_owner: "zyvor-fabric".into(),
@@ -6766,6 +6767,30 @@ mod tests {
             .await
             .expect("the delete did not happen");
             until(|| t.pending() == 0 && !vm.workspace.exists()).await;
+        }
+
+        /// Refused before any slow work: `qemu-img` is never run and nothing is left behind.
+        #[tokio::test]
+        async fn a_create_without_a_guest_kernel_is_refused_at_once() {
+            let t = SlowImage::new().await;
+            let body = t.body.replace("qemu", "firecracker");
+            let reply = tokio::time::timeout(
+                Duration::from_secs(5),
+                answer(t.addr, "POST /v1/vms", &body),
+            )
+            .await
+            .expect("the create went on to the image");
+            assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+            assert!(reply.contains("needs a guest kernel"), "{reply}");
+            assert!(reply.contains("firecracker_kernel"), "{reply}");
+            assert!(!t.dir.path().join("started").exists());
+            assert!(t.m.list().await.is_empty());
+            assert_eq!(t.pending(), 0);
+            let caps = answer(t.addr, "GET /v1/runtime/capabilities", "").await;
+            assert!(
+                caps.contains(r#""backend":"firecracker","available":false"#),
+                "{caps}"
+            );
         }
 
         #[tokio::test]
