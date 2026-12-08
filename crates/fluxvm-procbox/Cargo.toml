@@ -3,7 +3,7 @@
 
 [package]
 name = "fluxvm-procbox"
-version = "0.4.32"
+version = "0.4.33"
 edition = "2021"
 license = "LicenseRef-Zyvor-Production-2.0"
 description = "Rootless Landlock + seccomp process sandbox (lightweight tier under FluxVM microVMs)"

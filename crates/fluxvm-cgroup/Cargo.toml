@@ -3,7 +3,7 @@
 
 [package]
 name = "fluxvm-cgroup"
-version = "0.4.32"
+version = "0.4.33"
 edition = "2024"
 license = "LicenseRef-Zyvor-Production-2.0"
 description = "cgroup v2 resource control and metrics for FluxVM-managed VMs"

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.33 (2026-12-08)
+
+- **Fix, serious: a QEMU VM with a data disk boots again after a stop and start.** The firmware tried the data disk first, so the VM showed `running` but never booted. With data disks present the root disk now gets `bootindex=0`.
+
 
 - **Fix, serious: a VM's memory is now charged to its own cgroup.** The VMM was started in the daemon's cgroup and moved into `fluxvm.slice/{id}.scope` afterwards, and cgroup v2 does not move charges. After a snapshot restore nearly all guest memory was loaded before the move: `GET /v1/vms/{id}/stats` showed a few MiB, `memory.max` did not cover it, and it counted against `fluxvm.service`. The VMM now joins the scope before it executes, on every launch path. **A VM that is already running keeps its old charges until it is stopped and started.** With `[policy] memory_max_equals_guest = true`, the limit (guest size, nothing extra for the VMM) now also covers restored memory, so a restore that used to fit only because it was not counted can now swap or be OOM-killed.
 
