@@ -1334,12 +1334,44 @@ pub struct TenantPolicy {
 
 impl Config {
     pub fn load(path: Option<&Path>) -> Result<Self> {
-        let Some(path) = path else {
-            return Ok(Self::default());
+        let mut cfg = match path {
+            None => Self::default(),
+            Some(path) => {
+                let raw = fs::read_to_string(path)
+                    .with_context(|| format!("reading config {}", path.display()))?;
+                toml::from_str(&raw)
+                    .with_context(|| format!("parsing config {}", path.display()))?
+            }
         };
-        let raw = fs::read_to_string(path)
-            .with_context(|| format!("reading config {}", path.display()))?;
-        toml::from_str(&raw).with_context(|| format!("parsing config {}", path.display()))
+        // A release package carries its eBPF objects in `lib/bpf` beside `bin`.
+        if let Some(packaged) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.parent()?.join("lib/bpf")))
+        {
+            cfg.use_packaged_bpf(Path::new(SYSTEM_BPF_DIR), &packaged);
+        }
+        Ok(cfg)
+    }
+
+    /// Points each eBPF object that is expected in `system` but is not there at the copy in `packaged`, if that has one.
+    /// A path the operator set elsewhere, and a system copy that exists, are left alone.
+    fn use_packaged_bpf(&mut self, system: &Path, packaged: &Path) {
+        let dp = &mut self.sandbox.dataplane;
+        for object in [
+            &mut dp.bpf_object,
+            &mut dp.service.xdp_object,
+            &mut dp.service.connect_object,
+            &mut dp.xdp.bpf_object,
+        ] {
+            if object.parent() != Some(system) || object.exists() {
+                continue;
+            }
+            if let Some(found) = object.file_name().map(|n| packaged.join(n))
+                && found.exists()
+            {
+                *object = found;
+            }
+        }
     }
 
     pub fn ensure_dirs(&self) -> Result<()> {
@@ -1366,6 +1398,9 @@ impl Config {
         self.jailer.enforce || (self.auth.require && !is_loopback_listen(&self.listen))
     }
 }
+
+/// Where a system install keeps the eBPF objects (the defaults name files in it).
+const SYSTEM_BPF_DIR: &str = "/usr/lib/fluxvm/bpf";
 
 /// The error for a directory the daemon cannot create. The defaults (`/var/lib/fluxvm`, `/run/fluxvm`) belong to root, so a
 /// bare "Permission denied (os error 13)" is what a normal user saw; this names the directory and the two ways out.
@@ -1420,6 +1455,34 @@ mod ensure_dirs_tests {
             m.contains("/x/y") && m.contains("disk on fire") && !m.contains("sudo"),
             "{m}"
         );
+    }
+}
+
+#[cfg(test)]
+mod packaged_bpf_tests {
+    use super::*;
+
+    #[test]
+    fn packaged_bpf_objects_are_used_only_when_the_system_has_none() {
+        let d = tempfile::tempdir().unwrap();
+        let (system, packaged) = (d.path().join("system"), d.path().join("package"));
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&packaged).unwrap();
+        for f in ["tc.o", "xdp.o", "svc.o"] {
+            std::fs::write(packaged.join(f), "").unwrap();
+        }
+        std::fs::write(system.join("xdp.o"), "").unwrap();
+        let mut cfg = Config::default();
+        cfg.sandbox.dataplane.bpf_object = system.join("tc.o");
+        cfg.sandbox.dataplane.xdp.bpf_object = system.join("xdp.o");
+        cfg.sandbox.dataplane.service.xdp_object = d.path().join("mine/svc.o");
+        cfg.sandbox.dataplane.service.connect_object = system.join("absent.o");
+        cfg.use_packaged_bpf(&system, &packaged);
+        let dp = &cfg.sandbox.dataplane;
+        assert_eq!(dp.bpf_object, packaged.join("tc.o"));
+        assert_eq!(dp.xdp.bpf_object, system.join("xdp.o"));
+        assert_eq!(dp.service.xdp_object, d.path().join("mine/svc.o"));
+        assert_eq!(dp.service.connect_object, system.join("absent.o"));
     }
 }
 

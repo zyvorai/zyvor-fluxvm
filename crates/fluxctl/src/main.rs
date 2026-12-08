@@ -5583,14 +5583,17 @@ async fn run_remote(
             )
             .await?,
         )?,
-        Command::CloneVm { id, new_name } => pretty(
-            &r.call(
-                Method::POST,
-                &format!("/v1/vms/{id}/clone"),
-                Some(json!({"name": new_name})),
-            )
-            .await?,
-        )?,
+        Command::CloneVm { id, new_name } => {
+            remote_name_is_free(&r, &new_name).await?;
+            pretty(
+                &r.call(
+                    Method::POST,
+                    &format!("/v1/vms/{id}/clone"),
+                    Some(json!({"name": new_name})),
+                )
+                .await?,
+            )?
+        }
         Command::ImportImage {
             source,
             name,
@@ -5853,6 +5856,11 @@ async fn run_remote(
         }
         Command::Create(args) => {
             let body = create::create_body(&args)?;
+            if let Some(name) = body["name"].as_str()
+                && !args.allow_duplicate_name
+            {
+                remote_name_is_free(&r, name).await?;
+            }
             pretty(&r.call(Method::POST, "/v1/vms", Some(body)).await?)?
         }
         Command::Branch { command } => match command {
@@ -6004,6 +6012,7 @@ async fn run_remote(
                 vm_name,
                 labels,
             } => {
+                remote_name_is_free(&r, &vm_name).await?;
                 let labels: serde_json::Map<String, serde_json::Value> =
                     labels.into_iter().map(|(k, v)| (k, json!(v))).collect();
                 pretty(
@@ -6637,6 +6646,29 @@ fn print_completions(shell: clap_complete::Shell) -> Result<()> {
 
 /// Stack of each runtime worker thread. Only the pages a thread touches are committed.
 const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Refuses a VM name another VM on this host already has.
+async fn name_is_free(m: &fluxvm_scheduler::VmManager, name: &str) -> Result<()> {
+    let index: Vec<(Uuid, String)> = m.list().await.into_iter().map(|v| (v.id, v.name)).collect();
+    output::name_is_free(&index, name).map_err(anyhow::Error::msg)
+}
+
+/// [`name_is_free`] against a remote daemon (the VMs this token can see).
+async fn remote_name_is_free(r: &remote::Remote, name: &str) -> Result<()> {
+    let list = r.call(Method::GET, "/v1/vms?all=true", None).await?;
+    let index: Vec<(Uuid, String)> = list["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            Some((
+                v["id"].as_str()?.parse().ok()?,
+                v["name"].as_str()?.to_owned(),
+            ))
+        })
+        .collect();
+    output::name_is_free(&index, name).map_err(anyhow::Error::msg)
+}
 
 fn main() -> Result<()> {
     support_cmd::install_crash_hook();
@@ -7636,6 +7668,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             timeout,
         } => wait_for_vm(&m, id, &for_state, timeout).await?,
         Command::CloneVm { id, new_name } => {
+            name_is_free(&m, &new_name).await?;
             println!(
                 "{}",
                 output::json_pretty(&m.clone_vm(id, new_name, None).await?)?
@@ -7842,6 +7875,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 vm_name,
                 labels,
             } => {
+                name_is_free(&m, &vm_name).await?;
                 let mut vm = m
                     .create(m.vm_template_request(&template, &vm_name).await?)
                     .await?;
@@ -8117,6 +8151,9 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 &m.cfg.state_dir,
                 create::create_body(&args)?,
             )?;
+            if !args.allow_duplicate_name {
+                name_is_free(&m, &req.name).await?;
+            }
             let mut vm = m.create(req).await?;
             if let Some(s) = &class_snapshot {
                 vm = fluxvm_scheduler::instancetypes::record_snapshot(&m, vm, s).await?;
