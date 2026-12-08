@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix, serious: a failed QEMU snapshot restore no longer discards what was written since the snapshot.** QEMU reverts the disks before it loads the rest of the saved state, so a restore that failed there left the VM stopped on the old disk. FluxVM now saves the disks first, puts them back when the restore fails, and leaves the VM `stopped`.
+- **Fix: a snapshot taken after a vCPU or memory hot-add can be restored.** `start-from-snapshot` booted only the created size and QEMU failed with `Unknown section or instance 'apic' 1`. Each snapshot now records its devices (`<workspace>/snapshot-devices/<tag>.json`), and a restore recreates hot-added vCPUs and memory, keeps NIC and SCSI disk addresses, and runs the same machine type.
+- **A QEMU snapshot that cannot load is refused up front**, before anything changes and while the VM still runs (`POST /v1/vms/{id}/restore` answers 409 with the reason): data disks or NICs added or removed since it was taken, or, for a snapshot from an earlier release, vCPUs or memory it holds that the VM does not boot with. A missing tag is now 404. A snapshot of a VM with a hot-added virtiofs share is refused when it is taken.
 
 - **Fix: a live backup no longer saves the guest's memory.** It ran `savevm` and then copied only the disks, pausing the guest while the memory was written. It now takes a disk-only snapshot of the disks it copies, without pausing the guest.
 - **Fix: the first checkpoint after a checkpoint restore no longer takes minutes.** After `-loadvm` the next `savevm` flushed the disk once or twice for every 64 KiB of saved memory (about 4 minutes for 400 MiB on one KVM host, with the guest paused; backups did this too). A restored QEMU VM's local qcow2 root now runs with `lazy-refcounts=on`. A VM restored and then cold-started before its next checkpoint still pays this once.

@@ -36,6 +36,12 @@ fluxctl ssh tut-web -- -i $T/id "cat ~/marker"       # before
 
 Anything written after the snapshot is discarded.
 
+**Hot-plugged devices (QEMU).** A snapshot records the VM's devices, and restoring it brings back vCPUs and memory that
+were hot-added when it was taken (a later plain `start` boots the created size again). FluxVM refuses, before changing
+anything, a snapshot whose data disks or NICs differ from the VM's current ones, and one taken by an earlier release
+with hot-added vCPUs or memory. If QEMU still fails to load a snapshot, the disks are put back as they were and the VM
+stays stopped. A VM with a hot-added virtiofs share has to be restarted before it can be snapshotted.
+
 ```bash
 fluxctl snapshot-delete tut-web --tag clean           # {"ok":true,"deleted":"clean"}
 ```

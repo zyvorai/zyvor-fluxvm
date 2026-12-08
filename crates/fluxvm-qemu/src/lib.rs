@@ -11,6 +11,8 @@ pub mod numa;
 mod qmp;
 pub use qmp::GuestMemoryStats;
 pub mod receiver;
+pub mod topology;
+mod vmstate;
 
 pub use confidential::{
     ControlPlaneSnpProvider, ControlPlaneTdxProvider, SnpLaunchProvider, TdxLaunchProvider,
@@ -201,7 +203,16 @@ pub fn build_args(
     // needed for any pflash/OVMF boot, not only when Secure Boot
     // enforcement itself is on, matching the standard modern QEMU+OVMF+q35
     // invocation (the same shape libvirt itself generates).
-    let machine_type = ctx.machine_type.as_deref().unwrap_or("q35");
+    // Saved state loads only into the machine it was taken on.
+    let snapshot_machine = match (&ctx.machine_type, &req.loadvm_tag) {
+        (None, Some(tag)) => topology::load(&ctx.workspace, tag)?.and_then(|t| t.machine),
+        _ => None,
+    };
+    let machine_type = ctx
+        .machine_type
+        .as_deref()
+        .or(snapshot_machine.as_deref())
+        .unwrap_or("q35");
     if !is_machine_type_name(machine_type) {
         anyhow::bail!("invalid QEMU machine type {machine_type:?}");
     }
@@ -552,6 +563,9 @@ pub fn build_args(
     // CreateVmRequest.loadvm_tag's doc comment for why this is a one-shot
     // launch override, never persisted onto the stored request.
     if let Some(tag) = &req.loadvm_tag {
+        if let Some(saved) = topology::load(&ctx.workspace, tag)? {
+            topology::apply(&mut a, &saved);
+        }
         a.extend(["-loadvm".into(), tag.clone()]);
     }
     Ok(a)

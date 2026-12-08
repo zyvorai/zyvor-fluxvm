@@ -316,6 +316,8 @@ async fn call(m: &Arc<VmManager>, id: Uuid, name: &str, args: &Value) -> anyhow:
             if !has_snapshot(m, id, &tag).await? {
                 anyhow::bail!("no snapshot {tag:?}");
             }
+            // Refused here, the caller still hears why.
+            m.check_snapshot_restorable(id, &tag).await?;
             let m2 = m.clone();
             let t = tag.clone();
             defer(id, format!("restore {tag}"), async move {
@@ -324,6 +326,7 @@ async fn call(m: &Arc<VmManager>, id: Uuid, name: &str, args: &Value) -> anyhow:
                     m2.get(id).await?.status,
                     VmStatus::Running | VmStatus::Paused
                 ) {
+                    m2.check_snapshot_restorable(id, &t).await?;
                     m2.stop(id).await?;
                 }
                 m2.restore_vm_snapshot(id, &t).await.map(|_| ())

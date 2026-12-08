@@ -337,6 +337,30 @@ fn free_nic_slot(vm: &mut VmRecord, pos: usize) {
     }
 }
 
+/// A VM restored with the devices a snapshot recorded is still hot-plugged:
+/// a plain boot of it would differ.
+fn label_restored_devices(vm: &mut VmRecord, devices: &fluxvm_qemu::topology::Topology) {
+    if !devices.differs_from_boot(vm) {
+        return;
+    }
+    let mut label = |k: &str, v: String| {
+        vm.labels.insert(k.into(), v);
+    };
+    label(live_migration::HOTPLUGGED_LABEL, "true".into());
+    if !devices.cpus.is_empty() {
+        label(
+            live_migration::LIVE_VCPUS_LABEL,
+            devices.live_vcpus().to_string(),
+        );
+    }
+    if !devices.dimms.is_empty() {
+        label(
+            live_migration::LIVE_MEMORY_LABEL,
+            devices.live_memory_mib().to_string(),
+        );
+    }
+}
+
 /// Linux reserves vsock CIDs 0–2 (hypervisor/local/host); guest CIDs start
 /// at 3 and must be unique across the whole host.
 const FIRST_GUEST_CID: u32 = 3;
@@ -3893,10 +3917,28 @@ impl VmManager {
             ))
             .into());
         }
+        self.check_snapshot_restorable(id, tag).await?;
         match vm.backend {
             BackendKind::Firecracker => self.start_firecracker_from_snapshot(id, tag).await,
             BackendKind::FluxVm => self.start_fluxvm_from_snapshot(id, tag).await,
             _ => self.start_impl(id, Some(tag)).await,
+        }
+    }
+
+    /// Refuses a QEMU snapshot that would fail to load into this VM, with the
+    /// reason. Changes nothing and works while the VM runs, so call it before
+    /// stopping a VM in order to restore it.
+    pub async fn check_snapshot_restorable(&self, id: Uuid, tag: &str) -> Result<()> {
+        use fluxvm_qemu::topology::Refusal;
+        validate_snapshot_tag(tag)?;
+        let vm = self.get(id).await?;
+        if vm.backend != BackendKind::Qemu {
+            return Ok(());
+        }
+        match fluxvm_qemu::topology::check(&self.cfg, &vm, tag).await? {
+            None => Ok(()),
+            Some(Refusal::NoSnapshot(m)) => Err(vm_restore::RestoreError::NoSnapshot(m).into()),
+            Some(Refusal::Incompatible(m)) => Err(vm_restore::RestoreError::Conflict(m).into()),
         }
     }
 
@@ -4687,7 +4729,19 @@ impl VmManager {
             bail!(e);
         }
         match vm.backend {
-            BackendKind::Qemu => fluxvm_qemu::snapshot_save(&self.cfg, &vm, tag).await,
+            BackendKind::Qemu => {
+                use fluxvm_qemu::topology;
+                // Read first: a VM whose devices cannot be recreated is not snapshotted.
+                let devices = topology::capture(&vm)
+                    .await
+                    .with_context(|| format!("snapshot '{tag}' was not taken"))?;
+                // An older record must not describe the state about to replace it.
+                topology::remove(&vm.workspace, tag);
+                fluxvm_qemu::snapshot_save(&self.cfg, &vm, tag).await?;
+                topology::save(&vm.workspace, tag, &devices).with_context(|| {
+                    format!("snapshot '{tag}' was saved, but its device record was not; it may not restore")
+                })
+            }
             BackendKind::Vz => fluxvm_apple::snapshot_save(&vm, tag).await,
             BackendKind::CloudHypervisor => {
                 // Refuse before a snapshot directory exists: a directory left by a
@@ -4792,6 +4846,14 @@ impl VmManager {
             None => None,
         };
 
+        let snapshot_devices = match loadvm_tag {
+            Some(tag) if vm.backend == BackendKind::Qemu => {
+                fluxvm_qemu::topology::load(&vm.workspace, tag)?
+            }
+            _ => None,
+        };
+        // Cleared only if a failed QEMU restore could not put the disks back.
+        let mut disks_unchanged = loadvm_tag.is_some() && vm.backend == BackendKind::Qemu;
         let result: Result<()> = async {
             if vm.request.storage == StorageBackend::Shared {
                 self.claim_shared_disk(&vm.disk, id, &[]).await?;
@@ -4881,9 +4943,29 @@ impl VmManager {
                     .extra_args
                     .extend(["-incoming".to_string(), "defer".to_string()]);
             }
-            let launch = backend(vm.backend)?
+            // QEMU reverts the disks before it loads the rest of a snapshot.
+            let guard = match loadvm_tag {
+                Some(_) if vm.backend == BackendKind::Qemu => {
+                    Some(fluxvm_qemu::topology::DiskGuard::take(&self.cfg, &vm).await?)
+                }
+                _ => None,
+            };
+            let launched = backend(vm.backend)?
                 .launch(&self.cfg, &launch_req, &ctx)
-                .await?;
+                .await;
+            let launch = match (launched, &guard) {
+                (Ok(launch), _) => launch,
+                (Err(e), Some(guard)) => {
+                    return Err(match guard.undo(&self.cfg).await {
+                        Ok(()) => e,
+                        Err(undo) => {
+                            disks_unchanged = false;
+                            e.context(format!("{undo:#}"))
+                        }
+                    });
+                }
+                (Err(e), None) => return Err(e),
+            };
             vm.pid = Some(launch.pid);
             vm.control_socket = launch.control_socket;
             vm.jail_path = launch.jail_path;
@@ -4904,6 +4986,12 @@ impl VmManager {
             vm.error = None;
             vm.labels.remove(oci_sandbox::CREATED_LABEL);
             live_migration::clear_hotplug_labels(&mut vm.labels);
+            if let Some(devices) = &snapshot_devices {
+                label_restored_devices(&mut vm, devices);
+            }
+            if let Some(guard) = &guard {
+                guard.discard(&self.cfg, &vm).await;
+            }
             if resume_state.is_none() {
                 vm.labels.remove(live_migration::MACHINE_TYPE_LABEL);
             }
@@ -4951,6 +5039,7 @@ impl VmManager {
             // A failed resume keeps the saved state so it can be retried. A failed vz snapshot restore leaves the disk
             // as it was, so the VM is merely still stopped.
             vm.status = if resume_state.is_some()
+                || disks_unchanged
                 || (loadvm_tag.is_some() && vm.backend == BackendKind::Vz)
             {
                 VmStatus::Stopped
@@ -4960,6 +5049,9 @@ impl VmManager {
             vm.error = Some(format!("{e:#}"));
             self.store.update(vm.clone()).await?;
             return Err(match loadvm_tag {
+                Some(tag) if disks_unchanged => e.context(format!(
+                    "restoring snapshot {tag:?} failed; the VM's disks are as they were before and the snapshot is kept, so the VM can be started normally"
+                )),
                 Some(tag) if vm.backend == BackendKind::Vz => e.context(format!(
                     "restoring snapshot {tag:?} failed; the VM's disk is as it was before and the snapshot is kept, so the VM can be started normally"
                 )),
@@ -5232,6 +5324,7 @@ impl VmManager {
         let vm = self.get(id).await?;
         if vm.backend == BackendKind::Qemu {
             fluxvm_qemu::snapshot_delete(&self.cfg, &vm, tag).await?;
+            fluxvm_qemu::topology::remove(&vm.workspace, tag);
         } else {
             let path = vm.workspace.join("snapshots").join(tag);
             if !path.is_dir() {
@@ -8586,6 +8679,149 @@ mod fluxvm_snapshot_start_tests {
         );
         assert!(began.elapsed() < std::time::Duration::from_secs(10));
         assert_failed(&manager, id, "exited before").await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod qemu_snapshot_start_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn run(program: &str, args: &[&str]) -> bool {
+        std::process::Command::new(program)
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    /// A stopped QEMU VM with a qcow2 root holding snapshot `t`, and a
+    /// stand-in QEMU that writes to the disk and dies, as a failed `-loadvm`
+    /// does after reverting it. `None` without the qemu tools.
+    async fn setup() -> Option<(Arc<VmManager>, Uuid, PathBuf)> {
+        if !run("qemu-img", &["--version"]) || !run("qemu-io", &["--version"]) {
+            eprintln!("skipping: qemu-img and qemu-io are needed");
+            return None;
+        }
+        let id = Uuid::new_v4();
+        let dir = std::env::temp_dir().join(format!("fxqsnap-{}", &id.simple().to_string()[..8]));
+        let workspace = dir.join("ws");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let disk = workspace.join("root.qcow2");
+        let disk_str = disk.to_str().unwrap();
+        assert!(run(
+            "qemu-img",
+            &["create", "-q", "-f", "qcow2", disk_str, "8M"]
+        ));
+        assert!(run("qemu-img", &["snapshot", "-c", "t", disk_str]));
+        assert!(run(
+            "qemu-io",
+            &["-c", "write -P 0xab 0 64k", "-f", "qcow2", disk_str]
+        ));
+        let binary = dir.join("qemu");
+        let script = format!(
+            "#!/bin/sh\ntouch '{}'\nqemu-io -c 'write -P 0x11 0 64k' '{disk_str}'\nexit 1",
+            dir.join("launched").display()
+        );
+        // Written by another process, see `fluxvm_snapshot_start_tests`.
+        assert!(run(
+            "sh",
+            &[
+                "-c",
+                "printf '%s\\n' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+                "sh",
+                &script,
+                binary.to_str().unwrap(),
+            ]
+        ));
+        let manager = VmManager::new(Config {
+            state_dir: dir.join("state"),
+            // A QMP socket path must stay short, which macOS temp dirs are not.
+            run_dir: PathBuf::from(format!("/tmp/fxq-{}", &id.simple().to_string()[..8])),
+            qemu_binary: binary.display().to_string(),
+            ..Config::default()
+        })
+        .unwrap();
+        let record: VmRecord = serde_json::from_value(serde_json::json!({
+            "id": id, "name": "snap", "backend": "qemu", "status": "stopped",
+            "pid": null, "created_at": Utc::now(), "expires_at": null,
+            "workspace": workspace, "disk": disk, "seed_disk": null,
+            "tap_name": null, "control_socket": null,
+            "log_path": workspace.join("vm.log"), "error": null,
+            "request": {
+                "name": "snap", "backend": "qemu", "image": "/nonexistent",
+                "vcpus": 1, "memory_mib": 128, "network": {"mode": "none"},
+            },
+        }))
+        .unwrap();
+        manager.store.insert(record).await.unwrap();
+        Some((manager, id, dir))
+    }
+
+    fn holds(disk: &Path, byte: &str) -> bool {
+        let out = std::process::Command::new("qemu-io")
+            .args(["-c", &format!("read -P {byte} 0 64k"), "-f", "qcow2"])
+            .arg(disk)
+            .output()
+            .unwrap();
+        out.status.success() && !String::from_utf8_lossy(&out.stdout).contains("failed")
+    }
+
+    #[tokio::test]
+    async fn a_failed_restore_gives_the_disk_back_and_leaves_the_vm_stopped() {
+        let Some((manager, id, dir)) = setup().await else {
+            return;
+        };
+        let err = manager.start_from_snapshot(id, "t").await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("disks are as they were before"),
+            "{err:#}"
+        );
+        assert!(dir.join("launched").exists());
+        let vm = manager.get(id).await.unwrap();
+        assert_eq!(vm.status, VmStatus::Stopped);
+        assert!(vm.error.is_some());
+        assert!(holds(&vm.disk, "0xab"), "the disk was not put back");
+        let left = fluxvm_qemu::snapshot_list(&manager.cfg, &vm).await.unwrap();
+        assert_eq!(left.iter().map(|s| &s.tag).collect::<Vec<_>>(), ["t"]);
+        let _ = std::fs::remove_dir_all(&manager.cfg.run_dir);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_that_cannot_load_is_refused_before_anything_happens() {
+        let Some((manager, id, dir)) = setup().await else {
+            return;
+        };
+        let before = manager.get(id).await.unwrap();
+        let err = manager.start_from_snapshot(id, "nope").await.unwrap_err();
+        assert!(matches!(
+            err.downcast_ref(),
+            Some(vm_restore::RestoreError::NoSnapshot(_))
+        ));
+        // Taken with a hot-added vCPU the VM's boot cannot make room for any more.
+        fluxvm_qemu::topology::save(
+            &before.workspace,
+            "t",
+            &fluxvm_qemu::topology::Topology {
+                vcpus: 2,
+                memory_mib: 128,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Refused the same way while the VM runs, so nobody stops it first.
+        for status in [VmStatus::Stopped, VmStatus::Running] {
+            let mut vm = manager.get(id).await.unwrap();
+            vm.status = status;
+            manager.store.update(vm).await.unwrap();
+            let err = manager.restore_vm_snapshot(id, "t").await.unwrap_err();
+            assert!(format!("{err:#}").contains("cannot be restored"), "{err:#}");
+            assert_eq!(manager.get(id).await.unwrap().status, status);
+        }
+        assert!(!dir.join("launched").exists());
+        assert!(holds(&before.disk, "0xab"));
+        let _ = std::fs::remove_dir_all(&manager.cfg.run_dir);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
