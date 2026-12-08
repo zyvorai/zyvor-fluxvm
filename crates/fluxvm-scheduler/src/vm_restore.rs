@@ -243,6 +243,8 @@ impl VmManager {
         if !running {
             return self.start_from_snapshot(id, tag).await;
         }
+        // Say so now, before the caller stops the VM for a restore that cannot work.
+        self.check_snapshot_restorable(id, tag).await?;
         if vm.backend != BackendKind::FluxVm {
             return Err(RestoreError::Conflict(format!(
                 "in-place restore is only implemented for the flux-vm backend; stop the {:?} VM \
@@ -380,6 +382,7 @@ impl VmManager {
         id: Uuid,
         tag: &str,
     ) -> Result<VmRecord> {
+        self.check_snapshot_restorable(id, tag).await?;
         self.stop(id)
             .await
             .context("stopping the VM before restoring it from a snapshot")?;
