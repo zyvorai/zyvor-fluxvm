@@ -247,6 +247,16 @@ pub fn local_vm_source(state_dir: &Path) -> std::result::Result<VmSource, String
 }
 
 /// Resolve a UUID, exact VM name, or unique UUID prefix (>= 4 chars).
+pub fn name_is_free(index: &[(Uuid, String)], name: &str) -> Result<(), String> {
+    match index.iter().find(|(_, n)| n == name) {
+        Some((id, _)) => Err(format!(
+            "a VM named {name:?} already exists ({id}); pick another name, or delete that VM first. \
+             Two VMs with one name can then only be told apart by id"
+        )),
+        None => Ok(()),
+    }
+}
+
 pub fn resolve_in(index: &[(Uuid, String)], s: &str) -> Result<Uuid, String> {
     if let Ok(id) = s.parse::<Uuid>() {
         return Ok(id);
@@ -312,6 +322,18 @@ pub fn parse_vm_ref(s: &str) -> Result<Uuid, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_taken_vm_name_is_refused_with_the_other_vm_id() {
+        let id = Uuid::nil();
+        let index = vec![(id, "a".to_owned())];
+        assert!(name_is_free(&index, "b").is_ok());
+        let e = name_is_free(&index, "a").unwrap_err();
+        assert!(
+            e.contains("already exists") && e.contains(&id.to_string()),
+            "{e}"
+        );
+    }
 
     #[test]
     fn resolves_uuid_name_and_prefix() {
