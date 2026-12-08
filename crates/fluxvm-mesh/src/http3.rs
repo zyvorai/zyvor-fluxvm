@@ -308,6 +308,7 @@ fn authorize_route(route: &IngressRoute, path: &mut String, share_secret: &Path)
 }
 
 fn quic_server_config(cert_path: &Path, key_path: &Path) -> Result<ServerConfig> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cert_data = fs::read(cert_path)?;
     let mut cert_reader = BufReader::new(Cursor::new(cert_data));

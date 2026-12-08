@@ -33,6 +33,7 @@ pub async fn serve_tls(
     key_path: PathBuf,
     credentials: BTreeMap<String, String>,
 ) -> io::Result<()> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let listener = TcpListener::bind(addr).await?;
     let credentials = Arc::new(credentials);
@@ -181,6 +182,7 @@ pub async fn run_tls_client(
             "at least one relay peer binding is required",
         ));
     }
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let config = load_client_config(ca_path)?;
     let connector = TlsConnector::from(config);

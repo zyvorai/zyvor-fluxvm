@@ -36,6 +36,7 @@ fn spec<'a>(
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {

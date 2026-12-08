@@ -269,6 +269,7 @@ fn tls_config(ca: Option<&str>) -> Result<Arc<rustls::ClientConfig>, String> {
             return Err(format!("{path}: no PEM certificate found"));
         }
     }
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::ring::default_provider(),
     ))
@@ -830,6 +831,7 @@ mod tests {
         leaf.is_ca = IsCa::NoCa;
         let cert = leaf.signed_by(&key, &issuer).unwrap();
         let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
+        #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
         let cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

@@ -436,6 +436,7 @@ fn find_double_crlf(bytes: &[u8]) -> Option<usize> {
 }
 
 fn tls_acceptor(cert_path: &Path, key_path: &Path) -> Result<TlsAcceptor> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cert_data = fs::read(cert_path)?;
     let mut reader = BufReader::new(Cursor::new(cert_data));

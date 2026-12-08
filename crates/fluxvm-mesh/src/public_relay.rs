@@ -695,6 +695,7 @@ async fn pump_tcp_quic(
 }
 
 fn quic_server_config(cert: &Path, key: &Path) -> Result<quinn::ServerConfig> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut tls = ServerConfig::builder()
         .with_no_client_auth()
@@ -707,6 +708,7 @@ fn quic_server_config(cert: &Path, key: &Path) -> Result<quinn::ServerConfig> {
 }
 
 fn quic_client_endpoint(cfg: &RelayClientConfig, remote: SocketAddr) -> Result<quinn::Endpoint> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut roots = RootCertStore::empty();
     for cert in load_certs(&cfg.ca_file)? {
@@ -953,6 +955,7 @@ async fn read_line_bounded<R: tokio::io::AsyncBufRead + Unpin>(
 }
 
 fn tls_acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let certs = load_certs(cert)?;
     let key = load_key(key)?;
@@ -963,6 +966,7 @@ fn tls_acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor> {
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
 fn tls_connector(ca: &Path) -> Result<TlsConnector> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut roots = RootCertStore::empty();
     for cert in load_certs(ca)? {
