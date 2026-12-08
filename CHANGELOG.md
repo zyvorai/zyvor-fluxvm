@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Security: Windows firewall rule names are validated.** `qga` firewall open and close put the name, and the protocol, into a PowerShell command unescaped, so a quote ran further commands in the guest and `*` on close matched every rule; `build-image` let `|` add registry rule fields. Names are now limited to ASCII letters, digits, spaces and `._-()/:+#,` (1-128), and the protocol to `tcp` or `udp`. A rule with another name has to be managed with `qga powershell`.
+
 - **Fix: packet capture works on QEMU VMs with user-mode (NAT) networking.** `POST /v1/vms/{id}/network/capture` refused them because they have no host interface. FluxVM now records their primary NIC with QEMU's `filter-dump` object over QMP, behind the same start, list and download calls; a `filter` is applied afterwards with `tcpdump`.
 - **`GET /v1/vms/{id}/network/capture` reports `support`:** whether a capture would be accepted, how it is taken, whether a filter is allowed, and otherwise why not. Refusals (`network.mode=none`, a VM that is not running, another backend, a tap that is not attached) name the reason.
 - **Fix: capture files expire.** `expiresAt` was stored and ignored, so pcaps stayed until 16 newer captures or VM deletion. They are now deleted at `expiresAt` (at least 5 minutes after the window, at most 15 minutes after the start), including ones left from earlier releases.

@@ -206,6 +206,49 @@ pub fn powershell(socket: &Path, command: &str, timeout: Duration) -> Result<Qga
     )
 }
 
+const MAX_FIREWALL_NAME: usize = 128;
+
+/// Checks a Windows firewall rule name before it goes into a PowerShell command
+/// or a `FirewallRules` registry value. An allow-list: quotes (PowerShell also
+/// reads typographic ones as quotes) would end the string, `|` separates
+/// registry fields, and `*`, `?`, `[` and `]` are wildcards that would make
+/// `Remove-NetFirewallRule` act on other rules.
+pub fn validate_firewall_rule_name(name: &str) -> Result<()> {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || " ._-()/:+#,".contains(c);
+    if name.is_empty()
+        || name.len() > MAX_FIREWALL_NAME
+        || name.trim() != name
+        || !name.chars().all(allowed)
+    {
+        bail!(
+            "firewall rule name must be 1-{MAX_FIREWALL_NAME} ASCII letters, digits, spaces or \
+             . _ - ( ) / : + # , with no leading or trailing space"
+        );
+    }
+    Ok(())
+}
+
+fn firewall_open_command(name: &str, port: u16, protocol: &str) -> Result<String> {
+    validate_firewall_rule_name(name)?;
+    let proto = protocol.to_ascii_uppercase();
+    if proto != "TCP" && proto != "UDP" {
+        bail!("firewall protocol must be tcp or udp");
+    }
+    Ok(format!(
+        "New-NetFirewallRule -DisplayName '{name}' -Direction Inbound -Protocol {proto} \
+         -LocalPort {port} -Action Allow -ErrorAction Stop | Out-Null; \
+         Write-Output 'opened {name} {proto}/{port}'"
+    ))
+}
+
+fn firewall_close_command(name: &str) -> Result<String> {
+    validate_firewall_rule_name(name)?;
+    Ok(format!(
+        "Remove-NetFirewallRule -DisplayName '{name}' -ErrorAction Stop; \
+         Write-Output 'closed {name}'"
+    ))
+}
+
 pub fn firewall_open(
     socket: &Path,
     name: &str,
@@ -213,20 +256,12 @@ pub fn firewall_open(
     protocol: &str,
     timeout: Duration,
 ) -> Result<QgaExecResult> {
-    let proto = protocol.to_ascii_uppercase();
-    let cmd = format!(
-        "New-NetFirewallRule -DisplayName '{name}' -Direction Inbound -Protocol {proto} \
-         -LocalPort {port} -Action Allow -ErrorAction Stop | Out-Null; \
-         Write-Output 'opened {name} {proto}/{port}'"
-    );
+    let cmd = firewall_open_command(name, port, protocol)?;
     powershell(socket, &cmd, timeout)
 }
 
 pub fn firewall_close(socket: &Path, name: &str, timeout: Duration) -> Result<QgaExecResult> {
-    let cmd = format!(
-        "Remove-NetFirewallRule -DisplayName '{name}' -ErrorAction Stop; \
-         Write-Output 'closed {name}'"
-    );
+    let cmd = firewall_close_command(name)?;
     powershell(socket, &cmd, timeout)
 }
 
@@ -572,6 +607,52 @@ pub fn guest_info(socket: &Path) -> Result<QgaGuestInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn firewall_names_that_could_change_the_command_are_refused() {
+        for ok in [
+            "RDP",
+            "ZyvorApp",
+            "Remote Desktop (TCP-In)",
+            "web: 80/443, v2.1 #1",
+        ] {
+            validate_firewall_rule_name(ok).unwrap();
+        }
+        let long = "a".repeat(MAX_FIREWALL_NAME + 1);
+        for bad in [
+            "",
+            " x",
+            "x ",
+            "a'; calc; '",
+            "a\u{2019}; calc",
+            "a|Action=Block",
+            "*",
+            "a?",
+            "[ab]",
+            "a`b",
+            "$(calc)",
+            "a\"b",
+            "a;b",
+            "a\nb",
+            "caf\u{e9}",
+            long.as_str(),
+        ] {
+            assert!(validate_firewall_rule_name(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn firewall_commands_check_name_and_protocol() {
+        let open = firewall_open_command("RDP", 3389, "tcp").unwrap();
+        assert!(open.contains("-DisplayName 'RDP'") && open.contains("-Protocol TCP"));
+        assert!(firewall_open_command("RDP", 1, "tcp; calc").is_err());
+        assert!(firewall_open_command("x'", 1, "udp").is_err());
+        assert!(firewall_close_command("*").is_err());
+        // Refused before the guest is contacted: there is no such socket.
+        let none = Path::new("/nonexistent/qga.sock");
+        let err = firewall_close(none, "a'b", Duration::from_secs(1)).unwrap_err();
+        assert!(err.to_string().contains("firewall rule name"), "{err:#}");
+    }
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
