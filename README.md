@@ -13,7 +13,7 @@
 
 </div>
 
-> **Install status:** Linux has a release, [v0.4.32](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.32) (`x86_64`; `aarch64` is experimental): `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.32`. Keep the `--version`: GitHub's "latest" is [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source** as below.
+> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) tagged `vX.Y.Z` (`x86_64`; `aarch64` is experimental): `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash` installs the newest published one, and `bash -s -- --version X.Y.Z` pins one. [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source** as below.
 
 > **New here?** Follow the step-by-step tutorials: [Linux](docs/tutorials/linux/README.md) · [Mac](docs/tutorials/mac/README.md).
 
@@ -122,7 +122,8 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 ### Linux limits
 
 - `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have. Use an agent-ready image (Debian 12/13, Ubuntu 24.04/26.04, Fedora 45; build one or pull a published one, see [docs/guest-images.md](docs/guest-images.md)), or use SSH as above.
-- When a release tarball is published it will not cover hosts older than glibc 2.35 (Rocky or Alma 9), and aarch64 packaging is marked experimental.
+- The release tarballs do not cover hosts older than glibc 2.35 (Rocky or Alma 9), and aarch64 packaging is marked experimental.
+- Agent sandboxes and Firecracker do not work on a default install: no guest kernel is present ([known issues](#known-issues)).
 
 ## Quickstart on a Mac
 
@@ -256,6 +257,7 @@ Behaviour that changed on `main` since 0.4.21. The [CHANGELOG](CHANGELOG.md) has
 
 | Change | What to do |
 |---|---|
+| `fluxvm.service` now keeps `/run/fluxvm` across a restart, so running QEMU VMs stay controllable after a daemon upgrade | Install the new unit file and run `sudo systemctl daemon-reload` before the next restart; replacing only the binary is not enough ([CHANGELOG](CHANGELOG.md)) |
 | `fluxctl exec`, `qga exec`, `qga powershell`, `qga firewall-open`/`firewall-close` and `fleet exec`/`run` exit with the guest command's status (they could exit 0 on failure) | Scripts under `set -e` that read `exit_code` from the JSON need `\|\| true` |
 | The QEMU egress filter loads again on newer toolchains, so on hosts where it silently failed, user-mode guests are now limited to loopback | [Set a policy](docs/qemu-egress.md#after-an-upgrade) and restart VMs that were already running |
 | LaunchAgents now carry the `--config`, `--state-dir`, `--server` and `--context` of the install command, and never a token | Run each agent's `install` again; put a token in a context first ([details](docs/apple-k3s.md#what-an-installed-agent-is-told)) |
@@ -275,7 +277,7 @@ Coming from a version before 0.4.21 with mTLS: read the [upgrade notes](docs/aut
 | Use cases | [docs/use-cases.md](docs/use-cases.md) |
 | REST API, auth/RBAC, VM JSON contract | [docs/api.md](docs/api.md) |
 | Day-2 operations and troubleshooting | [docs/operations.md](docs/operations.md) · [docs/troubleshooting.md](docs/troubleshooting.md) |
-| Installer and packages (for when a release exists) | [docs/install.md](docs/install.md) · [docs/linux-package.md](docs/linux-package.md) |
+| Installer and packages | [docs/install.md](docs/install.md) · [docs/linux-package.md](docs/linux-package.md) |
 | Ready-made VMs: `fluxctl templates run debian` | [docs/vm-templates.md](docs/vm-templates.md) |
 | macOS: `vz`, sandboxes, container sandboxes | [docs/macos.md](docs/macos.md) · [docs/macos-sandboxes.md](docs/macos-sandboxes.md) · [docs/oci-sandboxes.md](docs/oci-sandboxes.md) |
 | Native KVM, no QEMU | [docs/native-kvm-no-qemu.md](docs/native-kvm-no-qemu.md) |
@@ -292,6 +294,29 @@ Coming from a version before 0.4.21 with mTLS: read the [upgrade notes](docs/aut
 ## Maturity
 
 We only claim what has been run, and each guide says what was verified on real hardware and what has unit tests only.
+
+### Linux: single-node test, December 2026
+
+One host (k3s, Ubuntu 26.04, KVM), **QEMU backend only**. It is not a production or multi-node certification.
+
+| Status | What |
+|---|---|
+| **Works** | Create, start, stop, pause, resume · CPU hot-add · snapshot and restore, including after a hot-add · daemon upgrade with VMs left running |
+| **Experimental** | `aarch64` packaging |
+| **Not yet covered** | The Cloud Hypervisor, Firecracker, FluxVM hypervisor and `vz` backends · live migration · multi-node and HA · S3 backups and changed-block tracking · fleet operations · image store · model serving · guest-agent filesystem freeze · packet capture download · SSH or RDP exposure · user roles and SSO · GPU · DR · live fork |
+
+"Not yet covered" means this test did not exercise it; other evidence is listed below.
+
+### Known issues
+
+| Issue | State |
+|---|---|
+| Agent sandboxes and Firecracker fail on a default install: no guest kernel is present | Open. Set `firecracker_kernel` to a kernel you supply (see [`config.example.toml`](config.example.toml)); not tested here |
+| A create slower than the client's timeout was cancelled and rolled back | Fixed on `main` by [#1082](https://github.com/zyvorai/zyvor-fluxvm/pull/1082), after 0.4.32; not yet re-tested on a host |
+| Power actions can take tens of seconds | Open |
+| Memory use is under-reported after a restore | Open |
+
+### Overall status
 
 | Status | Areas |
 |---|---|
