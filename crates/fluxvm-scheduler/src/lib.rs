@@ -4610,7 +4610,7 @@ impl VmManager {
         }
         let op = self.begin_snapshot_op(id, tag).await?;
         if memory {
-            self.create_vm_snapshot_inner(id, tag).await?;
+            self.create_vm_snapshot_inner(id, tag, false).await?;
         } else {
             self.create_vm_disk_snapshot_inner(id, tag).await?;
         }
@@ -4650,7 +4650,14 @@ impl VmManager {
         fluxvm_apple::snapshot_save_disk(&vm, tag, vm.status == VmStatus::Running).await
     }
 
-    async fn create_vm_snapshot_inner(self: &Arc<Self>, id: Uuid, tag: &str) -> Result<()> {
+    /// `temporary` marks a snapshot a live backup deletes again; only QEMU can
+    /// finish one after giving up on it, so only QEMU acts on it.
+    async fn create_vm_snapshot_inner(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+        temporary: bool,
+    ) -> Result<()> {
         let vm = self.get(id).await?;
         fluxvm_core::security::check_operation(
             vm.requested_security_profile,
@@ -4666,6 +4673,9 @@ impl VmManager {
             bail!(e);
         }
         match vm.backend {
+            BackendKind::Qemu if temporary => {
+                fluxvm_qemu::snapshot_save_temporary(&self.cfg, &vm, tag).await
+            }
             BackendKind::Qemu => fluxvm_qemu::snapshot_save(&self.cfg, &vm, tag).await,
             BackendKind::Vz => fluxvm_apple::snapshot_save(&vm, tag).await,
             BackendKind::CloudHypervisor => {
@@ -5332,8 +5342,19 @@ impl VmManager {
         let tag = format!("backup-{stamp}");
         let mut quiesced = false;
         if live {
-            quiesced = self.backup_freeze(&vm, quiesce).await?;
-            let snap = self.create_vm_snapshot_inner(id, &tag).await;
+            // A failure from here on must not leave the empty directory behind:
+            // it would make a retry under the same name fail.
+            let drop_dir = || {
+                if all_disks {
+                    let _ = fs::remove_dir(&dest);
+                }
+            };
+            quiesced = self
+                .backup_freeze(&vm, quiesce)
+                .await
+                .inspect_err(|_| drop_dir())?;
+            tracing::info!(vm=%id, tag, "saving the backup snapshot");
+            let snap = self.create_vm_snapshot_inner(id, &tag, true).await;
             if quiesced {
                 let sock = Self::qga_socket_for(&vm)?;
                 let thawed =
@@ -5344,13 +5365,9 @@ impl VmManager {
                 }
             }
             if let Err(e) = snap {
-                // A save that outlived its caller's patience may have completed: it must not stay on the disk.
-                if vm.backend == BackendKind::Qemu
-                    && let Err(e) = fluxvm_qemu::snapshot_delete(&self.cfg, &vm, &tag).await
-                {
-                    tracing::debug!(vm=%id, tag, error=?e, "no backup snapshot to drop");
-                }
-                return Err(e);
+                drop_dir();
+                tracing::warn!(vm=%id, tag, "backup snapshot failed: {e:#}");
+                return Err(e.context("taking the backup snapshot"));
             }
         }
         let mut result: Result<Vec<serde_json::Value>> = Ok(Vec::new());

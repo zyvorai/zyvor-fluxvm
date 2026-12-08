@@ -360,6 +360,74 @@ impl VmManager {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_failed_live_backup_says_why_and_leaves_no_directory() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        // Under /tmp: macOS's default temp dir overflows a unix socket path.
+        let td = tempfile::Builder::new()
+            .prefix("fv")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let sock = td.path().join("qmp.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        // A monitor that refuses every command after the handshake.
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (read, mut write) = stream.into_split();
+                let mut lines = BufReader::new(read).lines();
+                write.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+                lines.next_line().await.unwrap();
+                write.write_all(b"{\"return\":{}}\n").await.unwrap();
+                lines.next_line().await.unwrap();
+                write
+                    .write_all(b"{\"error\":{\"desc\":\"boom\"}}\n")
+                    .await
+                    .unwrap();
+            }
+        });
+        let manager = VmManager::new(fluxvm_core::config::Config {
+            state_dir: td.path().join("state"),
+            run_dir: td.path().join("run"),
+            ..Default::default()
+        })
+        .unwrap();
+        let id = Uuid::new_v4();
+        let disk = td.path().join("root.qcow2");
+        fs::write(&disk, b"x").unwrap();
+        let record = serde_json::from_value(serde_json::json!({
+            "id": id, "name": "web", "backend": "qemu", "status": "running", "pid": null,
+            "created_at": chrono::Utc::now(), "expires_at": null, "workspace": td.path(),
+            "disk": disk, "seed_disk": null, "tap_name": null, "control_socket": sock,
+            "log_path": td.path().join("console.log"), "error": null,
+            "request": {"name": "web", "image": "/img", "vcpus": 1, "memory_mib": 256,
+                "backend": "qemu", "network": {"mode": "none"}}
+        }))
+        .unwrap();
+        manager
+            .store
+            .insert_with_cid(record, false, 3)
+            .await
+            .unwrap();
+
+        let err = manager
+            .backup_vm(
+                id,
+                fluxvm_core::model::BackupOptions {
+                    dest: None,
+                    name: Some("b1".into()),
+                    compress: false,
+                    all_disks: true,
+                    quiesce: BackupQuiesce::Never,
+                },
+            )
+            .await
+            .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("taking the backup snapshot"), "{msg}");
+        assert!(msg.contains("boom"), "{msg}");
+        assert!(!manager.backups_dir().join("b1").exists());
+    }
+
     #[test]
     fn backup_names_stay_inside_the_backups_dir() {
         assert!(validate_backup_name("web-20260101T000000Z.qcow2").is_ok());
