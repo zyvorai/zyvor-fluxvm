@@ -916,6 +916,21 @@ fn default_builtin_cloud_init(cfg: &Config, req: &mut CreateVmRequest) {
     });
 }
 
+/// Why a VM with this network has no flow records at all, if it cannot have any.
+fn no_flows_reason(network: &fluxvm_core::model::NetworkSpec) -> Option<&'static str> {
+    use fluxvm_core::model::NetworkSpec;
+    match network {
+        NetworkSpec::None => {
+            Some("this VM has no network (network.mode=none), so there are no flows to read")
+        }
+        NetworkSpec::User { .. } => Some(
+            "this VM uses user-mode networking, which has no host interface to record flows on: \
+             flows and `diagnose` need a tap or macvtap network",
+        ),
+        _ => None,
+    }
+}
+
 /// Give a spec copied from another VM its new name. A cloud-init hostname that only repeated the old name (as typed, or as
 /// the DNS label made of it) follows; one the owner chose is kept.
 fn rename_copied_spec(req: &mut CreateVmRequest, old_name: &str, new_name: &str) {
@@ -2895,11 +2910,17 @@ impl VmManager {
         id: Uuid,
         limit: usize,
     ) -> Result<Vec<fluxvm_network::dataplane::FlowRecord>> {
-        self.get(id).await?;
+        let vm = self.get(id).await?;
         let cfg = self.cfg.clone();
-        tokio::task::spawn_blocking(move || fluxvm_network::dataplane::flows(&cfg, id, limit))
-            .await
-            .context("network flow reader panicked")?
+        let flows =
+            tokio::task::spawn_blocking(move || fluxvm_network::dataplane::flows(&cfg, id, limit))
+                .await
+                .context("network flow reader panicked")?;
+        // The reader only knows that a map is missing; say why when the VM could never have had one.
+        flows.map_err(|e| match no_flows_reason(&vm.request.network) {
+            Some(why) => anyhow::anyhow!(why),
+            None => e,
+        })
     }
 
     /// `apple.install` with the image name `macos` (in `apple.media`, or in `image` when `media` is unset) installs from
@@ -9228,6 +9249,20 @@ mod dataplane_edge_tests {
 #[cfg(test)]
 mod builtin_cloud_init_tests {
     use super::*;
+
+    #[test]
+    fn user_mode_and_none_networking_explain_why_there_are_no_flows() {
+        use fluxvm_core::model::NetworkSpec;
+        let user = NetworkSpec::User { forwards: vec![] };
+        assert!(no_flows_reason(&user).unwrap().contains("user-mode"));
+        assert!(
+            no_flows_reason(&NetworkSpec::None)
+                .unwrap()
+                .contains("no network")
+        );
+        let tap: NetworkSpec = serde_json::from_value(serde_json::json!({"mode": "tap"})).unwrap();
+        assert_eq!(no_flows_reason(&tap), None);
+    }
 
     #[test]
     fn a_copied_spec_takes_the_new_name_as_hostname_unless_one_was_chosen() {

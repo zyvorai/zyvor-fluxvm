@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+
 - **Fix: a live backup no longer saves the guest's memory.** It ran `savevm` and then copied only the disks, pausing the guest while the memory was written. It now takes a disk-only snapshot of the disks it copies, without pausing the guest.
 - **Fix: the first checkpoint after a checkpoint restore no longer takes minutes.** After `-loadvm` the next `savevm` flushed the disk once or twice for every 64 KiB of saved memory (about 4 minutes for 400 MiB on one KVM host, with the guest paused; backups did this too). A restored QEMU VM's local qcow2 root now runs with `lazy-refcounts=on`. A VM restored and then cold-started before its next checkpoint still pays this once.
 - **Fix: a backup finishes its cleanup when the client disconnects.** Closing `POST /v1/vms/{id}/backup` part way could leave the guest filesystems frozen or the `backup-*` snapshot on the disk.
+
+- **Changed: `fluxctl create`, `vm clone` and `vm-template create` refuse a name another VM has.** Two VMs with one name could then only be told apart by id. `create --allow-duplicate-name` keeps the old behaviour; the REST API, pools and sandboxes are unchanged.
+- **Fix: `diagnose` and network flows on a user-mode or no-network VM say why.** They reported that an eBPF map was not pinned.
+- **Fix: a package installed in your home folder finds its own eBPF objects when run with `sudo`.** When `/usr/lib/fluxvm/bpf` has no copy, the objects in the package's `lib/bpf` are used.
+- **Tests: a release no longer fails on "Text file busy"** from a stand-in script another test thread held open.
+
 - **Fix, serious: restarting `fluxvm.service` no longer cuts running QEMU VMs off from FluxVM.** The unit keeps VMs running across a stop or restart (`KillMode=process`) but let systemd delete `/run/fluxvm` with it, including each VM's QMP socket `/run/fluxvm/qmp/<id>.sock`. After any restart (an upgrade, `unattended-upgrades`) pause, shutdown, hot-add, snapshots, migration, hibernation, user-NAT packet capture and crash detection failed on VMs started before it, usually as a QMP timeout, and `stop` powered them off without asking the guest. The unit now sets `RuntimeDirectoryPreserve=yes` (`fluxvm-afxdp` and `fluxvm-quiclb` too). **Action needed:** install the new unit file and run `systemctl daemon-reload` before the next restart; replacing only the binary is not enough. VMs that already lost their socket stay uncontrollable until power-cycled: shut the guest down from inside, then `fluxctl start <id>` (`fluxctl restart <id>` powers it off without a clean shutdown).
 - **A missing QMP socket is reported instead of timing out.** Commands to such a VM fail at once and say to power-cycle it, and reconcile puts the same text in the VM's `error` field, so `list` and `get` show which VMs are affected.
 - **Fix: a snapshot or live backup of an unresponsive QEMU fails sooner, with a clear error.** After QEMU missed the `stop` or `savevm` deadline the request still waited as long again to resume the VM (about 25 minutes in all for a 1 GiB guest). It now answers at the first missed deadline (10 s for `stop`, 10 minutes plus 1 s per 8 MiB of memory for `savevm`) and resumes the VM in the background. A failed live backup no longer leaves an empty backup directory.

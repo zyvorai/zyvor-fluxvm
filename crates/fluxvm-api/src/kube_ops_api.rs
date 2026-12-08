@@ -565,7 +565,6 @@ async fn get_op(Extension(role): Extension<Role>, Path(id): Path<String>) -> Api
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn script(dir: &FsPath, body: &str) -> PathBuf {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -573,8 +572,19 @@ mod tests {
             "fake-fluxctl-{}",
             N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Written by a child process, so this process never holds a write handle to it. Otherwise a test spawning a
+        // process on another thread can inherit the handle, and Linux refuses to run the script: "Text file busy".
+        let ok = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+                "sh",
+                body,
+            ])
+            .arg(&p)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "writing the stand-in script");
         p
     }
 

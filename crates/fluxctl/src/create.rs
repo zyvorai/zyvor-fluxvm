@@ -17,6 +17,9 @@ pub enum GuestOs {
 
 #[derive(Args, Debug, Default)]
 pub struct CreateArgs {
+    /// Create the VM even though another one already has this name (they can then only be told apart by id).
+    #[arg(long)]
+    pub allow_duplicate_name: bool,
     /// JSON spec file (the REST create body). Flags below override its fields.
     #[arg(long, required_unless_present_any = ["name", "image"])]
     pub spec: Option<PathBuf>,
@@ -376,6 +379,7 @@ mod tests {
 
     fn args() -> CreateArgs {
         CreateArgs {
+            allow_duplicate_name: false,
             name: Some("mac".into()),
             image: Some("/img/macos.ipsw".into()),
             ..Default::default()
