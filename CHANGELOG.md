@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fix: a snapshot or live backup of an unresponsive QEMU fails sooner, with a clear error.** After QEMU missed the `stop` or `savevm` deadline the request still waited as long again to resume the VM (about 25 minutes in all for a 1 GiB guest). It now answers at the first missed deadline (10 s for `stop`, 10 minutes plus 1 s per 8 MiB of memory for `savevm`) and resumes the VM in the background. A live backup that fails at this step no longer leaves an empty backup directory, and its `backup-*` snapshot is removed once QEMU answers again. The backup now logs when it starts saving that snapshot.
 - **Security, behaviour change: a bare image name is never opened as a file.** An `image` without a `/` that matched no catalog entry or built-in image was opened relative to the daemon's working directory. Create now refuses it. To boot a file there, write its path (`./disk.qcow2`). Ceph RBD references are unaffected.
 - **Security: Windows firewall rule names are validated.** `qga` firewall open and close put the name, and the protocol, into a PowerShell command unescaped, so a quote ran further commands in the guest and `*` on close matched every rule; `build-image` let `|` add registry rule fields. Names are now limited to ASCII letters, digits, spaces and `._-()/:+#,` (1-128), and the protocol to `tcp` or `udp`. A rule with another name has to be managed with `qga powershell`.
 
