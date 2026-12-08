@@ -6865,6 +6865,7 @@ mod tests {
         /// and ignore forged headers sent on the same connection.
         #[tokio::test]
         async fn handshake_derives_identity_from_the_client_certificate() {
+            #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let ca_key = KeyPair::generate().unwrap();
             let mut ca_params = CertificateParams::new(vec![]).unwrap();

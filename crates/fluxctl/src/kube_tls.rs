@@ -244,6 +244,7 @@ impl ResolvesServerCert for Resolver {
 /// The TLS acceptor for the names listener, or `None` when `kube trust` has not made a CA.
 pub fn acceptor() -> Option<tokio_rustls::TlsAcceptor> {
     let ca = existing_ca()?;
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let mut config =
         rustls::ServerConfig::builder_with_provider(Arc::new(provider::default_provider()))
             .with_safe_default_protocol_versions()

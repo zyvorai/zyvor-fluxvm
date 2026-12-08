@@ -40,6 +40,7 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<()> {
     // rustls 0.23: select a process-wide CryptoProvider before any TLS client.
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     tracing_subscriber::fmt::init();
     let cli = Cli::parse();

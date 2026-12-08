@@ -29,6 +29,7 @@ pub async fn serve(
     secret_path: PathBuf,
     nonce_path: PathBuf,
 ) -> Result<()> {
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let listener = TcpListener::bind(addr).await.map_err(MeshError::Io)?;
     let acceptor = TlsAcceptor::from(load_server_config(cert_path, key_path)?);
@@ -107,6 +108,7 @@ pub async fn join(
             "invalid WireGuard public key".into(),
         ));
     }
+    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
     let _ = rustls::crypto::ring::default_provider().install_default();
     let connector = TlsConnector::from(load_client_config(ca_path)?);
     let name = ServerName::try_from(server_name.to_owned())

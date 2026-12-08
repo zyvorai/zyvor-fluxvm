@@ -278,6 +278,7 @@ impl TlsIntercept {
             }
         }
         let (cert, key) = self.ca.mint(&host)?;
+        #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut cfg = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()

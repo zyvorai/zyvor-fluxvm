@@ -72,6 +72,7 @@ impl Drop for Fixture {
     }
 }
 
+#[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }

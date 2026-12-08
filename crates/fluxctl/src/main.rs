@@ -8078,6 +8078,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             if cfg.tls.enabled() {
                 // rustls 0.23: select a process-wide CryptoProvider (ring) before
                 // any ServerConfig / axum-server TLS bind.
+                #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
                 let _ = rustls::crypto::ring::default_provider().install_default();
                 let addr: std::net::SocketAddr = cfg.listen.parse()?;
                 let cert = cfg.tls.cert.clone().unwrap();

@@ -378,6 +378,7 @@ pub(crate) fn exec_url(port: u16, ns: &str, pod: &str, container: Option<&str>) 
     exec_url_for(port, ns, pod, container, &Run::Shell)
 }
 
+#[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
 fn tls_config(creds: &kube::Credentials) -> Result<rustls::ClientConfig, String> {
     let mut roots = rustls::RootCertStore::empty();
     for c in rustls_pemfile::certs(&mut creds.ca.as_slice()) {
