@@ -15,6 +15,7 @@ on:
       - 'scripts/test-vendor-lock.sh'
       - 'scripts/install-firecracker.sh'
       - 'scripts/install-cloud-hypervisor.sh'
+      - 'scripts/install-guest-kernel.sh'
       - 'scripts/build-ebpf.sh'
       - 'scripts/e2e/**'
       - 'crates/fluxvm-agent/**'
@@ -37,6 +38,7 @@ on:
       - 'scripts/test-vendor-lock.sh'
       - 'scripts/install-firecracker.sh'
       - 'scripts/install-cloud-hypervisor.sh'
+      - 'scripts/install-guest-kernel.sh'
       - 'scripts/build-ebpf.sh'
       - 'scripts/e2e/**'
       - 'crates/fluxvm-agent/**'
@@ -80,7 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install scripts and the lock file pass shellcheck
-        run: shellcheck scripts/install-firecracker.sh scripts/install-cloud-hypervisor.sh scripts/test-vendor-lock.sh
+        run: shellcheck scripts/install-firecracker.sh scripts/install-cloud-hypervisor.sh scripts/install-guest-kernel.sh scripts/test-vendor-lock.sh
       - name: packaging/vendor.lock is well formed and the install scripts accept the pin flags (offline)
         run: scripts/test-vendor-lock.sh
 

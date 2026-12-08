@@ -369,6 +369,8 @@ set -e
 cd "${REMOTE_STAGING}"
 bash scripts/install-cloud-hypervisor.sh || echo "  [WARN] Cloud Hypervisor install failed — continuing without it"
 bash scripts/install-firecracker.sh || echo "  [WARN] Firecracker install failed — continuing without it"
+SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO=sudo
+$SUDO bash scripts/install-guest-kernel.sh || echo "  [WARN] guest kernel install failed — firecracker creates will be refused"
 REMOTE
 }
 

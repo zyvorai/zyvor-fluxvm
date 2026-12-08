@@ -1333,6 +1333,40 @@ pub struct TenantPolicy {
 }
 
 impl Config {
+    /// The guest kernel `backend` would boot, or why there is none. Only
+    /// `firecracker` and `flux-vm` need one: they have no firmware to boot a disk.
+    pub fn guest_kernel(
+        &self,
+        backend: crate::model::BackendKind,
+        requested: Option<&Path>,
+    ) -> std::result::Result<PathBuf, String> {
+        use crate::model::BackendKind;
+        let (name, settings) = match backend {
+            BackendKind::FluxVm => ("flux-vm", "fluxvm_kernel or firecracker_kernel"),
+            _ => ("firecracker", "firecracker_kernel"),
+        };
+        let configured = match backend {
+            BackendKind::FluxVm => self
+                .fluxvm_kernel
+                .as_deref()
+                .or(self.firecracker_kernel.as_deref()),
+            _ => self.firecracker_kernel.as_deref(),
+        };
+        let fix = format!(
+            "set {settings} in the FluxVM config to an uncompressed vmlinux (`sudo scripts/install-guest-kernel.sh` installs one) and restart FluxVM, send `kernel` in the request, or use backend qemu"
+        );
+        match requested.or(configured) {
+            None => Err(format!(
+                "backend {name} needs a guest kernel and none is configured: {fix}"
+            )),
+            Some(k) if !k.is_file() => Err(format!(
+                "backend {name} needs a guest kernel and {} is not a file: {fix}",
+                k.display()
+            )),
+            Some(k) => Ok(k.to_path_buf()),
+        }
+    }
+
     pub fn load(path: Option<&Path>) -> Result<Self> {
         let mut cfg = match path {
             None => Self::default(),

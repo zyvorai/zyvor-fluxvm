@@ -88,6 +88,18 @@ expect_fail "firecracker dry run without a version" "will not call the GitHub AP
 expect_fail "cloud-hypervisor dry run without a version" "will not call the GitHub API" -- bash "$CH" --arch x86_64 --dry-run
 expect_fail "firecracker unknown option" "unknown option" -- bash "$FC" --bogus
 
+# --- the guest kernel installer ---------------------------------------------------------------------------------
+GK=scripts/install-guest-kernel.sh
+for arch in x86_64 aarch64; do
+  out="$(bash "$GK" --dry-run --arch "$arch")"
+  [[ "$out" =~ sha256=[0-9a-f]{64}\  ]] || bad "$GK $arch: no pinned SHA-256: $out"
+done
+gk="$(mktemp -d)"
+echo not-a-kernel > "$gk/file"
+expect_fail "guest kernel with a wrong checksum" "checksum mismatch" -- env KERNEL_DIR="$gk/out" bash "$GK" --from-file "$gk/file" --arch x86_64
+[[ -z "$(ls -A "$gk/out")" ]] || bad "$GK left a file behind after a checksum mismatch"
+rm -rf "$gk"
+
 # --- optional: the pinned hashes still match upstream ---------------------------------------------------------
 if $ONLINE; then
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
