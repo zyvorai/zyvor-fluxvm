@@ -858,6 +858,19 @@ fn validate_migration_receiver_request(
     Ok(())
 }
 
+/// A name is not a path: an `image` without a `/` that is still a bare name after catalog and built-in resolution
+/// named neither. Opening it would pick a file from the daemon's working directory, which is not where the caller is
+/// and can lie outside what a client that only passes names means to allow.
+fn refuse_unresolved_image_name(image: &std::path::Path) -> Result<()> {
+    let name = image.to_string_lossy();
+    if !name.is_empty() && !name.contains('/') && name != "." && name != ".." {
+        bail!(
+            "image {name:?} is not a catalog entry or a built-in image; to use a file, give its path (for example ./{name})"
+        );
+    }
+    Ok(())
+}
+
 /// Extra NICs next to a netns primary reach the VMM as inherited tap fds,
 /// which only the QEMU backend accepts.
 fn validate_netns_extras(req: &CreateVmRequest) -> Result<()> {
@@ -2975,6 +2988,10 @@ impl VmManager {
         let image_sha256 = resolved.sha256.clone().unwrap_or_default();
         let signed_by = resolved.signed_by.clone().unwrap_or_default();
         req.image = resolved.path;
+        // CephRbd's `image` is a `pool/image` reference or an image name, not a local file.
+        if !req.storage.is_ceph_rbd() {
+            refuse_unresolved_image_name(&req.image)?;
+        }
         default_usb_input(&self.cfg, &mut req);
         default_builtin_cloud_init(&self.cfg, &mut req);
         validate_policy(&req, &self.cfg)?;
@@ -8043,6 +8060,38 @@ mod tests {
         assert!(manager.list().await.is_empty());
         let instances = cfg.state_dir.join("instances");
         assert_eq!(std::fs::read_dir(instances).map_or(0, |d| d.count()), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bare_image_name_is_never_opened_as_a_file() {
+        let dir = std::env::temp_dir().join(format!("fluxvm-bare-{}", Uuid::new_v4()));
+        let manager = VmManager::new(Config {
+            state_dir: dir.join("state"),
+            run_dir: dir.join("run"),
+            ..Config::default()
+        })
+        .unwrap();
+        // Tests run in the crate directory, so this names an existing file.
+        assert!(std::path::Path::new("Cargo.toml").exists());
+        for name in ["Cargo.toml", "no-such-image"] {
+            let mut r = req(BackendKind::Qemu, None, None);
+            r.image = name.into();
+            let err = format!("{:#}", manager.create(r).await.unwrap_err());
+            assert!(err.contains("not a catalog entry"), "{err}");
+        }
+        assert!(manager.list().await.is_empty());
+        for path in [
+            "./Cargo.toml",
+            "/images/root.qcow2",
+            "images/root.qcow2",
+            "",
+        ] {
+            assert!(
+                refuse_unresolved_image_name(path.as_ref()).is_ok(),
+                "{path}"
+            );
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

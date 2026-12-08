@@ -942,6 +942,9 @@ name = "release-ci"
 public_key = "BASE64_ED25519_PUBLIC_KEY"
 ```
 
+A reference without a `/` is only ever a name: when it is neither a catalog entry nor a built-in image, create
+refuses it instead of opening a file of that name in the daemon's working directory (write `./disk.qcow2` for that).
+
 An image reference that doesn't match any catalog entry's `name` is treated as a literal path/URL,
 exactly like before this existed — the catalog is purely additive.
 
