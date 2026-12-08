@@ -13,6 +13,7 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 RuntimeDirectory=fluxvm/quiclb
+RuntimeDirectoryPreserve=yes
 ReadWritePaths=/run/fluxvm/quiclb
 
 [Install]

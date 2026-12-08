@@ -936,7 +936,7 @@ impl VmManager {
         let live = matches!(vm.status, VmStatus::Running | VmStatus::Paused);
         let host = if live {
             BlockHost {
-                socket: fluxvm_qemu::qmp_socket(&vm),
+                socket: fluxvm_qemu::live_qmp_socket(&vm).await?,
                 daemon: None,
             }
         } else {

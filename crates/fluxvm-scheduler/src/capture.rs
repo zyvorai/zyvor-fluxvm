@@ -79,7 +79,14 @@ pub fn capture_support(cfg: &Config, vm: &VmRecord) -> CaptureSupport {
         vm.request.network,
         NetworkSpec::Tap { .. } | NetworkSpec::Macvtap { .. }
     ) && edge_contract::attached(cfg, vm.id);
-    decide(vm, attached, edge_capture::tcpdump_available())
+    let support = decide(vm, attached, edge_capture::tcpdump_available());
+    // A filter-dump is added over QMP.
+    if support.method == Some(METHOD_FILTER_DUMP)
+        && let Some(socket) = fluxvm_qemu::missing_qmp_socket(vm)
+    {
+        return CaptureSupport::no(fluxvm_qemu::qmp_socket_lost_message(vm, &socket));
+    }
+    support
 }
 
 fn decide(vm: &VmRecord, attached: bool, tcpdump: bool) -> CaptureSupport {

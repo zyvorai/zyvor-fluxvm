@@ -15,6 +15,10 @@
 # (systemd-analyze does not see this; the unit dies with 226/NAMESPACE). An entry must be optional ("-"),
 # created by the unit's StateDirectory=/RuntimeDirectory=, or /sys/fs/bpf or /var/lock. This part runs anywhere.
 #
+# And it fails a unit with RuntimeDirectory= but no RuntimeDirectoryPreserve=yes: systemd deletes the directory on
+# every stop and restart, under processes that outlive the unit (KillMode=process keeps the VMs running and would
+# take their QMP sockets away). This part runs anywhere too.
+#
 # The rest needs systemd-analyze (Linux). Elsewhere it prints a notice and skips it, failing only if
 # REQUIRE_SYSTEMD_ANALYZE=1.
 set -uo pipefail
@@ -57,6 +61,24 @@ for unit in "$scratch"/*.service; do
 done
 if [[ $missing -ne 0 ]]; then
   echo "verify-systemd-units: $missing units list paths that may be missing"
+  exit 1
+fi
+
+wiped=0
+for unit in "$scratch"/*.service; do
+  [[ -e "$unit" ]] || continue
+  # The last assignment wins, as in systemd.
+  if ! awk -F= '
+    $1 == "RuntimeDirectory" { has = $2 != "" }
+    $1 == "RuntimeDirectoryPreserve" { keep = $2 }
+    END { exit has && keep != "yes" }' "$unit"; then
+    wiped=$((wiped + 1))
+    echo "FAIL $(basename "$unit")"
+    echo "     RuntimeDirectory= without RuntimeDirectoryPreserve=yes: a stop or restart deletes it"
+  fi
+done
+if [[ $wiped -ne 0 ]]; then
+  echo "verify-systemd-units: $wiped units delete their runtime directory on stop"
   exit 1
 fi
 

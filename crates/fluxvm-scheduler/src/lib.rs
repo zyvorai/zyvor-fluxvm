@@ -1170,6 +1170,19 @@ pub(crate) async fn vmm_alive(vm: &VmRecord, pid: u32) -> bool {
     process::process_alive_matching(pid, &needles).await
 }
 
+fn has_lost_qmp_socket(vm: &VmRecord) -> bool {
+    vm.error
+        .as_deref()
+        .is_some_and(|e| e.starts_with(fluxvm_qemu::QMP_SOCKET_LOST))
+}
+
+/// The report is about one QEMU process; it goes when that process does.
+fn forget_lost_qmp_socket(vm: &mut VmRecord) {
+    if has_lost_qmp_socket(vm) {
+        vm.error = None;
+    }
+}
+
 /// Stops a `virtiofsd`, `swtpm` or `qemu-storage-daemon` recorded for the VM in
 /// `workspace`, unless its pid now belongs to a process that does not use it.
 async fn terminate_sidecar(workspace: &std::path::Path, pid: u32) {
@@ -1548,7 +1561,7 @@ impl VmManager {
         };
         let plan = fluxvm_qemu::numa::plan(&vm.request);
         fluxvm_qemu::numa::status(
-            &fluxvm_qemu::qmp_socket(&vm),
+            &fluxvm_qemu::live_qmp_socket(&vm).await?,
             pid,
             &plan,
             std::time::Duration::from_secs(10),
@@ -4962,6 +4975,13 @@ impl VmManager {
                 // Ask the VMM to shut the guest down cleanly first; only
                 // force-kill if it doesn't exit within the grace period (or
                 // the VMM's control channel didn't respond at all).
+                if graceful && let Some(socket) = fluxvm_qemu::missing_qmp_socket(&vm) {
+                    tracing::warn!(
+                        vm = %id,
+                        socket = %socket.display(),
+                        "QEMU control socket is missing; stopping the VM without a guest shutdown"
+                    );
+                }
                 let asked_nicely = graceful
                     && match backend(vm.backend) {
                         Ok(b) => b.graceful_shutdown(&self.cfg, &vm).await.is_ok(),
@@ -5020,6 +5040,7 @@ impl VmManager {
         }
         vm.status = VmStatus::Stopped;
         vm.pid = None;
+        forget_lost_qmp_socket(&mut vm);
         self.store.update(vm.clone()).await?;
         audit_event("vm.stop", &[("vm_id", &id.to_string())]);
         Ok(vm)
@@ -6663,6 +6684,28 @@ impl VmManager {
         }
     }
 
+    /// Puts a deleted QMP socket on the live VM's record (`error`), so that
+    /// `list` and `get` show it before a command fails, and takes it off again.
+    async fn note_qmp_socket(&self, vm: &VmRecord, pid: u32) -> Result<()> {
+        let lost = fluxvm_qemu::missing_qmp_socket(vm)
+            .map(|socket| fluxvm_qemu::qmp_socket_lost_message(vm, &socket));
+        let Some(mut fresh) = self.store.get(vm.id).await else {
+            return Ok(());
+        };
+        if fresh.pid != Some(pid) || !matches!(fresh.status, VmStatus::Running | VmStatus::Paused) {
+            return Ok(());
+        }
+        match lost {
+            Some(message) if fresh.error.is_none() => {
+                tracing::warn!(vm = %fresh.id, "{message}");
+                fresh.error = Some(message);
+            }
+            None if has_lost_qmp_socket(&fresh) => fresh.error = None,
+            _ => return Ok(()),
+        }
+        self.store.update(fresh).await
+    }
+
     pub async fn reconcile(&self) -> Result<()> {
         let now = Utc::now();
         self.replay_pending_deletes().await;
@@ -6674,6 +6717,7 @@ impl VmManager {
                         let mut vm = vm;
                         vm.status = VmStatus::Stopped;
                         vm.pid = None;
+                        forget_lost_qmp_socket(&mut vm);
                         let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, vm.id);
                         if let Some(tap) = &vm.tap_name {
                             let _ = fluxvm_network::cleanup(
@@ -6700,6 +6744,8 @@ impl VmManager {
                         self.on_vm_exit(&vm).await;
                         continue;
                     }
+
+                    self.note_qmp_socket(&vm, pid).await?;
 
                     if vm.backend == BackendKind::Qemu
                         && !vm.labels.contains_key(live_migration::MACHINE_TYPE_LABEL)

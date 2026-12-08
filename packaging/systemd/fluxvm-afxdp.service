@@ -13,6 +13,7 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 RuntimeDirectory=fluxvm/afxdp
+RuntimeDirectoryPreserve=yes
 ReadWritePaths=/run/fluxvm/afxdp
 
 [Install]

@@ -112,7 +112,7 @@ gate in the release job is what enforces the floor. The aarch64 build is still l
   `INSTALL_MODE=tarball`: it unpacks to `/opt/fluxvm/<version>`, flips `/opt/fluxvm/current`, links each `bin/*` into
   `/usr/local/bin`, copies `share/systemd/*.service` to `/etc/systemd/system`, links `lib/bpf` at `/usr/lib/fluxvm/bpf`, restarts
   `fluxvm.service` when it is enabled, waits for the new version to answer and rolls back by itself when it does not.
-  `/etc/fluxvm.toml` and `/var/lib/fluxvm` are not touched. The unit uses `KillMode=process`, so a restart leaves running VMs alone.
+  `/etc/fluxvm.toml` and `/var/lib/fluxvm` are not touched. The unit uses `KillMode=process` and `RuntimeDirectoryPreserve=yes`, so a restart leaves running VMs and their control sockets alone.
 - **A node installed from a `.deb` or `.rpm`** (0.4.21 or earlier): the packages put binaries in `/usr/bin`, the tarball paths above use
   `/usr/local/bin`, and a release after 0.4.21 has no `.deb`/`.rpm`, and `fluxvm-bootstrap` now refuses `INSTALL_MODE=deb|rpm` (`INSTALL_MODE=... is no longer supported`).
   The packaged unit is replaced by the one in `/etc/systemd/system`. To move such a node: keep `/etc/fluxvm.toml` and `/var/lib/fluxvm`,
