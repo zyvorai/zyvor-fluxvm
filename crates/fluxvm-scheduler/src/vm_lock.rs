@@ -10,6 +10,9 @@
 //! directory, so it also holds between the daemon and a `fluxctl` that manages
 //! the same state itself.
 //!
+//! A create holds it from before its record exists until the VM is running or
+//! failed, so a delete or stop cannot act on a half-made VM.
+//!
 //! It is not reentrant: code holding it calls the `*_locked` variants, and
 //! drops it before anything that may resume the VM (such as a guest exec).
 
@@ -75,11 +78,20 @@ fn try_acquire(path: &Path) -> Result<Option<VmLock>> {
     Ok(current.then_some(lock))
 }
 
-/// Waits until no other lifecycle operation runs on `id`.
-pub(crate) async fn acquire(state_dir: &Path, id: Uuid) -> Result<VmLock> {
+fn lock_path(state_dir: &Path, id: Uuid) -> Result<PathBuf> {
     let dir = state_dir.join("vm-locks");
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let path = dir.join(format!("{id}.lock"));
+    Ok(dir.join(format!("{id}.lock")))
+}
+
+/// True while a lifecycle operation, in this or another process, runs on `id`.
+pub(crate) fn is_held(state_dir: &Path, id: Uuid) -> Result<bool> {
+    Ok(try_acquire(&lock_path(state_dir, id)?)?.is_none())
+}
+
+/// Waits until no other lifecycle operation runs on `id`.
+pub(crate) async fn acquire(state_dir: &Path, id: Uuid) -> Result<VmLock> {
+    let path = lock_path(state_dir, id)?;
     loop {
         if let Some(lock) = try_acquire(&path)? {
             return Ok(lock);
