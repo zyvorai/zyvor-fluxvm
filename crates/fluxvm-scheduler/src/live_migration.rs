@@ -195,6 +195,8 @@ impl VmManager {
             .insert_with_cid(placeholder, needs_cid, crate::FIRST_GUEST_CID)
             .await?;
 
+        // Outlives the block: a failed receiver's QEMU is ended first, below.
+        let scope = self.prepare_scope(id, BackendKind::Qemu, sreq.memory_mib);
         let result: Result<(String, String, tokio::net::TcpListener)> = async {
             if sreq.storage == StorageBackend::Shared {
                 self.shared_disk_conflict(&source.disk, id, &[source.id]).await?;
@@ -294,6 +296,7 @@ impl VmManager {
                 disk_format: fluxvm_image::storage::disk_format(BackendKind::Qemu, sreq.storage),
                 nbd_export: None,
                 machine_type: machine_type.clone(),
+                cgroup: scope.as_ref().map(|s| s.path().to_path_buf()),
             };
             let mut launch_req = sreq.clone();
             launch_req.loadvm_tag = None;
@@ -330,7 +333,12 @@ impl VmManager {
         .await;
 
         let (uri, listen_uri, listener) = match result {
-            Ok(v) => v,
+            Ok(v) => {
+                if let Some(scope) = scope {
+                    scope.keep();
+                }
+                v
+            }
             Err(e) => {
                 if let Some(pid) = record.pid {
                     let _ = process::terminate_pid(pid).await;

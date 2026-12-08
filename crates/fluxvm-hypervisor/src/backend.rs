@@ -9,7 +9,7 @@ use fluxvm_core::{
     backend::{LaunchContext, LaunchResult, VmBackend},
     config::{Config, FluxVmEngine},
     model::{BackendKind, CreateVmRequest, NetworkSpec, VmRecord},
-    process::{netns_wrap, spawn_logged_with_env},
+    process::{netns_wrap, spawn_in_cgroup},
 };
 use std::{fs, path::Path, time::Duration};
 
@@ -134,7 +134,7 @@ impl VmBackend for FluxVmBackend {
             &args,
         );
         let log_start = fluxvm_core::process::log_len(&ctx.log_path);
-        let mut child = spawn_logged_with_env(
+        let mut child = spawn_in_cgroup(
             &program,
             &args,
             &ctx.log_path,
@@ -148,6 +148,7 @@ impl VmBackend for FluxVmBackend {
                     },
                 ),
             ],
+            ctx.cgroup.as_deref(),
         )
         .await?;
         let pid = child

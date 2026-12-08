@@ -343,6 +343,7 @@ impl VmBackend for CloudHypervisorBackend {
             &args,
             &ctx.log_path,
             ctx.network.netns.as_deref(),
+            ctx.cgroup.as_deref(),
         )
         .await;
         if let Some(fd) = ctx.network.tap_fd {
@@ -884,6 +885,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cloud_hypervisor_joins_the_vm_cgroup_before_exec() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        // A stand-in cgroup: the backend only has to have the child write to it.
+        let procs = dir.path().join("cgroup.procs");
+        std::fs::write(&procs, "").unwrap();
+        let program = dir.path().join("fake-cloud-hypervisor");
+        let body = format!("#!/bin/sh\ncat {} >&2\nexit 1\n", procs.display());
+        std::fs::write(&program, body).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            cloud_hypervisor_binary: program.to_str().unwrap().into(),
+            ..cfg()
+        };
+        let mut c = ctx();
+        c.workspace = dir.path().to_path_buf();
+        c.log_path = dir.path().join("vm.log");
+        c.cgroup = Some(dir.path().to_path_buf());
+        assert!(
+            CloudHypervisorBackend
+                .launch(&cfg, &req(), &c)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read_to_string(&c.log_path).unwrap(), "0");
+    }
+
+    #[tokio::test]
     async fn a_vm_is_started_once_the_api_says_running() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let dir = tempfile::tempdir().unwrap();
@@ -987,6 +1016,7 @@ mod tests {
             disk_format: "raw".into(),
             nbd_export: None,
             machine_type: None,
+            cgroup: None,
         }
     }
 

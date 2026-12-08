@@ -4,7 +4,7 @@
 //! Pause → Firecracker `/snapshot/create` → resume (and restore via `/snapshot/load`).
 
 use anyhow::{Context, Result, bail};
-use fluxvm_core::{config::Config, model::VmRecord, process::spawn_logged, vmm_http as http};
+use fluxvm_core::{config::Config, model::VmRecord, process::spawn_in_cgroup, vmm_http as http};
 use serde_json::json;
 use std::{
     fs,
@@ -109,6 +109,7 @@ pub async fn snapshot_restore(
     log_path: &Path,
     vsock_uds: Option<&Path>,
     netns: Option<&str>,
+    cgroup: Option<&Path>,
 ) -> Result<(u32, PathBuf)> {
     assert_snapshot_dir(dest)?;
     let (vmstate, memory) = snapshot_paths(dest);
@@ -117,7 +118,7 @@ pub async fn snapshot_restore(
 
     let args = vec!["--api-sock".into(), api.display().to_string()];
     let (program, args) = fluxvm_core::process::netns_wrap(netns, &cfg.firecracker_binary, &args);
-    let child = spawn_logged(&program, &args, log_path).await?;
+    let child = spawn_in_cgroup(&program, &args, log_path, &[], cgroup).await?;
     let pid = child
         .id()
         .context("Firecracker exited before PID was available")?;

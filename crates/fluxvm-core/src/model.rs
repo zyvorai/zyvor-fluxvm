@@ -3130,6 +3130,8 @@ pub struct VmMetrics {
     /// CPU usage as a percentage of one core, averaged over the process's
     /// entire lifetime (not an instantaneous rate).
     pub cpu_usage_percent: f64,
+    /// The cgroup's `memory.current`: guest and VMM memory charged to the VM,
+    /// plus page cache and kernel memory charged to it. Not the process's RSS.
     pub memory_usage_bytes: u64,
     pub disk_read_bytes: u64,
     pub disk_write_bytes: u64,

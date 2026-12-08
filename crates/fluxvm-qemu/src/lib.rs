@@ -755,6 +755,7 @@ impl VmBackend for QemuBackend {
             &args,
             &ctx.log_path,
             ctx.network.netns.as_deref(),
+            ctx.cgroup.as_deref(),
         )
         .await;
         // The child inherits the tap fds across exec (or spawn failed and
@@ -1477,6 +1478,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn qemu_joins_the_vm_cgroup_before_exec() {
+        let dir = tempfile::tempdir().unwrap();
+        // A stand-in cgroup: the backend only has to have the child write to it.
+        let procs = dir.path().join("cgroup.procs");
+        std::fs::write(&procs, "").unwrap();
+        let cfg = Config {
+            run_dir: dir.path().join("run"),
+            qemu_binary: script(dir.path(), &format!("cat {} >&2; exit 1", procs.display())),
+            ..Config::default()
+        };
+        let mut ctx = ctx();
+        ctx.workspace = dir.path().to_path_buf();
+        ctx.log_path = dir.path().join("vm.log");
+        ctx.cgroup = Some(dir.path().to_path_buf());
+        assert!(QemuBackend.launch(&cfg, &req(512), &ctx).await.is_err());
+        // What the VMM itself read once it ran.
+        assert_eq!(std::fs::read_to_string(&ctx.log_path).unwrap(), "0");
+    }
+
+    #[tokio::test]
     async fn a_qemu_that_never_answers_is_killed() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("vm.log");
@@ -1551,6 +1572,7 @@ mod tests {
             disk_format: "qcow2".into(),
             nbd_export: None,
             machine_type: None,
+            cgroup: None,
         }
     }
 

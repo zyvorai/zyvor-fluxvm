@@ -12,8 +12,8 @@
 //! difference from the zyvor-fabric original: that crate only ever *reads*
 //! an already-existing cgroup (systemd-machined creates
 //! `machine-{name}.scope` itself); FluxVM has no systemd-machined
-//! equivalent, so `CgroupManager::create_and_migrate` below creates the
-//! cgroup and moves the launched PID into it directly.
+//! equivalent, so FluxVM creates the cgroup itself ([`PendingScope`]) and
+//! the VMM joins it before exec ([`join_before_exec`]).
 //!
 //! # Usage
 //!
@@ -26,6 +26,7 @@
 //! ```
 
 mod error;
+mod placement;
 mod util;
 
 pub mod cpu;
@@ -43,6 +44,7 @@ pub use freezer::FreezerController;
 pub use io::{DeviceId, IoController, IoMax, IoStat};
 pub use memory::{MemoryController, MemoryEvents, MemoryStats};
 pub use pids::PidsController;
+pub use placement::{PendingScope, join_before_exec};
 pub use pressure::{PressureRecord, PressureStats};
 
 use std::path::{Path, PathBuf};
@@ -153,11 +155,12 @@ impl CgroupManager {
         Ok(Self { path: cpath })
     }
 
-    /// Create `fluxvm.slice/{id}.scope` and move `pid` into it. Call this
-    /// once, immediately after the VMM process is launched — moving a PID
-    /// into a cgroup only moves that single process (not children it may
-    /// fork later, which inherit their parent's cgroup automatically), so
-    /// this should happen before the VMM has forked anything heavy.
+    /// Create `fluxvm.slice/{id}.scope` and move `pid` into it.
+    ///
+    /// cgroup v2 does not move memory charges with a process: whatever `pid`
+    /// allocated before this call stays charged to its old cgroup and outside
+    /// this one's `memory.max`. A VMM must therefore join the scope before
+    /// exec ([`join_before_exec`]); for one that did, this changes nothing.
     pub fn create_and_migrate(id: &str, pid: u32) -> Result<Self> {
         let path = CgroupPath::for_vm(id);
         std::fs::create_dir_all(&path.0).map_err(|e| CgroupError::WriteFailed {
