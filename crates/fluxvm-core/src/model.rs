@@ -2322,6 +2322,19 @@ pub struct RuntimeCapabilities {
     /// Host-level placement support.
     #[serde(default)]
     pub host: RuntimeHostCapability,
+    /// Whether the backends that need a host-side guest kernel can be used.
+    #[serde(default)]
+    pub backends: Vec<RuntimeBackendAvailability>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeBackendAvailability {
+    pub backend: BackendKind,
+    pub available: bool,
+    /// Why not, and what to do about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

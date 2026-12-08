@@ -78,6 +78,7 @@ fi
 if [ "${SKIP_FIRECRACKER:-0}" != "1" ]; then
     info "Installing Firecracker..."
     bash "${SCRIPT_DIR}/install-firecracker.sh" || warn "Firecracker install failed — see above"
+    $SUDO bash "${SCRIPT_DIR}/install-guest-kernel.sh" || warn "guest kernel install failed — firecracker creates will be refused"
 else
     info "Skipping Firecracker (SKIP_FIRECRACKER=1)"
 fi
