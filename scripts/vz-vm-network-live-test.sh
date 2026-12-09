@@ -46,7 +46,7 @@ expect() { # <desc> <code> <substring>   (uses CODE/BODY from the last call)
 }
 
 call GET vms/$V/network/stats;  expect "network/stats"  400 "eBPF map is not pinned"
-call GET vms/$V/network/flows;  expect "network/flows"  400 "eBPF map is not pinned"
+call GET vms/$V/network/flows;  expect "network/flows"  400 "user-mode networking"
 call GET vms/$V/network/drops;  [[ "$CODE" == 200 && "$(echo "$BODY" | jget 'd["items"]')" == "[]" ]] && ok "network/drops -> 200 with no drops" || bad "drops: $CODE $BODY"
 call GET vms/$V/network/status
 [[ "$CODE" == 200 && "$(echo "$BODY" | jget '[d["attached"], d["interface"], d["policy_synced"], d["schema_compatible"]]')" == "[false, null, false, false]" ]] && ok "network/status -> 200: not attached, no interface, policy not synced" || bad "status: $CODE $BODY"
