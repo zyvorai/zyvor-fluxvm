@@ -113,3 +113,13 @@ fi
 
 if (( fails )); then echo "test-vendor-lock: $fails failure(s)" >&2; exit 1; fi
 echo "test-vendor-lock: ok ($lines entries)"
+
+# --- the OCI boot installer -------------------------------------------------------------------------------------
+OB=scripts/install-oci-boot.sh
+ob="$(mktemp -d)"
+echo k > "$ob/oci-kernel"; echo i > "$ob/oci-initrd"
+expect_fail "oci boot without checksums" "sha256 is missing" -- env FLUXVM_STATE_DIR="$ob/st" bash "$OB" --from "$ob"
+(cd "$ob" && for f in oci-kernel oci-initrd; do sha256sum "$f" > "$f.sha256" 2>/dev/null || shasum -a 256 "$f" > "$f.sha256"; done)
+echo tampered > "$ob/oci-kernel"
+expect_fail "oci boot with a wrong checksum" "checksum mismatch" -- env FLUXVM_STATE_DIR="$ob/st" bash "$OB" --from "$ob"
+[[ ! -e "$ob/st" ]] || bad "$OB left files behind after a checksum mismatch"

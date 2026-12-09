@@ -314,6 +314,10 @@ file. The `oci-boot` CI workflow on `ubuntu-24.04-arm` builds and uploads them.
   - a static `mke2fs` (e2fsprogs 1.47.1).
 - **Source downloads**: the kernel and e2fsprogs sources are checked against kernel.org's sha256 sums.
 
+`scripts/install-oci-boot.sh` fetches the `oci-boot` artifact of the newest successful run on `main` with the `gh` CLI (or takes
+`--run ID`, or `--from DIR` for files you built), checks both files against their `.sha256`, and installs them into
+`state_dir/oci/boot`. Nothing is published as a release asset yet, so a Mac with no Linux arm64 machine needs the CI artifact.
+
 Put the two files in `state_dir/oci/boot`, register them as catalog entries, or point `apple.oci_kernel` and `apple.oci_initrd`
 at them.
 
