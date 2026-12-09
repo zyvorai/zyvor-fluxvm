@@ -596,6 +596,18 @@ async fn wait_container<A: VmApi>(
     }
 }
 
+/// Added to a failed `ready` check on a VM that was started again, not created: `run` commands apply on the first boot
+/// only, so a process they started (`nohup ... &`) is gone after a stop and start.
+fn restart_hint(created: bool, has_run: bool) -> &'static str {
+    if !created && has_run {
+        "\nthis VM was started again, not created, and its `run` commands only run on the first boot, so a process they \
+started is gone. Run the service from a systemd unit (it then starts on every boot), or use `fluxctl down` and `fluxctl up` \
+to create the VM again"
+    } else {
+        ""
+    }
+}
+
 pub fn spec_hash(spec: &Value) -> String {
     Sha256::digest(spec.to_string().as_bytes())
         .iter()
@@ -785,8 +797,9 @@ async fn ensure_service<A: VmApi>(
             }
             if Instant::now() > deadline {
                 bail!(
-                    "{vm_name} was not ready within 180s (`{cmd}`): {}",
-                    out.trim()
+                    "{vm_name} was not ready within 180s (`{cmd}`): {}{}",
+                    out.trim(),
+                    restart_hint(created, !f.service[name].run.is_empty())
                 );
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -983,6 +996,13 @@ pub async fn ps<A: VmApi>(api: &A, stack: &str) -> Result<Vec<[String; 4]>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_restarted_vm_with_run_commands_gets_the_restart_hint() {
+        assert!(super::restart_hint(false, true).contains("first boot"));
+        assert_eq!(super::restart_hint(true, true), "");
+        assert_eq!(super::restart_hint(false, false), "");
+    }
+
     use super::*;
 
     #[test]

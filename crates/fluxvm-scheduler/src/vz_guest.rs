@@ -28,6 +28,25 @@ use std::time::Duration;
 /// Login user for sandbox VMs created without a `cloud_init.user` of their own.
 pub const DEFAULT_SANDBOX_USER: &str = "sandbox";
 
+/// What `exec` says when a VM without the guest agent also refuses the shared exec key: the SSH fallback only works for
+/// guests that authorise that key (sandboxes do; a VM from `fluxctl run` authorises the user's own key instead).
+const NO_AGENT_EXEC_HINT: &str = "exec needs the guest agent, and this VM does not run one (agent.enabled is off), so \
+exec fell back to SSH and the guest refused the shared key. Enable it with agent.enabled in the VM spec (or create the VM \
+with the agent-micro image), or use `fluxctl ssh` for a shell in this VM";
+
+/// Whether an SSH fallback failed only because the guest did not accept the key, on a VM that has no agent.
+fn ssh_key_refused(vm: &VmRecord, exit_code: i32, stderr: &str) -> bool {
+    key_refused(
+        vm.request.agent.as_ref().is_some_and(|a| a.enabled),
+        exit_code,
+        stderr,
+    )
+}
+
+fn key_refused(has_agent: bool, exit_code: i32, stderr: &str) -> bool {
+    !has_agent && exit_code == 255 && stderr.contains("Permission denied (publickey")
+}
+
 /// The image that ships the guest agent (see `docs/agent-micro.md`).
 pub const AGENT_MICRO_IMAGE: &str = "agent-micro";
 
@@ -329,6 +348,9 @@ impl VmManager {
             Duration::from_secs(secs),
         )
         .await?;
+        if ssh_key_refused(vm, out.exit_code, &out.stderr) {
+            bail!("{}", NO_AGENT_EXEC_HINT);
+        }
         Ok(AgentResponse::Exec {
             exit_code: out.exit_code,
             stdout: out.stdout,
@@ -638,5 +660,24 @@ mod tests {
             message: "no such file".into()
         })));
         assert!(!agent_answered(&Err(anyhow::anyhow!("connection refused"))));
+    }
+}
+
+#[cfg(test)]
+mod no_agent_exec_tests {
+    use super::key_refused;
+
+    const DENIED: &str = "mini@vsock: Permission denied (publickey).\r\n";
+
+    #[test]
+    fn a_refused_key_on_a_guest_without_the_agent_gets_the_hint() {
+        assert!(key_refused(false, 255, DENIED));
+    }
+
+    #[test]
+    fn other_failures_and_agent_guests_pass_through() {
+        assert!(!key_refused(true, 255, DENIED));
+        assert!(!key_refused(false, 1, DENIED));
+        assert!(!key_refused(false, 255, "Connection refused"));
     }
 }

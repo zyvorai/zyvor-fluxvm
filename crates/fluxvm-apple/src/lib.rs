@@ -224,20 +224,28 @@ pub async fn warm_claim(
 /// How long `launch` waits for the runner to report a running guest.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// What to add to a failed memory restore that looks like the guest never started its USB controller: the framework
-/// only says "invalid argument".
-fn usb_restore_hint(conf: &RunnerConfig, log: &str) -> &'static str {
-    let has_controller = conf.usb_input || conf.usb_controller;
-    if conf.restore_state.is_some()
-        && conf.guest_os == "linux"
-        && has_controller
-        && log.contains("restore failed")
-        && log.contains("invalid argument")
+/// What to add to a failed memory restore: the framework only says "invalid argument". The usual cause is a VM whose
+/// devices differ from the ones the snapshot was taken with; the next is a guest that never started its USB controller.
+fn usb_restore_hint(conf: &RunnerConfig, log: &str) -> String {
+    if conf.restore_state.is_none()
+        || conf.guest_os != "linux"
+        || !log.contains("restore failed")
+        || !log.contains("invalid argument")
     {
-        " (a likely cause: the guest's kernel has no USB (xHCI) driver, as with Kali's cloud kernel, and Virtualization.framework cannot load saved state for a USB controller the guest never started. This memory snapshot cannot be restored; for snapshots that can, create the VM with apple.usb_input = false (fluxctl create --no-usb-input) and no apple.usb_controller)"
-    } else {
-        ""
+        return String::new();
     }
+    let mut hint = String::from(
+        " (a likely cause: this VM's devices differ from the snapshot's, for example a data disk was attached or detached, \
+or the CPUs, memory, network or shared folders changed since it was taken. Put the VM back as it was, or take a new snapshot",
+    );
+    if conf.usb_input || conf.usb_controller {
+        hint.push_str(
+            "; the other known cause is a guest kernel with no USB (xHCI) driver, as with Kali's cloud kernel: create the VM with \
+apple.usb_input = false (fluxctl create --no-usb-input) and no apple.usb_controller",
+        );
+    }
+    hint.push(')');
+    hint
 }
 
 pub struct AppleBackend;
@@ -947,7 +955,7 @@ mod usb_restore_hint_tests {
     use super::*;
 
     #[test]
-    fn the_hint_is_only_for_an_invalid_argument_restore_with_a_usb_controller() {
+    fn the_hint_is_only_for_an_invalid_argument_restore() {
         let log = "fluxvm-vz-runner: restore failed: it failed to restore with error \u{201c}invalid argument\u{201d}.";
         let mut conf = RunnerConfig {
             guest_os: "linux",
@@ -955,16 +963,21 @@ mod usb_restore_hint_tests {
             restore_state: Some("/s/state.bin".into()),
             ..RunnerConfig::default()
         };
-        assert!(usb_restore_hint(&conf, log).contains("apple.usb_input = false"));
+        let hint = usb_restore_hint(&conf, log);
+        assert!(hint.contains("apple.usb_input = false"));
+        assert!(hint.contains("devices differ from the snapshot's"));
         assert_eq!(
             usb_restore_hint(&conf, "restore failed: permission denied"),
             ""
         );
+        // Without a USB controller only the changed-devices cause remains.
         conf.usb_input = false;
-        assert_eq!(usb_restore_hint(&conf, log), "");
+        let hint = usb_restore_hint(&conf, log);
+        assert!(hint.contains("devices differ from the snapshot's"));
+        assert!(!hint.contains("xHCI"));
         // An extra controller for hot-plugged disks is a controller too.
         conf.usb_controller = true;
-        assert_ne!(usb_restore_hint(&conf, log), "");
+        assert!(usb_restore_hint(&conf, log).contains("xHCI"));
         conf.restore_state = None;
         assert_eq!(usb_restore_hint(&conf, log), "");
     }
