@@ -684,7 +684,26 @@ fn schedule_cmd(
             if was {
                 format!("stopped the automatic backups of {} {name}", kind.word())
             } else {
-                format!("{} {name} had no schedule", kind.word())
+                let other = if volume { Kind::Instance } else { Kind::Volume };
+                let elsewhere = core::load_schedules(root)
+                    .iter()
+                    .any(|s| s.kind == other && s.name == name);
+                if elsewhere {
+                    format!(
+                        "{} {name} had no schedule, but a {} named {name} has one; {}",
+                        kind.word(),
+                        other.word(),
+                        if volume {
+                            format!("run `fluxctl mac backup schedule {name} --off` to stop it")
+                        } else {
+                            format!(
+                                "run `fluxctl mac backup schedule {name} --volume --off` to stop it"
+                            )
+                        }
+                    )
+                } else {
+                    format!("{} {name} had no schedule", kind.word())
+                }
             }
         );
         return Ok(());

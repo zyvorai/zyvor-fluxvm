@@ -223,6 +223,7 @@ async fn volume(r: &crate::remote::Remote, cmd: VolumeCommand) -> Result<()> {
                         "removed {n} (freed about {})",
                         crate::mac_inspect::human_bytes(bytes)
                     );
+                    drop_volume_schedule(n);
                 }
             }
         }
@@ -256,12 +257,24 @@ async fn volume(r: &crate::remote::Remote, cmd: VolumeCommand) -> Result<()> {
             );
             for v in unused {
                 store.remove(&v.meta.name)?;
+                drop_volume_schedule(&v.meta.name);
             }
             println!("removed");
         }
         VolumeCommand::Create { .. } => anyhow::bail!("internal: handled client side"),
     }
     Ok(())
+}
+
+/// A removed volume has nothing left to back up: drop its automatic-backup schedule, so the daemon does not keep
+/// failing with "no volume named ..." every interval. Its existing backups stay.
+fn drop_volume_schedule(name: &str) {
+    use fluxvm_core::mac_backup::{Kind, clear_schedule, default_root};
+    if let Some(root) = default_root()
+        && let Ok(true) = clear_schedule(&root, Kind::Volume, name)
+    {
+        println!("stopped the automatic backups of volume {name} (its earlier backups are kept)");
+    }
 }
 
 #[cfg(test)]
