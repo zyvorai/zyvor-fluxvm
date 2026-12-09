@@ -52,8 +52,9 @@ async fn resolve_one(cfg: &Config, key: &str, value: &str) -> Result<PathBuf> {
     let local = boot_dir(cfg).join(value);
     if !local.is_file() {
         bail!(
-            "{key}: no catalog entry named {value:?} and no {} — build the OCI boot artifacts with \
-             scripts/build-oci-boot.sh (see docs/oci-sandboxes.md)",
+            "{key}: no catalog entry named {value:?} and no {} — install the OCI boot artifacts with \
+             scripts/install-oci-boot.sh, or build them with scripts/build-oci-boot.sh on Linux arm64 \
+             (see docs/oci-sandboxes.md)",
             local.display()
         );
     }
