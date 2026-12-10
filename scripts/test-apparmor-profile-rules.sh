@@ -27,6 +27,17 @@ for prof in fluxctl fluxvm; do
     fi
 done
 
+# The daemon stops a VM by signalling its hypervisor; the hypervisor profile has to accept it.
+hv="$(body fluxvm-hypervisor)"
+[ -n "$hv" ] || { echo "FAIL: profile fluxvm-hypervisor not found"; fail=1; }
+for daemon in fluxctl fluxvm; do
+    if grep -qE "^\s*signal \(receive\) peer=$daemon," <<<"$hv"; then
+        echo "ok:   fluxvm-hypervisor accepts signals from $daemon"
+    else
+        echo "FAIL: fluxvm-hypervisor lacks 'signal (receive) peer=$daemon'"; fail=1
+    fi
+done
+
 if command -v apparmor_parser >/dev/null 2>&1; then
     # -K: this check runs unprivileged, so it must not try to write the policy cache in /var/cache/apparmor
     apparmor_parser -QK "$PROFILE" && echo "ok:   apparmor_parser accepts the profile" \

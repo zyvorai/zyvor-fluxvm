@@ -57,7 +57,14 @@ pub fn preflight_restore(spec: &SnapshotSpec) -> Result<()> {
 /// `kvm_snap::dump_tracked`).
 pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) -> Result<()> {
     let boot = st.boot.as_ref().context("no boot config to snapshot")?;
-    let guest = st.guest.as_ref().context("no live guest to snapshot")?;
+    let Some(guest) = st.guest.as_ref() else {
+        match &st.guest_exit {
+            Some(why) => {
+                bail!("the guest is not running: its process exited ({why}); see firecracker.log")
+            }
+            None => bail!("no live guest to snapshot"),
+        }
+    };
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
