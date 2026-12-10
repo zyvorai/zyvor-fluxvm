@@ -862,10 +862,7 @@ impl VmManager {
         if let Some(actor) = actor {
             req.created_by_token = Some(actor.to_string());
         }
-        if let NetworkSpec::Tap { mac, tap_name, .. } = &mut req.network {
-            *mac = None;
-            *tap_name = None;
-        }
+        fork_child_network(&mut req.network);
         let mut labels = src.labels.clone();
         labels.insert(FORKED_FROM_LABEL.to_string(), src.id.to_string());
         let placeholder = VmRecord {
@@ -1571,6 +1568,28 @@ pub(crate) fn check_forkable(src: &VmRecord, count: u32) -> Result<()> {
     Ok(())
 }
 
+/// The network a fork child boots with, derived from its parent's.
+///
+/// The tap name is always the parent's own device and is cleared. The MAC is kept when the tap
+/// lives in a per-VM network namespace: the memory snapshot carries the guest NIC's MAC, the
+/// namespace code requires one (`netns networking requires an explicit MAC address`), and every
+/// child has a namespace of its own, so the copies cannot collide. A tap on a shared host bridge
+/// gets a fresh MAC instead, since two NICs with one MAC on one bridge would.
+fn fork_child_network(network: &mut NetworkSpec) {
+    if let NetworkSpec::Tap {
+        mac,
+        tap_name,
+        netns,
+        ..
+    } = network
+    {
+        if !*netns {
+            *mac = None;
+        }
+        *tap_name = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1835,5 +1854,40 @@ mod tests {
             serde_json::from_value::<VmRecord>(r).unwrap()
         };
         assert!(check_vz_forkable(&none, 3).is_ok());
+    }
+
+    fn tap(netns: bool) -> NetworkSpec {
+        serde_json::from_value(serde_json::json!({
+            "mode": "tap", "netns": netns, "mac": "02:00:00:aa:bb:cc", "tap_name": "tap1234"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_netns_child_keeps_the_parents_mac_and_drops_its_tap_name() {
+        let mut n = tap(true);
+        fork_child_network(&mut n);
+        let NetworkSpec::Tap {
+            mac,
+            tap_name,
+            netns,
+            ..
+        } = n
+        else {
+            panic!("not a tap")
+        };
+        assert_eq!(mac.as_deref(), Some("02:00:00:aa:bb:cc"));
+        assert_eq!(tap_name, None);
+        assert!(netns);
+    }
+
+    #[test]
+    fn a_bridged_child_gets_no_mac_so_it_cannot_clash_on_the_bridge() {
+        let mut n = tap(false);
+        fork_child_network(&mut n);
+        let NetworkSpec::Tap { mac, tap_name, .. } = n else {
+            panic!("not a tap")
+        };
+        assert_eq!((mac, tap_name), (None, None));
     }
 }
