@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.4.34 (2026-12-10)
+
+- **Fix: forking a flux-vm VM on a per-VM-netns tap network works.** Every child failed with "netns networking requires
+  an explicit MAC address" because fork cleared the child's MAC and the namespace setup refuses a tap without one. A
+  child in its own namespace now keeps its parent's MAC (the guest NIC's MAC is part of the snapshot, and each child has
+  its own namespace); a tap on a shared host bridge still gets none.
+- **Fix: deleting a fork child no longer leaves its `dnsmasq` running.** A child's network is prepared twice (to name
+  the tap, then at restore); the second preparation removed the namespace handle but not the DHCP server inside it, and
+  overwrote the pidfile, so the first server could never be found again. Preparing a namespace now stops the server it
+  already had.
+- **Fix: the daemon can signal a VM's hypervisor under its AppArmor profile, and a dead Firecracker guest is reported
+  as stopped** instead of running.
+- **Fix: clearer errors** for an exec on a VM with no guest agent, for a restore and for a stack restart, and a removed
+  volume's backup schedule is dropped with it.
+- **`scripts/install-oci-boot.sh`** lets a Mac fetch the `oci-kernel` and `oci-initrd` that OCI boot needs.
+
 ## 0.4.33 (2026-12-08)
 
 - **Fix, serious: a QEMU VM with a data disk boots again after a stop and start.** The firmware tried the data disk first, so the VM showed `running` but never booted. With data disks present the root disk now gets `bootindex=0`.
