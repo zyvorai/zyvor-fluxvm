@@ -190,7 +190,8 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
             }
         }
         ApiRequest::SnapshotSave { path, parent } => {
-            let st = state.lock().await;
+            let mut st = state.lock().await;
+            st.reap_exited_guest();
             let result = snapshot::save(&st, &path, parent.as_deref()).await;
             if st.lifecycle == VmLifecycle::Running {
                 if let Some(g) = &st.guest {
@@ -448,7 +449,8 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
             }
         }
         ApiRequest::Metrics => {
-            let st = state.lock().await;
+            let mut st = state.lock().await;
+            st.reap_exited_guest();
             if let Some(message) = &st.boot_error {
                 return ApiResponse::Error {
                     message: message.clone(),

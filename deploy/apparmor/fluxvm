@@ -429,4 +429,12 @@ profile fluxvm-hypervisor /usr/local/bin/fluxvm-hypervisor flags=(attach_disconn
   capability sys_admin,
   network unix,
   network inet,
+
+  # The daemon stops and deletes a VM by signalling its hypervisor (terminate_pid: kill -TERM,
+  # then -KILL). Without these the kernel denies the signal, `kill` exits "Permission denied",
+  # and deleting a firecracker/flux-vm Machine fails with "failed to terminate pid".
+  signal (receive) peer=fluxctl,
+  signal (receive) peer=fluxvm,
+  # The hypervisor supervises its own guest process.
+  signal (send,receive) peer=fluxvm-hypervisor,
 }

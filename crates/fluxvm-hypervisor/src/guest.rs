@@ -94,6 +94,20 @@ impl Drop for GuestHandle {
 }
 
 impl GuestHandle {
+    /// How a Firecracker guest process ended, or `None` while it runs. A guest panic or power-off
+    /// ends the VMM; until it is reaped it stays a zombie and the VM would be reported `running`
+    /// forever. The in-tree KVM engine runs in-process and is never reported here.
+    pub fn exited(&mut self) -> Option<String> {
+        match &mut self.engine {
+            GuestEngine::Firecracker { child, .. } => child
+                .try_wait()
+                .ok()
+                .flatten()
+                .map(|status| status.to_string()),
+            GuestEngine::Kvm { .. } => None,
+        }
+    }
+
     /// Balloon control for the in-tree KVM engine; `None` for Firecracker.
     pub fn balloon(&self) -> Option<Arc<BalloonSlot>> {
         match &self.engine {
@@ -904,5 +918,46 @@ mod tests {
         cfg.vsock_uds = Some(PathBuf::from("/tmp/vsock.sock"));
         let json = firecracker_config(&cfg).expect("config");
         assert_eq!(json["entropy"], serde_json::json!({}));
+    }
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+
+    fn handle_for(child: Child) -> GuestHandle {
+        GuestHandle {
+            workspace: PathBuf::from("/nonexistent"),
+            engine: GuestEngine::Firecracker {
+                child,
+                api_sock: PathBuf::from("/nonexistent/firecracker.sock"),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn a_firecracker_guest_that_has_exited_is_reported() {
+        let child = Command::new("true").spawn().expect("spawn true");
+        let mut g = handle_for(child);
+        let mut why = None;
+        for _ in 0..100 {
+            why = g.exited();
+            if why.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(why.expect("exit reported").contains("exit status: 0"));
+    }
+
+    #[tokio::test]
+    async fn a_running_firecracker_guest_is_not_reported_as_exited() {
+        let child = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let mut g = handle_for(child);
+        assert_eq!(g.exited(), None);
+        g.kill();
     }
 }

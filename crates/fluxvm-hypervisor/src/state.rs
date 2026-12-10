@@ -32,6 +32,8 @@ pub struct VmState {
     pub last_activity: DateTime<Utc>,
     pub marker: Option<std::path::PathBuf>,
     pub guest: Option<GuestHandle>,
+    /// Why the guest process ended on its own (panic, power-off), once noticed.
+    pub guest_exit: Option<String>,
 }
 
 impl Default for VmState {
@@ -49,6 +51,7 @@ impl VmState {
             last_activity: Utc::now(),
             marker: None,
             guest: None,
+            guest_exit: None,
         }
     }
 
@@ -72,6 +75,25 @@ impl VmState {
         self.lifecycle = VmLifecycle::Running;
         self.touch();
         Ok(())
+    }
+
+    /// A guest whose process has ended by itself (a kernel panic, a power-off) is `stopped`, not
+    /// `running`. Reaps the process and remembers why, so callers can say so.
+    pub fn reap_exited_guest(&mut self) {
+        if !matches!(self.lifecycle, VmLifecycle::Running | VmLifecycle::Paused) {
+            return;
+        }
+        let Some(why) = self.guest.as_mut().and_then(|g| g.exited()) else {
+            return;
+        };
+        tracing::warn!(status = %why, "guest process exited on its own; marking the VM stopped");
+        self.guest = None;
+        self.guest_exit = Some(why);
+        if let Some(m) = self.marker.take() {
+            let _ = std::fs::remove_file(m);
+        }
+        self.lifecycle = VmLifecycle::Stopped;
+        self.touch();
     }
 
     pub async fn shutdown_guest(&mut self) {
