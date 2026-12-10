@@ -191,6 +191,22 @@ fn log_tail(log: &Path) -> String {
     lines.join("; ")
 }
 
+/// Stops the dnsmasq whose pid is recorded in `dir`'s pidfile, if that pid is still it.
+///
+/// Both `cleanup` and `prepare` need this. `prepare` runs again for a VM that already has a namespace
+/// (a fork child is prepared once to name its tap and again when it is restored from the snapshot):
+/// deleting the old namespace handle does not stop the dnsmasq inside it, and the new one overwrites
+/// the pidfile, so without this the first server is orphaned with nothing left that records its pid.
+async fn stop_dnsmasq(dir: &Path) {
+    if let Ok(pid_str) = std::fs::read_to_string(dir.join("dnsmasq.pid"))
+        && let Ok(pid) = pid_str.trim().parse::<u32>()
+        // Its lease file is on its command line; a reused pid does not have it.
+        && fluxvm_core::process::process_alive_matching(pid, &[format!("{}/", dir.display())]).await
+    {
+        let _ = fluxvm_core::process::terminate_pid(pid).await;
+    }
+}
+
 /// Creates the namespace, veth pair, internal bridge, and tap device
 /// described in the module doc, and wires up NAT so the VM can reach
 /// outbound. Best-effort torn down (via `cleanup`) if any step fails partway
@@ -226,6 +242,7 @@ pub async fn prepare(state_dir: &Path, id: Uuid, mac: Option<&str>) -> Result<Ne
     let result: Result<()> = async {
         // Clear leftover handles from a prior crash / dead named-netns bind so
         // IPAM-backed addresses cannot collide with orphan host veths.
+        stop_dnsmasq(&dhcp_dir).await;
         let _ = run_checked("ip", &["link".into(), "delete".into(), veth_host.clone()]).await;
         let _ = run_checked("ip", &["netns".into(), "del".into(), netns.clone()]).await;
         run_checked("ip", &["netns".into(), "add".into(), netns.clone()])
@@ -517,13 +534,7 @@ pub async fn prepare(state_dir: &Path, id: Uuid, mac: Option<&str>) -> Result<Ne
 pub async fn cleanup(state_dir: &Path, id: Uuid, netns: &str) -> Result<()> {
     let nft_table = nft_table_name(&short_id(id));
     let dir = dhcp_dir(netns);
-    if let Ok(pid_str) = std::fs::read_to_string(dir.join("dnsmasq.pid"))
-        && let Ok(pid) = pid_str.trim().parse::<u32>()
-        // Its lease file is on its command line; a reused pid does not have it.
-        && fluxvm_core::process::process_alive_matching(pid, &[format!("{}/", dir.display())]).await
-    {
-        let _ = fluxvm_core::process::terminate_pid(pid).await;
-    }
+    stop_dnsmasq(&dir).await;
     let _ = std::fs::remove_dir_all(&dir);
     let _ = dataplane::remove_nft_table(&nft_table);
     let state_dir = state_dir.to_path_buf();
@@ -604,6 +615,65 @@ pub fn guest_ip_from_lease(leasefile: &std::path::Path, mac: &str) -> Option<Str
 
 #[cfg(test)]
 mod tests {
+
+    /// A `sh` whose command line names `dir`, standing in for a dnsmasq serving that namespace.
+    fn server_named_by(dir: &Path) -> std::process::Child {
+        std::process::Command::new("sh")
+            .arg("-c")
+            // A loop, not one command: a shell would exec a lone `sleep`, whose command line no longer names `dir`.
+            .arg(format!(
+                "while :; do sleep 1; done # {}/leases",
+                dir.display()
+            ))
+            .spawn()
+            .unwrap()
+    }
+
+    fn alive(pid: u32) -> bool {
+        // `kill -0` succeeds for a zombie too, so look at the state.
+        std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .map(|o| {
+                let s = String::from_utf8_lossy(&o.stdout);
+                !s.trim().is_empty() && !s.trim().starts_with('Z')
+            })
+            .unwrap_or(false)
+    }
+
+    #[tokio::test]
+    async fn stop_dnsmasq_stops_the_server_the_pidfile_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut child = server_named_by(tmp.path());
+        let pid = child.id();
+        std::fs::write(tmp.path().join("dnsmasq.pid"), pid.to_string()).unwrap();
+        // Reap it as soon as it dies, as the daemon's runtime does for the real one.
+        let reaper = std::thread::spawn(move || child.wait());
+        assert!(alive(pid));
+        stop_dnsmasq(tmp.path()).await;
+        reaper.join().unwrap().unwrap();
+        assert!(!alive(pid));
+    }
+
+    #[tokio::test]
+    async fn stop_dnsmasq_leaves_a_process_that_is_not_that_server() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        // The pid is reused by something that does not mention this namespace's directory.
+        let mut child = server_named_by(other.path());
+        let pid = child.id();
+        std::fs::write(tmp.path().join("dnsmasq.pid"), pid.to_string()).unwrap();
+        stop_dnsmasq(tmp.path()).await;
+        assert!(alive(pid), "an unrelated process must not be killed");
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[tokio::test]
+    async fn stop_dnsmasq_without_a_pidfile_is_a_no_op() {
+        let tmp = tempfile::tempdir().unwrap();
+        stop_dnsmasq(tmp.path()).await;
+    }
     use super::*;
 
     fn args(use_resolv_conf: bool) -> Vec<String> {
