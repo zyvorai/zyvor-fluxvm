@@ -84,7 +84,14 @@ Checked live on the demo host (Ubuntu 26.04, kernel 7.0.0-48, AppArmor enforcing
 - A probe that opens a tap (`TUNSETIFF`) under that profile failed with `EPERM` before `capability net_admin,` was added
   and succeeded after. With the line removed again, the same machine went to `Error`; the exact error text was not
   captured on that run.
+- A fork on 0.4.34 (`fluxctl vm fork <id> --count 2 --prefix fk --identity best-effort`, parent on a `netns` tap): both
+  children ran under `fluxvm-hypervisor (enforce)`, each in its own `eph-*` namespace with its own tap and its own
+  `dnsmasq` (one more `dnsmasq` per child, no duplicates). The children kept the parent's MAC, as designed. The
+  identity reset was logged as failed for both, because the image has no vsock agent (`best-effort` keeps the child).
+  After `fluxctl delete` of the children and deletion of the parent, no `eph-*` namespace, tap or `dnsmasq` of ours was
+  left. This is the check for the leaks in [the section above](#test), run live.
 - A machine with a plain host tap (no `netns`) failed with the missing `vmbr0` bridge, as in the table.
 
-Not checked: a fork on 0.4.34 (the fork and `dnsmasq` fixes were verified earlier or by unit tests only, not on this
-run), why the same profile worked before the host reboot of 2026-12-10, and anything on aarch64.
+Not checked: the default `identity=unique` (it needs an image with the vsock guest agent), why the same profile worked
+before the host reboot of 2026-12-10, and anything on aarch64. One AppArmor denial was logged during the fork, a read of
+`/proc/<pid>/cgroup` by the hypervisor; the fork still succeeded.
