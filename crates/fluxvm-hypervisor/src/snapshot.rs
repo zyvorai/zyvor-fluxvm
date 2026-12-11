@@ -115,7 +115,13 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
             .await
             .context("guest snapshot/create")?;
 
-        clone_cow(&boot.rootfs, &staged_disk)
+        // The disk copy must match the RAM image written above, so it stays
+        // inside the pause window. It is blocking I/O (seconds to minutes
+        // under write-back throttling), so it runs off the async workers.
+        let (src, dst) = (boot.rootfs.clone(), staged_disk.clone());
+        tokio::task::spawn_blocking(move || clone_cow(&src, &dst))
+            .await
+            .context("rootfs clone task")?
             .with_context(|| format!("cloning rootfs to {}", staged_disk.display()))?;
 
         let mut boot = boot.clone();

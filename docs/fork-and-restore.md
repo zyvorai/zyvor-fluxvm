@@ -282,6 +282,19 @@ Results table: not yet measured.
 | PSS per child | not yet measured | not yet measured |
 | First command ms (fork), p50 / p95 | not yet measured | not yet measured |
 
+## Snapshot time and limits (in-tree KVM engine)
+
+`SnapshotSave` pauses the guest, writes RAM and vCPU state, then copies the root image (a reflink where the
+filesystem has one, otherwise a sparse-aware read/write copy; ext4 has none). The disk copy stays inside the pause
+window on purpose: it has to match the RAM image. It runs on a blocking thread so the control server stays responsive,
+but the guest is paused and the VM's state lock is held for the whole copy, so a large disk on a throttled host pauses
+the guest for that long. Use a filesystem with reflinks (XFS, btrfs) where this matters.
+
+The scheduler's wait for the hypervisor is `120 s + (RAM + root disk size) / 16 MiB/s`, capped at 900 s
+(`fluxvm_hypervisor::control::snapshot_save_timeout`). A tag directory counts as a snapshot only once its `snap`
+metadata exists; a failed save removes its own directory, and rollback of an interrupted snapshot waits while the
+hypervisor is still staging files for it. `snapshot-delete <tag>` removes a leftover partial directory.
+
 ## Opt-in: userfaultfd restore and incremental snapshots
 
 - `FLUXVM_KVM_UFFD=1` restores RAM through a userfaultfd handler thread instead

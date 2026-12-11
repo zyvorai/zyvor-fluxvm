@@ -11,6 +11,11 @@
   `restart_syscall`, which the kernel uses to resume threads the cgroup freezer interrupted in futex/ppoll/epoll/sleep
   calls, so thaw ended in SIGSYS and a dead control socket.
 
+- **Fix: in-tree KVM snapshots no longer time out or leave phantom tags on a busy disk.** The scheduler's wait for a
+  snapshot now scales with guest RAM plus root disk size (floor 120 s, ceiling 900 s) instead of a fixed 45 s; the root
+  image copy runs on a blocking thread, still inside the pause window. A snapshot tag directory without its `snap`
+  metadata is no longer listed, a failed save removes its own directory, and the reconcile rollback waits while the
+  hypervisor is still staging files for that tag. `snapshot-delete` still removes a leftover partial directory.
 
 ## 0.4.34 (2026-12-10)
 
