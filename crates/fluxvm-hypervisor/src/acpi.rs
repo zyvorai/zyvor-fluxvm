@@ -179,7 +179,9 @@ fn eisa_id(id: &str) -> u32 {
     let d2 = (b[1] - 0x40) as u32;
     let d3 = (b[2] - 0x40) as u32;
     let prod = u32::from_str_radix(&id[3..7], 16).unwrap_or(0);
-    (d1 << 26) | (d2 << 21) | (d3 << 16) | (prod & 0xffff)
+    // ACPI stores the compressed ID with its bytes swapped: PNP0A08 is the bytes
+    // 41 D0 0A 08 in the AML stream, i.e. the dword 0x080AD041.
+    ((d1 << 26) | (d2 << 21) | (d3 << 16) | (prod & 0xffff)).swap_bytes()
 }
 
 fn encode_pkg_len(len: usize) -> Vec<u8> {
@@ -349,6 +351,10 @@ mod tests {
         let sum = table.iter().fold(0u8, |a, b| a.wrapping_add(*b));
         assert_eq!(sum, 0);
         assert!(table.windows(4).any(|w| w == b"PCI0"));
+        // The bytes iasl emits for EisaId("PNP0A08") / ("PNP0A03").
+        assert_eq!(eisa_id("PNP0A08").to_le_bytes(), [0x41, 0xD0, 0x0A, 0x08]);
+        assert_eq!(eisa_id("PNP0A03").to_le_bytes(), [0x41, 0xD0, 0x0A, 0x03]);
+        assert_eq!(eisa_id("PNP0C02").to_le_bytes(), [0x41, 0xD0, 0x0C, 0x02]);
         let hid = eisa_id("PNP0A08").to_le_bytes();
         let cid = eisa_id("PNP0A03").to_le_bytes();
         assert!(
