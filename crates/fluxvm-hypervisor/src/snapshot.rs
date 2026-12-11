@@ -103,6 +103,7 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
             .pause()
             .await
             .context("quiescing guest for snapshot")?;
+        let paused_at = std::time::Instant::now();
         let parent_snap = match incremental_from {
             Some(p) => {
                 let spec = load_spec(p).context("reading parent snapshot")?;
@@ -127,6 +128,7 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         // inside the pause window. It is blocking I/O (seconds to minutes
         // under write-back throttling), so it runs off the async workers.
         let (src, dst) = (boot.rootfs.clone(), staged_disk.clone());
+        let precopied = precopy.is_some();
         match precopy {
             Some(pre) => {
                 let ranges = pre.finish();
@@ -142,6 +144,12 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
                     .with_context(|| format!("cloning rootfs to {}", staged_disk.display()))?;
             }
         }
+
+        tracing::info!(
+            paused_ms = paused_at.elapsed().as_millis() as u64,
+            disk_precopied = precopied,
+            "snapshot: guest pause window (RAM dump + disk step) finished"
+        );
 
         let mut boot = boot.clone();
         boot.rootfs = disk_snap.clone();
