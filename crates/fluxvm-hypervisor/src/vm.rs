@@ -663,7 +663,7 @@ impl VirtualMachine {
         }
         queue_service::start(&kvm, queue_svc.clone(), stop.clone(), paused.clone())?;
         if let Some(hot) = &self.pci_hot {
-            hot.start(queue_svc.clone(), kvm.vm_fd, stop.clone());
+            hot.start(queue_svc.clone(), kvm.clone(), stop.clone());
         }
 
         let mut gdb_cmd_rx: Option<Receiver<GdbCmd>> = None;

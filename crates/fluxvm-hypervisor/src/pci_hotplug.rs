@@ -120,6 +120,10 @@ impl PciHotplug {
             .engine()
             .interrupt_evt()
             .ok_or_else(|| FluxError::Hypervisor("disk has no interrupt eventfd".into()))?;
+        eprintln!(
+            "[hotplug] add slot={slot} vm_fd={} irq_fd={irq_fd} gsi={gsi}",
+            self.vm_fd
+        );
         if let Err(e) = KvmVm::irqfd_raw(self.vm_fd, irq_fd, gsi, false) {
             close_eventfd(notify_fd);
             return Err(e);
@@ -327,6 +331,8 @@ pub struct PciHotWiring {
     pub acpi: Arc<AcpiHotplug>,
     pub slot: Arc<PciHotplugSlot>,
     vm_fd: Arc<AtomicI32>,
+    /// The VM stays open for as long as the hotplug path can use its fd.
+    keep_alive: Mutex<Option<Arc<KvmVm>>>,
     ejected: Mutex<Option<Receiver<u32>>>,
 }
 
@@ -357,13 +363,20 @@ impl PciHotWiring {
             acpi,
             slot: Arc::new(PciHotplugSlot::default()),
             vm_fd,
+            keep_alive: Mutex::new(None),
             ejected: Mutex::new(Some(rx)),
         }
     }
 
     /// The VM is running: connect the controller to KVM and publish the handle.
-    pub fn start(&self, svc: Arc<Mutex<QueueService>>, vm_fd: i32, stop: Arc<AtomicBool>) {
+    pub fn start(&self, svc: Arc<Mutex<QueueService>>, vm: Arc<KvmVm>, stop: Arc<AtomicBool>) {
+        let vm_fd = vm.vm_fd;
+        eprintln!(
+            "[hotplug] vm_fd={vm_fd} -> {:?}",
+            std::fs::read_link(format!("/proc/self/fd/{vm_fd}")).ok()
+        );
         self.vm_fd.store(vm_fd, Ordering::SeqCst);
+        self.keep_alive.lock().unwrap().replace(vm);
         let Some(rx) = self.ejected.lock().unwrap().take() else {
             return;
         };
