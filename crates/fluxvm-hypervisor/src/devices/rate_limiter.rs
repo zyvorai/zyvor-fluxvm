@@ -90,6 +90,11 @@ impl RateLimiter {
         }
     }
 
+    /// Ask for another pass without a refusal (work was left behind).
+    pub fn mark_denied(&self) {
+        self.denied.store(true, Ordering::Relaxed);
+    }
+
     /// Whether a request was refused since the last call; clears the flag.
     pub fn take_denied(&self) -> bool {
         self.denied.swap(false, Ordering::Relaxed)

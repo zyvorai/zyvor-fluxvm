@@ -548,6 +548,11 @@ impl QueueService {
                 };
                 drop(st);
                 blk.raise_vring_interrupt();
+                // The pass stops after a batch; the guest will not ring again for
+                // requests it already queued, so come back for the rest.
+                if n > virtio_blk::NOTIFY_BATCH {
+                    limiter.mark_denied();
+                }
             }
             Err(e) => eprintln!("[blk] notify err {e}"),
         }

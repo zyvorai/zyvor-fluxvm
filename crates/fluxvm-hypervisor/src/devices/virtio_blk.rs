@@ -439,6 +439,9 @@ fn process_request(
     Ok(bytes_written_to_guest.saturating_add(1))
 }
 
+/// Requests one pass handles before yielding; a pass that returns more than this left work behind.
+pub const NOTIFY_BATCH: u32 = 64;
+
 pub fn handle_notify(
     mem: &mut GuestMemory,
     st: &mut VirtioState,
@@ -471,7 +474,7 @@ pub fn handle_notify(
         used_push(mem, q.used, q.num, chain.head, written)?;
         q.last_avail = q.last_avail.wrapping_add(1);
         n += 1;
-        if n > 64 {
+        if n > NOTIFY_BATCH {
             break;
         }
     }
