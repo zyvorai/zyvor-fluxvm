@@ -130,15 +130,16 @@ impl PciHotplug {
             close_eventfd(notify_fd);
             return Err(e);
         }
-        self.svc.lock().unwrap().add_pci_blk(
-            slot,
-            dev.engine().clone(),
-            backend.clone(),
-            match mbit_limit {
-                0 => self.svc.lock().unwrap().blk_limiter.clone(),
+        {
+            // One guard for both steps: asking for the shared limiter while the
+            // guard for `add_pci_blk` is held would lock the same mutex twice.
+            let mut svc = self.svc.lock().unwrap();
+            let limiter = match mbit_limit {
+                0 => svc.blk_limiter.clone(),
                 m => Arc::new(RateLimiter::from_mbit(m)),
-            },
-        );
+            };
+            svc.add_pci_blk(slot, dev.engine().clone(), backend.clone(), limiter);
+        }
         self.doorbells.lock().unwrap().push((notify_fd, slot));
         trigger_eventfd(self.wake);
 
