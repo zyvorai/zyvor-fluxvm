@@ -78,6 +78,7 @@ fn request_kind(req: &ApiRequest) -> &'static str {
         ApiRequest::PciDiskAdd { .. } => "pci_disk_add",
         ApiRequest::PciDiskRemove { .. } => "pci_disk_remove",
         ApiRequest::PciDiskList => "pci_disk_list",
+        ApiRequest::PciDiskResize { .. } => "pci_disk_resize",
         ApiRequest::Metrics => "metrics",
         ApiRequest::Ping => "ping",
     }
@@ -480,6 +481,7 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
         }
         ApiRequest::PciDiskAdd { .. }
         | ApiRequest::PciDiskRemove { .. }
+        | ApiRequest::PciDiskResize { .. }
         | ApiRequest::PciDiskList => {
             let slot = {
                 let st = state.lock().await;
@@ -511,6 +513,9 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
                     ApiRequest::PciDiskRemove { slot, timeout_secs } => {
                         hp.remove_disk(slot, std::time::Duration::from_secs(timeout_secs))?;
                         Ok(format!("slot {slot} released"))
+                    }
+                    ApiRequest::PciDiskResize { slot, size_bytes } => {
+                        serde_json::to_string(&hp.resize_disk(slot, size_bytes)?).map_err(json)
                     }
                     _ => serde_json::to_string(&hp.list()).map_err(json),
                 }

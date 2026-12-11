@@ -97,7 +97,7 @@ impl PciHotplug {
             as u32;
         let backend = BlockBackend::open(path, read_only)?;
         let gsi = slot_gsi(slot);
-        let dev = VirtioPciBlk::new(backend.capacity_sectors, read_only, gsi);
+        let dev = VirtioPciBlk::new(backend.capacity_sectors(), read_only, gsi);
 
         // Firmware's job: give every BAR an address inside the bridge window.
         for (bar, addr) in self.bus.allocate_bars(dev.as_ref()) {
@@ -176,6 +176,30 @@ impl PciHotplug {
             "the guest did not release slot {slot} within {}s: unmount the disk (or detach it from the guest) and try again",
             timeout.as_secs()
         )))
+    }
+
+    /// Grow the disk in `slot` to `new_bytes` (a multiple of 512, larger than now)
+    /// while the guest runs. The guest sees a capacity-change interrupt and
+    /// resizes its device; the filesystem on it is the guest's to grow.
+    pub fn resize_disk(&self, slot: u32, new_bytes: u64) -> Result<HotDisk> {
+        if new_bytes == 0 || new_bytes % 512 != 0 {
+            return Err(FluxError::Unsupported(
+                "disk size must be a nonzero multiple of 512 bytes".into(),
+            ));
+        }
+        let mut disks = self.disks.lock().unwrap();
+        let hot = disks
+            .get_mut(&slot)
+            .ok_or_else(|| FluxError::Unsupported(format!("no hot-added disk in slot {slot}")))?;
+        if hot.info.ejecting {
+            return Err(FluxError::Unsupported(format!(
+                "slot {slot} is being ejected"
+            )));
+        }
+        let sectors = new_bytes / 512;
+        hot.backend.grow_to(sectors)?;
+        hot.dev.engine().set_block_capacity(sectors);
+        Ok(hot.info.clone())
     }
 
     pub fn list(&self) -> Vec<HotDisk> {

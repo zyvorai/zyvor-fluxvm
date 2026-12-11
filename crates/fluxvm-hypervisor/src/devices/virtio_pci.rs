@@ -168,7 +168,7 @@ impl VirtioPciBlk {
             0x10 | 0x1a => NO_VECTOR as u64,
             0x12 => n_queues as u64,
             0x14 => self.m_read32(M_STATUS) as u64 & 0xff,
-            0x15 => 0, // config generation: the configuration never changes
+            0x15 => self.engine.config_generation() as u8,
             0x16 => self.engine.state.lock().unwrap().sel as u64,
             0x18 => q_num as u64,
             0x1c => self.m_read32(M_Q_READY) as u64,

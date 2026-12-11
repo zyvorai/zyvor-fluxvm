@@ -60,6 +60,11 @@ pub enum ApiRequest {
         #[serde(default = "default_eject_timeout")]
         timeout_secs: u64,
     },
+    /// Grow the hot-added disk in PCI `slot` to `size_bytes` while the guest runs.
+    PciDiskResize {
+        slot: u32,
+        size_bytes: u64,
+    },
     /// The disks hot-added so far (JSON array of `HotDisk`).
     PciDiskList,
     Metrics,

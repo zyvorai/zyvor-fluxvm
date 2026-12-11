@@ -270,6 +270,41 @@ pub fn detach(vm: &VmRecord, name: &str) -> Result<()> {
 
 /// Grow `root` or a data disk to `size_gib` GiB. The guest grows the
 /// filesystem itself (for ext4, `resize2fs` after the next boot).
+/// Which hot-added disk `name` is, if it is one.
+async fn find_hot(vm: &VmRecord, name: &str) -> Result<Option<HotDisk>> {
+    let Some((_, path)) = dd::list(&vm.workspace).into_iter().find(|(n, _)| n == name) else {
+        return Ok(None);
+    };
+    let canon = std::fs::canonicalize(&path).unwrap_or(path);
+    Ok(hot_disks(vm)
+        .await?
+        .into_iter()
+        .find(|h| std::fs::canonicalize(&h.path).unwrap_or_else(|_| h.path.clone()) == canon))
+}
+
+/// Grow a disk of a running `pci_hotplug` VM. Only disks added while it runs can
+/// grow live: the others belong to the boot-time device set, which cannot change.
+pub async fn hot_grow(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
+    if size_gib == 0 || size_gib > MAX_GIB {
+        bail!("disk size must be 1..={MAX_GIB} GiB");
+    }
+    let Some(hot) = find_hot(vm, name).await? else {
+        bail!(
+            "disk {name:?} was attached when the VM booted; stop the VM to resize it (only disks added while it runs can grow live)"
+        );
+    };
+    let json = control(
+        vm,
+        ApiRequest::PciDiskResize {
+            slot: hot.slot,
+            size_bytes: size_gib * 1024 * 1024 * 1024,
+        },
+    )
+    .await?;
+    let hot: HotDisk = serde_json::from_str(&json).context("reading the VMM's answer")?;
+    hot_info(name, &hot.path, &hot)
+}
+
 pub fn grow(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
     require_stopped(vm, "resize")?;
     if size_gib == 0 || size_gib > MAX_GIB {

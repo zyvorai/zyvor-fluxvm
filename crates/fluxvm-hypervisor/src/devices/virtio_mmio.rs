@@ -62,6 +62,7 @@ pub struct VirtioState {
     pub sel: u32,
     pub notify: Option<u32>,
     pub interrupt_status: u32,
+    pub config_generation: u32,
     pub irq: u32,
     /// virtio-net `max_virtqueue_pairs` (1 unless multiqueue is configured).
     pub net_max_pairs: u16,
@@ -87,6 +88,7 @@ impl Default for VirtioState {
             sel: 0,
             notify: None,
             interrupt_status: 0,
+            config_generation: 0,
             irq: 5,
             net_max_pairs: 1,
             net_active_pairs: 1,
@@ -243,6 +245,22 @@ impl VirtioMmio {
         st.interrupt_status |= VIRTIO_MMIO_INT_VRING;
         drop(st);
         trigger_eventfd(self.interrupt_evt);
+    }
+
+    /// A block device grew: publish the new capacity, bump the configuration
+    /// generation and tell the guest its configuration changed.
+    pub fn set_block_capacity(&self, sectors: u64) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.capacity_sectors = sectors;
+            st.config_generation = st.config_generation.wrapping_add(1);
+        }
+        self.raise_config_interrupt();
+    }
+
+    /// The device configuration's generation counter (see virtio 1.x 4.1.4.3).
+    pub fn config_generation(&self) -> u32 {
+        self.state.lock().unwrap().config_generation
     }
 
     pub fn raise_config_interrupt(&self) {

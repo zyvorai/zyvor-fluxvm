@@ -269,12 +269,12 @@ impl VirtualMachine {
             notes.push(format!(
                 "virtio-blk {} sectors={} ({})",
                 disk.display(),
-                backend.capacity_sectors,
+                backend.capacity_sectors(),
                 backend.path.display()
             ));
             let mmio = Arc::new(VirtioMmio::block(
                 MMIO_BLK_WINDOW,
-                backend.capacity_sectors,
+                backend.capacity_sectors(),
                 backend.read_only,
             ));
             bus.add_mmio(mmio.clone());
@@ -325,7 +325,7 @@ impl VirtualMachine {
             let (base, irq) = extra_blk_slot(i);
             let mmio = Arc::new(VirtioMmio::block_at(
                 base,
-                backend.capacity_sectors,
+                backend.capacity_sectors(),
                 backend.read_only,
                 irq,
             ));
@@ -333,7 +333,7 @@ impl VirtualMachine {
             notes.push(format!(
                 "virtio-blk data disk {i} {} sectors={}",
                 path.display(),
-                backend.capacity_sectors
+                backend.capacity_sectors()
             ));
             extra_blk.push((mmio, backend));
         }

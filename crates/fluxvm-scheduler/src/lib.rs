@@ -6283,7 +6283,11 @@ impl VmManager {
         }
         let kvm = self.get(id).await?;
         if self.is_kvm_flux_vm(&kvm) {
-            let info = kvm_disks::grow(&kvm, name, size_gib)?;
+            let info = if kvm_disks::is_hot(&kvm) && name != "root" {
+                kvm_disks::hot_grow(&kvm, name, size_gib).await?
+            } else {
+                kvm_disks::grow(&kvm, name, size_gib)?
+            };
             audit_event(
                 "vm.disk.resize",
                 &[
