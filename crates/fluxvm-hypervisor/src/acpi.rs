@@ -254,8 +254,39 @@ fn dword_memory(base: u32, len: u32) -> Vec<u8> {
     d
 }
 
+/// `Device (MB00)` with `_HID PNP0C02`: reserves the ECAM window so the guest
+/// accepts it for PCI configuration access.
+fn motherboard_resources() -> Vec<u8> {
+    let mut res = memory32_fixed(memory::PCI_MMCONFIG_START as u32, 0x0010_0000);
+    res.extend_from_slice(&[0x79, 0x00]); // end tag
+    let mut inner = vec![0x0A, res.len() as u8];
+    inner.extend(res);
+    let mut crs = vec![0x11];
+    crs.extend(encode_pkg_len_self(inner.len()));
+    crs.extend(inner);
+
+    let mut body = vec![0x08];
+    body.extend(name_seg("_HID"));
+    body.push(0x0C);
+    body.extend(eisa_id("PNP0C02").to_le_bytes());
+    body.push(0x08);
+    body.extend(name_seg("_UID"));
+    body.extend([0x0A, 0x01]);
+    body.push(0x08);
+    body.extend(name_seg("_CRS"));
+    body.extend(crs);
+    push_pkg(&[0x5B, 0x82], &name_seg("MB00"), &body)
+}
+
 fn dsdt_aml(hotplug: bool) -> Vec<u8> {
-    let mut crs_bytes = memory32_fixed(memory::PCI_MMCONFIG_START as u32, 0x0010_0000);
+    // With hotplug the ECAM window belongs to a PNP0C02 motherboard device below:
+    // Linux only trusts MMCONFIG that firmware reserved there ("not reserved in
+    // ACPI motherboard resources" otherwise) and falls back to port 0xCF8.
+    let mut crs_bytes = if hotplug {
+        Vec::new()
+    } else {
+        memory32_fixed(memory::PCI_MMCONFIG_START as u32, 0x0010_0000)
+    };
     crs_bytes.extend(memory32_fixed(memory::MMIO_WINDOW as u32, 0x1000));
     if hotplug {
         crs_bytes.extend(word_bus_number(0, 0xff));
@@ -294,7 +325,10 @@ fn dsdt_aml(hotplug: bool) -> Vec<u8> {
         dev_body.extend_from_slice(&hp.in_pci0);
     }
 
-    let device = push_pkg(&[0x5B, 0x82], &name_seg("PCI0"), &dev_body);
+    let mut device = push_pkg(&[0x5B, 0x82], &name_seg("PCI0"), &dev_body);
+    if hotplug {
+        device.extend(motherboard_resources());
+    }
     let mut sb_name = vec![0x5C];
     sb_name.extend(name_seg("_SB_"));
     let mut aml = push_pkg(&[0x10], &sb_name, &device);
@@ -331,6 +365,12 @@ mod tests {
         assert!(hp.len() > plain.len() + 1000);
         assert_eq!(hp.iter().fold(0u8, |a, b| a.wrapping_add(*b)), 0);
         assert!(hp.windows(4).any(|w| w == b"_E01"));
+        assert!(hp.windows(4).any(|w| w == b"MB00"), "motherboard resources");
+        assert!(
+            hp.windows(4).any(|w| w == eisa_id("PNP0C02").to_le_bytes()),
+            "PNP0C02 id"
+        );
+        assert!(!plain.windows(4).any(|w| w == b"MB00"));
         assert!(hp.windows(4).any(|w| w == b"PCNT"));
         assert!(
             !plain.windows(4).any(|w| w == b"PCNT"),
