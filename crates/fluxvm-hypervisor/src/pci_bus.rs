@@ -353,6 +353,76 @@ impl MmioDevice for PciEcam {
     }
 }
 
+/// PCI configuration mechanism #1 (ports 0xCF8/0xCFC). Linux falls back to it
+/// when it will not trust the ECAM window, and it reaches the 256 bytes of
+/// configuration space every device here uses.
+pub struct PciConfigPorts {
+    bus: Arc<PciBus>,
+    addr: std::sync::Mutex<u32>,
+}
+
+impl PciConfigPorts {
+    pub fn new(bus: Arc<PciBus>) -> Self {
+        Self {
+            bus,
+            addr: std::sync::Mutex::new(0),
+        }
+    }
+
+    /// (bus, device, function, register) the address register selects, if enabled.
+    fn target(addr: u32, port_off: u16) -> Option<(u8, u8, u8, usize)> {
+        if addr & 0x8000_0000 == 0 {
+            return None;
+        }
+        Some((
+            (addr >> 16) as u8,
+            ((addr >> 11) & 0x1f) as u8,
+            ((addr >> 8) & 0x7) as u8,
+            ((addr & 0xfc) as usize) + port_off as usize,
+        ))
+    }
+}
+
+impl crate::bus::PioDevice for PciConfigPorts {
+    fn name(&self) -> &'static str {
+        "pci-config-ports"
+    }
+
+    fn port_range(&self) -> std::ops::RangeInclusive<u16> {
+        0xcf8..=0xcff
+    }
+
+    fn io_out(&self, port: u16, data: &[u8]) -> crate::error::Result<()> {
+        if port >= 0xcfc {
+            let addr = *self.addr.lock().unwrap();
+            if let Some((b, d, f, reg)) = Self::target(addr, port - 0xcfc) {
+                self.bus.config_write(b, d, f, reg, data);
+            }
+        } else if port == 0xcf8 && data.len() == 4 {
+            *self.addr.lock().unwrap() = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+        }
+        Ok(())
+    }
+
+    fn io_in(&self, port: u16, data: &mut [u8]) -> crate::error::Result<()> {
+        if port >= 0xcfc {
+            let addr = *self.addr.lock().unwrap();
+            match Self::target(addr, port - 0xcfc) {
+                Some((b, d, f, reg)) => self.bus.config_read(b, d, f, reg, data),
+                None => data.fill(0xff),
+            }
+        } else if port == 0xcf8 {
+            let a = self.addr.lock().unwrap().to_le_bytes();
+            for (i, byte) in data.iter_mut().enumerate() {
+                *byte = a.get(i).copied().unwrap_or(0);
+            }
+        } else {
+            data.fill(0);
+        }
+        Ok(())
+    }
+}
+
 /// The BAR aperture: forwards an access to whichever device decodes it.
 pub struct PciMemWindow {
     bus: Arc<PciBus>,
@@ -576,5 +646,26 @@ mod tests {
         assert!(second[0].1 >= PCI_MEM_START + 0x1010, "{second:x?}");
         assert_eq!(second[0].1 % 0x1000, 0);
         assert_eq!(second[1].1 % 0x10, 0);
+    }
+
+    #[test]
+    fn legacy_ports_read_a_device_and_float_for_an_empty_slot() {
+        use crate::bus::PioDevice;
+        let bus = Arc::new(PciBus::new());
+        bus.add(3, Probe::new(0x1042)).unwrap();
+        let ports = PciConfigPorts::new(bus);
+        let sel = |dev: u32| 0x8000_0000u32 | (dev << 11);
+        ports.io_out(0xcf8, &sel(3).to_le_bytes()).unwrap();
+        let mut id = [0u8; 4];
+        ports.io_in(0xcfc, &mut id).unwrap();
+        assert_ne!(id, [0xff; 4], "device present");
+        ports.io_out(0xcf8, &sel(4).to_le_bytes()).unwrap();
+        ports.io_in(0xcfc, &mut id).unwrap();
+        assert_eq!(id, [0xff; 4], "nothing in slot 4");
+        ports
+            .io_out(0xcf8, &(sel(3) & !0x8000_0000).to_le_bytes())
+            .unwrap();
+        ports.io_in(0xcfc, &mut id).unwrap();
+        assert_eq!(id, [0xff; 4], "disabled address reads as float");
     }
 }

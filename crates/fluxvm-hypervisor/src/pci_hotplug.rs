@@ -22,7 +22,7 @@ use crate::devices::virtio_blk::BlockBackend;
 use crate::devices::virtio_pci::VirtioPciBlk;
 use crate::error::{FluxError, Result};
 use crate::kvm::KvmVm;
-use crate::pci_bus::{PciBus, PciDevice, PciEcam, PciMemWindow};
+use crate::pci_bus::{PciBus, PciConfigPorts, PciDevice, PciEcam, PciMemWindow};
 use crate::queue_service::{Dev, QueueService};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -342,6 +342,7 @@ impl PciHotWiring {
         let pci = Arc::new(PciBus::new());
         bus.add_mmio(Arc::new(PciEcam::new(pci.clone())));
         bus.add_mmio(Arc::new(PciMemWindow::new(pci.clone())));
+        bus.add_pio(Arc::new(PciConfigPorts::new(pci.clone())));
         let vm_fd = Arc::new(AtomicI32::new(-1));
         let (tx, rx) = mpsc::channel::<u32>();
         let tx = Mutex::new(tx);
