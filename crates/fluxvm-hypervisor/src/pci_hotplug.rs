@@ -303,7 +303,14 @@ fn worker(me: Weak<PciHotplug>, ejected: Receiver<u32>, stop: Arc<AtomicBool>) {
             revents: 0,
         }));
         drop(hp);
-        let rc = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, 100) };
+        let wait = match me.upgrade() {
+            Some(hp) if hp.svc.lock().unwrap().has_throttled() => 10,
+            _ => 100,
+        };
+        let rc = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, wait) };
+        if let Some(hp) = me.upgrade() {
+            hp.svc.lock().unwrap().retry_throttled();
+        }
         if rc <= 0 {
             continue;
         }
