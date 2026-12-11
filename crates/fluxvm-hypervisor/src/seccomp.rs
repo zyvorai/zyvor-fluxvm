@@ -224,7 +224,13 @@ mod tests {
 
     #[test]
     fn allows_signal_return_and_sleep_paths() {
-        for nr in [libc::SYS_rt_sigreturn, libc::SYS_futex, libc::SYS_ppoll, libc::SYS_epoll_wait, libc::SYS_nanosleep] {
+        for nr in [
+            libc::SYS_rt_sigreturn,
+            libc::SYS_futex,
+            libc::SYS_ppoll,
+            libc::SYS_epoll_wait,
+            libc::SYS_nanosleep,
+        ] {
             assert!(ALLOWED_SYSCALLS.contains(&nr), "syscall {nr} missing");
         }
     }
