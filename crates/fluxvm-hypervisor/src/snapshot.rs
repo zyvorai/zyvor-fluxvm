@@ -75,6 +75,18 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
             None => bail!("no live guest to snapshot"),
         }
     };
+    // A hot-added PCI disk lives in guest memory as bound driver state and on
+    // the bus as a device the snapshot does not describe yet; saving now would
+    // restore a guest whose disk is gone.
+    if let Some(hot) = guest.pci_hotplug().and_then(|slot| slot.get().ok()) {
+        let attached = hot.list();
+        if !attached.is_empty() {
+            bail!(
+                "snapshots of a VM with hot-added disks are not supported yet (slots {:?}); detach them, or stop the VM and start it again so they become ordinary data disks",
+                attached.iter().map(|d| d.slot).collect::<Vec<_>>()
+            );
+        }
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
