@@ -30,7 +30,34 @@ const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// step already individually bounded, but three of them in sequence can
 /// legitimately exceed `DEFAULT_REQUEST_TIMEOUT` even when nothing is
 /// actually stuck. Give these two request kinds more headroom.
-const SNAPSHOT_REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
+///
+/// This is the floor. A snapshot's time grows with guest memory and root disk
+/// size (the disk is copied in process when the filesystem has no reflink), so
+/// a caller that knows those sizes should use [`snapshot_save_timeout`].
+const SNAPSHOT_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Longest [`snapshot_save_timeout`] ever returns: a snapshot that needs more
+/// than this is stuck, not slow.
+pub const SNAPSHOT_SAVE_TIMEOUT_CEILING: Duration = Duration::from_secs(900);
+
+/// Pessimistic copy rate used to scale the snapshot deadline: 16 MiB/s, about
+/// what a disk throttled by write-back (dirty pages at `vm.dirty_ratio`) gave
+/// in the traced runs.
+const SNAPSHOT_ASSUMED_BYTES_PER_SEC: u64 = 16 << 20;
+
+/// Client deadline for a `SnapshotSave` of a guest with `memory_mib` of RAM and
+/// a `disk_bytes` root image: the 120 s floor plus the time to write both at
+/// [`SNAPSHOT_ASSUMED_BYTES_PER_SEC`], capped at
+/// [`SNAPSHOT_SAVE_TIMEOUT_CEILING`] (900 s).
+pub fn snapshot_save_timeout(memory_mib: u64, disk_bytes: u64) -> Duration {
+    let bytes = memory_mib
+        .saturating_mul(1 << 20)
+        .saturating_add(disk_bytes);
+    let secs = SNAPSHOT_REQUEST_TIMEOUT
+        .as_secs()
+        .saturating_add(bytes / SNAPSHOT_ASSUMED_BYTES_PER_SEC);
+    Duration::from_secs(secs).min(SNAPSHOT_SAVE_TIMEOUT_CEILING)
+}
 
 /// Short, stable label for a request kind, used only in timeout/error
 /// messages -- deliberately not the full `Debug` output, which for `Boot`
@@ -593,6 +620,23 @@ mod tests {
             matches!(response, ApiResponse::Error { message } if message.contains("kernel not found"))
         );
         server.abort();
+    }
+
+    #[test]
+    fn snapshot_save_timeout_scales_with_the_work_between_a_floor_and_a_ceiling() {
+        let gib = 1u64 << 30;
+        assert_eq!(snapshot_save_timeout(0, 0), SNAPSHOT_REQUEST_TIMEOUT);
+        assert!(SNAPSHOT_REQUEST_TIMEOUT >= Duration::from_secs(120));
+        assert!(snapshot_save_timeout(512, 0) > SNAPSHOT_REQUEST_TIMEOUT);
+        // The traced case (1 GiB RAM, 4 GiB disk) must outlast the 48 s it failed at.
+        let traced = snapshot_save_timeout(1024, 4 * gib);
+        assert!(traced > Duration::from_secs(300), "{traced:?}");
+        assert!(snapshot_save_timeout(2048, 4 * gib) > traced);
+        assert!(snapshot_save_timeout(1024, 8 * gib) > traced);
+        assert_eq!(
+            snapshot_save_timeout(u64::MAX, u64::MAX),
+            SNAPSHOT_SAVE_TIMEOUT_CEILING
+        );
     }
 
     #[test]

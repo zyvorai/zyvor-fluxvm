@@ -821,6 +821,21 @@ fn snapshot_schedule_plan(
     (due, prune)
 }
 
+/// Whether a directory under `snapshots/` is a snapshot to list. A FluxVm
+/// snapshot is published by renaming its `snap` metadata in last, so a
+/// directory without it is a failed or still-running save, not a tag. Hidden
+/// (`.`-prefixed) names are staging and are never listed. `snapshot-delete`
+/// still removes such a leftover by name.
+fn is_listable_snapshot_dir(backend: BackendKind, dir: &std::path::Path) -> bool {
+    if dir
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+    {
+        return false;
+    }
+    backend != BackendKind::FluxVm || dir.join("snap").is_file()
+}
+
 fn dir_size(path: &std::path::Path) -> u64 {
     let Ok(entries) = fs::read_dir(path) else {
         return 0;
@@ -4949,6 +4964,7 @@ impl VmManager {
             }
             BackendKind::FluxVm => {
                 let dest = vm.workspace.join("snapshots").join(tag);
+                let created = !dest.exists();
                 tokio::fs::create_dir_all(&dest).await?;
                 // Metadata JSON path; hypervisor writes sibling .mem/.vmstate/.rootfs.
                 let meta = dest.join("snap");
@@ -4960,12 +4976,30 @@ impl VmManager {
                     path: meta,
                     parent: None,
                 };
-                let resp = fluxvm_hypervisor::control::request(sock, &req).await?;
-                match resp {
-                    fluxvm_hypervisor::ApiResponse::Ok { .. } => Ok(()),
-                    fluxvm_hypervisor::ApiResponse::Error { message } => bail!("{message}"),
-                    other => bail!("unexpected snapshot response: {other:?}"),
+                // The deadline scales with the RAM and root disk being written.
+                let disk_bytes = fs::metadata(&vm.disk).map(|m| m.len()).unwrap_or(0);
+                let timeout = fluxvm_hypervisor::control::snapshot_save_timeout(
+                    vm.request.memory_mib,
+                    disk_bytes,
+                );
+                let result =
+                    match fluxvm_hypervisor::control::request_with_timeout(sock, &req, timeout)
+                        .await
+                    {
+                        Ok(fluxvm_hypervisor::ApiResponse::Ok { .. }) => Ok(()),
+                        Ok(fluxvm_hypervisor::ApiResponse::Error { message }) => {
+                            Err(anyhow::anyhow!("{message}"))
+                        }
+                        Ok(other) => {
+                            Err(anyhow::anyhow!("unexpected snapshot response: {other:?}"))
+                        }
+                        Err(e) => Err(e),
+                    };
+                // A failed snapshot must not leave a directory that looks like a tag.
+                if result.is_err() && created && !dest.join("snap").exists() {
+                    let _ = tokio::fs::remove_dir_all(&dest).await;
                 }
+                result
             }
             _ => unreachable!("snapshot_backend_error already rejected every other backend"),
         }
@@ -5562,6 +5596,9 @@ impl VmManager {
                 continue;
             }
             let tag = e.file_name().to_string_lossy().into_owned();
+            if !is_listable_snapshot_dir(vm.backend, &e.path()) {
+                continue;
+            }
             let has_memory = (vm.backend == BackendKind::Vz)
                 .then(|| fluxvm_apple::snapshot_has_state(&vm.workspace, &tag));
             out.push(fluxvm_core::model::VmSnapshotInfo {
@@ -7676,6 +7713,28 @@ async fn wait_for_agent_ready(vm: &VmRecord) -> Result<()> {
 mod tests {
     use super::*;
     use fluxvm_core::model::NetworkSpec;
+
+    #[test]
+    fn a_fluxvm_snapshot_dir_without_metadata_is_not_listed() {
+        let td = tempfile::tempdir().unwrap();
+        let empty = td.path().join("empty");
+        let partial = td.path().join("partial");
+        let done = td.path().join("done");
+        let staging = td.path().join(".tmp-x");
+        for d in [&empty, &partial, &done, &staging] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(partial.join("mem"), b"half").unwrap();
+        fs::write(done.join("snap"), b"{}").unwrap();
+        fs::write(staging.join("snap"), b"{}").unwrap();
+        let listed = |d: &std::path::Path| is_listable_snapshot_dir(BackendKind::FluxVm, d);
+        assert!(!listed(&empty));
+        assert!(!listed(&partial));
+        assert!(!listed(&staging));
+        assert!(listed(&done));
+        // Other backends keep no `snap` file; they are unaffected.
+        assert!(is_listable_snapshot_dir(BackendKind::Firecracker, &empty));
+    }
 
     #[test]
     fn vz_ssh_key_injection_decision() {

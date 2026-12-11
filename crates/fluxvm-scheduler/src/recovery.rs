@@ -347,6 +347,37 @@ fn id_from_short(short: &str) -> Option<Uuid> {
     Uuid::parse_str(&format!("{short}-0000-4000-8000-000000000000")).ok()
 }
 
+/// A hypervisor stages a snapshot in `<tag>/.fluxvm-snapshot-<uuid>` and keeps
+/// writing after the scheduler's request has timed out. Removing the tag then
+/// would pull files from under it, so rollback waits while such a staging
+/// directory was written to within the snapshot deadline ceiling. A crashed
+/// hypervisor's staging directory ages out and is then removed with the tag.
+pub(crate) fn snapshot_still_writing(intent: &OpIntent) -> bool {
+    let max_age = fluxvm_hypervisor::control::SNAPSHOT_SAVE_TIMEOUT_CEILING;
+    let now = std::time::SystemTime::now();
+    let fresh = |p: &Path| {
+        fs::metadata(p)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| now.duration_since(t).map_or(true, |age| age < max_age))
+    };
+    intent.resources.iter().any(|r| match r {
+        Resource::SnapshotDir { path } => fs::read_dir(path).is_ok_and(|rd| {
+            rd.flatten()
+                .filter(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with(".fluxvm-snapshot-")
+                })
+                .any(|e| {
+                    fresh(&e.path())
+                        || fs::read_dir(e.path())
+                            .is_ok_and(|f| f.flatten().any(|f| fresh(&f.path())))
+                })
+        }),
+        _ => false,
+    })
+}
+
 impl VmManager {
     /// Journals a snapshot of `id` under `tag`. The snapshot directory is
     /// listed for rollback only when this snapshot is what creates it (a
@@ -383,6 +414,9 @@ impl VmManager {
             if journal::owner_alive(intent.owner_pid, intent.owner_start)
                 || crate::vm_ops::in_progress(&intent)
             {
+                continue;
+            }
+            if intent.op == OpKind::Snapshot && snapshot_still_writing(&intent) {
                 continue;
             }
             tracing::warn!(
@@ -1129,6 +1163,37 @@ mod tests {
         m.replay_pending_ops().await;
         assert!(!partial.exists());
         assert!(good.exists());
+        assert!(journal::pending_ops(&sd).is_empty());
+    }
+
+    #[tokio::test]
+    async fn snapshot_rollback_waits_while_the_hypervisor_is_still_staging() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        let vm = Uuid::new_v4();
+        let ws = sd.join("instances").join(vm.to_string());
+        let tag = ws.join("snapshots").join("t1");
+        let stage = tag.join(".fluxvm-snapshot-abc");
+        fs::create_dir_all(&stage).unwrap();
+        fs::write(stage.join("rootfs"), b"partial").unwrap();
+        let guard = journal::OpGuard::begin(
+            &sd,
+            OpKind::Snapshot,
+            Uuid::new_v4(),
+            vm,
+            vec![Resource::SnapshotDir { path: tag.clone() }],
+        )
+        .unwrap();
+        drop(guard);
+        m.replay_pending_ops().await;
+        assert!(stage.exists(), "rolled back under a live writer");
+        assert_eq!(journal::pending_ops(&sd).len(), 1);
+        assert_eq!(journal::pending_ops(&sd)[0].attempts, 0);
+        // Once the staging directory is gone (published or removed), rollback runs.
+        fs::remove_dir_all(&stage).unwrap();
+        m.replay_pending_ops().await;
+        assert!(!tag.exists());
         assert!(journal::pending_ops(&sd).is_empty());
     }
 
