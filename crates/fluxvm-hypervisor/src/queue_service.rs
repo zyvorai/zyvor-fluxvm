@@ -69,7 +69,7 @@ pub struct QueueService {
     pub blk_backend: Option<Arc<BlockBackend>>,
     pub extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
     /// Disks added while the guest runs, by PCI slot (`pci_hotplug.rs`).
-    pub pci_blk: Vec<(u32, Arc<VirtioMmio>, Arc<BlockBackend>)>,
+    pub pci_blk: Vec<(u32, Arc<VirtioMmio>, Arc<BlockBackend>, Arc<RateLimiter>)>,
     pub vsock: Option<Arc<VirtioMmio>>,
     pub vsock_backend: Option<Arc<VsockBackend>>,
     pub balloon: Option<Arc<VirtioMmio>>,
@@ -338,20 +338,39 @@ impl QueueService {
                 .pci_blk
                 .iter()
                 .find(|(s, ..)| *s == slot)
-                .map(|(_, d, _)| d),
+                .map(|(_, d, ..)| d),
         }
     }
 
     /// Start serving a disk the guest hot-added in PCI `slot`.
-    pub fn add_pci_blk(&mut self, slot: u32, dev: Arc<VirtioMmio>, backend: Arc<BlockBackend>) {
+    pub fn add_pci_blk(
+        &mut self,
+        slot: u32,
+        dev: Arc<VirtioMmio>,
+        backend: Arc<BlockBackend>,
+        limiter: Arc<RateLimiter>,
+    ) {
         self.pci_blk.retain(|(s, ..)| *s != slot);
-        self.pci_blk.push((slot, dev, backend));
+        self.pci_blk.push((slot, dev, backend, limiter));
+    }
+
+    /// Replace the limiter that paces the disk in `slot`. `None` goes back to the
+    /// VM's shared block limiter.
+    pub fn set_pci_limiter(&mut self, slot: u32, limiter: Option<Arc<RateLimiter>>) -> bool {
+        let shared = self.blk_limiter.clone();
+        match self.pci_blk.iter_mut().find(|(s, ..)| *s == slot) {
+            Some(entry) => {
+                entry.3 = limiter.unwrap_or(shared);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Stop serving the disk in `slot`; returns it so the caller can close it.
     pub fn remove_pci_blk(&mut self, slot: u32) -> Option<(Arc<VirtioMmio>, Arc<BlockBackend>)> {
         let i = self.pci_blk.iter().position(|(s, ..)| *s == slot)?;
-        let (_, d, b) = self.pci_blk.remove(i);
+        let (_, d, b, _) = self.pci_blk.remove(i);
         Some((d, b))
     }
 
@@ -467,32 +486,41 @@ impl QueueService {
         let (Some(blk), Some(backend)) = (self.blk.clone(), self.blk_backend.clone()) else {
             return;
         };
-        self.service_blk(&blk, &backend, q);
+        let limiter = self.blk_limiter.clone();
+        self.service_blk(&blk, &backend, &limiter, q);
     }
 
     fn notify_extra_blk(&mut self, index: usize, q: u32) {
         let Some((blk, backend)) = self.extra_blk.get(index).cloned() else {
             return;
         };
-        self.service_blk(&blk, &backend, q);
+        let limiter = self.blk_limiter.clone();
+        self.service_blk(&blk, &backend, &limiter, q);
     }
 
     fn notify_pci_blk(&mut self, slot: u32, q: u32) {
-        let Some((_, blk, backend)) = self.pci_blk.iter().find(|(s, ..)| *s == slot).cloned()
+        let Some((_, blk, backend, limiter)) =
+            self.pci_blk.iter().find(|(s, ..)| *s == slot).cloned()
         else {
             return;
         };
-        self.service_blk(&blk, &backend, q);
+        self.service_blk(&blk, &backend, &limiter, q);
     }
 
-    fn service_blk(&mut self, blk: &Arc<VirtioMmio>, backend: &Arc<BlockBackend>, q: u32) {
+    fn service_blk(
+        &mut self,
+        blk: &Arc<VirtioMmio>,
+        backend: &Arc<BlockBackend>,
+        limiter: &Arc<RateLimiter>,
+        q: u32,
+    ) {
         let mut st = blk.state.lock().unwrap();
         match virtio_blk::handle_notify(
             &mut self.mem,
             &mut st,
             backend.as_ref(),
             q,
-            Some(self.blk_limiter.as_ref()),
+            Some(limiter.as_ref()),
         ) {
             Ok(n) => {
                 if verbose_io() {

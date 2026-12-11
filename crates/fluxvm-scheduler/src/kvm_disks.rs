@@ -174,6 +174,7 @@ async fn hot_add(vm: &VmRecord, name: &str, path: &Path) -> Result<VmDiskInfo> {
         ApiRequest::PciDiskAdd {
             path: path.to_path_buf(),
             read_only: false,
+            mbit_limit: 0,
         },
     )
     .await;
@@ -270,6 +271,46 @@ pub fn detach(vm: &VmRecord, name: &str) -> Result<()> {
 
 /// Grow `root` or a data disk to `size_gib` GiB. The guest grows the
 /// filesystem itself (for ext4, `resize2fs` after the next boot).
+/// Cap a hot-added disk's bandwidth. `bps_total` (bytes/s) is the only limit the
+/// in-tree engine enforces, in whole Mbit/s; `None` removes the cap.
+pub async fn hot_throttle(
+    vm: &VmRecord,
+    name: &str,
+    throttle: Option<fluxvm_core::model::DiskThrottle>,
+) -> Result<Option<fluxvm_core::model::DiskThrottle>> {
+    let mbit = match &throttle {
+        None => 0,
+        Some(t) => {
+            if t.iops_total.is_some()
+                || t.iops_read.is_some()
+                || t.iops_write.is_some()
+                || t.bps_read.is_some()
+                || t.bps_write.is_some()
+            {
+                bail!("the in-tree KVM engine limits bandwidth only: set bps_total");
+            }
+            let Some(bps) = t.bps_total else {
+                bail!("set bps_total (bytes per second) to limit this disk");
+            };
+            ((bps.saturating_mul(8)).div_ceil(1_000_000)).clamp(1, u32::MAX as u64) as u32
+        }
+    };
+    let Some(hot) = find_hot(vm, name).await? else {
+        bail!(
+            "disk {name:?} was attached when the VM booted; only disks added while it runs can be limited live"
+        );
+    };
+    control(
+        vm,
+        ApiRequest::PciDiskLimit {
+            slot: hot.slot,
+            mbit_limit: mbit,
+        },
+    )
+    .await?;
+    Ok(throttle)
+}
+
 /// Which hot-added disk `name` is, if it is one.
 async fn find_hot(vm: &VmRecord, name: &str) -> Result<Option<HotDisk>> {
     let Some((_, path)) = dd::list(&vm.workspace).into_iter().find(|(n, _)| n == name) else {

@@ -6212,6 +6212,15 @@ impl VmManager {
         name: &str,
         throttle: Option<fluxvm_core::model::DiskThrottle>,
     ) -> Result<Option<fluxvm_core::model::DiskThrottle>> {
+        let kvm = self.get(id).await?;
+        if self.is_kvm_flux_vm(&kvm) {
+            let set = kvm_disks::hot_throttle(&kvm, name, throttle).await?;
+            audit_event(
+                "vm.disk.throttle",
+                &[("vm_id", &id.to_string()), ("disk", name)],
+            );
+            return Ok(set);
+        }
         let mut vm = self.qemu_vm_for_disks(id).await?;
         let set = fluxvm_qemu::disks::set_throttle(&vm, name, throttle).await?;
         if name == fluxvm_qemu::disks::ROOT_DISK {

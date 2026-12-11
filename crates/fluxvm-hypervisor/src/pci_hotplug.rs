@@ -17,6 +17,7 @@
 use crate::acpi_hotplug::{slot_gsi, AcpiHotplug, SCI_GSI};
 use crate::bus::Bus;
 use crate::devices::eventfd::{close_eventfd, create_eventfd, trigger_eventfd};
+use crate::devices::rate_limiter::RateLimiter;
 use crate::devices::virtio_blk::BlockBackend;
 use crate::devices::virtio_pci::VirtioPciBlk;
 use crate::error::{FluxError, Result};
@@ -38,6 +39,9 @@ pub struct HotDisk {
     pub gsi: u32,
     pub path: PathBuf,
     pub read_only: bool,
+    /// Bandwidth cap in Mbit/s; 0 means the VM's shared block limit.
+    #[serde(default)]
+    pub mbit_limit: u32,
     /// The guest was asked to release it and has not yet.
     pub ejecting: bool,
 }
@@ -89,7 +93,7 @@ impl PciHotplug {
     }
 
     /// Add `path` as a disk the guest discovers through ACPI hotplug.
-    pub fn add_disk(&self, path: &Path, read_only: bool) -> Result<HotDisk> {
+    pub fn add_disk(&self, path: &Path, read_only: bool, mbit_limit: u32) -> Result<HotDisk> {
         let slot = self
             .bus
             .first_free_slot()
@@ -120,10 +124,15 @@ impl PciHotplug {
             close_eventfd(notify_fd);
             return Err(e);
         }
-        self.svc
-            .lock()
-            .unwrap()
-            .add_pci_blk(slot, dev.engine().clone(), backend.clone());
+        self.svc.lock().unwrap().add_pci_blk(
+            slot,
+            dev.engine().clone(),
+            backend.clone(),
+            match mbit_limit {
+                0 => self.svc.lock().unwrap().blk_limiter.clone(),
+                m => Arc::new(RateLimiter::from_mbit(m)),
+            },
+        );
         self.doorbells.lock().unwrap().push((notify_fd, slot));
         trigger_eventfd(self.wake);
 
@@ -132,6 +141,7 @@ impl PciHotplug {
             gsi,
             path: path.to_path_buf(),
             read_only,
+            mbit_limit,
             ejecting: false,
         };
         if let Err(e) = self.bus.add(slot as usize, dev.clone()) {
@@ -199,6 +209,23 @@ impl PciHotplug {
         let sectors = new_bytes / 512;
         hot.backend.grow_to(sectors)?;
         hot.dev.engine().set_block_capacity(sectors);
+        Ok(hot.info.clone())
+    }
+
+    /// Cap the disk in `slot` at `mbit_limit` Mbit/s while the guest runs; `0`
+    /// goes back to the VM's shared block limit.
+    pub fn set_limit(&self, slot: u32, mbit_limit: u32) -> Result<HotDisk> {
+        let mut disks = self.disks.lock().unwrap();
+        let hot = disks
+            .get_mut(&slot)
+            .ok_or_else(|| FluxError::Unsupported(format!("no hot-added disk in slot {slot}")))?;
+        let limiter = (mbit_limit != 0).then(|| Arc::new(RateLimiter::from_mbit(mbit_limit)));
+        if !self.svc.lock().unwrap().set_pci_limiter(slot, limiter) {
+            return Err(FluxError::Unsupported(format!(
+                "slot {slot} is not being served"
+            )));
+        }
+        hot.info.mbit_limit = mbit_limit;
         Ok(hot.info.clone())
     }
 

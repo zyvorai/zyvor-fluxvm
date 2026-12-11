@@ -34,6 +34,23 @@ impl RateLimiter {
         }
     }
 
+    /// Change the limit of a running limiter (`0` = unlimited). Tokens already
+    /// banked are capped to the new burst size.
+    pub fn set_mbit(&self, mbit_limit: u32) {
+        let mut g = self.inner.lock().unwrap();
+        if mbit_limit == 0 {
+            g.capacity = u64::MAX;
+            g.tokens = f64::MAX;
+            g.refill_per_sec = 0.0;
+        } else {
+            let bytes_per_sec = (mbit_limit as u64) * 1_000_000 / 8;
+            g.capacity = bytes_per_sec;
+            g.tokens = g.tokens.min(bytes_per_sec as f64);
+            g.refill_per_sec = bytes_per_sec as f64;
+        }
+        g.last = Instant::now();
+    }
+
     pub fn unlimited() -> Self {
         Self {
             inner: Mutex::new(Inner {

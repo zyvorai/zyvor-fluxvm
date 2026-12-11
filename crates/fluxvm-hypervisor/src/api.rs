@@ -52,6 +52,14 @@ pub enum ApiRequest {
         path: PathBuf,
         #[serde(default)]
         read_only: bool,
+        /// Bandwidth cap in Mbit/s; 0 uses the VM's shared block limit.
+        #[serde(default)]
+        mbit_limit: u32,
+    },
+    /// Change the bandwidth cap of the hot-added disk in PCI `slot` (0 = shared limit).
+    PciDiskLimit {
+        slot: u32,
+        mbit_limit: u32,
     },
     /// Eject the disk in PCI `slot`. Waits for the guest to release it and
     /// fails (leaving the disk attached) after `timeout_secs`.
