@@ -2,9 +2,15 @@
 
 ## Unreleased
 
+
+- **Fix: `fluxctl vm clone` of a flux-vm VM on the in-tree KVM engine works.** The clone's base was always written as a
+  `.qcow2` file, which the native KVM engine refuses ("accepts only named .raw or .ext4 images"). A raw source disk now
+  gets a raw `images/clones/<name>-<id>.raw` base; QEMU clones stay qcow2.
+
 - **Fix: `fluxctl freeze` then `thaw` no longer kills a flux-vm VM's hypervisor.** The seccomp allowlist lacked
   `restart_syscall`, which the kernel uses to resume threads the cgroup freezer interrupted in futex/ppoll/epoll/sleep
   calls, so thaw ended in SIGSYS and a dead control socket.
+
 
 ## 0.4.34 (2026-12-10)
 
