@@ -3,7 +3,7 @@
 
 use crate::api::{ApiRequest, BootConfig};
 use crate::control;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use fluxvm_core::{
     backend::{LaunchContext, LaunchResult, VmBackend},
@@ -74,6 +74,14 @@ impl VmBackend for FluxVmBackend {
                             .into()
                     }
                 })
+            })
+            .map(|args| {
+                // The guest has to enumerate PCI to see a hot-added disk.
+                if req.pci_hotplug {
+                    args.replace(" pci=off", "")
+                } else {
+                    args
+                }
             }),
             tap: match &ctx.network.spec {
                 NetworkSpec::Tap { .. } if ctx.network.tap_fd.is_some() => bail!(
@@ -182,7 +190,7 @@ impl VmBackend for FluxVmBackend {
                     Ok(crate::api::ApiResponse::Metrics { lifecycle, .. })
                         if lifecycle == "running" =>
                     {
-                        break Ok(())
+                        break Ok(());
                     }
                     Ok(crate::api::ApiResponse::Error { message }) => {
                         bail!("FluxVm guest boot failed: {message}")
