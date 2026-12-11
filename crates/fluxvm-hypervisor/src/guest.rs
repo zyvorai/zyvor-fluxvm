@@ -505,7 +505,7 @@ fn boot_to_vm_config(cfg: &BootConfig) -> Result<VmConfig> {
             .enumerate()
             .map(|(i, p)| (format!("fs{i}"), p.clone()))
             .collect(),
-        extra_disks: Vec::new(),
+        extra_disks: cfg.extra_disks.clone(),
     })
 }
 
@@ -883,6 +883,7 @@ mod tests {
             cpu_template: None,
             max_vcpus: None,
             shared_folders: Vec::new(),
+            extra_disks: Vec::new(),
         }
     }
 

@@ -195,6 +195,13 @@ impl VmConfig {
                 "vsock_cid and vsock_uds must be configured together".into(),
             ));
         }
+        if self.extra_disks.len() > crate::vm::MAX_EXTRA_DISKS {
+            return Err(FluxError::Unsupported(format!(
+                "at most {} data disks can be attached (got {})",
+                crate::vm::MAX_EXTRA_DISKS,
+                self.extra_disks.len()
+            )));
+        }
         if self.cpus == 0 || self.cpus > 32 {
             return Err(FluxError::Unsupported("cpus must be 1..=32".into()));
         }

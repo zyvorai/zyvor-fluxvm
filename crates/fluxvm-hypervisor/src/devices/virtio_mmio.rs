@@ -146,6 +146,11 @@ impl VirtioMmio {
     }
 
     pub fn block(base: u64, capacity_sectors: u64, read_only: bool) -> Self {
+        Self::block_at(base, capacity_sectors, read_only, 6)
+    }
+
+    /// A virtio-blk device on a chosen interrupt line (data disks after the root).
+    pub fn block_at(base: u64, capacity_sectors: u64, read_only: bool, irq: u32) -> Self {
         let mut st = VirtioState {
             device_id: VIRTIO_ID_BLOCK,
             features: VIRTIO_F_VERSION_1,
@@ -156,7 +161,7 @@ impl VirtioMmio {
         }
         st.capacity_sectors = capacity_sectors;
         st.mac = [0; 6];
-        st.irq = 6;
+        st.irq = irq;
         st.num_queues = 1;
         Self::new(base, st)
     }
