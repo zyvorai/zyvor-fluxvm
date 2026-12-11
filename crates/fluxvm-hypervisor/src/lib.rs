@@ -16,6 +16,7 @@ pub mod config;
 pub mod console;
 pub mod control;
 pub mod cpuid_topology;
+pub mod data_disks;
 pub mod devices;
 pub mod dirty_log;
 pub mod error;

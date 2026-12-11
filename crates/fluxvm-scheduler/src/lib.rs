@@ -49,6 +49,7 @@ pub mod http_policy;
 pub mod idempotency;
 pub mod instancetypes;
 pub mod journal;
+mod kvm_disks;
 pub mod live_migration;
 mod migration_relay;
 pub mod node_stats;
@@ -5992,14 +5993,37 @@ impl VmManager {
     async fn qemu_vm_for_disks(&self, id: Uuid) -> Result<VmRecord> {
         let vm = self.get(id).await?;
         if vm.backend != BackendKind::Qemu {
+            if self.is_kvm_flux_vm(&vm) {
+                bail!(
+                    "this operation is QEMU-only; the in-tree KVM engine supports disk list, attach, detach and resize on a stopped VM"
+                );
+            }
             bail!("disk operations are supported for the QEMU and vz backends only");
         }
         Ok(vm)
     }
 
+    /// A `flux-vm` VM run by the in-tree KVM engine: its data disks are raw
+    /// images attached at boot (`kvm_disks`).
+    fn is_kvm_flux_vm(&self, vm: &VmRecord) -> bool {
+        vm.backend == BackendKind::FluxVm
+            && self.cfg.fluxvm_engine == fluxvm_core::config::FluxVmEngine::Kvm
+    }
+
+    fn kvm_disk_io_check(io: &fluxvm_core::model::DiskIo) -> Result<()> {
+        if *io != fluxvm_core::model::DiskIo::default() {
+            bail!("bus, aio, cache, iothread, queues and throttle options are QEMU-only");
+        }
+        Ok(())
+    }
+
     pub async fn list_vm_disks(&self, id: Uuid) -> Result<Vec<fluxvm_core::model::VmDiskInfo>> {
         if self.get(id).await?.backend == BackendKind::Vz {
             return self.list_vz_disks(id).await;
+        }
+        let vm = self.get(id).await?;
+        if self.is_kvm_flux_vm(&vm) {
+            return kvm_disks::list(&vm);
         }
         let vm = self.qemu_vm_for_disks(id).await?;
         fluxvm_qemu::disks::list(&self.cfg, &vm).await
@@ -6013,6 +6037,20 @@ impl VmManager {
         size_gib: u64,
         io: &fluxvm_core::model::DiskIo,
     ) -> Result<fluxvm_core::model::VmDiskInfo> {
+        let kvm = self.get(id).await?;
+        if self.is_kvm_flux_vm(&kvm) {
+            Self::kvm_disk_io_check(io)?;
+            let info = kvm_disks::attach_new(&kvm, name, size_gib)?;
+            audit_event(
+                "vm.disk.attach",
+                &[
+                    ("vm_id", &id.to_string()),
+                    ("disk", name),
+                    ("size_gib", &size_gib.to_string()),
+                ],
+            );
+            return Ok(info);
+        }
         let vm = self.qemu_vm_for_disks(id).await?;
         let info = fluxvm_qemu::disks::attach(&self.cfg, &vm, name, size_gib, io).await?;
         self.record_vhost_user_pid(id, name).await?;
@@ -6037,6 +6075,21 @@ impl VmManager {
         source: &std::path::Path,
         io: &fluxvm_core::model::DiskIo,
     ) -> Result<fluxvm_core::model::VmDiskInfo> {
+        let kvm = self.get(id).await?;
+        if self.is_kvm_flux_vm(&kvm) {
+            Self::kvm_disk_io_check(io)?;
+            let real = self.check_disk_source(source)?;
+            let info = kvm_disks::attach_copy(&kvm, name, &real)?;
+            audit_event(
+                "vm.disk.attach",
+                &[
+                    ("vm_id", &id.to_string()),
+                    ("disk", name),
+                    ("source", &real.to_string_lossy()),
+                ],
+            );
+            return Ok(info);
+        }
         let vm = self.qemu_vm_for_disks(id).await?;
         let real = self.check_disk_source(source)?;
         self.allow_vm_disk_devices(&vm, Some(&real))?;
@@ -6180,6 +6233,15 @@ impl VmManager {
         if self.get(id).await?.backend == BackendKind::Vz {
             return self.detach_vz_disk(id, name).await;
         }
+        let kvm = self.get(id).await?;
+        if self.is_kvm_flux_vm(&kvm) {
+            kvm_disks::detach(&kvm, name)?;
+            audit_event(
+                "vm.disk.detach",
+                &[("vm_id", &id.to_string()), ("disk", name)],
+            );
+            return Ok(());
+        }
         let vm = self.qemu_vm_for_disks(id).await?;
         let vub_pid = fluxvm_qemu::disks::vhost_user_pid(&vm.workspace, name)
             .filter(|_| fluxvm_qemu::disks::is_vhost_user(&vm.workspace, name));
@@ -6206,6 +6268,19 @@ impl VmManager {
     ) -> Result<fluxvm_core::model::VmDiskInfo> {
         if self.get(id).await?.backend == BackendKind::Vz {
             return self.resize_vz_disk(id, name, size_gib).await;
+        }
+        let kvm = self.get(id).await?;
+        if self.is_kvm_flux_vm(&kvm) {
+            let info = kvm_disks::grow(&kvm, name, size_gib)?;
+            audit_event(
+                "vm.disk.resize",
+                &[
+                    ("vm_id", &id.to_string()),
+                    ("disk", name),
+                    ("size_gib", &size_gib.to_string()),
+                ],
+            );
+            return Ok(info);
         }
         let vm = self.qemu_vm_for_disks(id).await?;
         if name == fluxvm_qemu::disks::ROOT_DISK && vm.request.storage != StorageBackend::Default {
@@ -6883,6 +6958,9 @@ impl VmManager {
     ) -> Result<VmRecord> {
         validate_vm_name(&name)?;
         let src = self.get(id).await?;
+        if kvm_disks::has_data_disks(&src.workspace) {
+            bail!("VM {id} has data disks and a clone would not copy them yet; detach them first");
+        }
         let disk = match snapshot {
             Some(tag) => {
                 validate_snapshot_tag(tag)?;

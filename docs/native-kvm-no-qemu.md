@@ -176,7 +176,7 @@ Run on an Ubuntu 26.04 host with ext4 storage, a flat ext4 root image, the Firec
 | `vm clone` of a stopped VM | Checked; the clone's base is a `.raw` file (fixed in #1103) |
 | `freeze` / `thaw` | Checked; the seccomp allowlist needed `restart_syscall` (fixed in #1102) |
 | Fork on a per-VM-netns tap (`--identity best-effort`) | Checked on 0.4.34 |
-| Disk attach, resize and detach | **Not supported** on this engine |
+| Disk list, attach (new or copied raw image), grow and detach | Checked on a **stopped** VM (data disks are raw files under the VM's `disks/` directory, attached at the next start as `/dev/vdb`, `/dev/vdc`, ... in name order; a running VM is refused because the guest only discovers devices at boot; a data disk is not copied by snapshot, clone or fork yet, so those are refused while one is attached) |
 | Console, ssh, exec, guest agent | Not run in this pass (see the sections above for the agent) |
 | `identity = unique` fork, bridge networking, cloud images, migration, aarch64, Windows/UEFI | Not run |
 
