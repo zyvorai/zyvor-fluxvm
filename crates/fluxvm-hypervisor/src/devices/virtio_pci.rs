@@ -42,6 +42,7 @@ const M_DEV_FEAT_SEL: u64 = 0x014;
 const M_DRV_FEAT: u64 = 0x020;
 const M_DRV_FEAT_SEL: u64 = 0x024;
 const M_Q_SEL: u64 = 0x030;
+const M_Q_NUM_MAX: u64 = 0x034;
 const M_Q_NUM: u64 = 0x038;
 const M_Q_READY: u64 = 0x044;
 const M_NOTIFY: u64 = 0x050;
@@ -170,6 +171,9 @@ impl VirtioPciBlk {
             0x14 => self.m_read32(M_STATUS) as u64 & 0xff,
             0x15 => self.engine.config_generation() as u8 as u64,
             0x16 => self.engine.state.lock().unwrap().sel as u64,
+            // Until the driver sets a size, queue_size reads as the largest the
+            // device supports; a zero here makes Linux give up (-ENOENT).
+            0x18 if q_num == 0 => self.m_read32(M_Q_NUM_MAX) as u64,
             0x18 => q_num as u64,
             0x1c => self.m_read32(M_Q_READY) as u64,
             0x1e => self.engine.state.lock().unwrap().sel as u64, // notify offset index
@@ -473,5 +477,14 @@ mod tests {
         assert_eq!(rd(&d, ISR, 1), 0);
         d.engine().set_block_capacity(8192);
         assert_eq!(rd(&d, 0x15, 1), 2);
+    }
+
+    #[test]
+    fn queue_size_reads_as_the_maximum_until_the_driver_sets_one() {
+        let d = VirtioPciBlk::new(8, false, 16);
+        wr(&d, COMMON + 0x16, 2, 0);
+        assert_eq!(rd(&d, COMMON + 0x18, 2), 256, "maximum before any write");
+        wr(&d, COMMON + 0x18, 2, 128);
+        assert_eq!(rd(&d, COMMON + 0x18, 2), 128, "the size the driver chose");
     }
 }
