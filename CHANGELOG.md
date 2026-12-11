@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Improvement: a snapshot of an in-tree KVM guest on ext4 pauses the guest for much less.** Without reflinks the whole
+  root disk used to be copied inside the pause window (77 s measured for a 4 GiB disk under write pressure). The disk is
+  now copied before the pause while the guest runs, virtio-blk records the chunks written meanwhile, and only those
+  are re-copied inside the pause. Reflink filesystems are unchanged; if tracking is not possible the old in-pause copy
+  is used.
 
 - **Fix: `fluxctl vm clone` of a flux-vm VM on the in-tree KVM engine works.** The clone's base was always written as a
   `.qcow2` file, which the native KVM engine refuses ("accepts only named .raw or .ext4 images"). A raw source disk now

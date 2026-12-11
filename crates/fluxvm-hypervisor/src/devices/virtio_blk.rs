@@ -9,7 +9,8 @@ use crate::memory::GuestMemory;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 pub const SECTOR_SIZE: u64 = 512;
 pub const VIRTIO_BLK_T_IN: u32 = 0;
@@ -31,11 +32,35 @@ pub struct VirtioBlockConfig {
     pub read_only: bool,
 }
 
+/// Granularity of write tracking: one bit per 1 MiB of the disk.
+pub const TRACK_CHUNK: u64 = 1024 * 1024;
+
 pub struct BlockBackend {
     pub file: Mutex<File>,
     pub capacity_sectors: u64,
     pub read_only: bool,
     pub path: PathBuf,
+    /// Set while a snapshot pre-copy is running; guest writes then mark their
+    /// chunk in `dirty`. A relaxed flag keeps the untracked write path free.
+    tracking: AtomicBool,
+    dirty: Mutex<Vec<u64>>,
+}
+
+/// Backends by image path, so the snapshot code (which only knows the boot
+/// config) can reach the device the guest is writing through.
+fn registry() -> &'static Mutex<Vec<(PathBuf, Weak<BlockBackend>)>> {
+    static R: OnceLock<Mutex<Vec<(PathBuf, Weak<BlockBackend>)>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// The live backend serving `path`, if the in-tree device opened it.
+pub fn backend_for(path: &Path) -> Option<Arc<BlockBackend>> {
+    let want = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let reg = registry().lock().unwrap();
+    reg.iter()
+        .rev()
+        .filter(|(p, _)| *p == want)
+        .find_map(|(_, w)| w.upgrade())
 }
 
 impl BlockBackend {
@@ -86,12 +111,84 @@ impl BlockBackend {
             )));
         }
         let capacity_sectors = len.div_ceil(SECTOR_SIZE);
-        Ok(Arc::new(Self {
+        let backend = Arc::new(Self {
             file: Mutex::new(file),
             capacity_sectors,
             read_only,
             path: path.to_path_buf(),
-        }))
+            tracking: AtomicBool::new(false),
+            dirty: Mutex::new(Vec::new()),
+        });
+        {
+            let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            let mut reg = registry().lock().unwrap();
+            reg.retain(|(_, w)| w.strong_count() > 0);
+            reg.push((key, Arc::downgrade(&backend)));
+        }
+        Ok(backend)
+    }
+
+    /// Start recording which chunks the guest writes. Clears earlier marks.
+    pub fn start_dirty_tracking(&self) {
+        let chunks = (self.capacity_sectors * SECTOR_SIZE).div_ceil(TRACK_CHUNK) as usize;
+        let mut bits = self.dirty.lock().unwrap();
+        bits.clear();
+        bits.resize(chunks.div_ceil(64), 0);
+        self.tracking.store(true, Ordering::SeqCst);
+    }
+
+    /// Stop recording and drop the marks (error paths and teardown).
+    pub fn stop_dirty_tracking(&self) {
+        self.tracking.store(false, Ordering::SeqCst);
+        self.dirty.lock().unwrap().clear();
+    }
+
+    /// Stop recording and return the written ranges as merged
+    /// `(offset, length)` pairs. Taking the file lock first waits out any
+    /// request that is mid-write, so every write that landed before this
+    /// returns is in the result.
+    pub fn take_dirty_ranges(&self) -> Vec<(u64, u64)> {
+        let _io = self.file.lock().unwrap();
+        self.tracking.store(false, Ordering::SeqCst);
+        let bits = std::mem::take(&mut *self.dirty.lock().unwrap());
+        let total = self.capacity_sectors * SECTOR_SIZE;
+        let mut out: Vec<(u64, u64)> = Vec::new();
+        for chunk in 0..(bits.len() as u64 * 64) {
+            if bits[(chunk / 64) as usize] >> (chunk % 64) & 1 == 0 {
+                continue;
+            }
+            let start = chunk * TRACK_CHUNK;
+            if start >= total {
+                break;
+            }
+            let end = (start + TRACK_CHUNK).min(total);
+            match out.last_mut() {
+                Some((o, l)) if *o + *l == start => *l = end - *o,
+                _ => out.push((start, end - start)),
+            }
+        }
+        out
+    }
+
+    #[cfg(test)]
+    pub fn note_test_write(&self, offset: u64, len: u64) {
+        self.note_write(offset, len);
+    }
+
+    /// Record a guest write of `len` bytes at byte `offset`. The caller holds
+    /// the file lock, so this is ordered before the write completes.
+    fn note_write(&self, offset: u64, len: u64) {
+        if len == 0 || !self.tracking.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut bits = self.dirty.lock().unwrap();
+        let first = offset / TRACK_CHUNK;
+        let last = (offset + len - 1) / TRACK_CHUNK;
+        for c in first..=last {
+            if let Some(w) = bits.get_mut((c / 64) as usize) {
+                *w |= 1 << (c % 64);
+            }
+        }
     }
 }
 
@@ -253,6 +350,7 @@ fn process_request(
                 if file.seek(SeekFrom::Start(sector * SECTOR_SIZE)).is_err() {
                     status = VIRTIO_BLK_S_IOERR;
                 } else {
+                    let mut part_off = 0u64;
                     'parts: for &(gpa, len, _) in data_parts {
                         let mut done = 0usize;
                         while done < len as usize {
@@ -268,6 +366,10 @@ fn process_request(
                                 bytes_written_to_guest += n as u32;
                             } else {
                                 mem.read_at(addr, buf)?;
+                                backend.note_write(
+                                    sector * SECTOR_SIZE + part_off + done as u64,
+                                    n as u64,
+                                );
                                 if file.write_all(buf).is_err() {
                                     status = VIRTIO_BLK_S_IOERR;
                                     break 'parts;
@@ -275,6 +377,7 @@ fn process_request(
                             }
                             done += n;
                         }
+                        part_off += len as u64;
                     }
                 }
             }
