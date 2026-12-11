@@ -109,7 +109,74 @@ pub(crate) fn retarget_metadata(raw: &[u8], disk: &std::path::Path) -> Result<(V
         .and_then(|b| b.as_object_mut())
         .context("snapshot metadata has no boot section")?;
     boot.insert("rootfs".into(), serde_json::json!(disk));
+    if boot.contains_key("extra_disks") {
+        let own: Vec<PathBuf> = data_disk_pairs(raw, disk)?
+            .into_iter()
+            .map(|(_, mine)| mine)
+            .collect();
+        boot.insert("extra_disks".into(), serde_json::json!(own));
+    }
     Ok((serde_json::to_vec_pretty(&spec)?, clone))
+}
+
+/// `(the snapshot's copy, the VM's own file)` for each data disk in snapshot
+/// metadata. The VM's files live in `disks/` next to its root disk `disk` and
+/// keep the name they have in the snapshot.
+pub(crate) fn data_disk_pairs(
+    raw: &[u8],
+    disk: &std::path::Path,
+) -> Result<Vec<(PathBuf, PathBuf)>> {
+    let spec: serde_json::Value =
+        serde_json::from_slice(raw).context("snapshot metadata is not valid JSON")?;
+    let Some(list) = spec.pointer("/boot/extra_disks").and_then(|v| v.as_array()) else {
+        return Ok(Vec::new());
+    };
+    let dir = disk
+        .parent()
+        .context("the VM's disk has no directory")?
+        .join(fluxvm_hypervisor::data_disks::DISKS_DIR);
+    list.iter()
+        .map(|v| {
+            let theirs = PathBuf::from(v.as_str().context("a data disk path is not a string")?);
+            let name = theirs.file_name().context("a data disk has no file name")?;
+            Ok((theirs.clone(), dir.join(name)))
+        })
+        .collect()
+}
+
+/// A restore puts each data disk's contents back; it does not add or remove
+/// disks. Refuse it when the VM's disks are not the ones the snapshot saw.
+pub(crate) fn check_data_disks_match(
+    disk: &std::path::Path,
+    pairs: &[(PathBuf, PathBuf)],
+) -> Result<()> {
+    let Some(ws) = disk.parent() else {
+        return Ok(());
+    };
+    let names = |v: Vec<String>| {
+        let mut v = v;
+        v.sort();
+        v
+    };
+    let now = names(
+        fluxvm_hypervisor::data_disks::list(ws)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect(),
+    );
+    let then = names(
+        pairs
+            .iter()
+            .filter_map(|(_, mine)| mine.file_stem()?.to_str().map(str::to_owned))
+            .collect(),
+    );
+    if now != then {
+        bail!(
+            "the VM's data disks changed since the snapshot (now: {now:?}, snapshot: {then:?}); \
+             attach or detach them to match, then restore"
+        );
+    }
+    Ok(())
 }
 
 /// What a restore with a safety checkpoint did. `safety_checkpoint` is the tag the VM's state before the restore was saved
@@ -466,6 +533,13 @@ impl VmManager {
         if !clone.exists() {
             bail!("snapshot disk {} is missing", clone.display());
         }
+        let data = data_disk_pairs(&raw, &vm.disk)?;
+        check_data_disks_match(&vm.disk, &data)?;
+        for (theirs, _) in &data {
+            if !theirs.exists() {
+                bail!("snapshot data disk {} is missing", theirs.display());
+            }
+        }
 
         // Quiesce the guest so nothing writes the disk while it is swapped.
         // "Already paused" is fine; a dead control socket is not.
@@ -487,6 +561,13 @@ impl VmManager {
                 .with_context(|| format!("copying snapshot disk {}", src.display()))?;
             std::fs::rename(&tmp, &disk)
                 .with_context(|| format!("replacing {}", disk.display()))?;
+            for (theirs, mine) in &data {
+                let tmp = mine.with_extension("restore.tmp");
+                fluxvm_hypervisor::snapshot::clone_cow(theirs, &tmp)
+                    .with_context(|| format!("copying snapshot data disk {}", theirs.display()))?;
+                std::fs::rename(&tmp, mine)
+                    .with_context(|| format!("replacing {}", mine.display()))?;
+            }
             Ok(())
         })
         .await
@@ -660,6 +741,29 @@ mod tests {
         assert_eq!(v["boot"]["rootfs"], "/w/root.raw");
         assert_eq!(v["memory_path"], "/w/s/snap.mem");
         assert_eq!(v["boot"]["memory_mib"], 64);
+    }
+
+    #[test]
+    fn retarget_points_data_disks_at_the_vms_own_files() {
+        let raw = br#"{"memory_path":"/w/s/snap.mem","disk_path":"/w/s/snap.rootfs",
+            "boot":{"kernel":"/k","rootfs":"/w/s/snap.rootfs","memory_mib":64,"vcpus":1,
+            "extra_disks":["/w/s/snap.disks/a.raw","/w/s/snap.disks/b.raw"]}}"#;
+        let (out, _) = retarget_metadata(raw, std::path::Path::new("/vm/root.raw")).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(
+            v["boot"]["extra_disks"],
+            serde_json::json!(["/vm/disks/a.raw", "/vm/disks/b.raw"])
+        );
+        let pairs = data_disk_pairs(raw, std::path::Path::new("/vm/root.raw")).unwrap();
+        assert_eq!(pairs[1].0, PathBuf::from("/w/s/snap.disks/b.raw"));
+        assert_eq!(pairs[1].1, PathBuf::from("/vm/disks/b.raw"));
+        // A snapshot without data disks adds none.
+        let plain = br#"{"disk_path":"/s/r","boot":{"rootfs":"/s/r"}}"#;
+        assert!(
+            data_disk_pairs(plain, std::path::Path::new("/vm/root.raw"))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

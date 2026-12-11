@@ -18,13 +18,15 @@ use std::{
 };
 use uuid::Uuid;
 
-use crate::vm_restore::{RESTORE_META, retarget_metadata};
+use crate::vm_restore::{RESTORE_META, check_data_disks_match, data_disk_pairs, retarget_metadata};
 
 pub(crate) struct SnapshotDisk {
     metadata: PathBuf,
     disk: PathBuf,
     /// The disk as it was, kept until the restore has succeeded.
     previous: Option<PathBuf>,
+    /// Each data disk replaced, and the file it was kept as.
+    data: Vec<(PathBuf, Option<PathBuf>)>,
 }
 
 impl SnapshotDisk {
@@ -42,27 +44,86 @@ impl SnapshotDisk {
         &self.metadata
     }
 
-    /// The restore succeeded: the earlier disk is no longer needed.
+    /// The restore succeeded: the earlier disks are no longer needed.
     pub(crate) fn keep(self) {
-        if let Some(previous) = self.previous
-            && let Err(e) = fs::remove_file(&previous)
-        {
-            tracing::warn!(file = %previous.display(), error = %e, "removing the disk from before a snapshot start");
+        let kept = self
+            .previous
+            .into_iter()
+            .chain(self.data.into_iter().filter_map(|(_, p)| p));
+        for previous in kept {
+            if let Err(e) = fs::remove_file(&previous) {
+                tracing::warn!(file = %previous.display(), error = %e, "removing the disk from before a snapshot start");
+            }
         }
     }
 
-    /// Puts the earlier disk back. Only once nothing runs on the new one.
-    pub(crate) fn undo(self) -> Result<()> {
-        match &self.previous {
-            Some(previous) => fs::rename(previous, &self.disk).with_context(|| {
+    /// Puts the earlier disks back. Only once nothing runs on the new ones.
+    pub(crate) fn undo(&self) -> Result<()> {
+        let mut first_error = None;
+        let back = self
+            .data
+            .iter()
+            .filter_map(|(disk, p)| p.as_ref().map(|p| (p, disk)))
+            .chain(self.previous.iter().map(|p| (p, &self.disk)));
+        for (previous, disk) in back {
+            if let Err(e) = fs::rename(previous, disk).with_context(|| {
                 format!(
                     "putting the VM's disk back; it is kept as {}",
                     previous.display()
                 )
-            }),
-            None => Ok(()),
+            }) {
+                first_error.get_or_insert(e);
+            }
         }
+        first_error.map_or(Ok(()), Err)
     }
+}
+
+/// A copy of `source` at `disk`, the disk it replaces kept under a second name
+/// (returned) when `held`. Nothing is left behind when it fails.
+fn swap_in(source: &Path, disk: &Path, held: bool) -> Result<Option<PathBuf>> {
+    let staged = disk.with_extension("restore.tmp");
+    let mut previous = None;
+    let swapped = (|| -> Result<()> {
+        fluxvm_hypervisor::snapshot::clone_cow(source, &staged)
+            .with_context(|| format!("copying snapshot disk {}", source.display()))?;
+        if held {
+            let mut name = disk.as_os_str().to_owned();
+            name.push(format!(
+                ".before-restore-{}",
+                &Uuid::new_v4().simple().to_string()[..8]
+            ));
+            let kept = PathBuf::from(name);
+            // A second name, so `disk` is never missing.
+            if fs::hard_link(disk, &kept).is_err() {
+                fs::rename(disk, &kept).context("setting the VM's disk aside")?;
+            }
+            previous = Some(kept);
+        }
+        fs::rename(&staged, disk).with_context(|| format!("replacing {}", disk.display()))
+    })();
+    if let Err(e) = swapped {
+        let _ = fs::remove_file(&staged);
+        // Renaming one name of a file over another does nothing, so drop the spare name then.
+        if let Some(kept) = &previous {
+            if disk.exists() {
+                let _ = fs::remove_file(kept);
+            } else {
+                fs::rename(kept, disk).with_context(|| {
+                    format!(
+                        "putting the VM's disk back; it is kept as {}",
+                        kept.display()
+                    )
+                })?;
+            }
+        }
+        return Err(e);
+    }
+    Ok(previous)
+}
+
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    (a.dev(), a.ino()) == (b.dev(), b.ino())
 }
 
 fn place(snapshot: &Path, disk: &Path) -> Result<SnapshotDisk> {
@@ -87,44 +148,31 @@ fn place(snapshot: &Path, disk: &Path) -> Result<SnapshotDisk> {
         metadata,
         disk: disk.to_path_buf(),
         previous: None,
+        data: Vec::new(),
     };
+    let data = data_disk_pairs(&raw, disk)?;
+    check_data_disks_match(disk, &data)?;
     // A fork child's snapshot already names the child's own disk.
-    if held
-        .as_ref()
-        .is_some_and(|h| (h.dev(), h.ino()) == (wanted.dev(), wanted.ino()))
-    {
-        return Ok(placed);
+    if !held.as_ref().is_some_and(|h| same_file(h, &wanted)) {
+        placed.previous = swap_in(&source, disk, held.is_some())?;
     }
-    let staged = disk.with_extension("restore.tmp");
-    let swapped = (|| -> Result<()> {
-        fluxvm_hypervisor::snapshot::clone_cow(&source, &staged)
-            .with_context(|| format!("copying snapshot disk {}", source.display()))?;
-        if held.is_some() {
-            let mut name = disk.as_os_str().to_owned();
-            name.push(format!(
-                ".before-restore-{}",
-                &Uuid::new_v4().simple().to_string()[..8]
-            ));
-            let previous = PathBuf::from(name);
-            // A second name, so `disk` is never missing.
-            if fs::hard_link(disk, &previous).is_err() {
-                fs::rename(disk, &previous).context("setting the VM's disk aside")?;
+    for (theirs, mine) in data {
+        let held = fs::metadata(&mine).ok().filter(|m| m.is_file());
+        let wanted = fs::metadata(&theirs)
+            .with_context(|| format!("snapshot data disk {} is missing", theirs.display()));
+        let result = wanted.and_then(|wanted| {
+            if held.as_ref().is_some_and(|h| same_file(h, &wanted)) {
+                return Ok(None);
             }
-            placed.previous = Some(previous);
-        }
-        fs::rename(&staged, disk).with_context(|| format!("replacing {}", disk.display()))
-    })();
-    if let Err(e) = swapped {
-        let _ = fs::remove_file(&staged);
-        // Renaming one name of a file over another does nothing, so drop the spare name then.
-        if let Some(previous) = &placed.previous {
-            if disk.exists() {
-                let _ = fs::remove_file(previous);
-            } else {
-                placed.undo()?;
+            swap_in(&theirs, &mine, held.is_some())
+        });
+        match result {
+            Ok(previous) => placed.data.push((mine, previous)),
+            Err(e) => {
+                let _ = placed.undo();
+                return Err(e);
             }
         }
-        return Err(e);
     }
     Ok(placed)
 }
@@ -207,6 +255,55 @@ mod tests {
             }
             // root.raw and snapshots/: nothing is left beside them.
             assert_eq!(files(dir.path()), 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn data_disks_are_copied_back_and_a_changed_set_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (meta, disk) = snapshot(dir.path(), "state");
+        let held = meta.parent().unwrap().join("snap.disks");
+        fs::create_dir_all(&held).unwrap();
+        fs::write(held.join("data.raw"), "saved data").unwrap();
+        let mut spec = json(&meta);
+        spec["boot"]["extra_disks"] = serde_json::json!([held.join("data.raw")]);
+        fs::write(&meta, serde_json::to_vec(&spec).unwrap()).unwrap();
+        let mine = dir.path().join("disks/data.raw");
+
+        // The VM has no data disk the snapshot knew of.
+        let refused = SnapshotDisk::put_in_place(&meta, &disk)
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            format!("{refused:#}").contains("data disks changed"),
+            "{refused:#}"
+        );
+        assert_eq!(fs::read_to_string(&disk).unwrap(), "current");
+
+        fs::create_dir_all(mine.parent().unwrap()).unwrap();
+        fs::write(&mine, "live data").unwrap();
+        for undo in [true, false] {
+            let placed = SnapshotDisk::put_in_place(&meta, &disk).await.unwrap();
+            assert_eq!(
+                json(placed.metadata())["boot"]["extra_disks"],
+                serde_json::json!([mine])
+            );
+            assert_eq!(fs::read_to_string(&mine).unwrap(), "saved data");
+            fs::write(&mine, "guest write").unwrap();
+            assert_eq!(
+                fs::read_to_string(held.join("data.raw")).unwrap(),
+                "saved data"
+            );
+            if undo {
+                placed.undo().unwrap();
+                assert_eq!(fs::read_to_string(&mine).unwrap(), "live data");
+                assert_eq!(fs::read_to_string(&disk).unwrap(), "current");
+            } else {
+                placed.keep();
+                assert_eq!(fs::read_to_string(&mine).unwrap(), "guest write");
+            }
+            assert_eq!(fs::read_dir(mine.parent().unwrap()).unwrap().count(), 1);
         }
     }
 
