@@ -363,7 +363,11 @@ pub(crate) fn snapshot_still_writing(intent: &OpIntent) -> bool {
     intent.resources.iter().any(|r| match r {
         Resource::SnapshotDir { path } => fs::read_dir(path).is_ok_and(|rd| {
             rd.flatten()
-                .filter(|e| e.file_name().to_string_lossy().starts_with(".fluxvm-snapshot-"))
+                .filter(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with(".fluxvm-snapshot-")
+                })
                 .any(|e| {
                     fresh(&e.path())
                         || fs::read_dir(e.path())
