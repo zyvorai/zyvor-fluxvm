@@ -22,6 +22,7 @@ the REST API, a small fleet and AI agents.
 | 12 | [Fleet and cluster](12-fleet-and-cluster.md) | manage VMs through a central registry |
 | 13 | [AI agents](13-ai-agents.md) | MCP and sandboxes |
 | 14 | [Troubleshooting and cleanup](14-troubleshooting-cleanup.md) | common errors, support bundle, uninstall |
+| 15 | [Fork in practice](15-fork-in-practice.md) | fork a running VM, pick an identity mode, check for leftovers |
 
 Do chapter 02 first; chapters 03 to 07 build on its VM. After that, read in any order (11 needs the daemon from 10).
 
