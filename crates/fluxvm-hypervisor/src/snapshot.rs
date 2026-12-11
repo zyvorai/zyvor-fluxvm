@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 use crate::api::{FluxVmEngine, SnapshotSpec};
+use crate::devices::virtio_blk::{self, BlockBackend};
 use crate::kvm_snap;
 use crate::state::{VmLifecycle, VmState};
 use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Check the saved CPU/RAM shape before stopping a currently running VM.
 /// The guest still needs a real restore after this check; this only rejects
@@ -90,6 +92,12 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         let staged_mem = stage.join("mem");
         let staged_vmstate = stage.join("vmstate");
 
+        // Without reflinks the disk copy is the slow part, and it must match
+        // the RAM image. Copy it while the guest still runs, with the block
+        // device recording every chunk the guest writes meanwhile, then copy
+        // only those chunks inside the pause window below.
+        let precopy = begin_precopy(&boot.rootfs, &staged_disk, &stage).await;
+
         // Wait for every vCPU to leave KVM_RUN before reading CPU and RAM.
         guest
             .pause()
@@ -119,10 +127,21 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         // inside the pause window. It is blocking I/O (seconds to minutes
         // under write-back throttling), so it runs off the async workers.
         let (src, dst) = (boot.rootfs.clone(), staged_disk.clone());
-        tokio::task::spawn_blocking(move || clone_cow(&src, &dst))
-            .await
-            .context("rootfs clone task")?
-            .with_context(|| format!("cloning rootfs to {}", staged_disk.display()))?;
+        match precopy {
+            Some(pre) => {
+                let ranges = pre.finish();
+                tokio::task::spawn_blocking(move || apply_dirty_ranges(&src, &dst, &ranges))
+                    .await
+                    .context("rootfs delta task")?
+                    .with_context(|| format!("updating rootfs copy {}", staged_disk.display()))?;
+            }
+            None => {
+                tokio::task::spawn_blocking(move || clone_cow(&src, &dst))
+                    .await
+                    .context("rootfs clone task")?
+                    .with_context(|| format!("cloning rootfs to {}", staged_disk.display()))?;
+            }
+        }
 
         let mut boot = boot.clone();
         boot.rootfs = disk_snap.clone();
@@ -185,7 +204,6 @@ const FICLONE: libc::c_ulong = 0x4004_9409;
 /// does not know (statfs, fadvise64, ...), and `std::fs::copy` needs
 /// copy_file_range.
 pub fn clone_cow(src: &Path, dst: &Path) -> Result<()> {
-    use std::io::{Read, Seek, SeekFrom, Write};
     use std::os::unix::io::AsRawFd;
 
     if dst.exists() {
@@ -201,20 +219,168 @@ pub fn clone_cow(src: &Path, dst: &Path) -> Result<()> {
     // SAFETY: both descriptors are open for the duration of the call.
     let cloned = unsafe { libc::ioctl(output.as_raw_fd(), FICLONE, input.as_raw_fd()) } == 0;
     if !cloned {
-        let mut buf = vec![0u8; 1 << 20];
-        loop {
-            let n = input.read(&mut buf)?;
+        copy_sparse(&mut input, &mut output)?;
+    }
+    fs::set_permissions(dst, meta.permissions())?;
+    Ok(())
+}
+
+/// Copy `input` to `output` from the start, leaving all-zero 1 MiB runs as
+/// holes, and size `output` to match.
+fn copy_sparse(input: &mut fs::File, output: &mut fs::File) -> Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+
+    let len = input.metadata()?.len();
+    input.seek(SeekFrom::Start(0))?;
+    output.seek(SeekFrom::Start(0))?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if buf[..n].iter().all(|b| *b == 0) {
+            output.seek(SeekFrom::Current(n as i64))?;
+        } else {
+            output.write_all(&buf[..n])?;
+        }
+    }
+    output.set_len(len)?;
+    Ok(())
+}
+
+/// `_IOW(0x94, 13, struct file_clone_range)`.
+const FICLONERANGE: libc::c_ulong = 0x4020_940d;
+
+/// Whether a reflink from `src` into `dir` works. A single block is cloned
+/// into a throwaway file, so the answer covers exactly this src/dst pair of
+/// filesystems. A false negative (odd block size) only costs the slower,
+/// still correct, pre-copy path.
+fn reflink_supported(src: &Path, dir: &Path) -> bool {
+    use std::os::unix::io::AsRawFd;
+
+    #[repr(C)]
+    struct FileCloneRange {
+        src_fd: i64,
+        src_offset: u64,
+        src_length: u64,
+        dest_offset: u64,
+    }
+    let Ok(input) = fs::File::open(src) else {
+        return false;
+    };
+    let probe = dir.join(".reflink-probe");
+    let Ok(output) = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&probe)
+    else {
+        return false;
+    };
+    let range = FileCloneRange {
+        src_fd: i64::from(input.as_raw_fd()),
+        src_offset: 0,
+        src_length: 4096,
+        dest_offset: 0,
+    };
+    // SAFETY: both descriptors are open and `range` outlives the call.
+    let ok = unsafe { libc::ioctl(output.as_raw_fd(), FICLONERANGE, &range) } == 0;
+    let _ = fs::remove_file(&probe);
+    ok
+}
+
+/// Block-device write tracking for the length of a snapshot. Dropping it
+/// without `finish` (an error before the pause window) switches tracking off.
+struct Precopy {
+    backend: Arc<BlockBackend>,
+    done: bool,
+}
+
+impl Precopy {
+    /// Stop tracking and return the byte ranges the guest wrote since the
+    /// pre-copy began. Call with the guest paused.
+    fn finish(mut self) -> Vec<(u64, u64)> {
+        self.done = true;
+        self.backend.take_dirty_ranges()
+    }
+}
+
+impl Drop for Precopy {
+    fn drop(&mut self) {
+        if !self.done {
+            self.backend.stop_dirty_tracking();
+        }
+    }
+}
+
+/// Copy the root disk into `staged_disk` while the guest runs, when that
+/// beats copying it in the pause window: the disk is not reflinkable and the
+/// in-tree block device is reachable to track writes. `None` means "clone it
+/// inside the pause window", the previous behaviour.
+async fn begin_precopy(rootfs: &Path, staged_disk: &Path, stage: &Path) -> Option<Precopy> {
+    let (src, probe_dir) = (rootfs.to_path_buf(), stage.to_path_buf());
+    if tokio::task::spawn_blocking(move || reflink_supported(&src, &probe_dir))
+        .await
+        .unwrap_or(true)
+    {
+        return None;
+    }
+    let backend = virtio_blk::backend_for(rootfs)?;
+    backend.start_dirty_tracking();
+    let pre = Precopy {
+        backend,
+        done: false,
+    };
+    let (src, dst) = (rootfs.to_path_buf(), staged_disk.to_path_buf());
+    let copied = tokio::task::spawn_blocking(move || -> Result<()> {
+        let mut input = fs::File::open(&src)?;
+        let mut output = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dst)?;
+        copy_sparse(&mut input, &mut output)
+    })
+    .await;
+    match copied {
+        Ok(Ok(())) => Some(pre),
+        other => {
+            tracing::warn!(
+                "snapshot pre-copy failed ({other:?}); copying the disk while paused instead"
+            );
+            let _ = fs::remove_file(staged_disk);
+            None
+        }
+    }
+}
+
+/// Bring `dst`, a copy of `src` taken while the guest ran, up to date by
+/// rewriting the byte ranges the guest wrote since.
+fn apply_dirty_ranges(src: &Path, dst: &Path, ranges: &[(u64, u64)]) -> Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+
+    let mut input = fs::File::open(src).with_context(|| format!("opening {}", src.display()))?;
+    let meta = input.metadata()?;
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .open(dst)
+        .with_context(|| format!("opening {}", dst.display()))?;
+    let mut buf = vec![0u8; 1 << 20];
+    for &(offset, len) in ranges {
+        input.seek(SeekFrom::Start(offset))?;
+        output.seek(SeekFrom::Start(offset))?;
+        let mut left = len;
+        while left > 0 {
+            let want = left.min(buf.len() as u64) as usize;
+            let n = input.read(&mut buf[..want])?;
             if n == 0 {
                 break;
             }
-            if buf[..n].iter().all(|b| *b == 0) {
-                output.seek(SeekFrom::Current(n as i64))?;
-            } else {
-                output.write_all(&buf[..n])?;
-            }
+            output.write_all(&buf[..n])?;
+            left -= n as u64;
         }
-        output.set_len(meta.len())?;
     }
+    output.set_len(meta.len())?;
     fs::set_permissions(dst, meta.permissions())?;
     Ok(())
 }
@@ -294,5 +460,59 @@ mod tests {
             boot: boot(dir.path(), 1),
         };
         assert!(format!("{:#}", preflight_restore(&spec).unwrap_err()).contains("vmstate"));
+    }
+
+    #[test]
+    fn dirty_ranges_bring_a_stale_copy_up_to_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src.raw");
+        let dst = dir.path().join("dst.raw");
+        let mut data = vec![0u8; 6 * 1024 * 1024];
+        data[..4].copy_from_slice(b"HEAD");
+        fs::write(&src, &data).unwrap();
+        {
+            let mut i = fs::File::open(&src).unwrap();
+            let mut o = fs::File::create(&dst).unwrap();
+            copy_sparse(&mut i, &mut o).unwrap();
+        }
+        assert_eq!(fs::read(&dst).unwrap(), data);
+        // The guest writes after the pre-copy: one chunk gets data, another
+        // is zeroed again (a stale non-zero copy must not survive).
+        data[2 * 1024 * 1024 + 7] = 9;
+        data[1] = 0;
+        fs::write(&src, &data).unwrap();
+        apply_dirty_ranges(&src, &dst, &[(0, 1 << 20), (2 << 20, 1 << 20)]).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), data);
+    }
+
+    #[test]
+    fn precopy_plus_tracked_writes_equals_a_full_copy() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("disk.raw");
+        let dst = dir.path().join("staged.raw");
+        fs::write(&src, vec![1u8; 5 << 20]).unwrap();
+        let backend = BlockBackend::open(&src, false).unwrap();
+        let found = virtio_blk::backend_for(&src).expect("backend registered by path");
+        assert!(Arc::ptr_eq(&found, &backend));
+        backend.start_dirty_tracking();
+        {
+            let mut i = fs::File::open(&src).unwrap();
+            let mut o = fs::File::create(&dst).unwrap();
+            copy_sparse(&mut i, &mut o).unwrap();
+        }
+        // Guest writes straddling a chunk boundary, after the pre-copy.
+        let off = (3u64 << 20) - 100;
+        backend.note_test_write(off, 300);
+        let mut f = fs::OpenOptions::new().write(true).open(&src).unwrap();
+        f.seek(SeekFrom::Start(off)).unwrap();
+        f.write_all(&[7u8; 300]).unwrap();
+        let ranges = backend.take_dirty_ranges();
+        assert_eq!(ranges, vec![(2 << 20, 2 << 20)]);
+        apply_dirty_ranges(&src, &dst, &ranges).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), fs::read(&src).unwrap());
+        // Writes after take are not recorded.
+        backend.note_test_write(0, 10);
+        assert!(backend.take_dirty_ranges().is_empty());
     }
 }
