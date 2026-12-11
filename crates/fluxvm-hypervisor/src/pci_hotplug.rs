@@ -21,7 +21,7 @@ use crate::devices::virtio_blk::BlockBackend;
 use crate::devices::virtio_pci::VirtioPciBlk;
 use crate::error::{FluxError, Result};
 use crate::kvm::KvmVm;
-use crate::pci_bus::{PciBus, PciEcam, PciMemWindow};
+use crate::pci_bus::{PciBus, PciDevice, PciEcam, PciMemWindow};
 use crate::queue_service::{Dev, QueueService};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

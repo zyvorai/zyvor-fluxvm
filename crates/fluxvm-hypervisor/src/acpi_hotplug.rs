@@ -354,7 +354,7 @@ pub fn hotplug_aml() -> HotplugAml {
     pcnt.extend(store_local("PCIU", 0));
     pcnt.extend(store_local("PCID", 1));
     for slot in 1..SLOTS {
-        let mut notify = |value: u8| {
+        let notify = |value: u8| {
             let mut n = vec![0x86];
             n.extend(seg(&slot_name(slot)));
             n.extend([0x0a, value]);
