@@ -586,8 +586,10 @@ Label selectors are a kubectl subset: `k=v`, `k==v`, `k!=v`, `k` (present),
 `!k` (absent), comma-joined, all terms must match. Bulk `delete -l` refuses to
 run without `--yes` and lists what it would have deleted.
 
-**Clone** requires a stopped VM on the default qcow2 storage. The source disk is
-flattened into `state_dir/images/clones/<name>-<hex>.qcow2`, which becomes the
+**Clone** requires a stopped VM on the default storage. The source disk is
+flattened into `state_dir/images/clones/<name>-<hex>.qcow2` (QEMU) or
+`<name>-<hex>.raw` (every raw-disk backend: `flux-vm` including the in-tree KVM
+engine, Firecracker, Cloud Hypervisor, vz), which becomes the
 new VM's base image (removed again when the last VM using it is deleted). Data
 disks and labels are copied; a Tap MAC is regenerated.
 

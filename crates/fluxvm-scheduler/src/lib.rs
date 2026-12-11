@@ -6883,6 +6883,10 @@ impl VmManager {
         let dir = self.clone_base_dir();
         tokio::fs::create_dir_all(&dir).await?;
         let id8 = Uuid::new_v4().simple().to_string()[..8].to_owned();
+        // The base keeps the source disk's format: raw for every backend but QEMU on default storage, and the native
+        // KVM engine accepts only a base named `.raw`/`.ext4`.
+        let src_format = backup::root_disk_format(&src);
+        let base_ext = if vz || src_format == "raw" { "raw" } else { "qcow2" };
         let base = if macos {
             // A macOS guest is its disk plus its hardware model and auxiliary storage (NVRAM): the base gets a directory
             // of its own laid out like a prepared template, which `create` adopts (`adopt_macos_template`). The machine
@@ -6910,7 +6914,7 @@ impl VmManager {
             }
             tdir.join("disk.raw")
         } else {
-            dir.join(format!("{name}-{id8}.{}", if vz { "raw" } else { "qcow2" }))
+            dir.join(format!("{name}-{id8}.{base_ext}"))
         };
         // Removes what a failed clone left under `images/clones/` (the base file, or a macOS base's directory).
         let discard_base = |base: &std::path::Path| {
@@ -6946,9 +6950,9 @@ impl VmManager {
                 .args([
                     "convert",
                     "-f",
-                    &backup::root_disk_format(&src),
+                    &src_format,
                     "-O",
-                    "qcow2",
+                    base_ext,
                 ])
                 .arg(&disk)
                 .arg(&base)
@@ -8762,6 +8766,90 @@ mod tests {
                 "growing must leave existing members untouched (backfill tops up separately)"
             );
         }
+    }
+}
+
+/// A clone of a flux-vm VM on the in-tree KVM engine: its raw disk must stay raw, because that engine takes only a base
+/// named `.raw` or `.ext4`.
+#[cfg(all(test, target_os = "linux"))]
+mod clone_raw_disk_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn a_flux_vm_clone_gets_a_raw_base() {
+        let id = Uuid::new_v4();
+        let dir = std::env::temp_dir().join(format!("clraw-{}", &id.simple().to_string()[..8]));
+        let workspace = dir.join("ws");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(workspace.join("root.raw"), vec![0u8; 4096]).unwrap();
+        let kernel = dir.join("vmlinux");
+        std::fs::write(&kernel, "kernel").unwrap();
+        // A `qemu-img` that logs its arguments and writes the last one (the output); it fails for anything else.
+        let img = dir.join("qemu-img");
+        let log = dir.join("qemu-img.log");
+        std::fs::write(
+            &img,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> {}\nfor a; do o=$a; done\nhead -c 4096 /dev/zero > \"$o\"\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&img, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            state_dir: dir.join("state"),
+            run_dir: dir.join("run"),
+            qemu_img_binary: img.display().to_string(),
+            fluxvm_engine: fluxvm_core::config::FluxVmEngine::Kvm,
+            fluxvm_kernel: Some(kernel),
+            ..Config::default()
+        };
+        let manager = Arc::new(VmManager::new(cfg).unwrap());
+        let record: VmRecord = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "name": "src",
+            "backend": "flux-vm",
+            "status": "stopped",
+            "pid": null,
+            "created_at": Utc::now(),
+            "expires_at": null,
+            "workspace": workspace,
+            "disk": workspace.join("root.raw"),
+            "seed_disk": null,
+            "tap_name": null,
+            "control_socket": null,
+            "log_path": workspace.join("vm.log"),
+            "error": null,
+            "request": {
+                "name": "src",
+                "backend": "flux-vm",
+                "image": "/nonexistent",
+                "vcpus": 1,
+                "memory_mib": 128,
+                "network": {"mode": "none"},
+            },
+        }))
+        .unwrap();
+        manager.store.insert(record).await.unwrap();
+
+        // The launch itself cannot succeed here (there is no hypervisor); what matters is that the base was accepted.
+        let result = manager.clone_vm(id, "copy".into(), None).await;
+        if let Err(e) = &result {
+            let e = format!("{e:#}");
+            assert!(!e.contains("native KVM accepts only"), "{e}");
+            assert!(!e.contains("provisioning VM disk"), "{e}");
+        }
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            calls.contains("convert -f raw -O raw") && calls.contains("images/clones/copy-"),
+            "{calls}"
+        );
+        assert!(
+            calls.lines().all(|l| !l.contains("qcow2")),
+            "a raw disk must not be converted to qcow2: {calls}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

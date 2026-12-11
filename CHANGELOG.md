@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix: `fluxctl vm clone` of a flux-vm VM on the in-tree KVM engine works.** The clone's base was always written as a
+  `.qcow2` file, which the native KVM engine refuses ("accepts only named .raw or .ext4 images"). A raw source disk now
+  gets a raw `images/clones/<name>-<id>.raw` base; QEMU clones stay qcow2.
+
 ## 0.4.34 (2026-12-10)
 
 - **Fix: forking a flux-vm VM on a per-VM-netns tap network works.** Every child failed with "netns networking requires
