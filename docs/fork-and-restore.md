@@ -284,11 +284,14 @@ Results table: not yet measured.
 
 ## Snapshot time and limits (in-tree KVM engine)
 
-`SnapshotSave` pauses the guest, writes RAM and vCPU state, then copies the root image (a reflink where the
-filesystem has one, otherwise a sparse-aware read/write copy; ext4 has none). The disk copy stays inside the pause
-window on purpose: it has to match the RAM image. It runs on a blocking thread so the control server stays responsive,
-but the guest is paused and the VM's state lock is held for the whole copy, so a large disk on a throttled host pauses
-the guest for that long. Use a filesystem with reflinks (XFS, btrfs) where this matters.
+`SnapshotSave` pauses the guest, writes RAM and vCPU state, and takes a root image that matches that RAM. On a
+filesystem with reflinks (XFS, btrfs) the image is a reflink made inside the pause window, which is instant. Where
+there is none (ext4), the hypervisor copies the image *before* the pause while the guest keeps running, and its
+virtio-blk device records every 1 MiB chunk the guest writes meanwhile. Inside the pause window it re-copies only those
+chunks, so the pause covers the RAM dump plus the recently written part of the disk, not the whole disk. If the disk
+cannot be pre-copied (no tracked device, copy error) the old behaviour applies: copy it all inside the pause window.
+The copy runs on a blocking thread so the control server stays responsive; the VM's state lock is held for the whole
+save.
 
 The scheduler's wait for the hypervisor is `120 s + (RAM + root disk size) / 16 MiB/s`, capped at 900 s
 (`fluxvm_hypervisor::control::snapshot_save_timeout`). A tag directory counts as a snapshot only once its `snap`
