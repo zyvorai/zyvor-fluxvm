@@ -633,7 +633,8 @@ impl KvmVm {
             < 0
         {
             return Err(FluxError::Hypervisor(format!(
-                "KVM_IRQFD gsi={gsi} fd={eventfd} deassign={deassign}"
+                "KVM_IRQFD gsi={gsi} fd={eventfd} deassign={deassign}: {}",
+                std::io::Error::last_os_error()
             )));
         }
         Ok(())
@@ -654,7 +655,8 @@ impl KvmVm {
             < 0
         {
             return Err(FluxError::Hypervisor(format!(
-                "KVM_IRQ_LINE gsi={gsi} level={level}"
+                "KVM_IRQ_LINE gsi={gsi} level={level}: {}",
+                std::io::Error::last_os_error()
             )));
         }
         Ok(())
