@@ -129,6 +129,24 @@ pub fn attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInf
     info(name, &path, device_of(&vm.workspace, name))
 }
 
+/// Copy each `(name, file)` into `workspace` as its data disks (a reflink where
+/// the filesystem has one). Used by clone; the VM must not be running.
+pub async fn copy_into(disks: &[(String, std::path::PathBuf)], workspace: &Path) -> Result<()> {
+    let disks = disks.to_vec();
+    let workspace = workspace.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        std::fs::create_dir_all(dd::disks_dir(&workspace))?;
+        for (name, src) in &disks {
+            let dst = dd::image_path(&workspace, name);
+            fluxvm_hypervisor::snapshot::clone_cow(src, &dst)
+                .with_context(|| format!("copying data disk {name:?}"))?;
+        }
+        Ok(())
+    })
+    .await
+    .context("data disk copy worker panicked")?
+}
+
 /// Remove data disk `name` and its image file.
 pub fn detach(vm: &VmRecord, name: &str) -> Result<()> {
     require_stopped(vm, "detach")?;

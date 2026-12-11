@@ -4242,7 +4242,7 @@ impl VmManager {
 
         if let Err(mut e) = restored {
             // The hypervisor is gone by now, so nothing runs on the new disk.
-            if let Some(Err(undo)) = disk.take().map(snapshot_disk::SnapshotDisk::undo) {
+            if let Some(Err(undo)) = disk.take().map(|d| d.undo()) {
                 e = e.context(format!("{undo:#}"));
             }
             if shared {
@@ -6958,8 +6958,16 @@ impl VmManager {
     ) -> Result<VmRecord> {
         validate_vm_name(&name)?;
         let src = self.get(id).await?;
-        if kvm_disks::has_data_disks(&src.workspace) {
-            bail!("VM {id} has data disks and a clone would not copy them yet; detach them first");
+        // Data disks of an in-tree KVM VM are copied once the clone exists (below).
+        let kvm_data = if self.is_kvm_flux_vm(&src) && snapshot.is_none() {
+            fluxvm_hypervisor::data_disks::list(&src.workspace)
+        } else {
+            Vec::new()
+        };
+        if snapshot.is_some() && kvm_disks::has_data_disks(&src.workspace) {
+            bail!(
+                "a clone from a snapshot does not copy data disks; stop the VM and clone it instead"
+            );
         }
         let disk = match snapshot {
             Some(tag) => {
@@ -7130,8 +7138,22 @@ impl VmManager {
                 return Err(e);
             }
         };
+        if !kvm_data.is_empty() {
+            // The guest finds its disks at boot, so the clone, started by
+            // `create` without them, is stopped, given its copies, and started again.
+            let copied = async {
+                self.stop(created.id).await?;
+                kvm_disks::copy_into(&kvm_data, &created.workspace).await?;
+                self.start(created.id).await
+            }
+            .await;
+            if let Err(e) = copied {
+                let _ = self.delete(created.id).await;
+                return Err(e.context("copying the data disks to the clone"));
+            }
+        }
         // A snapshot holds the root disk only; the live data disks would not match it.
-        let data = if snapshot.is_some() {
+        let data = if snapshot.is_some() || self.is_kvm_flux_vm(&src) {
             Vec::new()
         } else {
             fluxvm_qemu::disks::data_disks(&src.workspace)

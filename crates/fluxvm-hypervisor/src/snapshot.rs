@@ -59,13 +59,14 @@ pub fn preflight_restore(spec: &SnapshotSpec) -> Result<()> {
 /// `kvm_snap::dump_tracked`).
 pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) -> Result<()> {
     let boot = st.boot.as_ref().context("no boot config to snapshot")?;
-    if !boot.extra_disks.is_empty() {
-        // A snapshot copies the root disk only; restoring would reattach the
-        // live data disks and let the snapshot and the VM share them.
-        bail!(
-            "snapshots of a VM with data disks are not supported yet ({} attached)",
-            boot.extra_disks.len()
-        );
+    // A snapshot carries its own copy of every data disk, named like the live
+    // file, so a restore can put each one back where it belongs.
+    let mut data_names = std::collections::HashSet::new();
+    for d in &boot.extra_disks {
+        let name = d.file_name().context("data disk path has no file name")?;
+        if !data_names.insert(name.to_owned()) {
+            bail!("two data disks are called {name:?}; a snapshot keeps them by file name");
+        }
     }
     let Some(guest) = st.guest.as_ref() else {
         match &st.guest_exit {
@@ -82,9 +83,10 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
     let disk_snap = path.with_extension("rootfs");
     let mem_snap = path.with_extension("mem");
     let vmstate = path.with_extension("vmstate");
+    let data_snap = path.with_extension("disks");
     // A repeated tag must not overwrite any part of a snapshot that readers
-    // can already see. Publish the metadata only after all three files move.
-    for dest in [path, &disk_snap, &mem_snap, &vmstate] {
+    // can already see. Publish the metadata only after all the files move.
+    for dest in [path, &disk_snap, &mem_snap, &vmstate, &data_snap] {
         if dest.exists() {
             bail!(
                 "snapshot already exists at {}; delete it before reusing the tag",
@@ -105,6 +107,16 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         // device recording every chunk the guest writes meanwhile, then copy
         // only those chunks inside the pause window below.
         let precopy = begin_precopy(&boot.rootfs, &staged_disk, &stage).await;
+        let staged_data_dir = stage.join("disks");
+        let mut data_copies = Vec::new();
+        if !boot.extra_disks.is_empty() {
+            fs::create_dir(&staged_data_dir)?;
+        }
+        for src in &boot.extra_disks {
+            let dst = staged_data_dir.join(src.file_name().context("data disk file name")?);
+            let pre = begin_precopy(src, &dst, &stage).await;
+            data_copies.push((src.clone(), dst, pre));
+        }
 
         // Wait for every vCPU to leave KVM_RUN before reading CPU and RAM.
         guest
@@ -135,22 +147,10 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         // The disk copy must match the RAM image written above, so it stays
         // inside the pause window. It is blocking I/O (seconds to minutes
         // under write-back throttling), so it runs off the async workers.
-        let (src, dst) = (boot.rootfs.clone(), staged_disk.clone());
         let precopied = precopy.is_some();
-        match precopy {
-            Some(pre) => {
-                let ranges = pre.finish();
-                tokio::task::spawn_blocking(move || apply_dirty_ranges(&src, &dst, &ranges))
-                    .await
-                    .context("rootfs delta task")?
-                    .with_context(|| format!("updating rootfs copy {}", staged_disk.display()))?;
-            }
-            None => {
-                tokio::task::spawn_blocking(move || clone_cow(&src, &dst))
-                    .await
-                    .context("rootfs clone task")?
-                    .with_context(|| format!("cloning rootfs to {}", staged_disk.display()))?;
-            }
+        copy_disk_in_pause(&boot.rootfs, &staged_disk, precopy).await?;
+        for (src, dst, pre) in data_copies {
+            copy_disk_in_pause(&src, &dst, pre).await?;
         }
 
         tracing::info!(
@@ -161,6 +161,11 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
 
         let mut boot = boot.clone();
         boot.rootfs = disk_snap.clone();
+        boot.extra_disks = boot
+            .extra_disks
+            .iter()
+            .filter_map(|d| d.file_name().map(|n| data_snap.join(n)))
+            .collect();
         let spec = SnapshotSpec {
             memory_path: mem_snap.clone(),
             disk_path: disk_snap.clone(),
@@ -171,6 +176,9 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         fs::rename(staged_disk, &disk_snap)?;
         fs::rename(staged_mem, &mem_snap)?;
         fs::rename(staged_vmstate, &vmstate)?;
+        if staged_data_dir.exists() {
+            fs::rename(&staged_data_dir, &data_snap)?;
+        }
         fs::rename(stage.join("metadata"), path)?;
         Ok(())
     }
@@ -179,9 +187,34 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         for dest in [&disk_snap, &mem_snap, &vmstate] {
             let _ = fs::remove_file(dest);
         }
+        let _ = fs::remove_dir_all(&data_snap);
     }
     let _ = fs::remove_dir_all(stage);
     result
+}
+
+/// Bring one disk's copy up to date while the guest is paused: apply the
+/// writes tracked since the pre-copy, or copy the whole file when there was
+/// none. Blocking I/O, so it runs off the async workers.
+async fn copy_disk_in_pause(src: &Path, dst: &Path, precopy: Option<Precopy>) -> Result<()> {
+    let (src, dst) = (src.to_path_buf(), dst.to_path_buf());
+    match precopy {
+        Some(pre) => {
+            let ranges = pre.finish();
+            let what = dst.display().to_string();
+            tokio::task::spawn_blocking(move || apply_dirty_ranges(&src, &dst, &ranges))
+                .await
+                .context("disk delta task")?
+                .with_context(|| format!("updating disk copy {what}"))
+        }
+        None => {
+            let what = dst.display().to_string();
+            tokio::task::spawn_blocking(move || clone_cow(&src, &dst))
+                .await
+                .context("disk clone task")?
+                .with_context(|| format!("cloning disk to {what}"))
+        }
+    }
 }
 
 /// Load snapshot metadata only (caller reboots/restores guest).
@@ -199,6 +232,11 @@ pub fn load_spec(path: &Path) -> Result<SnapshotSpec> {
     }
     if !spec.memory_path.exists() {
         bail!("snapshot memory missing: {}", spec.memory_path.display());
+    }
+    for d in &spec.boot.extra_disks {
+        if !d.exists() {
+            bail!("snapshot data disk missing: {}", d.display());
+        }
     }
     Ok(spec)
 }
