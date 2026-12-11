@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix: `fluxctl freeze` then `thaw` no longer kills a flux-vm VM's hypervisor.** The seccomp allowlist lacked
+  `restart_syscall`, which the kernel uses to resume threads the cgroup freezer interrupted in futex/ppoll/epoll/sleep
+  calls, so thaw ended in SIGSYS and a dead control socket.
+
 ## 0.4.34 (2026-12-10)
 
 - **Fix: forking a flux-vm VM on a per-VM-netns tap network works.** Every child failed with "netns networking requires
