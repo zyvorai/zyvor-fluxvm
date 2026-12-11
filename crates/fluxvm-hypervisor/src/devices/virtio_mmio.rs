@@ -490,3 +490,39 @@ impl MmioDevice for VirtioMmio {
 pub fn take_notify(state: &Arc<Mutex<VirtioState>>) -> Option<u32> {
     state.lock().unwrap().notify.take()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bus::MmioDevice;
+
+    fn capacity_register(dev: &VirtioMmio) -> u64 {
+        let mut b = [0u8; 8];
+        dev.mmio_read(0x100, &mut b).unwrap();
+        u64::from_le_bytes(b)
+    }
+
+    #[test]
+    fn set_block_capacity_publishes_the_size_and_signals_a_config_change() {
+        let dev = VirtioMmio::block_at(0, 2048, false, 6);
+        assert_eq!(capacity_register(&dev), 2048);
+        assert_eq!(dev.config_generation(), 0);
+        assert_eq!(dev.state.lock().unwrap().interrupt_status, 0);
+        dev.set_block_capacity(8192);
+        assert_eq!(capacity_register(&dev), 8192);
+        assert_eq!(dev.config_generation(), 1);
+        assert_eq!(
+            dev.state.lock().unwrap().interrupt_status & VIRTIO_MMIO_INT_CONFIG,
+            VIRTIO_MMIO_INT_CONFIG
+        );
+    }
+
+    #[test]
+    fn every_capacity_change_moves_the_generation_on() {
+        let dev = VirtioMmio::block_at(0, 8, false, 6);
+        for n in 1..=3u32 {
+            dev.set_block_capacity(8 * (n as u64 + 1));
+            assert_eq!(dev.config_generation(), n);
+        }
+    }
+}

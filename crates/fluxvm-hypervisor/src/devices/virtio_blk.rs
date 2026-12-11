@@ -687,4 +687,57 @@ mod tests {
             1024.0 / start.elapsed().as_secs_f64()
         );
     }
+
+    fn image(sectors: u64) -> NamedTempFile {
+        let mut f = NamedTempFile::new().unwrap();
+        f.write_all(&vec![0u8; (sectors * SECTOR_SIZE) as usize])
+            .unwrap();
+        f.flush().unwrap();
+        f
+    }
+
+    #[test]
+    fn grow_to_extends_the_file_and_the_capacity() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), false).unwrap();
+        backend.grow_to(32).unwrap();
+        assert_eq!(backend.capacity_sectors(), 32);
+        assert_eq!(std::fs::metadata(f.path()).unwrap().len(), 32 * SECTOR_SIZE);
+        // The same size again is allowed and changes nothing.
+        backend.grow_to(32).unwrap();
+        assert_eq!(backend.capacity_sectors(), 32);
+    }
+
+    #[test]
+    fn grow_to_refuses_to_shrink() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), false).unwrap();
+        let err = backend.grow_to(4).unwrap_err();
+        assert!(format!("{err}").contains("only grow"), "{err}");
+        assert_eq!(backend.capacity_sectors(), 8);
+        assert_eq!(std::fs::metadata(f.path()).unwrap().len(), 8 * SECTOR_SIZE);
+    }
+
+    #[test]
+    fn grow_to_refuses_a_read_only_disk() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), true).unwrap();
+        let err = backend.grow_to(16).unwrap_err();
+        assert!(format!("{err}").contains("read-only"), "{err}");
+        assert_eq!(backend.capacity_sectors(), 8);
+    }
+
+    #[test]
+    fn grow_to_waits_for_a_snapshot_copy_to_finish() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), false).unwrap();
+        backend.start_dirty_tracking();
+        let err = backend.grow_to(16).unwrap_err();
+        assert!(format!("{err}").contains("snapshot"), "{err}");
+        assert_eq!(backend.capacity_sectors(), 8);
+        assert_eq!(std::fs::metadata(f.path()).unwrap().len(), 8 * SECTOR_SIZE);
+        backend.stop_dirty_tracking();
+        backend.grow_to(16).unwrap();
+        assert_eq!(backend.capacity_sectors(), 16);
+    }
 }

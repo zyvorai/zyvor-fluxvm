@@ -168,7 +168,7 @@ impl VirtioPciBlk {
             0x10 | 0x1a => NO_VECTOR as u64,
             0x12 => n_queues as u64,
             0x14 => self.m_read32(M_STATUS) as u64 & 0xff,
-            0x15 => self.engine.config_generation() as u8,
+            0x15 => self.engine.config_generation() as u8 as u64,
             0x16 => self.engine.state.lock().unwrap().sel as u64,
             0x18 => q_num as u64,
             0x1c => self.m_read32(M_Q_READY) as u64,
@@ -459,5 +459,19 @@ mod tests {
         ecam.mmio_write(cfg + 0x04, &0u16.to_le_bytes()).unwrap();
         win.mmio_read(PCI_MEM_START + DEVICE_CFG, &mut cap).unwrap();
         assert_eq!(cap, [0xff; 8]);
+    }
+
+    #[test]
+    fn growing_the_disk_bumps_the_config_generation_and_the_capacity_the_guest_reads() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        assert_eq!(rd(&d, 0x15, 1), 0);
+        d.engine().set_block_capacity(4096);
+        assert_eq!(rd(&d, 0x15, 1), 1, "generation moved");
+        assert_eq!(rd(&d, DEVICE_CFG, 8), 4096);
+        // The guest sees the config-change bit (bit 1) in the ISR, once.
+        assert_eq!(rd(&d, ISR, 1), 2);
+        assert_eq!(rd(&d, ISR, 1), 0);
+        d.engine().set_block_capacity(8192);
+        assert_eq!(rd(&d, 0x15, 1), 2);
     }
 }

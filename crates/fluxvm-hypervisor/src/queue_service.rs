@@ -928,4 +928,52 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         thread.join().unwrap();
     }
+
+    fn idle_service() -> QueueService {
+        let mem = GuestMemory::allocate(1 << 20).unwrap();
+        QueueService::new(
+            &mem,
+            None,
+            None,
+            None,
+            Vec::new(),
+            None,
+            None,
+            None,
+            None,
+            Arc::new(RateLimiter::unlimited()),
+            Arc::new(RateLimiter::from_mbit(8)),
+            None,
+            None,
+            Vec::new(),
+            Arc::new(NetDatapath::default()),
+        )
+    }
+
+    #[test]
+    fn a_hot_disk_gets_its_own_limiter_or_falls_back_to_the_shared_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = dir.path().join("d.raw");
+        std::fs::write(&img, vec![0u8; 4096]).unwrap();
+        let backend = BlockBackend::open(&img, false).unwrap();
+        let dev = Arc::new(VirtioMmio::block_at(0, 8, false, 16));
+        let mut svc = idle_service();
+        let shared = svc.blk_limiter.clone();
+        svc.add_pci_blk(3, dev, backend, shared.clone());
+        assert!(Arc::ptr_eq(&svc.pci_blk[0].3, &shared));
+
+        let own = Arc::new(RateLimiter::from_mbit(80));
+        assert!(svc.set_pci_limiter(3, Some(own.clone())));
+        assert!(Arc::ptr_eq(&svc.pci_blk[0].3, &own));
+
+        assert!(svc.set_pci_limiter(3, None), "back to the shared limiter");
+        assert!(Arc::ptr_eq(&svc.pci_blk[0].3, &shared));
+    }
+
+    #[test]
+    fn set_pci_limiter_reports_a_slot_nobody_serves() {
+        let mut svc = idle_service();
+        assert!(!svc.set_pci_limiter(9, None));
+        assert!(!svc.set_pci_limiter(9, Some(Arc::new(RateLimiter::unlimited()))));
+    }
 }

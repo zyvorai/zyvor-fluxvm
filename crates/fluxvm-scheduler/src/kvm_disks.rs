@@ -486,4 +486,59 @@ mod tests {
         }
         assert!(attach_new(&v, "one-more", 1).is_err());
     }
+
+    #[tokio::test]
+    async fn a_live_throttle_other_than_total_bandwidth_is_refused_before_any_socket_is_used() {
+        use fluxvm_core::model::DiskThrottle;
+        let dir = tempfile::tempdir().unwrap();
+        let v = vm(dir.path(), VmStatus::Running);
+        for t in [
+            DiskThrottle {
+                iops_total: Some(100),
+                bps_total: Some(1_000_000),
+                ..Default::default()
+            },
+            DiskThrottle {
+                iops_read: Some(100),
+                ..Default::default()
+            },
+            DiskThrottle {
+                iops_write: Some(100),
+                ..Default::default()
+            },
+            DiskThrottle {
+                bps_read: Some(1_000_000),
+                ..Default::default()
+            },
+            DiskThrottle {
+                bps_write: Some(1_000_000),
+                ..Default::default()
+            },
+        ] {
+            let err = hot_throttle(&v, "aaa", Some(t)).await.unwrap_err();
+            assert!(format!("{err:#}").contains("bandwidth only"), "{err:#}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_live_throttle_without_bps_total_says_what_to_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vm(dir.path(), VmStatus::Running);
+        let err = hot_throttle(&v, "aaa", Some(Default::default()))
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("bps_total"), "{err:#}");
+    }
+
+    #[tokio::test]
+    async fn clearing_a_throttle_on_a_disk_that_booted_with_the_vm_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vm(dir.path(), VmStatus::Running);
+        // No such data disk, so there is nothing hot to limit.
+        let err = hot_throttle(&v, "aaa", None).await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("only disks added while it runs"),
+            "{err:#}"
+        );
+    }
 }
