@@ -6886,7 +6886,11 @@ impl VmManager {
         // The base keeps the source disk's format: raw for every backend but QEMU on default storage, and the native
         // KVM engine accepts only a base named `.raw`/`.ext4`.
         let src_format = backup::root_disk_format(&src);
-        let base_ext = if vz || src_format == "raw" { "raw" } else { "qcow2" };
+        let base_ext = if vz || src_format == "raw" {
+            "raw"
+        } else {
+            "qcow2"
+        };
         let base = if macos {
             // A macOS guest is its disk plus its hardware model and auxiliary storage (NVRAM): the base gets a directory
             // of its own laid out like a prepared template, which `create` adopts (`adopt_macos_template`). The machine
@@ -6947,13 +6951,7 @@ impl VmManager {
         } else {
             let out = tokio::process::Command::new(&self.cfg.qemu_img_binary)
                 // Named, not probed: a guest can write an image header to its raw disk.
-                .args([
-                    "convert",
-                    "-f",
-                    &src_format,
-                    "-O",
-                    base_ext,
-                ])
+                .args(["convert", "-f", &src_format, "-O", base_ext])
                 .arg(&disk)
                 .arg(&base)
                 .output()
