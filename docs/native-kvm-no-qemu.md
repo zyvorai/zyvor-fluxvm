@@ -163,3 +163,27 @@ sudo env KERNEL=/path/to/vmlinux-5.10.225-no-acpi ROOTFS=/path/to/linux-agent.ra
 passed end to end through a real `fluxctl create`: native VMM running, the
 static agent answering over vsock inside the glibc 2.27 guest, and the
 Cloud-init hostname from the offline NoCloud injection applied.
+
+## Lifecycle status on the in-tree engine (live-tested 2026-12-11)
+
+Run on an Ubuntu 26.04 host with ext4 storage, a flat ext4 root image, the Firecracker CI 5.10 kernel and
+`fluxvm_engine = "kvm"`, through `fluxctl` and `kaironctl` (not unit tests). Checked means it worked end to end.
+
+| Operation | Status |
+|---|---|
+| create, start, stop, delete | Checked |
+| Snapshot of a running VM, restore with `start-from-snapshot`, `snapshot-delete` | Checked on 0.4.34 plus the fixes (5.4 GB snapshot: 18 s idle, 77 s with 2.6 GB of dirty page cache, whole disk copied inside the pause). The pre-copy path (#1106, see [fork-and-restore.md](fork-and-restore.md#snapshot-time-and-limits-in-tree-kvm-engine)) is unit-tested but not yet measured on a live guest |
+| `vm clone` of a stopped VM | Checked; the clone's base is a `.raw` file (fixed in #1103) |
+| `freeze` / `thaw` | Checked; the seccomp allowlist needed `restart_syscall` (fixed in #1102) |
+| Fork on a per-VM-netns tap (`--identity best-effort`) | Checked on 0.4.34 |
+| Disk attach, resize and detach | **Not supported** on this engine |
+| Console, ssh, exec, guest agent | Not run in this pass (see the sections above for the agent) |
+| `identity = unique` fork, bridge networking, cloud images, migration, aarch64, Windows/UEFI | Not run |
+
+Three things this pass found that are easy to hit on a new host:
+
+- The root disk and the kernel must be named and shaped as described at the top of this page; a qcow2 base is refused.
+- A snapshot's deadline scales with RAM plus disk size (120 s base, 900 s cap), so a large disk is not a timeout
+  problem any more, but without reflinks the pause is the length of the disk copy unless the pre-copy path applies.
+- When the FluxVM service restarts, Kairon machines can read `Error` for about 10 s until the node agent reconnects
+  (Kairon keeps the phase and sets `Ready=False/BackendUnavailable` since #483).
