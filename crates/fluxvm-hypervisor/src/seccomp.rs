@@ -171,6 +171,10 @@ const ALLOWED_SYSCALLS: &[i64] = &[
     libc::SYS_close_range,
     libc::SYS_rseq,
     libc::SYS_epoll_pwait,
+    // Newer libc and mio versions wait with these; without them the VMM dies
+    // of SIGSYS on a toolchain bump instead of on a code change.
+    libc::SYS_epoll_pwait2,
+    libc::SYS_pselect6,
     libc::SYS_accept4,
     libc::SYS_eventfd2,
     // FLUXVM_KVM_UFFD=1 demand-paged restore (uffd.rs); without it the
@@ -231,6 +235,12 @@ mod tests {
             libc::SYS_epoll_wait,
             libc::SYS_nanosleep,
         ] {
+            assert!(ALLOWED_SYSCALLS.contains(&nr), "syscall {nr} missing");
+        }
+    }
+    #[test]
+    fn allows_the_newer_wait_syscalls() {
+        for nr in [libc::SYS_pselect6, libc::SYS_epoll_pwait2] {
             assert!(ALLOWED_SYSCALLS.contains(&nr), "syscall {nr} missing");
         }
     }
