@@ -49,6 +49,9 @@ enum GuestEngine {
         net_datapath: Arc<NetDatapath>,
         /// Balloon device handle, published by the VMM thread once built.
         balloon: Arc<BalloonSlot>,
+        /// How long a snapshot waits for the vCPU thread to write RAM and
+        /// state: the write-back of a large dump can throttle for a while.
+        snapshot_wait: Duration,
     },
 }
 
@@ -196,8 +199,10 @@ impl GuestHandle {
                 pause_epoch,
                 quiesced_epoch,
                 snap_tx,
+                snapshot_wait,
                 ..
             } => {
+                let snapshot_wait = *snapshot_wait;
                 if !paused.load(Ordering::SeqCst)
                     || quiesced_epoch.load(Ordering::SeqCst) != pause_epoch.load(Ordering::SeqCst)
                 {
@@ -215,7 +220,7 @@ impl GuestHandle {
                 // Wait on a blocking channel without starving the async runtime.
                 tokio::task::spawn_blocking(move || {
                     reply_rx
-                        .recv_timeout(Duration::from_secs(30))
+                        .recv_timeout(snapshot_wait)
                         .map_err(|_| anyhow::anyhow!("KVM snapshot timed out"))
                         .and_then(|inner| inner.map_err(|e| anyhow::anyhow!(e)))
                 })
@@ -353,11 +358,20 @@ pub async fn start_kvm_from_snapshot(
     spawn_kvm(vm_cfg, workspace, Some((cpu, mem_path.to_path_buf()))).await
 }
 
+/// How long a snapshot waits for the vCPU thread to write guest RAM: 30 s
+/// plus 1 s per 16 MiB of RAM, because a big dump can sit behind write-back
+/// throttling (a fixed 30 s timed out a 1 GiB guest beside a freshly copied
+/// disk).
+fn kvm_snapshot_wait(memory_mib: u32) -> Duration {
+    Duration::from_secs(30 + u64::from(memory_mib) / 16)
+}
+
 async fn spawn_kvm(
     vm_cfg: VmConfig,
     workspace: &Path,
     restore: Option<(kvm_snap::CpuSnapshot, PathBuf)>,
 ) -> Result<GuestHandle> {
+    let snapshot_wait = kvm_snapshot_wait(vm_cfg.memory_mib);
     let kick = VcpuKick::new(vm_cfg.cpus.max(1) as usize);
     let stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
@@ -421,6 +435,7 @@ async fn spawn_kvm(
             quiesced_epoch,
             kick,
             snap_tx,
+            snapshot_wait,
             thread: Some(thread),
             net_datapath,
             balloon,
@@ -812,6 +827,12 @@ mod tests {
     use super::*;
     use crate::api::FluxVmEngine;
 
+    #[test]
+    fn snapshot_wait_grows_with_guest_ram() {
+        assert_eq!(kvm_snapshot_wait(1024), Duration::from_secs(94));
+        assert!(kvm_snapshot_wait(65536) > kvm_snapshot_wait(1024));
+    }
+
     #[tokio::test]
     async fn kvm_pause_waits_for_current_worker_acknowledgment() {
         let (snap_tx, _snap_rx) = mpsc::channel();
@@ -829,6 +850,7 @@ mod tests {
                 thread: None,
                 net_datapath: Arc::new(NetDatapath::default()),
                 balloon: Arc::new(BalloonSlot::default()),
+                snapshot_wait: Duration::from_secs(30),
             },
         };
         let worker = tokio::spawn(async move {

@@ -347,7 +347,11 @@ async fn begin_precopy(rootfs: &Path, staged_disk: &Path, stage: &Path) -> Optio
             .write(true)
             .create_new(true)
             .open(&dst)?;
-        copy_sparse(&mut input, &mut output)
+        copy_sparse(&mut input, &mut output)?;
+        // Push the copy out now, while the guest still runs: dirty pages left
+        // behind would throttle the RAM dump inside the pause window.
+        output.sync_all()?;
+        Ok(())
     })
     .await;
     match copied {
