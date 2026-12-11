@@ -4173,6 +4173,16 @@ impl VmManager {
             );
         }
 
+        // A snapshot taken with other data disks cannot be loaded here. Say so before
+        // anything changes: this refusal must leave the VM stopped, not failed.
+        let raw = tokio::fs::read(&meta)
+            .await
+            .with_context(|| format!("reading {}", meta.display()))?;
+        vm_restore::check_data_disks_match(
+            &vm.disk,
+            &vm_restore::data_disk_pairs(&raw, &vm.disk)?,
+        )?;
+
         // The disk is about to be replaced, so a shared one must be this VM's.
         let shared = vm.request.storage == StorageBackend::Shared;
         if shared {
