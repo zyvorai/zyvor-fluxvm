@@ -353,9 +353,14 @@ impl PciEcam {
     }
 }
 
+/// The ECAM window the VMM serves: bus 0 only (the MCFG table says buses 00-00).
+/// The 256 MiB the e820 map reserves would overlap the virtio-mmio devices at
+/// 0xfeb00000, which would then read as all-ones.
+const ECAM_LEN: u64 = 1 << 20;
+
 fn ecam_decode(addr: u64) -> Option<(u8, u8, u8, usize)> {
     let rel = addr.checked_sub(PCI_MMCONFIG_START)?;
-    (rel < PCI_MMCONFIG_SIZE).then_some((
+    (rel < ECAM_LEN).then_some((
         (rel >> 20) as u8,
         ((rel >> 15) & 0x1f) as u8,
         ((rel >> 12) & 7) as u8,
@@ -368,7 +373,7 @@ impl MmioDevice for PciEcam {
         "pci-ecam"
     }
     fn mmio_range(&self) -> std::ops::RangeInclusive<u64> {
-        PCI_MMCONFIG_START..=PCI_MMCONFIG_START + PCI_MMCONFIG_SIZE - 1
+        PCI_MMCONFIG_START..=PCI_MMCONFIG_START + ECAM_LEN - 1
     }
     fn mmio_write(&self, addr: u64, data: &[u8]) -> Result<()> {
         if let Some((b, d, f, reg)) = ecam_decode(addr) {
@@ -713,5 +718,17 @@ mod tests {
         assert_eq!(&class[1..], &[0x00, 0x00, 0x06], "host bridge class");
         assert_eq!(bus.first_free_slot(), Some(1));
         assert!(bus.occupied().is_empty());
+    }
+
+    #[test]
+    fn the_ecam_window_stays_clear_of_the_virtio_mmio_devices() {
+        use crate::bus::MmioDevice;
+        let ecam = PciEcam::new(Arc::new(PciBus::new()));
+        let r = ecam.mmio_range();
+        assert!(
+            !r.contains(&crate::memory::MMIO_WINDOW),
+            "ECAM covers {r:x?}"
+        );
+        assert!(!r.contains(&(crate::memory::MMIO_WINDOW + 0x2000)));
     }
 }
