@@ -62,6 +62,7 @@ pub struct VirtioState {
     pub sel: u32,
     pub notify: Option<u32>,
     pub interrupt_status: u32,
+    pub config_generation: u32,
     pub irq: u32,
     /// virtio-net `max_virtqueue_pairs` (1 unless multiqueue is configured).
     pub net_max_pairs: u16,
@@ -87,6 +88,7 @@ impl Default for VirtioState {
             sel: 0,
             notify: None,
             interrupt_status: 0,
+            config_generation: 0,
             irq: 5,
             net_max_pairs: 1,
             net_active_pairs: 1,
@@ -243,6 +245,22 @@ impl VirtioMmio {
         st.interrupt_status |= VIRTIO_MMIO_INT_VRING;
         drop(st);
         trigger_eventfd(self.interrupt_evt);
+    }
+
+    /// A block device grew: publish the new capacity, bump the configuration
+    /// generation and tell the guest its configuration changed.
+    pub fn set_block_capacity(&self, sectors: u64) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.capacity_sectors = sectors;
+            st.config_generation = st.config_generation.wrapping_add(1);
+        }
+        self.raise_config_interrupt();
+    }
+
+    /// The device configuration's generation counter (see virtio 1.x 4.1.4.3).
+    pub fn config_generation(&self) -> u32 {
+        self.state.lock().unwrap().config_generation
     }
 
     pub fn raise_config_interrupt(&self) {
@@ -471,4 +489,40 @@ impl MmioDevice for VirtioMmio {
 
 pub fn take_notify(state: &Arc<Mutex<VirtioState>>) -> Option<u32> {
     state.lock().unwrap().notify.take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bus::MmioDevice;
+
+    fn capacity_register(dev: &VirtioMmio) -> u64 {
+        let mut b = [0u8; 8];
+        dev.mmio_read(0x100, &mut b).unwrap();
+        u64::from_le_bytes(b)
+    }
+
+    #[test]
+    fn set_block_capacity_publishes_the_size_and_signals_a_config_change() {
+        let dev = VirtioMmio::block_at(0, 2048, false, 6);
+        assert_eq!(capacity_register(&dev), 2048);
+        assert_eq!(dev.config_generation(), 0);
+        assert_eq!(dev.state.lock().unwrap().interrupt_status, 0);
+        dev.set_block_capacity(8192);
+        assert_eq!(capacity_register(&dev), 8192);
+        assert_eq!(dev.config_generation(), 1);
+        assert_eq!(
+            dev.state.lock().unwrap().interrupt_status & VIRTIO_MMIO_INT_CONFIG,
+            VIRTIO_MMIO_INT_CONFIG
+        );
+    }
+
+    #[test]
+    fn every_capacity_change_moves_the_generation_on() {
+        let dev = VirtioMmio::block_at(0, 8, false, 6);
+        for n in 1..=3u32 {
+            dev.set_block_capacity(8 * (n as u64 + 1));
+            assert_eq!(dev.config_generation(), n);
+        }
+    }
 }

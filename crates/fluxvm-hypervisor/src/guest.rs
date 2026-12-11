@@ -10,6 +10,7 @@ use crate::balloon_ctl::BalloonSlot;
 use crate::config::{GuestKind, VmConfig};
 use crate::kvm_snap::{self, SnapCmd};
 use crate::pause::{PauseHandles, VcpuKick};
+use crate::pci_hotplug::PciHotplugSlot;
 use crate::vhost::NetDatapath;
 use crate::VirtualMachine;
 use anyhow::{bail, Context, Result};
@@ -49,6 +50,8 @@ enum GuestEngine {
         net_datapath: Arc<NetDatapath>,
         /// Balloon device handle, published by the VMM thread once built.
         balloon: Arc<BalloonSlot>,
+        /// Hot-add control of the running VM (`pci_hotplug` boots only).
+        pci: Arc<PciHotplugSlot>,
         /// How long a snapshot waits for the vCPU thread to write RAM and
         /// state: the write-back of a large dump can throttle for a while.
         snapshot_wait: Duration,
@@ -112,6 +115,13 @@ impl GuestHandle {
     }
 
     /// Balloon control for the in-tree KVM engine; `None` for Firecracker.
+    pub fn pci_hotplug(&self) -> Option<Arc<PciHotplugSlot>> {
+        match &self.engine {
+            GuestEngine::Kvm { pci, .. } => Some(Arc::clone(pci)),
+            _ => None,
+        }
+    }
+
     pub fn balloon(&self) -> Option<Arc<BalloonSlot>> {
         match &self.engine {
             GuestEngine::Kvm { balloon, .. } => Some(Arc::clone(balloon)),
@@ -389,6 +399,8 @@ async fn spawn_kvm(
     let (snap_tx, snap_rx) = mpsc::channel::<SnapCmd>();
     let balloon = Arc::new(BalloonSlot::default());
     let balloon_thread = Arc::clone(&balloon);
+    let pci = Arc::new(PciHotplugSlot::default());
+    let pci_thread = Arc::clone(&pci);
     let (ready_tx, ready_rx) = mpsc::sync_channel::<std::result::Result<(), String>>(1);
     let thread = std::thread::Builder::new()
         .name("fluxvm-kvm".into())
@@ -400,6 +412,11 @@ async fn spawn_kvm(
                 net_datapath_thread.copy_from(&vm.net_datapath);
                 vm.net_datapath = net_datapath_thread;
                 balloon_thread.publish(vm.balloon.clone(), vm.cfg.memory_mib as u64);
+                // The running VM publishes its handle into this slot when it
+                // starts; share the VM's own slot with the engine handle.
+                if let Some(hot) = vm.pci_hot.as_mut() {
+                    hot.slot = Arc::clone(&pci_thread);
+                }
                 let cpu = if let Some((cpu, mem_file)) = restore {
                     kvm_snap::load_memory_into(&mut vm.mem, &mem_file)
                         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -439,6 +456,7 @@ async fn spawn_kvm(
             thread: Some(thread),
             net_datapath,
             balloon,
+            pci,
         },
     };
     let ready = tokio::task::spawn_blocking(move || ready_rx.recv_timeout(KVM_START_TIMEOUT))
@@ -506,6 +524,7 @@ fn boot_to_vm_config(cfg: &BootConfig) -> Result<VmConfig> {
             .map(|(i, p)| (format!("fs{i}"), p.clone()))
             .collect(),
         extra_disks: cfg.extra_disks.clone(),
+        pci_hotplug: cfg.pci_hotplug,
     })
 }
 
@@ -850,6 +869,7 @@ mod tests {
                 thread: None,
                 net_datapath: Arc::new(NetDatapath::default()),
                 balloon: Arc::new(BalloonSlot::default()),
+                pci: Arc::new(PciHotplugSlot::default()),
                 snapshot_wait: Duration::from_secs(30),
             },
         };
@@ -884,6 +904,7 @@ mod tests {
             max_vcpus: None,
             shared_folders: Vec::new(),
             extra_disks: Vec::new(),
+            pci_hotplug: false,
         }
     }
 

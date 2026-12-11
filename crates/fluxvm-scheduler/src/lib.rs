@@ -6033,7 +6033,7 @@ impl VmManager {
         }
         let vm = self.get(id).await?;
         if self.is_kvm_flux_vm(&vm) {
-            return kvm_disks::list(&vm);
+            return kvm_disks::list_running(&vm).await;
         }
         let vm = self.qemu_vm_for_disks(id).await?;
         fluxvm_qemu::disks::list(&self.cfg, &vm).await
@@ -6050,7 +6050,11 @@ impl VmManager {
         let kvm = self.get(id).await?;
         if self.is_kvm_flux_vm(&kvm) {
             Self::kvm_disk_io_check(io)?;
-            let info = kvm_disks::attach_new(&kvm, name, size_gib)?;
+            let info = if kvm_disks::is_hot(&kvm) {
+                kvm_disks::hot_attach_new(&kvm, name, size_gib).await?
+            } else {
+                kvm_disks::attach_new(&kvm, name, size_gib)?
+            };
             audit_event(
                 "vm.disk.attach",
                 &[
@@ -6089,7 +6093,11 @@ impl VmManager {
         if self.is_kvm_flux_vm(&kvm) {
             Self::kvm_disk_io_check(io)?;
             let real = self.check_disk_source(source)?;
-            let info = kvm_disks::attach_copy(&kvm, name, &real)?;
+            let info = if kvm_disks::is_hot(&kvm) {
+                kvm_disks::hot_attach_copy(&kvm, name, &real).await?
+            } else {
+                kvm_disks::attach_copy(&kvm, name, &real)?
+            };
             audit_event(
                 "vm.disk.attach",
                 &[
@@ -6214,6 +6222,15 @@ impl VmManager {
         name: &str,
         throttle: Option<fluxvm_core::model::DiskThrottle>,
     ) -> Result<Option<fluxvm_core::model::DiskThrottle>> {
+        let kvm = self.get(id).await?;
+        if self.is_kvm_flux_vm(&kvm) {
+            let set = kvm_disks::hot_throttle(&kvm, name, throttle).await?;
+            audit_event(
+                "vm.disk.throttle",
+                &[("vm_id", &id.to_string()), ("disk", name)],
+            );
+            return Ok(set);
+        }
         let mut vm = self.qemu_vm_for_disks(id).await?;
         let set = fluxvm_qemu::disks::set_throttle(&vm, name, throttle).await?;
         if name == fluxvm_qemu::disks::ROOT_DISK {
@@ -6245,7 +6262,11 @@ impl VmManager {
         }
         let kvm = self.get(id).await?;
         if self.is_kvm_flux_vm(&kvm) {
-            kvm_disks::detach(&kvm, name)?;
+            if kvm_disks::is_hot(&kvm) {
+                kvm_disks::hot_detach(&kvm, name).await?;
+            } else {
+                kvm_disks::detach(&kvm, name)?;
+            }
             audit_event(
                 "vm.disk.detach",
                 &[("vm_id", &id.to_string()), ("disk", name)],
@@ -6281,7 +6302,11 @@ impl VmManager {
         }
         let kvm = self.get(id).await?;
         if self.is_kvm_flux_vm(&kvm) {
-            let info = kvm_disks::grow(&kvm, name, size_gib)?;
+            let info = if kvm_disks::is_hot(&kvm) && name != "root" {
+                kvm_disks::hot_grow(&kvm, name, size_gib).await?
+            } else {
+                kvm_disks::grow(&kvm, name, size_gib)?
+            };
             audit_event(
                 "vm.disk.resize",
                 &[
@@ -8031,6 +8056,7 @@ mod tests {
             storage: StorageBackend::Default,
             shared_folders: vec![],
             data_disks: vec![],
+            pci_hotplug: false,
             cdroms: vec![],
             numa_node: None,
             cpuset: None,

@@ -75,6 +75,11 @@ fn request_kind(req: &ApiRequest) -> &'static str {
         ApiRequest::HotplugCpu { .. } => "hotplug_cpu",
         ApiRequest::HotplugDisk { .. } => "hotplug_disk",
         ApiRequest::Balloon { .. } => "balloon",
+        ApiRequest::PciDiskAdd { .. } => "pci_disk_add",
+        ApiRequest::PciDiskRemove { .. } => "pci_disk_remove",
+        ApiRequest::PciDiskList => "pci_disk_list",
+        ApiRequest::PciDiskResize { .. } => "pci_disk_resize",
+        ApiRequest::PciDiskLimit { .. } => "pci_disk_limit",
         ApiRequest::Metrics => "metrics",
         ApiRequest::Ping => "ping",
     }
@@ -472,6 +477,65 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
                 },
                 Err(e) => ApiResponse::Error {
                     message: format!("{e}"),
+                },
+            }
+        }
+        ApiRequest::PciDiskAdd { .. }
+        | ApiRequest::PciDiskRemove { .. }
+        | ApiRequest::PciDiskResize { .. }
+        | ApiRequest::PciDiskLimit { .. }
+        | ApiRequest::PciDiskList => {
+            let slot = {
+                let st = state.lock().await;
+                st.guest.as_ref().and_then(|g| g.pci_hotplug())
+            };
+            let hp = match slot.ok_or_else(|| {
+                crate::error::FluxError::Unsupported(
+                    "PCI hotplug needs the in-tree KVM engine".into(),
+                )
+            }) {
+                Ok(slot) => slot.get(),
+                Err(e) => Err(e),
+            };
+            let hp = match hp {
+                Ok(hp) => hp,
+                Err(e) => {
+                    return ApiResponse::Error {
+                        message: e.to_string(),
+                    }
+                }
+            };
+            let result = tokio::task::spawn_blocking(move || -> crate::error::Result<String> {
+                let json =
+                    |e: serde_json::Error| crate::error::FluxError::Unsupported(e.to_string());
+                match req {
+                    ApiRequest::PciDiskAdd {
+                        path,
+                        read_only,
+                        mbit_limit,
+                    } => serde_json::to_string(&hp.add_disk(&path, read_only, mbit_limit)?)
+                        .map_err(json),
+                    ApiRequest::PciDiskLimit { slot, mbit_limit } => {
+                        serde_json::to_string(&hp.set_limit(slot, mbit_limit)?).map_err(json)
+                    }
+                    ApiRequest::PciDiskRemove { slot, timeout_secs } => {
+                        hp.remove_disk(slot, std::time::Duration::from_secs(timeout_secs))?;
+                        Ok(format!("slot {slot} released"))
+                    }
+                    ApiRequest::PciDiskResize { slot, size_bytes } => {
+                        serde_json::to_string(&hp.resize_disk(slot, size_bytes)?).map_err(json)
+                    }
+                    _ => serde_json::to_string(&hp.list()).map_err(json),
+                }
+            })
+            .await;
+            match result {
+                Ok(Ok(message)) => ApiResponse::Ok { message },
+                Ok(Err(e)) => ApiResponse::Error {
+                    message: e.to_string(),
+                },
+                Err(e) => ApiResponse::Error {
+                    message: format!("hotplug task failed: {e}"),
                 },
             }
         }

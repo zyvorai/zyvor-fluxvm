@@ -54,6 +54,8 @@ pub enum Dev {
     Rng,
     /// Data disk `n` (`/dev/vdb` is 0).
     ExtraBlk(usize),
+    /// A hot-added virtio-pci disk in PCI slot `n`.
+    Pci(u32),
 }
 
 /// Everything the queue handlers touch. Shared behind one mutex so the
@@ -66,6 +68,8 @@ pub struct QueueService {
     pub blk: Option<Arc<VirtioMmio>>,
     pub blk_backend: Option<Arc<BlockBackend>>,
     pub extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
+    /// Disks added while the guest runs, by PCI slot (`pci_hotplug.rs`).
+    pub pci_blk: Vec<(u32, Arc<VirtioMmio>, Arc<BlockBackend>, Arc<RateLimiter>)>,
     pub vsock: Option<Arc<VirtioMmio>>,
     pub vsock_backend: Option<Arc<VsockBackend>>,
     pub balloon: Option<Arc<VirtioMmio>>,
@@ -119,6 +123,7 @@ impl QueueService {
             blk,
             blk_backend,
             extra_blk,
+            pci_blk: Vec::new(),
             vsock,
             vsock_backend,
             balloon,
@@ -329,7 +334,44 @@ impl QueueService {
             Dev::Balloon => self.balloon.as_ref(),
             Dev::Rng => self.rng.as_ref(),
             Dev::ExtraBlk(i) => self.extra_blk.get(i).map(|(d, _)| d),
+            Dev::Pci(slot) => self
+                .pci_blk
+                .iter()
+                .find(|(s, ..)| *s == slot)
+                .map(|(_, d, ..)| d),
         }
+    }
+
+    /// Start serving a disk the guest hot-added in PCI `slot`.
+    pub fn add_pci_blk(
+        &mut self,
+        slot: u32,
+        dev: Arc<VirtioMmio>,
+        backend: Arc<BlockBackend>,
+        limiter: Arc<RateLimiter>,
+    ) {
+        self.pci_blk.retain(|(s, ..)| *s != slot);
+        self.pci_blk.push((slot, dev, backend, limiter));
+    }
+
+    /// Replace the limiter that paces the disk in `slot`. `None` goes back to the
+    /// VM's shared block limiter.
+    pub fn set_pci_limiter(&mut self, slot: u32, limiter: Option<Arc<RateLimiter>>) -> bool {
+        let shared = self.blk_limiter.clone();
+        match self.pci_blk.iter_mut().find(|(s, ..)| *s == slot) {
+            Some(entry) => {
+                entry.3 = limiter.unwrap_or(shared);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Stop serving the disk in `slot`; returns it so the caller can close it.
+    pub fn remove_pci_blk(&mut self, slot: u32) -> Option<(Arc<VirtioMmio>, Arc<BlockBackend>)> {
+        let i = self.pci_blk.iter().position(|(s, ..)| *s == slot)?;
+        let (_, d, b, _) = self.pci_blk.remove(i);
+        Some((d, b))
     }
 
     /// Service one queue of one device after a guest notify.
@@ -341,6 +383,7 @@ impl QueueService {
             Dev::Balloon => self.notify_balloon(q),
             Dev::Rng => self.notify_rng(q),
             Dev::ExtraBlk(i) => self.notify_extra_blk(i, q),
+            Dev::Pci(slot) => self.notify_pci_blk(slot, q),
         }
     }
 
@@ -443,24 +486,41 @@ impl QueueService {
         let (Some(blk), Some(backend)) = (self.blk.clone(), self.blk_backend.clone()) else {
             return;
         };
-        self.service_blk(&blk, &backend, q);
+        let limiter = self.blk_limiter.clone();
+        self.service_blk(&blk, &backend, &limiter, q);
     }
 
     fn notify_extra_blk(&mut self, index: usize, q: u32) {
         let Some((blk, backend)) = self.extra_blk.get(index).cloned() else {
             return;
         };
-        self.service_blk(&blk, &backend, q);
+        let limiter = self.blk_limiter.clone();
+        self.service_blk(&blk, &backend, &limiter, q);
     }
 
-    fn service_blk(&mut self, blk: &Arc<VirtioMmio>, backend: &Arc<BlockBackend>, q: u32) {
+    fn notify_pci_blk(&mut self, slot: u32, q: u32) {
+        let Some((_, blk, backend, limiter)) =
+            self.pci_blk.iter().find(|(s, ..)| *s == slot).cloned()
+        else {
+            return;
+        };
+        self.service_blk(&blk, &backend, &limiter, q);
+    }
+
+    fn service_blk(
+        &mut self,
+        blk: &Arc<VirtioMmio>,
+        backend: &Arc<BlockBackend>,
+        limiter: &Arc<RateLimiter>,
+        q: u32,
+    ) {
         let mut st = blk.state.lock().unwrap();
         match virtio_blk::handle_notify(
             &mut self.mem,
             &mut st,
             backend.as_ref(),
             q,
-            Some(self.blk_limiter.as_ref()),
+            Some(limiter.as_ref()),
         ) {
             Ok(n) => {
                 if verbose_io() {
@@ -867,5 +927,53 @@ mod tests {
 
         stop.store(true, Ordering::Relaxed);
         thread.join().unwrap();
+    }
+
+    fn idle_service() -> QueueService {
+        let mem = GuestMemory::allocate(1 << 20).unwrap();
+        QueueService::new(
+            &mem,
+            None,
+            None,
+            None,
+            Vec::new(),
+            None,
+            None,
+            None,
+            None,
+            Arc::new(RateLimiter::unlimited()),
+            Arc::new(RateLimiter::from_mbit(8)),
+            None,
+            None,
+            Vec::new(),
+            Arc::new(NetDatapath::default()),
+        )
+    }
+
+    #[test]
+    fn a_hot_disk_gets_its_own_limiter_or_falls_back_to_the_shared_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = dir.path().join("d.raw");
+        std::fs::write(&img, vec![0u8; 4096]).unwrap();
+        let backend = BlockBackend::open(&img, false).unwrap();
+        let dev = Arc::new(VirtioMmio::block_at(0, 8, false, 16));
+        let mut svc = idle_service();
+        let shared = svc.blk_limiter.clone();
+        svc.add_pci_blk(3, dev, backend, shared.clone());
+        assert!(Arc::ptr_eq(&svc.pci_blk[0].3, &shared));
+
+        let own = Arc::new(RateLimiter::from_mbit(80));
+        assert!(svc.set_pci_limiter(3, Some(own.clone())));
+        assert!(Arc::ptr_eq(&svc.pci_blk[0].3, &own));
+
+        assert!(svc.set_pci_limiter(3, None), "back to the shared limiter");
+        assert!(Arc::ptr_eq(&svc.pci_blk[0].3, &shared));
+    }
+
+    #[test]
+    fn set_pci_limiter_reports_a_slot_nobody_serves() {
+        let mut svc = idle_service();
+        assert!(!svc.set_pci_limiter(9, None));
+        assert!(!svc.set_pci_limiter(9, Some(Arc::new(RateLimiter::unlimited()))));
     }
 }

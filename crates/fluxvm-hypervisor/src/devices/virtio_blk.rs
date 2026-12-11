@@ -9,7 +9,7 @@ use crate::memory::GuestMemory;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 pub const SECTOR_SIZE: u64 = 512;
@@ -37,7 +37,7 @@ pub const TRACK_CHUNK: u64 = 1024 * 1024;
 
 pub struct BlockBackend {
     pub file: Mutex<File>,
-    pub capacity_sectors: u64,
+    capacity: AtomicU64,
     pub read_only: bool,
     pub path: PathBuf,
     /// Set while a snapshot pre-copy is running; guest writes then mark their
@@ -64,6 +64,39 @@ pub fn backend_for(path: &Path) -> Option<Arc<BlockBackend>> {
 }
 
 impl BlockBackend {
+    /// The disk's current size in 512-byte sectors.
+    pub fn capacity_sectors(&self) -> u64 {
+        self.capacity.load(Ordering::Acquire)
+    }
+
+    /// Make the disk `sectors` long (never smaller). The image file is extended
+    /// first so a request that lands in the new space always finds backing.
+    /// Refused while a snapshot pre-copy is tracking writes: its dirty map was
+    /// sized for the old length.
+    pub fn grow_to(&self, sectors: u64) -> Result<()> {
+        if self.read_only {
+            return Err(FluxError::Unsupported("the disk is read-only".into()));
+        }
+        if self.tracking.load(Ordering::Relaxed) {
+            return Err(FluxError::Unsupported(
+                "a snapshot is copying this disk; grow it when the snapshot finishes".into(),
+            ));
+        }
+        let old = self.capacity_sectors();
+        if sectors < old {
+            return Err(FluxError::Unsupported(format!(
+                "a disk can only grow ({old} sectors now, {sectors} requested)"
+            )));
+        }
+        self.file
+            .lock()
+            .unwrap()
+            .set_len(sectors * SECTOR_SIZE)
+            .map_err(FluxError::Io)?;
+        self.capacity.store(sectors, Ordering::Release);
+        Ok(())
+    }
+
     pub fn open(path: &Path, read_only: bool) -> Result<Arc<Self>> {
         let mut file = if read_only {
             OpenOptions::new().read(true).open(path)
@@ -113,7 +146,7 @@ impl BlockBackend {
         let capacity_sectors = len.div_ceil(SECTOR_SIZE);
         let backend = Arc::new(Self {
             file: Mutex::new(file),
-            capacity_sectors,
+            capacity: AtomicU64::new(capacity_sectors),
             read_only,
             path: path.to_path_buf(),
             tracking: AtomicBool::new(false),
@@ -130,7 +163,7 @@ impl BlockBackend {
 
     /// Start recording which chunks the guest writes. Clears earlier marks.
     pub fn start_dirty_tracking(&self) {
-        let chunks = (self.capacity_sectors * SECTOR_SIZE).div_ceil(TRACK_CHUNK) as usize;
+        let chunks = (self.capacity_sectors() * SECTOR_SIZE).div_ceil(TRACK_CHUNK) as usize;
         let mut bits = self.dirty.lock().unwrap();
         bits.clear();
         bits.resize(chunks.div_ceil(64), 0);
@@ -151,7 +184,7 @@ impl BlockBackend {
         let _io = self.file.lock().unwrap();
         self.tracking.store(false, Ordering::SeqCst);
         let bits = std::mem::take(&mut *self.dirty.lock().unwrap());
-        let total = self.capacity_sectors * SECTOR_SIZE;
+        let total = self.capacity_sectors() * SECTOR_SIZE;
         let mut out: Vec<(u64, u64)> = Vec::new();
         for chunk in 0..(bits.len() as u64 * 64) {
             if bits[(chunk / 64) as usize] >> (chunk % 64) & 1 == 0 {
@@ -281,7 +314,7 @@ fn valid_io_request(
     }
     matches!(
         (sector.checked_mul(SECTOR_SIZE).and_then(|start| start.checked_add(total)),
-         backend.capacity_sectors.checked_mul(SECTOR_SIZE)),
+         backend.capacity_sectors().checked_mul(SECTOR_SIZE)),
         (Some(end), Some(capacity)) if end <= capacity
     )
 }
@@ -466,7 +499,7 @@ mod tests {
         f.write_all(&[0u8; 4096]).unwrap();
         f.flush().unwrap();
         let backend = BlockBackend::open(f.path(), false).unwrap();
-        assert_eq!(backend.capacity_sectors, 8);
+        assert_eq!(backend.capacity_sectors(), 8);
     }
 
     #[test]
@@ -653,5 +686,58 @@ mod tests {
             "block-read MiB/s={:.1}",
             1024.0 / start.elapsed().as_secs_f64()
         );
+    }
+
+    fn image(sectors: u64) -> NamedTempFile {
+        let mut f = NamedTempFile::new().unwrap();
+        f.write_all(&vec![0u8; (sectors * SECTOR_SIZE) as usize])
+            .unwrap();
+        f.flush().unwrap();
+        f
+    }
+
+    #[test]
+    fn grow_to_extends_the_file_and_the_capacity() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), false).unwrap();
+        backend.grow_to(32).unwrap();
+        assert_eq!(backend.capacity_sectors(), 32);
+        assert_eq!(std::fs::metadata(f.path()).unwrap().len(), 32 * SECTOR_SIZE);
+        // The same size again is allowed and changes nothing.
+        backend.grow_to(32).unwrap();
+        assert_eq!(backend.capacity_sectors(), 32);
+    }
+
+    #[test]
+    fn grow_to_refuses_to_shrink() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), false).unwrap();
+        let err = backend.grow_to(4).unwrap_err();
+        assert!(format!("{err}").contains("only grow"), "{err}");
+        assert_eq!(backend.capacity_sectors(), 8);
+        assert_eq!(std::fs::metadata(f.path()).unwrap().len(), 8 * SECTOR_SIZE);
+    }
+
+    #[test]
+    fn grow_to_refuses_a_read_only_disk() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), true).unwrap();
+        let err = backend.grow_to(16).unwrap_err();
+        assert!(format!("{err}").contains("read-only"), "{err}");
+        assert_eq!(backend.capacity_sectors(), 8);
+    }
+
+    #[test]
+    fn grow_to_waits_for_a_snapshot_copy_to_finish() {
+        let f = image(8);
+        let backend = BlockBackend::open(f.path(), false).unwrap();
+        backend.start_dirty_tracking();
+        let err = backend.grow_to(16).unwrap_err();
+        assert!(format!("{err}").contains("snapshot"), "{err}");
+        assert_eq!(backend.capacity_sectors(), 8);
+        assert_eq!(std::fs::metadata(f.path()).unwrap().len(), 8 * SECTOR_SIZE);
+        backend.stop_dirty_tracking();
+        backend.grow_to(16).unwrap();
+        assert_eq!(backend.capacity_sectors(), 16);
     }
 }

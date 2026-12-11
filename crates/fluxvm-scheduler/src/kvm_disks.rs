@@ -9,7 +9,9 @@
 
 use anyhow::{Context, Result, bail};
 use fluxvm_core::model::{VmDiskInfo, VmRecord, VmStatus};
+use fluxvm_hypervisor::api::{ApiRequest, ApiResponse};
 use fluxvm_hypervisor::data_disks as dd;
+use fluxvm_hypervisor::pci_hotplug::HotDisk;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -94,6 +96,13 @@ pub fn attach_new(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo
 /// Copy a raw image file in as data disk `name`; the source is never modified.
 pub fn attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInfo> {
     require_stopped(vm, "attach")?;
+    let path = copy_in(vm, name, source)?;
+    info(name, &path, device_of(&vm.workspace, name))
+}
+
+/// Check `source` is a raw image, copy it to the VM's data disk `name`, and
+/// return the new file's path.
+fn copy_in(vm: &VmRecord, name: &str, source: &Path) -> Result<std::path::PathBuf> {
     check_new_name(vm, name)?;
     let meta =
         std::fs::metadata(source).with_context(|| format!("reading {}", source.display()))?;
@@ -126,7 +135,126 @@ pub fn attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInf
         let _ = std::fs::remove_file(&path);
         return Err(e.context("copying the disk image"));
     }
-    info(name, &path, device_of(&vm.workspace, name))
+    Ok(path)
+}
+
+// ---- running VMs: ACPI PCI hotplug -------------------------------------
+
+/// A running VM that booted with `pci_hotplug` takes disks without a stop.
+pub fn is_hot(vm: &VmRecord) -> bool {
+    vm.status == VmStatus::Running && vm.request.pci_hotplug
+}
+
+async fn control(vm: &VmRecord, req: ApiRequest) -> Result<String> {
+    let sock = vm
+        .control_socket
+        .clone()
+        .context("the VM has no control socket")?;
+    match fluxvm_hypervisor::control::request(&sock, &req).await? {
+        ApiResponse::Ok { message } => Ok(message),
+        ApiResponse::Error { message } => bail!("{message}"),
+        other => bail!("unexpected response from the VMM: {other:?}"),
+    }
+}
+
+async fn hot_disks(vm: &VmRecord) -> Result<Vec<HotDisk>> {
+    let json = control(vm, ApiRequest::PciDiskList).await?;
+    serde_json::from_str(&json).context("reading the VMM's disk list")
+}
+
+fn hot_info(name: &str, path: &Path, hot: &HotDisk) -> Result<VmDiskInfo> {
+    let mut i = info(name, path, None)?;
+    i.bus = format!("virtio-pci (slot {})", hot.slot);
+    Ok(i)
+}
+
+async fn hot_add(vm: &VmRecord, name: &str, path: &Path) -> Result<VmDiskInfo> {
+    let added = control(
+        vm,
+        ApiRequest::PciDiskAdd {
+            path: path.to_path_buf(),
+            read_only: false,
+            mbit_limit: 0,
+        },
+    )
+    .await;
+    match added {
+        Ok(json) => {
+            let hot: HotDisk = serde_json::from_str(&json).context("reading the VMM's answer")?;
+            hot_info(name, path, &hot)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(path);
+            Err(e.context("the VMM could not add the disk"))
+        }
+    }
+}
+
+/// A new sparse disk added to the running guest.
+pub async fn hot_attach_new(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
+    check_new_name(vm, name)?;
+    if size_gib == 0 || size_gib > MAX_GIB {
+        bail!("disk size must be 1..={MAX_GIB} GiB");
+    }
+    std::fs::create_dir_all(dd::disks_dir(&vm.workspace))?;
+    let path = dd::image_path(&vm.workspace, name);
+    dd::create_sparse(&path, size_gib).with_context(|| format!("creating {}", path.display()))?;
+    hot_add(vm, name, &path).await
+}
+
+/// A copy of a raw image added to the running guest.
+pub async fn hot_attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInfo> {
+    let path = copy_in(vm, name, source)?;
+    hot_add(vm, name, &path).await
+}
+
+/// Eject a hot-added disk and delete its image. A disk the VM booted with
+/// is attached for good until the VM stops.
+pub async fn hot_detach(vm: &VmRecord, name: &str) -> Result<()> {
+    if name == ROOT {
+        bail!("the root disk cannot be detached");
+    }
+    let Some((_, path)) = dd::list(&vm.workspace).into_iter().find(|(n, _)| n == name) else {
+        bail!("disk {name:?} not found");
+    };
+    let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+    let hot = hot_disks(vm)
+        .await?
+        .into_iter()
+        .find(|h| std::fs::canonicalize(&h.path).unwrap_or_else(|_| h.path.clone()) == canon);
+    let Some(hot) = hot else {
+        bail!(
+            "disk {name:?} was attached when the VM booted; stop the VM to detach it (only disks added while it runs can be ejected)"
+        );
+    };
+    control(
+        vm,
+        ApiRequest::PciDiskRemove {
+            slot: hot.slot,
+            timeout_secs: 30,
+        },
+    )
+    .await?;
+    std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))
+}
+
+/// [`list`], with each hot-added disk's PCI slot.
+pub async fn list_running(vm: &VmRecord) -> Result<Vec<VmDiskInfo>> {
+    let mut out = list(vm)?;
+    if !is_hot(vm) {
+        return Ok(out);
+    }
+    let hot = hot_disks(vm).await.unwrap_or_default();
+    for d in &mut out {
+        let canon = std::fs::canonicalize(&d.path).unwrap_or_else(|_| d.path.clone());
+        if let Some(h) = hot
+            .iter()
+            .find(|h| std::fs::canonicalize(&h.path).unwrap_or_else(|_| h.path.clone()) == canon)
+        {
+            d.bus = format!("virtio-pci (slot {})", h.slot);
+        }
+    }
+    Ok(out)
 }
 
 /// Copy each `(name, file)` into `workspace` as its data disks (a reflink where
@@ -161,6 +289,81 @@ pub fn detach(vm: &VmRecord, name: &str) -> Result<()> {
 
 /// Grow `root` or a data disk to `size_gib` GiB. The guest grows the
 /// filesystem itself (for ext4, `resize2fs` after the next boot).
+/// Cap a hot-added disk's bandwidth. `bps_total` (bytes/s) is the only limit the
+/// in-tree engine enforces, in whole Mbit/s; `None` removes the cap.
+pub async fn hot_throttle(
+    vm: &VmRecord,
+    name: &str,
+    throttle: Option<fluxvm_core::model::DiskThrottle>,
+) -> Result<Option<fluxvm_core::model::DiskThrottle>> {
+    let mbit = match &throttle {
+        None => 0,
+        Some(t) => {
+            if t.iops_total.is_some()
+                || t.iops_read.is_some()
+                || t.iops_write.is_some()
+                || t.bps_read.is_some()
+                || t.bps_write.is_some()
+            {
+                bail!("the in-tree KVM engine limits bandwidth only: set bps_total");
+            }
+            let Some(bps) = t.bps_total else {
+                bail!("set bps_total (bytes per second) to limit this disk");
+            };
+            ((bps.saturating_mul(8)).div_ceil(1_000_000)).clamp(1, u32::MAX as u64) as u32
+        }
+    };
+    let Some(hot) = find_hot(vm, name).await? else {
+        bail!(
+            "disk {name:?} was attached when the VM booted; only disks added while it runs can be limited live"
+        );
+    };
+    control(
+        vm,
+        ApiRequest::PciDiskLimit {
+            slot: hot.slot,
+            mbit_limit: mbit,
+        },
+    )
+    .await?;
+    Ok(throttle)
+}
+
+/// Which hot-added disk `name` is, if it is one.
+async fn find_hot(vm: &VmRecord, name: &str) -> Result<Option<HotDisk>> {
+    let Some((_, path)) = dd::list(&vm.workspace).into_iter().find(|(n, _)| n == name) else {
+        return Ok(None);
+    };
+    let canon = std::fs::canonicalize(&path).unwrap_or(path);
+    Ok(hot_disks(vm)
+        .await?
+        .into_iter()
+        .find(|h| std::fs::canonicalize(&h.path).unwrap_or_else(|_| h.path.clone()) == canon))
+}
+
+/// Grow a disk of a running `pci_hotplug` VM. Only disks added while it runs can
+/// grow live: the others belong to the boot-time device set, which cannot change.
+pub async fn hot_grow(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
+    if size_gib == 0 || size_gib > MAX_GIB {
+        bail!("disk size must be 1..={MAX_GIB} GiB");
+    }
+    let Some(hot) = find_hot(vm, name).await? else {
+        bail!(
+            "disk {name:?} was attached when the VM booted; stop the VM to resize it (only disks added while it runs can grow live)"
+        );
+    };
+    let json = control(
+        vm,
+        ApiRequest::PciDiskResize {
+            slot: hot.slot,
+            size_bytes: size_gib * 1024 * 1024 * 1024,
+        },
+    )
+    .await?;
+    let hot: HotDisk = serde_json::from_str(&json).context("reading the VMM's answer")?;
+    hot_info(name, &hot.path, &hot)
+}
+
 pub fn grow(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
     require_stopped(vm, "resize")?;
     if size_gib == 0 || size_gib > MAX_GIB {
@@ -300,5 +503,60 @@ mod tests {
             attach_new(&v, &format!("d{i}"), 1).unwrap();
         }
         assert!(attach_new(&v, "one-more", 1).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_live_throttle_other_than_total_bandwidth_is_refused_before_any_socket_is_used() {
+        use fluxvm_core::model::DiskThrottle;
+        let dir = tempfile::tempdir().unwrap();
+        let v = vm(dir.path(), VmStatus::Running);
+        for t in [
+            DiskThrottle {
+                iops_total: Some(100),
+                bps_total: Some(1_000_000),
+                ..Default::default()
+            },
+            DiskThrottle {
+                iops_read: Some(100),
+                ..Default::default()
+            },
+            DiskThrottle {
+                iops_write: Some(100),
+                ..Default::default()
+            },
+            DiskThrottle {
+                bps_read: Some(1_000_000),
+                ..Default::default()
+            },
+            DiskThrottle {
+                bps_write: Some(1_000_000),
+                ..Default::default()
+            },
+        ] {
+            let err = hot_throttle(&v, "aaa", Some(t)).await.unwrap_err();
+            assert!(format!("{err:#}").contains("bandwidth only"), "{err:#}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_live_throttle_without_bps_total_says_what_to_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vm(dir.path(), VmStatus::Running);
+        let err = hot_throttle(&v, "aaa", Some(Default::default()))
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("bps_total"), "{err:#}");
+    }
+
+    #[tokio::test]
+    async fn clearing_a_throttle_on_a_disk_that_booted_with_the_vm_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vm(dir.path(), VmStatus::Running);
+        // No such data disk, so there is nothing hot to limit.
+        let err = hot_throttle(&v, "aaa", None).await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("only disks added while it runs"),
+            "{err:#}"
+        );
     }
 }

@@ -45,8 +45,42 @@ pub enum ApiRequest {
         #[serde(default)]
         balloon_mib: Option<u64>,
     },
+    /// Add a data disk to the running guest through ACPI PCI hotplug. The VM
+    /// must have booted with `pci_hotplug`. The response is `Ok` with a JSON
+    /// `pci_hotplug::HotDisk` as its message.
+    PciDiskAdd {
+        path: PathBuf,
+        #[serde(default)]
+        read_only: bool,
+        /// Bandwidth cap in Mbit/s; 0 uses the VM's shared block limit.
+        #[serde(default)]
+        mbit_limit: u32,
+    },
+    /// Change the bandwidth cap of the hot-added disk in PCI `slot` (0 = shared limit).
+    PciDiskLimit {
+        slot: u32,
+        mbit_limit: u32,
+    },
+    /// Eject the disk in PCI `slot`. Waits for the guest to release it and
+    /// fails (leaving the disk attached) after `timeout_secs`.
+    PciDiskRemove {
+        slot: u32,
+        #[serde(default = "default_eject_timeout")]
+        timeout_secs: u64,
+    },
+    /// Grow the hot-added disk in PCI `slot` to `size_bytes` while the guest runs.
+    PciDiskResize {
+        slot: u32,
+        size_bytes: u64,
+    },
+    /// The disks hot-added so far (JSON array of `HotDisk`).
+    PciDiskList,
     Metrics,
     Ping,
+}
+
+fn default_eject_timeout() -> u64 {
+    30
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +134,10 @@ pub struct BootConfig {
     /// disk, in order: `/dev/vdb`, `/dev/vdc`, ... In-tree KVM engine only.
     #[serde(default)]
     pub extra_disks: Vec<PathBuf>,
+    /// Add and remove data disks while the guest runs (ACPI PCI hotplug). The
+    /// guest kernel needs `acpiphp` and `virtio_pci`.
+    #[serde(default)]
+    pub pci_hotplug: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

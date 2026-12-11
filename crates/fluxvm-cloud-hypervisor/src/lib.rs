@@ -969,6 +969,7 @@ mod tests {
             storage: fluxvm_core::model::StorageBackend::Default,
             shared_folders: vec![],
             data_disks: vec![],
+            pci_hotplug: false,
             cdroms: vec![],
             numa_node: None,
             cpuset: None,
