@@ -65,7 +65,8 @@ command line to confirm it belongs to a VM that no longer exists.
 | Fork refused for the backend | The VM is not on `flux-vm` with the KVM engine. | Check `fluxvm_engine = "kvm"` and the VM's `backend`. |
 | Fork refused for the network | `direct` networking or extra NICs. | Use `none`, `user` or `tap` with `netns: true`. |
 | Fork refused for the disk | Not a local file-backed disk. | Use `storage: default`. |
-| `tap open ... errno 1` (EPERM) when a `flux-vm` VM starts, seen once after a host reboot | Not diagnosed. An AppArmor denial of an earlier step (`cp`) was fixed on that host by reloading the on-disk profiles, but the tap error stayed. | Look at `journalctl -k \| grep -i apparmor` and `sudo aa-status` for denials naming `fluxvm`, check that `/dev/net/tun` exists and that the daemon runs with the capability to open it, and send the support bundle ([chapter 14](14-troubleshooting-cleanup.md#support-bundle)). |
+| `tap open ... errno 1` (EPERM) when a `flux-vm` VM starts | The `fluxvm-hypervisor` AppArmor profile had no `capability net_admin`, and the daemon runs the hypervisor confined by it. Fixed in the shipped profile (`deploy/apparmor/fluxvm`) after 0.4.34. | On a host that installed the profile earlier, add `capability net_admin,` to the `fluxvm-hypervisor` section of `/etc/apparmor.d/fluxvm` and run `sudo apparmor_parser -r /etc/apparmor.d/fluxvm`. |
+| `ip failed ... argument "vmbr0" is wrong: Device does not exist` | A tap in the host namespace (no `netns`) is attached to the bridge `vmbr0`, and the host has none. | Create the bridge (the Kairon install guide's `scripts/bootstrap-host.sh vmbr0` does; not tried here), or use `netns` networking. |
 | Children leave `eph-*` namespaces or `dnsmasq` behind | Older than 0.4.34. | Upgrade; clean up by hand as above. |
 
 `fluxctl doctor` and the support bundle in [chapter 14](14-troubleshooting-cleanup.md#support-bundle) cover everything
@@ -73,7 +74,17 @@ else.
 
 ## How this chapter was checked
 
-The flags, preconditions and identity modes are from `fork-and-restore.md` and `fluxctl vm fork --help`. The fork,
-delete and leak checks were run on the demo host with the in-tree KVM engine on 0.4.32 plus the fixes that became
-0.4.34. The `tap open ... errno 1` row is an observation from one host after a reboot, not a diagnosed bug; its
-"what to do" column lists places to look, not a fix.
+The flags, preconditions and identity modes are from `fork-and-restore.md` and `fluxctl vm fork --help`.
+
+Checked live on the demo host (Ubuntu 26.04, kernel 7.0.0-48, AppArmor enforcing), 2026-12-11, with the released 0.4.34
+`fluxctl` and `fluxvm-hypervisor`, `fluxvm_engine = "kvm"` and the Firecracker CI kernel 5.10.225:
+
+- An Ubuntu 24.04 `flux-vm` machine with a `netns` tap reached Running through Kairon. Its console log shows the tap
+  coming up and the guest booting, and the hypervisor process ran under `fluxvm-hypervisor (enforce)`.
+- A probe that opens a tap (`TUNSETIFF`) under that profile failed with `EPERM` before `capability net_admin,` was added
+  and succeeded after. With the line removed again, the same machine went to `Error`; the exact error text was not
+  captured on that run.
+- A machine with a plain host tap (no `netns`) failed with the missing `vmbr0` bridge, as in the table.
+
+Not checked: a fork on 0.4.34 (the fork and `dnsmasq` fixes were verified earlier or by unit tests only, not on this
+run), why the same profile worked before the host reboot of 2026-12-10, and anything on aarch64.
