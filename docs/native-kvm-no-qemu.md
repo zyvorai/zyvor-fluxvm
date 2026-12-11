@@ -172,7 +172,7 @@ Run on an Ubuntu 26.04 host with ext4 storage, a flat ext4 root image, the Firec
 | Operation | Status |
 |---|---|
 | create, start, stop, delete | Checked |
-| Snapshot of a running VM, restore with `start-from-snapshot`, `snapshot-delete` | Checked (5.4 GB snapshot: 18 s idle, 77 s with 2.6 GB of dirty page cache before the pre-copy change in [fork-and-restore.md](fork-and-restore.md#snapshot-time-and-limits-in-tree-kvm-engine)) |
+| Snapshot of a running VM, restore with `start-from-snapshot`, `snapshot-delete` | Checked on 0.4.34 plus the fixes (5.4 GB snapshot: 18 s idle, 77 s with 2.6 GB of dirty page cache, whole disk copied inside the pause). The pre-copy path (#1106, see [fork-and-restore.md](fork-and-restore.md#snapshot-time-and-limits-in-tree-kvm-engine)) is unit-tested but not yet measured on a live guest |
 | `vm clone` of a stopped VM | Checked; the clone's base is a `.raw` file (fixed in #1103) |
 | `freeze` / `thaw` | Checked; the seccomp allowlist needed `restart_syscall` (fixed in #1102) |
 | Fork on a per-VM-netns tap (`--identity best-effort`) | Checked on 0.4.34 |
