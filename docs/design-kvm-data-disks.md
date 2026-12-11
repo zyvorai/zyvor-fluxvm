@@ -1,6 +1,6 @@
 # Data disks on the in-tree KVM engine (design)
 
-Status: design and stage 1 in progress. Today `fluxctl disk attach|resize|detach|list` fail for a `flux-vm` VM with
+Status: stages 1 and 2 implemented and live-tested (2026-12-11); stage 3 open. Today `fluxctl disk attach|resize|detach|list` fail for a `flux-vm` VM with
 "disk operations are supported for the QEMU and vz backends only" (`qemu_vm_for_disks` in the scheduler). QEMU gets live
 hot-add through QMP; the in-tree VMM has no equivalent. This page records what exists, what has to change and the one
 limit that cannot be removed.
@@ -50,3 +50,13 @@ is not possible at runtime on current kernels), or a PCI/ACPI hotplug implementa
    fork of a VM that has data disks are refused rather than silently dropping the disks.
 
 Each stage is its own PR and is live-tested on the demo host before merge.
+
+## Live result (stage 2, demo host, in-tree KVM engine through the daemon)
+
+Stopped VM: `disk list` showed only `root`; `disk attach <id> data --size-gib 1` created a sparse
+`disks/data.raw` and listed it as `virtio (/dev/vdb)`; a duplicate name and an invalid name were refused. After
+`start`, a one-shot init wrote `FLUXMARK-VDB-OK` to `/dev/vdb` and the same bytes were at the start of the image on the
+host. On a running VM `disk attach` failed with "stop the VM before you attach a disk" and `disk list` still worked.
+On the stopped VM: `disk resize data --size-gib 2` grew the image, a shrink was refused, `vm clone` was refused while the
+data disk was attached, and `disk detach data` removed it. Not run live: snapshot or fork of a running VM that has a data
+disk (covered by the stage 1 guard), more than one data disk, a copied-in image (`--path`; unit-tested).
