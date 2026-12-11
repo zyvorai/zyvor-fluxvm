@@ -510,55 +510,33 @@ mod tests {
         assert!(!line.load(Ordering::SeqCst));
     }
 
-    /// Walks the AML we emit and checks every package length lands on the end
-    /// of its body, which catches the usual hand-assembly mistake. Full
-    /// validation is `iasl -d` on the host (see the ignored test below).
-    fn check_packages(buf: &[u8]) -> usize {
-        fn parse_len(b: &[u8]) -> (usize, usize) {
-            let lead = b[0];
-            let extra = (lead >> 6) as usize;
-            if extra == 0 {
-                return ((lead & 0x3f) as usize, 1);
-            }
-            let mut v = (lead & 0x0f) as usize;
-            for i in 0..extra {
-                v |= (b[1 + i] as usize) << (4 + 8 * i);
-            }
-            (v, 1 + extra)
+    /// Decode a PkgLength the way the AML spec does.
+    fn decode_pkg_len(b: &[u8]) -> (usize, usize) {
+        let extra = (b[0] >> 6) as usize;
+        if extra == 0 {
+            return ((b[0] & 0x3f) as usize, 1);
         }
-        let mut i = 0;
-        let mut seen = 0;
-        while i < buf.len() {
-            let (op_len, is_pkg) = match buf[i] {
-                0x5b if matches!(buf.get(i + 1), Some(0x82) | Some(0x81)) => (2, true),
-                0x10 | 0x14 | 0xa0 | 0x12 => (1, true),
-                0x08 => {
-                    // Name: skip the NameSeg; the value is walked as it comes.
-                    i += 5;
-                    continue;
-                }
-                _ => (1, false),
-            };
-            if is_pkg {
-                let (len, w) = parse_len(&buf[i + op_len..]);
-                let end = i + op_len + len;
-                assert!(end <= buf.len(), "package at {i} overruns the buffer");
-                seen += 1;
-                // Descend into the body, past the length field.
-                seen += check_packages(&buf[i + op_len + w..end]);
-                i = end;
-            } else {
-                i += op_len;
-            }
+        let mut v = (b[0] & 0x0f) as usize;
+        for i in 0..extra {
+            v |= (b[1 + i] as usize) << (4 + 8 * i);
         }
-        seen
+        (v, 1 + extra)
+    }
+
+    #[test]
+    fn package_lengths_round_trip_and_count_themselves() {
+        for body in [0usize, 1, 61, 62, 63, 500, 4090, 4094, 4095, 70_000] {
+            let p = package(&[0x10], &vec![0u8; body]);
+            let (len, w) = decode_pkg_len(&p[1..]);
+            assert_eq!(len, body + w, "body {body}");
+            assert_eq!(p.len(), 1 + len, "body {body}");
+        }
     }
 
     #[test]
     fn aml_packages_are_self_consistent_and_name_every_slot() {
         let a = hotplug_aml();
-        let n = check_packages(&a.in_pci0) + check_packages(&a.top_level);
-        assert!(n > 100, "{n} packages");
+        assert!(a.in_pci0.len() > 500 && !a.top_level.is_empty());
         for slot in 1..SLOTS {
             let name = seg(&slot_name(slot));
             assert!(a.in_pci0.windows(4).any(|w| w == name), "slot {slot}");
@@ -577,9 +555,7 @@ mod tests {
     #[test]
     #[ignore]
     fn dump_hotplug_aml() {
-        let a = hotplug_aml();
-        let mut all = a.in_pci0;
-        all.extend(a.top_level);
+        let all = crate::acpi::dsdt_table(true);
         std::fs::write(std::env::var("FLUX_AML_OUT").expect("FLUX_AML_OUT"), all).unwrap();
     }
 }

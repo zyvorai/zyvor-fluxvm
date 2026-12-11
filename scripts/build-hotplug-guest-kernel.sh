@@ -28,6 +28,8 @@ have="$(sha256sum "linux-$VER.tar.xz" | cut -d' ' -f1)"
 curl -fsSL -o fc.config "$CONFIG_URL"
 
 cd "linux-$VER"
+# 5.10's real-mode stub redefines bool/false, which newer gcc (default gnu17) rejects.
+grep -q 'REALMODE_CFLAGS := -std=gnu11' arch/x86/Makefile || sed -i 's/^REALMODE_CFLAGS\t*:= /REALMODE_CFLAGS := -std=gnu11 /;s/^REALMODE_CFLAGS :=  */REALMODE_CFLAGS := -std=gnu11 /' arch/x86/Makefile
 cp ../fc.config .config
 # Apply the fragment, then let the build resolve what it implies.
 while IFS= read -r line; do
