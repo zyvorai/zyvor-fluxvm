@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix: the snapshot pre-copy no longer makes the RAM dump time out.** A live test of the pre-copy found "KVM snapshot
+  timed out" on a quiet disk: the pre-copy left GBs of dirty pages that throttled the RAM dump past its fixed 30 s wait.
+  The pre-copy is now synced before the guest is paused, and the wait scales with guest RAM (30 s + 1 s per 16 MiB).
+  Measured pause: 2.5-3.1 s for a 1 GiB guest with a 4 GiB ext4 disk.
 - **Improvement: a snapshot of an in-tree KVM guest on ext4 pauses the guest for much less.** Without reflinks the whole
   root disk used to be copied inside the pause window (77 s measured for a 4 GiB disk under write pressure). The disk is
   now copied before the pause while the guest runs, virtio-blk records the chunks written meanwhile, and only those

@@ -290,8 +290,12 @@ there is none (ext4), the hypervisor copies the image *before* the pause while t
 virtio-blk device records every 1 MiB chunk the guest writes meanwhile. Inside the pause window it re-copies only those
 chunks, so the pause covers the RAM dump plus the recently written part of the disk, not the whole disk. If the disk
 cannot be pre-copied (no tracked device, copy error) the old behaviour applies: copy it all inside the pause window.
-The copy runs on a blocking thread so the control server stays responsive; the VM's state lock is held for the whole
-save.
+The pre-copy is flushed to disk before the pause, so the RAM dump does not wait behind its write-back. Measured on
+the demo host (ext4, 1 GiB guest, 4 GiB disk): the guest is paused for 2.5-3.1 s per snapshot (`paused_ms` in the
+hypervisor log line "snapshot: guest pause window"), while the whole snapshot takes longer than before (43-52 s idle,
+up to 84 s with several GB of dirty cache) because the disk is copied first. The copy runs on a blocking thread so the
+control server stays responsive; the VM's state lock is held for the whole save. The wait for the vCPU thread's RAM
+dump is 30 s plus 1 s per 16 MiB of guest RAM.
 
 The scheduler's wait for the hypervisor is `120 s + (RAM + root disk size) / 16 MiB/s`, capped at 900 s
 (`fluxvm_hypervisor::control::snapshot_save_timeout`). A tag directory counts as a snapshot only once its `snap`
