@@ -191,6 +191,30 @@ impl PciConfig {
 }
 
 /// A device on the bus: configuration space plus its BAR handlers.
+/// An Intel 440FX-style host bridge: configuration space and nothing else.
+struct HostBridge {
+    cfg: PciConfig,
+}
+
+impl HostBridge {
+    fn new() -> Self {
+        // 0x8086:0x1237, class 06:00:00 (host bridge).
+        Self {
+            cfg: PciConfig::new(0x8086, 0x1237, 0x06_0000, 2, (0x1af4, 0x1100)),
+        }
+    }
+}
+
+impl PciDevice for HostBridge {
+    fn config(&self) -> &PciConfig {
+        &self.cfg
+    }
+    fn bar_read(&self, _bar: usize, _offset: u64, data: &mut [u8]) {
+        data.fill(0xff);
+    }
+    fn bar_write(&self, _bar: usize, _offset: u64, _data: &[u8]) {}
+}
+
 pub trait PciDevice: Send + Sync {
     fn config(&self) -> &PciConfig;
     fn bar_read(&self, bar: usize, offset: u64, data: &mut [u8]);
@@ -220,6 +244,14 @@ impl PciBus {
         }
         s[slot] = Some(dev);
         Ok(())
+    }
+
+    /// Put the host bridge at 00:00.0. Linux's configuration-access probe only
+    /// accepts a bus that has one (or a VGA or Intel/Compaq device), so without
+    /// it the guest reports "No config space access function found". Slot 0 is
+    /// not counted by [`Self::first_free_slot`] or [`Self::occupied`].
+    pub fn install_host_bridge(&self) {
+        self.slots.write().unwrap()[0] = Some(Arc::new(HostBridge::new()));
     }
 
     pub fn remove(&self, slot: usize) -> Option<Arc<dyn PciDevice>> {
@@ -667,5 +699,19 @@ mod tests {
             .unwrap();
         ports.io_in(0xcfc, &mut id).unwrap();
         assert_eq!(id, [0xff; 4], "disabled address reads as float");
+    }
+
+    #[test]
+    fn the_host_bridge_answers_at_slot_zero_and_takes_no_hotplug_slot() {
+        let bus = PciBus::new();
+        bus.install_host_bridge();
+        let mut id = [0u8; 4];
+        bus.config_read(0, 0, 0, 0, &mut id);
+        assert_eq!(id, [0x86, 0x80, 0x37, 0x12]);
+        let mut class = [0u8; 4];
+        bus.config_read(0, 0, 0, 8, &mut class);
+        assert_eq!(&class[1..], &[0x00, 0x00, 0x06], "host bridge class");
+        assert_eq!(bus.first_free_slot(), Some(1));
+        assert!(bus.occupied().is_empty());
     }
 }

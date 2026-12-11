@@ -340,6 +340,7 @@ impl PciHotWiring {
     /// Put the ECAM window, the BAR aperture and the ACPI controller on `bus`.
     pub fn install(bus: &mut Bus) -> Self {
         let pci = Arc::new(PciBus::new());
+        pci.install_host_bridge();
         bus.add_mmio(Arc::new(PciEcam::new(pci.clone())));
         bus.add_mmio(Arc::new(PciMemWindow::new(pci.clone())));
         bus.add_pio(Arc::new(PciConfigPorts::new(pci.clone())));
