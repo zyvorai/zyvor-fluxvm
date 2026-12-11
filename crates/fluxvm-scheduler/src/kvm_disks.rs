@@ -9,7 +9,9 @@
 
 use anyhow::{Context, Result, bail};
 use fluxvm_core::model::{VmDiskInfo, VmRecord, VmStatus};
+use fluxvm_hypervisor::api::{ApiRequest, ApiResponse};
 use fluxvm_hypervisor::data_disks as dd;
+use fluxvm_hypervisor::pci_hotplug::HotDisk;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -94,6 +96,13 @@ pub fn attach_new(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo
 /// Copy a raw image file in as data disk `name`; the source is never modified.
 pub fn attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInfo> {
     require_stopped(vm, "attach")?;
+    let path = copy_in(vm, name, source)?;
+    info(name, &path, device_of(&vm.workspace, name))
+}
+
+/// Check `source` is a raw image, copy it to the VM's data disk `name`, and
+/// return the new file's path.
+fn copy_in(vm: &VmRecord, name: &str, source: &Path) -> Result<std::path::PathBuf> {
     check_new_name(vm, name)?;
     let meta =
         std::fs::metadata(source).with_context(|| format!("reading {}", source.display()))?;
@@ -126,7 +135,125 @@ pub fn attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInf
         let _ = std::fs::remove_file(&path);
         return Err(e.context("copying the disk image"));
     }
-    info(name, &path, device_of(&vm.workspace, name))
+    Ok(path)
+}
+
+// ---- running VMs: ACPI PCI hotplug -------------------------------------
+
+/// A running VM that booted with `pci_hotplug` takes disks without a stop.
+pub fn is_hot(vm: &VmRecord) -> bool {
+    vm.status == VmStatus::Running && vm.request.pci_hotplug
+}
+
+async fn control(vm: &VmRecord, req: ApiRequest) -> Result<String> {
+    let sock = vm
+        .control_socket
+        .clone()
+        .context("the VM has no control socket")?;
+    match fluxvm_hypervisor::control::request(&sock, &req).await? {
+        ApiResponse::Ok { message } => Ok(message),
+        ApiResponse::Error { message } => bail!("{message}"),
+        other => bail!("unexpected response from the VMM: {other:?}"),
+    }
+}
+
+async fn hot_disks(vm: &VmRecord) -> Result<Vec<HotDisk>> {
+    let json = control(vm, ApiRequest::PciDiskList).await?;
+    serde_json::from_str(&json).context("reading the VMM's disk list")
+}
+
+fn hot_info(name: &str, path: &Path, hot: &HotDisk) -> Result<VmDiskInfo> {
+    let mut i = info(name, path, None)?;
+    i.bus = format!("virtio-pci (slot {})", hot.slot);
+    Ok(i)
+}
+
+async fn hot_add(vm: &VmRecord, name: &str, path: &Path) -> Result<VmDiskInfo> {
+    let added = control(
+        vm,
+        ApiRequest::PciDiskAdd {
+            path: path.to_path_buf(),
+            read_only: false,
+        },
+    )
+    .await;
+    match added {
+        Ok(json) => {
+            let hot: HotDisk = serde_json::from_str(&json).context("reading the VMM's answer")?;
+            hot_info(name, path, &hot)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(path);
+            Err(e.context("the VMM could not add the disk"))
+        }
+    }
+}
+
+/// A new sparse disk added to the running guest.
+pub async fn hot_attach_new(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
+    check_new_name(vm, name)?;
+    if size_gib == 0 || size_gib > MAX_GIB {
+        bail!("disk size must be 1..={MAX_GIB} GiB");
+    }
+    std::fs::create_dir_all(dd::disks_dir(&vm.workspace))?;
+    let path = dd::image_path(&vm.workspace, name);
+    dd::create_sparse(&path, size_gib).with_context(|| format!("creating {}", path.display()))?;
+    hot_add(vm, name, &path).await
+}
+
+/// A copy of a raw image added to the running guest.
+pub async fn hot_attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInfo> {
+    let path = copy_in(vm, name, source)?;
+    hot_add(vm, name, &path).await
+}
+
+/// Eject a hot-added disk and delete its image. A disk the VM booted with
+/// is attached for good until the VM stops.
+pub async fn hot_detach(vm: &VmRecord, name: &str) -> Result<()> {
+    if name == ROOT {
+        bail!("the root disk cannot be detached");
+    }
+    let Some((_, path)) = dd::list(&vm.workspace).into_iter().find(|(n, _)| n == name) else {
+        bail!("disk {name:?} not found");
+    };
+    let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+    let hot = hot_disks(vm)
+        .await?
+        .into_iter()
+        .find(|h| std::fs::canonicalize(&h.path).unwrap_or_else(|_| h.path.clone()) == canon);
+    let Some(hot) = hot else {
+        bail!(
+            "disk {name:?} was attached when the VM booted; stop the VM to detach it (only disks added while it runs can be ejected)"
+        );
+    };
+    control(
+        vm,
+        ApiRequest::PciDiskRemove {
+            slot: hot.slot,
+            timeout_secs: 30,
+        },
+    )
+    .await?;
+    std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))
+}
+
+/// [`list`], with each hot-added disk's PCI slot.
+pub async fn list_running(vm: &VmRecord) -> Result<Vec<VmDiskInfo>> {
+    let mut out = list(vm)?;
+    if !is_hot(vm) {
+        return Ok(out);
+    }
+    let hot = hot_disks(vm).await.unwrap_or_default();
+    for d in &mut out {
+        let canon = std::fs::canonicalize(&d.path).unwrap_or_else(|_| d.path.clone());
+        if let Some(h) = hot
+            .iter()
+            .find(|h| std::fs::canonicalize(&h.path).unwrap_or_else(|_| h.path.clone()) == canon)
+        {
+            d.bus = format!("virtio-pci (slot {})", h.slot);
+        }
+    }
+    Ok(out)
 }
 
 /// Remove data disk `name` and its image file.
