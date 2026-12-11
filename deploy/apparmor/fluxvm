@@ -427,6 +427,7 @@ profile fluxvm-hypervisor /usr/local/bin/fluxvm-hypervisor flags=(attach_disconn
   /var/lib/fluxvm/** rwk,
   /run/fluxvm/** rwk,
   capability sys_admin,
+  capability net_admin,
   network unix,
   network inet,
 
