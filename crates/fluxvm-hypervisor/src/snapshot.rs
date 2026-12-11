@@ -59,6 +59,14 @@ pub fn preflight_restore(spec: &SnapshotSpec) -> Result<()> {
 /// `kvm_snap::dump_tracked`).
 pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) -> Result<()> {
     let boot = st.boot.as_ref().context("no boot config to snapshot")?;
+    if !boot.extra_disks.is_empty() {
+        // A snapshot copies the root disk only; restoring would reattach the
+        // live data disks and let the snapshot and the VM share them.
+        bail!(
+            "snapshots of a VM with data disks are not supported yet ({} attached)",
+            boot.extra_disks.len()
+        );
+    }
     let Some(guest) = st.guest.as_ref() else {
         match &st.guest_exit {
             Some(why) => {

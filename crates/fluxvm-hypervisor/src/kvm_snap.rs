@@ -784,12 +784,28 @@ pub fn restore_virtio(
     targets: &[&std::sync::Arc<crate::devices::virtio_mmio::VirtioMmio>],
     snap: &[VirtioState],
 ) {
+    // Devices of one type (several virtio-blk disks) are matched by position:
+    // the n-th saved state of a type goes to the n-th live device of that
+    // type. The dump and this list put devices in the same order, and a
+    // snapshot with a single device per type restores exactly as before.
+    let mut seen: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     for packed in snap {
+        let ordinal = {
+            let n = seen.entry(packed.device_id).or_insert(0);
+            let o = *n;
+            *n += 1;
+            o
+        };
+        let mut skipped = 0usize;
         for target in targets {
             let Ok(mut live) = target.state.lock() else {
                 continue;
             };
             if live.device_id != packed.device_id {
+                continue;
+            }
+            if skipped < ordinal {
+                skipped += 1;
                 continue;
             }
             live.features = packed.features;
@@ -1242,4 +1258,37 @@ mod tests {
 
     // Additional tests from original file omitted in this truncated view for brevity in the call;
     // the full file on disk includes all original tests.
+
+    /// Two virtio-blk disks must each get their own saved state back; a
+    /// device-type-only match would put both into the first one.
+    #[test]
+    fn restore_virtio_matches_same_type_devices_by_position() {
+        use crate::devices::virtio_mmio::VirtioMmio;
+        use std::sync::Arc;
+        let live: Vec<Arc<VirtioMmio>> = (0..3)
+            .map(|i| {
+                Arc::new(VirtioMmio::block_at(
+                    0xfeb0_1000 + i * 0x200,
+                    8,
+                    false,
+                    6 + i as u32,
+                ))
+            })
+            .collect();
+        let saved: Vec<_> = (0..3u32)
+            .map(|i| {
+                let mut st = live[i as usize].state.lock().unwrap().clone();
+                st.status = 0x10 + i;
+                st.interrupt_status = 100 + i;
+                st
+            })
+            .collect();
+        let refs: Vec<&Arc<VirtioMmio>> = live.iter().collect();
+        restore_virtio(&refs, &saved);
+        for (i, d) in live.iter().enumerate() {
+            let st = d.state.lock().unwrap();
+            assert_eq!(st.status, 0x10 + i as u32, "disk {i} status");
+            assert_eq!(st.interrupt_status, 100 + i as u32, "disk {i} irq status");
+        }
+    }
 }

@@ -37,6 +37,18 @@ pub const MMIO_BLK_WINDOW: u64 = MMIO_WINDOW + MMIO_LEN;
 pub const MMIO_VSOCK_WINDOW: u64 = MMIO_WINDOW + MMIO_LEN * 2;
 pub const MMIO_BALLOON_WINDOW: u64 = MMIO_WINDOW + MMIO_LEN * 3;
 pub const MMIO_RNG_WINDOW: u64 = MMIO_WINDOW + MMIO_LEN * 4;
+/// Data disks after the root: windows follow the rng slot, IRQs follow its line.
+pub const MAX_EXTRA_DISKS: usize = 8;
+const EXTRA_BLK_FIRST_WINDOW: u64 = MMIO_WINDOW + MMIO_LEN * 5;
+const EXTRA_BLK_FIRST_IRQ: u32 = 10;
+
+/// MMIO window and interrupt line of data disk `index` (0 = `/dev/vdb`).
+pub fn extra_blk_slot(index: usize) -> (u64, u32) {
+    (
+        EXTRA_BLK_FIRST_WINDOW + MMIO_LEN * index as u64,
+        EXTRA_BLK_FIRST_IRQ + index as u32,
+    )
+}
 
 pub struct VirtualMachine {
     pub cfg: VmConfig,
@@ -46,6 +58,8 @@ pub struct VirtualMachine {
     pub net: Option<Arc<VirtioMmio>>,
     pub blk: Option<Arc<VirtioMmio>>,
     pub blk_backend: Option<Arc<BlockBackend>>,
+    /// Data disks (`/dev/vdb`, ...), in attach order.
+    pub extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
     pub vsock: Option<Arc<VirtioMmio>>,
     pub vsock_backend: Option<Arc<VsockBackend>>,
     pub balloon: Option<Arc<VirtioMmio>>,
@@ -115,6 +129,7 @@ impl VirtualMachine {
             net: Some(net),
             blk: None,
             blk_backend: None,
+            extra_blk: Vec::new(),
             vsock: None,
             vsock_backend: None,
             balloon: None,
@@ -154,6 +169,10 @@ impl VirtualMachine {
         }
         if cfg.rng {
             mmio_devs.push((MMIO_RNG_WINDOW, MMIO_LEN, 9));
+        }
+        for i in 0..cfg.extra_disks.len() {
+            let (base, irq) = extra_blk_slot(i);
+            mmio_devs.push((base, MMIO_LEN, irq));
         }
         let _ = (next_base, next_irq);
         cfg.cmdline = boot::append_virtio_mmio_cmdline(&cfg.cmdline, &mmio_devs);
@@ -285,6 +304,25 @@ impl VirtualMachine {
             None
         };
 
+        let mut extra_blk = Vec::with_capacity(cfg.extra_disks.len());
+        for (i, path) in cfg.extra_disks.iter().enumerate() {
+            let backend = BlockBackend::open(path, false)?;
+            let (base, irq) = extra_blk_slot(i);
+            let mmio = Arc::new(VirtioMmio::block_at(
+                base,
+                backend.capacity_sectors,
+                backend.read_only,
+                irq,
+            ));
+            bus.add_mmio(mmio.clone());
+            notes.push(format!(
+                "virtio-blk data disk {i} {} sectors={}",
+                path.display(),
+                backend.capacity_sectors
+            ));
+            extra_blk.push((mmio, backend));
+        }
+
         let tap = if let Some(tap_name) = &cfg.tap {
             let tap = Tap::open_with(tap_name, [192, 168, 100, 1], net_pairs > 1)?;
             notes.push(format!("TAP {} attached", tap.name));
@@ -390,6 +428,7 @@ impl VirtualMachine {
             net: Some(net),
             blk,
             blk_backend,
+            extra_blk,
             vsock,
             vsock_backend,
             balloon,
@@ -481,6 +520,7 @@ impl VirtualMachine {
         for dev in [&self.net, &self.blk, &self.vsock, &self.balloon, &self.rng]
             .into_iter()
             .flatten()
+            .chain(self.extra_blk.iter().map(|(d, _)| d))
         {
             if let Some(fd) = dev.interrupt_evt() {
                 kvm.register_irqfd(fd, dev.irq())?;
@@ -498,6 +538,7 @@ impl VirtualMachine {
             let targets: Vec<_> = [&self.net, &self.blk, &self.vsock, &self.balloon, &self.rng]
                 .into_iter()
                 .flatten()
+                .chain(self.extra_blk.iter().map(|(d, _)| d))
                 .cloned()
                 .collect();
             let refs: Vec<_> = targets.iter().collect();
@@ -587,6 +628,7 @@ impl VirtualMachine {
             self.net.clone(),
             self.blk.clone(),
             self.blk_backend.clone(),
+            self.extra_blk.clone(),
             self.vsock.clone(),
             self.vsock_backend.clone(),
             self.balloon.clone(),
@@ -658,6 +700,7 @@ impl VirtualMachine {
                             [&this.net, &this.blk, &this.vsock, &this.balloon, &this.rng]
                                 .into_iter()
                                 .flatten()
+                                .chain(this.extra_blk.iter().map(|(d, _)| d))
                                 .filter_map(|d| d.state.lock().ok().map(|s| s.clone()))
                                 .collect();
                         // Kernel vhost-net writes RX buffers straight into
@@ -1055,5 +1098,34 @@ fn drain_stdin_to_serial(serial: &Serial16550) -> bool {
             serial.push_rx(&buf[..n]);
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod extra_disk_tests {
+    use super::*;
+
+    #[test]
+    fn data_disk_slots_follow_the_rng_slot_without_overlap() {
+        let used = [
+            (MMIO_WINDOW, 5),
+            (MMIO_BLK_WINDOW, 6),
+            (MMIO_VSOCK_WINDOW, 7),
+            (MMIO_BALLOON_WINDOW, 8),
+            (MMIO_RNG_WINDOW, 9),
+        ];
+        let mut seen: Vec<(u64, u32)> = used.to_vec();
+        for i in 0..MAX_EXTRA_DISKS {
+            let (base, irq) = extra_blk_slot(i);
+            assert!(
+                seen.iter().all(|(b, q)| *b != base && *q != irq),
+                "disk {i} overlaps another device"
+            );
+            assert_eq!(base % MMIO_LEN, 0);
+            seen.push((base, irq));
+        }
+        // IOAPIC has 24 pins.
+        assert!(seen.iter().all(|(_, q)| *q < 24));
+        assert_eq!(extra_blk_slot(0), (MMIO_RNG_WINDOW + MMIO_LEN, 10));
     }
 }

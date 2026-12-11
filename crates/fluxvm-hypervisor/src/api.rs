@@ -96,6 +96,10 @@ pub struct BootConfig {
     /// H4: host directories to expose via virtio-fs (tags fs0, fs1, …).
     #[serde(default)]
     pub shared_folders: Vec<PathBuf>,
+    /// Data disks (raw images) attached as virtio-blk devices after the root
+    /// disk, in order: `/dev/vdb`, `/dev/vdc`, ... In-tree KVM engine only.
+    #[serde(default)]
+    pub extra_disks: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

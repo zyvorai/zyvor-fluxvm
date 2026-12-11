@@ -52,6 +52,8 @@ pub enum Dev {
     Vsock,
     Balloon,
     Rng,
+    /// Data disk `n` (`/dev/vdb` is 0).
+    ExtraBlk(usize),
 }
 
 /// Everything the queue handlers touch. Shared behind one mutex so the
@@ -63,6 +65,7 @@ pub struct QueueService {
     pub net: Option<Arc<VirtioMmio>>,
     pub blk: Option<Arc<VirtioMmio>>,
     pub blk_backend: Option<Arc<BlockBackend>>,
+    pub extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
     pub vsock: Option<Arc<VirtioMmio>>,
     pub vsock_backend: Option<Arc<VsockBackend>>,
     pub balloon: Option<Arc<VirtioMmio>>,
@@ -94,6 +97,7 @@ impl QueueService {
         net: Option<Arc<VirtioMmio>>,
         blk: Option<Arc<VirtioMmio>>,
         blk_backend: Option<Arc<BlockBackend>>,
+        extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
         vsock: Option<Arc<VirtioMmio>>,
         vsock_backend: Option<Arc<VsockBackend>>,
         balloon: Option<Arc<VirtioMmio>>,
@@ -114,6 +118,7 @@ impl QueueService {
             net,
             blk,
             blk_backend,
+            extra_blk,
             vsock,
             vsock_backend,
             balloon,
@@ -323,6 +328,7 @@ impl QueueService {
             Dev::Vsock => self.vsock.as_ref(),
             Dev::Balloon => self.balloon.as_ref(),
             Dev::Rng => self.rng.as_ref(),
+            Dev::ExtraBlk(i) => self.extra_blk.get(i).map(|(d, _)| d),
         }
     }
 
@@ -334,6 +340,7 @@ impl QueueService {
             Dev::Vsock => self.notify_vsock(q),
             Dev::Balloon => self.notify_balloon(q),
             Dev::Rng => self.notify_rng(q),
+            Dev::ExtraBlk(i) => self.notify_extra_blk(i, q),
         }
     }
 
@@ -436,6 +443,17 @@ impl QueueService {
         let (Some(blk), Some(backend)) = (self.blk.clone(), self.blk_backend.clone()) else {
             return;
         };
+        self.service_blk(&blk, &backend, q);
+    }
+
+    fn notify_extra_blk(&mut self, index: usize, q: u32) {
+        let Some((blk, backend)) = self.extra_blk.get(index).cloned() else {
+            return;
+        };
+        self.service_blk(&blk, &backend, q);
+    }
+
+    fn service_blk(&mut self, blk: &Arc<VirtioMmio>, backend: &Arc<BlockBackend>, q: u32) {
         let mut st = blk.state.lock().unwrap();
         match virtio_blk::handle_notify(
             &mut self.mem,
@@ -554,7 +572,10 @@ pub fn start(
     let mut bindings: Vec<Binding> = Vec::new();
     {
         let s = svc.lock().unwrap();
-        for dev in [Dev::Net, Dev::Blk, Dev::Vsock, Dev::Balloon, Dev::Rng] {
+        let devs = [Dev::Net, Dev::Blk, Dev::Vsock, Dev::Balloon, Dev::Rng]
+            .into_iter()
+            .chain((0..s.extra_blk.len()).map(Dev::ExtraBlk));
+        for dev in devs {
             let Some(d) = s.device(dev) else { continue };
             let queues = d
                 .state
@@ -786,6 +807,7 @@ mod tests {
             None,
             None,
             None,
+            Vec::new(),
             Some(vsock),
             Some(backend),
             None,

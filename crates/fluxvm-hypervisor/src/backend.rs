@@ -117,6 +117,7 @@ impl VmBackend for FluxVmBackend {
                 .iter()
                 .map(|s| s.host_path.clone())
                 .collect(),
+            extra_disks: Vec::new(),
         };
 
         let boot_path = ctx.workspace.join("fluxvm-boot.json");
