@@ -431,6 +431,15 @@ profile fluxvm-hypervisor /usr/local/bin/fluxvm-hypervisor flags=(attach_disconn
   network unix,
   network inet,
 
+  # The tokio runtime sizes its worker pool with std::thread::available_parallelism, which on
+  # Linux reads the process's own cgroup (/proc/self/cgroup -> mountinfo -> <cgroup>/cpu.max) to
+  # honour a cpu.max quota. Without these the kernel denies the first open (a logged
+  # apparmor="DENIED" name="/proc/<pid>/cgroup"); std then silently falls back to the CPU
+  # affinity mask, so it was never fatal. Own process only, read only.
+  owner @{PROC}/@{pid}/cgroup r,
+  owner @{PROC}/@{pid}/mountinfo r,
+  /sys/fs/cgroup/**/cpu.max r,
+
   # The daemon stops and deletes a VM by signalling its hypervisor (terminate_pid: kill -TERM,
   # then -KILL). Without these the kernel denies the signal, `kill` exits "Permission denied",
   # and deleting a firecracker/flux-vm Machine fails with "failed to terminate pid".
