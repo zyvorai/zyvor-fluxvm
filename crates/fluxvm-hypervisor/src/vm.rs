@@ -73,6 +73,8 @@ pub struct VirtualMachine {
     pub vhost_pairs: Vec<VhostPair>,
     /// Which virtio-net datapath is live (reported via the control API).
     pub net_datapath: Arc<NetDatapath>,
+    /// ACPI PCI hotplug (`--pci-hotplug`): the bus and controller.
+    pub pci_hot: Option<crate::pci_hotplug::PciHotWiring>,
     pub boot_rip: u64,
     pub boot_params_gpa: Option<u64>,
     pub pvh_start_info_gpa: Option<u64>,
@@ -140,6 +142,7 @@ impl VirtualMachine {
             vhost: None,
             vhost_pairs: Vec::new(),
             net_datapath: Arc::new(NetDatapath::default()),
+            pci_hot: None,
             boot_rip: KERNEL_LOAD_ADDR,
             boot_params_gpa: None,
             pvh_start_info_gpa: None,
@@ -179,6 +182,7 @@ impl VirtualMachine {
         // Distro kernels (Ubuntu) spend a long time probing PCI when the
         // microVM has no real PCI devices. Match Firecracker's default.
         if !cfg.pci
+            && !cfg.pci_hotplug
             && !cfg
                 .cmdline
                 .split_whitespace()
@@ -225,7 +229,18 @@ impl VirtualMachine {
         let serial = Arc::new(Serial16550::com1());
         bus.add_pio(serial.clone());
         bus.add_pio(Arc::new(CmosRtc::new()));
-        if cfg.pci {
+        let pci_hot = cfg
+            .pci_hotplug
+            .then(|| crate::pci_hotplug::PciHotWiring::install(&mut bus));
+        if pci_hot.is_some() {
+            notes.push(format!(
+                "ACPI PCI hotplug: ECAM at {:#x}, BAR window at {:#x}, controller at port {:#x}",
+                memory::PCI_MMCONFIG_START,
+                crate::pci_bus::PCI_MEM_START,
+                crate::acpi_hotplug::HOTPLUG_PORT
+            ));
+        }
+        if cfg.pci && pci_hot.is_none() {
             bus.add_mmio(Arc::new(PciEcam::new()));
             bus.add_mmio(Arc::new(MsixBar::new()));
             notes.push(format!(
@@ -439,6 +454,7 @@ impl VirtualMachine {
             vhost,
             vhost_pairs,
             net_datapath,
+            pci_hot,
             boot_rip: boot_info.entry_rip,
             boot_params_gpa: boot_info.boot_params_gpa,
             pvh_start_info_gpa: boot_info.pvh_start_info_gpa,
@@ -646,6 +662,9 @@ impl VirtualMachine {
             queue_svc.lock().unwrap().rebind_vhost_after_restore();
         }
         queue_service::start(&kvm, queue_svc.clone(), stop.clone(), paused.clone())?;
+        if let Some(hot) = &self.pci_hot {
+            hot.start(queue_svc.clone(), kvm.vm_fd, stop.clone());
+        }
 
         let mut gdb_cmd_rx: Option<Receiver<GdbCmd>> = None;
         let mut gdb_stop_tx: Option<std::sync::mpsc::SyncSender<()>> = None;

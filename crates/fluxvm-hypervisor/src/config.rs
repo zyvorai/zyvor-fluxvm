@@ -47,6 +47,9 @@ pub struct VmConfig {
     pub acpi: bool,
     /// Enable PCI ECAM window (CH / FC `--enable-pci` prep).
     pub pci: bool,
+    /// ACPI PCI hotplug: the bus, the ACPI controller and virtio-pci disks that
+    /// can be added while the guest runs. Needs a guest kernel with `acpiphp`.
+    pub pci_hotplug: bool,
     pub jailer: bool,
     /// H4: max vCPUs for hotplug headroom (`>= cpus`).
     pub max_cpus: u8,
@@ -83,6 +86,7 @@ impl Default for VmConfig {
             rng: true,
             acpi: true,
             pci: false,
+            pci_hotplug: false,
             jailer: false,
             max_cpus: 1,
             shared_dirs: Vec::new(),
@@ -154,6 +158,7 @@ impl VmConfig {
                 "--no-rng" => c.rng = false,
                 "--no-acpi" => c.acpi = false,
                 "--pci" => c.pci = true,
+                "--pci-hotplug" => c.pci_hotplug = true,
                 "--jailer" => c.jailer = true,
                 "--dry-run" => c.dry_run = true,
                 "--print-host-net" => c.print_host_net = true,

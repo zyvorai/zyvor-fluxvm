@@ -6924,6 +6924,7 @@ mod tests {
                 storage: Default::default(),
                 shared_folders: vec![],
                 data_disks: vec![],
+                pci_hotplug: false,
                 cdroms: vec![],
                 numa_node: None,
                 cpuset: None,

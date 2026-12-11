@@ -7,6 +7,7 @@
 //! Demo mode: freestanding netboot guest (legacy CLI flags).
 
 pub mod acpi;
+pub mod acpi_hotplug;
 pub mod api;
 pub mod backend;
 pub mod balloon_ctl;
@@ -35,6 +36,8 @@ pub mod mptable;
 pub mod net;
 pub mod pause;
 pub mod pci;
+pub mod pci_bus;
+pub mod pci_hotplug;
 pub mod queue_service;
 pub mod seccomp;
 pub mod snapshot;

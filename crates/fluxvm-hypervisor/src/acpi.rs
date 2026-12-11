@@ -29,7 +29,7 @@ fn write_header(buf: &mut [u8], sig: &[u8; 4], len: u32, rev: u8) {
 }
 
 /// Install RSDP + XSDT + FADT + MADT (+ MCFG for ECAM). Returns RSDP GPA.
-pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8) -> Result<u64> {
+pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8, hotplug: bool) -> Result<u64> {
     // Layout inside [SYSTEM_MEM_START, RSDP_ADDR):
     //   0x9fc00 MP table (existing)
     //   0xa0000 FADT
@@ -44,7 +44,7 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8) -> Result<u64> {
     const DSDT_GPA: u64 = 0xa_4000;
     let rsdp = memory::RSDP_ADDR;
 
-    let dsdt = dsdt_table();
+    let dsdt = dsdt_table(hotplug);
     mem.write_at(DSDT_GPA, &dsdt)?;
 
     // ---- FADT (FACP) — PM1a blocks plus DSDT and the I/O reset register.
@@ -55,6 +55,12 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8) -> Result<u64> {
                   // pm1a_evt_blk @ 0x1000, len 4; pm1a_cnt_blk @ 0x1004, len 2 (legacy).
     fadt[56..60].copy_from_slice(&0x1000u32.to_le_bytes());
     fadt[64..68].copy_from_slice(&0x1004u32.to_le_bytes());
+    if hotplug {
+        // The SCI and the GPE0 block exist only with the hotplug controller.
+        fadt[46..48].copy_from_slice(&(crate::acpi_hotplug::SCI_GSI as u16).to_le_bytes());
+        fadt[80..84].copy_from_slice(&(crate::acpi_hotplug::GPE0_PORT as u32).to_le_bytes());
+        fadt[92] = crate::acpi_hotplug::GPE0_LEN;
+    }
     fadt[88] = 4; // pm1_evt_len
     fadt[89] = 2; // pm1_cnt_len
                   // Flags bit 10 = RESET_REG_SUP.
@@ -71,7 +77,7 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8) -> Result<u64> {
     mem.write_at(FADT, &fadt)?;
 
     // ---- MADT ----
-    let madt_len = 44u32 + 8 * num_cpus as u32 + 12;
+    let madt_len = 44u32 + 8 * num_cpus as u32 + 12 + if hotplug { 10 } else { 0 };
     let mut madt = vec![0u8; madt_len as usize];
     write_header(&mut madt, b"APIC", madt_len, 3);
     madt[36..40].copy_from_slice(&LAPIC_ADDR.to_le_bytes());
@@ -91,6 +97,17 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8) -> Result<u64> {
     madt[off + 3] = 0;
     madt[off + 4..off + 8].copy_from_slice(&IOAPIC_ADDR.to_le_bytes());
     madt[off + 8..off + 12].copy_from_slice(&0u32.to_le_bytes()); // GSI base
+    off += 12;
+    if hotplug {
+        // Interrupt source override: the SCI (ISA IRQ 9) is level triggered, active low.
+        madt[off] = 2;
+        madt[off + 1] = 10;
+        madt[off + 2] = 0; // bus: ISA
+        madt[off + 3] = crate::acpi_hotplug::SCI_GSI; // source IRQ
+        madt[off + 4..off + 8]
+            .copy_from_slice(&(crate::acpi_hotplug::SCI_GSI as u32).to_le_bytes());
+        madt[off + 8..off + 10].copy_from_slice(&0x000fu16.to_le_bytes());
+    }
     madt[9] = checksum(&madt);
     mem.write_at(MADT, &madt)?;
 
@@ -138,8 +155,8 @@ pub fn is_acpi_reset(port: u16, data: &[u8]) -> bool {
 
 /// DSDT with `\_SB.PCI0` (`PNP0A08` / `PNP0A03`) and a `_CRS` covering the
 /// ECAM window plus the virtio BAR0 MMIO window.
-pub fn dsdt_table() -> Vec<u8> {
-    let aml = dsdt_aml();
+pub fn dsdt_table(hotplug: bool) -> Vec<u8> {
+    let aml = dsdt_aml(hotplug);
     let len = (36 + aml.len()) as u32;
     let mut table = vec![0u8; len as usize];
     write_header(&mut table, b"DSDT", len, 2);
@@ -179,6 +196,18 @@ fn encode_pkg_len(len: usize) -> Vec<u8> {
     }
 }
 
+/// PkgLen for a body of `len` bytes, counting the length field itself.
+fn encode_pkg_len_self(len: usize) -> Vec<u8> {
+    let mut width = 1usize;
+    loop {
+        let enc = encode_pkg_len(width + len);
+        if enc.len() == width {
+            return enc;
+        }
+        width = enc.len();
+    }
+}
+
 fn push_pkg(op: &[u8], name: &[u8], body: &[u8]) -> Vec<u8> {
     let payload = name.len() + body.len();
     let mut width = 1usize;
@@ -203,18 +232,46 @@ fn memory32_fixed(base: u32, length: u32) -> Vec<u8> {
     d
 }
 
-fn dsdt_aml() -> Vec<u8> {
+/// Word Address Space descriptor, bus numbers `min..=max`, consumed by the bridge.
+fn word_bus_number(min: u16, max: u16) -> Vec<u8> {
+    let mut d = vec![0x88, 0x0d, 0x00, 0x02, 0x0c, 0x00];
+    d.extend(0u16.to_le_bytes()); // granularity
+    d.extend(min.to_le_bytes());
+    d.extend(max.to_le_bytes());
+    d.extend(0u16.to_le_bytes()); // translation
+    d.extend((max - min + 1).to_le_bytes());
+    d
+}
+
+/// DWord Address Space descriptor, a read/write memory window `base..base+len`.
+fn dword_memory(base: u32, len: u32) -> Vec<u8> {
+    let mut d = vec![0x87, 0x17, 0x00, 0x00, 0x0c, 0x01];
+    d.extend(0u32.to_le_bytes()); // granularity
+    d.extend(base.to_le_bytes());
+    d.extend((base + (len - 1)).to_le_bytes());
+    d.extend(0u32.to_le_bytes()); // translation
+    d.extend(len.to_le_bytes());
+    d
+}
+
+fn dsdt_aml(hotplug: bool) -> Vec<u8> {
     let mut crs_bytes = memory32_fixed(memory::PCI_MMCONFIG_START as u32, 0x0010_0000);
     crs_bytes.extend(memory32_fixed(memory::MMIO_WINDOW as u32, 0x1000));
+    if hotplug {
+        crs_bytes.extend(word_bus_number(0, 0xff));
+        crs_bytes.extend(dword_memory(
+            crate::pci_bus::PCI_MEM_START as u32,
+            crate::pci_bus::PCI_MEM_SIZE as u32,
+        ));
+    }
     crs_bytes.extend_from_slice(&[0x79, 0x00]); // end tag
 
-    let mut crs = vec![
-        0x11,
-        (1 + 2 + crs_bytes.len()) as u8,
-        0x0A,
-        crs_bytes.len() as u8,
-    ];
-    crs.extend(crs_bytes);
+    // Buffer(PkgLen) { BufferSize (ByteConst), bytes }
+    let mut inner = vec![0x0A, crs_bytes.len() as u8];
+    inner.extend(crs_bytes);
+    let mut crs = vec![0x11];
+    crs.extend(encode_pkg_len_self(inner.len()));
+    crs.extend(inner);
 
     let mut dev_body = Vec::new();
     for (name, id) in [("_HID", "PNP0A08"), ("_CID", "PNP0A03")] {
@@ -232,11 +289,19 @@ fn dsdt_aml() -> Vec<u8> {
     dev_body.push(0x08);
     dev_body.extend(name_seg("_CRS"));
     dev_body.extend(crs);
+    let hp = hotplug.then(crate::acpi_hotplug::hotplug_aml);
+    if let Some(hp) = &hp {
+        dev_body.extend_from_slice(&hp.in_pci0);
+    }
 
     let device = push_pkg(&[0x5B, 0x82], &name_seg("PCI0"), &dev_body);
     let mut sb_name = vec![0x5C];
     sb_name.extend(name_seg("_SB_"));
-    push_pkg(&[0x10], &sb_name, &device)
+    let mut aml = push_pkg(&[0x10], &sb_name, &device);
+    if let Some(hp) = hp {
+        aml.extend(hp.top_level);
+    }
+    aml
 }
 
 #[cfg(test)]
@@ -245,7 +310,7 @@ mod tests {
 
     #[test]
     fn dsdt_checksums_and_names_pci0() {
-        let table = dsdt_table();
+        let table = dsdt_table(false);
         assert_eq!(&table[0..4], b"DSDT");
         let sum = table.iter().fold(0u8, |a, b| a.wrapping_add(*b));
         assert_eq!(sum, 0);
@@ -257,6 +322,23 @@ mod tests {
             "DSDT missing PCI Express _HID"
         );
         assert!(table.windows(4).any(|w| w == cid), "DSDT missing PCI _CID");
+    }
+
+    #[test]
+    fn hotplug_dsdt_adds_the_controller_and_stays_checksummed() {
+        let plain = dsdt_table(false);
+        let hp = dsdt_table(true);
+        assert!(hp.len() > plain.len() + 1000);
+        assert_eq!(hp.iter().fold(0u8, |a, b| a.wrapping_add(*b)), 0);
+        assert!(hp.windows(4).any(|w| w == b"_E01"));
+        assert!(hp.windows(4).any(|w| w == b"PCNT"));
+        assert!(
+            !plain.windows(4).any(|w| w == b"PCNT"),
+            "no controller without hotplug"
+        );
+        // The length field matches the table.
+        let len = u32::from_le_bytes(hp[4..8].try_into().unwrap()) as usize;
+        assert_eq!(len, hp.len());
     }
 
     #[test]

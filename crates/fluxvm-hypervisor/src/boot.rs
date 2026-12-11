@@ -296,7 +296,7 @@ fn configure_pvh_boot(
     use vm_memory::{Address, GuestAddress};
 
     let rsdp_paddr = if cfg.acpi {
-        match crate::acpi::write_tables(mem, cfg.cpus) {
+        match crate::acpi::write_tables(mem, cfg.cpus, cfg.pci_hotplug) {
             Ok(a) => {
                 notes.push(format!("ACPI RSDP at GPA {a:#x} (Firecracker-style)"));
                 a
@@ -482,7 +482,7 @@ fn prepare_windows(mem: &mut GuestMemory, cfg: &VmConfig) -> Result<BootInfo> {
             .into(),
     );
 
-    match crate::acpi::write_tables(mem, cfg.cpus) {
+    match crate::acpi::write_tables(mem, cfg.cpus, cfg.pci_hotplug) {
         Ok(rsdp) => notes.push(format!("ACPI RSDP at {rsdp:#x} (DSDT @ 0xa4000)")),
         Err(e) => notes.push(format!("ACPI write failed: {e}")),
     }

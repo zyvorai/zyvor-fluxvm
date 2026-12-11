@@ -54,6 +54,8 @@ pub enum Dev {
     Rng,
     /// Data disk `n` (`/dev/vdb` is 0).
     ExtraBlk(usize),
+    /// A hot-added virtio-pci disk in PCI slot `n`.
+    Pci(u32),
 }
 
 /// Everything the queue handlers touch. Shared behind one mutex so the
@@ -66,6 +68,8 @@ pub struct QueueService {
     pub blk: Option<Arc<VirtioMmio>>,
     pub blk_backend: Option<Arc<BlockBackend>>,
     pub extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
+    /// Disks added while the guest runs, by PCI slot (`pci_hotplug.rs`).
+    pub pci_blk: Vec<(u32, Arc<VirtioMmio>, Arc<BlockBackend>)>,
     pub vsock: Option<Arc<VirtioMmio>>,
     pub vsock_backend: Option<Arc<VsockBackend>>,
     pub balloon: Option<Arc<VirtioMmio>>,
@@ -119,6 +123,7 @@ impl QueueService {
             blk,
             blk_backend,
             extra_blk,
+            pci_blk: Vec::new(),
             vsock,
             vsock_backend,
             balloon,
@@ -329,7 +334,25 @@ impl QueueService {
             Dev::Balloon => self.balloon.as_ref(),
             Dev::Rng => self.rng.as_ref(),
             Dev::ExtraBlk(i) => self.extra_blk.get(i).map(|(d, _)| d),
+            Dev::Pci(slot) => self
+                .pci_blk
+                .iter()
+                .find(|(s, ..)| *s == slot)
+                .map(|(_, d, _)| d),
         }
+    }
+
+    /// Start serving a disk the guest hot-added in PCI `slot`.
+    pub fn add_pci_blk(&mut self, slot: u32, dev: Arc<VirtioMmio>, backend: Arc<BlockBackend>) {
+        self.pci_blk.retain(|(s, ..)| *s != slot);
+        self.pci_blk.push((slot, dev, backend));
+    }
+
+    /// Stop serving the disk in `slot`; returns it so the caller can close it.
+    pub fn remove_pci_blk(&mut self, slot: u32) -> Option<(Arc<VirtioMmio>, Arc<BlockBackend>)> {
+        let i = self.pci_blk.iter().position(|(s, ..)| *s == slot)?;
+        let (_, d, b) = self.pci_blk.remove(i);
+        Some((d, b))
     }
 
     /// Service one queue of one device after a guest notify.
@@ -341,6 +364,7 @@ impl QueueService {
             Dev::Balloon => self.notify_balloon(q),
             Dev::Rng => self.notify_rng(q),
             Dev::ExtraBlk(i) => self.notify_extra_blk(i, q),
+            Dev::Pci(slot) => self.notify_pci_blk(slot, q),
         }
     }
 
@@ -448,6 +472,14 @@ impl QueueService {
 
     fn notify_extra_blk(&mut self, index: usize, q: u32) {
         let Some((blk, backend)) = self.extra_blk.get(index).cloned() else {
+            return;
+        };
+        self.service_blk(&blk, &backend, q);
+    }
+
+    fn notify_pci_blk(&mut self, slot: u32, q: u32) {
+        let Some((_, blk, backend)) = self.pci_blk.iter().find(|(s, ..)| *s == slot).cloned()
+        else {
             return;
         };
         self.service_blk(&blk, &backend, q);

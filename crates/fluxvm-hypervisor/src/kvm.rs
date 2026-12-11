@@ -610,6 +610,56 @@ impl KvmVm {
         Ok(())
     }
 
+    /// Bind (or, with `deassign`, unbind) `eventfd` and `gsi` on the VM behind
+    /// `vm_fd`. A free function so a hotplug path can use it without holding
+    /// the `KvmVm`; `vm_fd` must still be open.
+    pub fn irqfd_raw(vm_fd: i32, eventfd: i32, gsi: u32, deassign: bool) -> Result<()> {
+        #[repr(C)]
+        struct KvmIrqfd {
+            fd: u32,
+            gsi: u32,
+            flags: u32,
+            resamplefd: u32,
+            pad: [u8; 16],
+        }
+        let mut irqfd = KvmIrqfd {
+            fd: eventfd as u32,
+            gsi,
+            flags: u32::from(deassign), // KVM_IRQFD_FLAG_DEASSIGN
+            resamplefd: 0,
+            pad: [0; 16],
+        };
+        if unsafe { ffi::flux_ioctl(vm_fd, ffi::KVM_IRQFD, &mut irqfd as *mut _ as *mut c_void) }
+            < 0
+        {
+            return Err(FluxError::Hypervisor(format!(
+                "KVM_IRQFD gsi={gsi} fd={eventfd} deassign={deassign}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Assert or deassert a GSI by raw VM fd (see [`Self::irqfd_raw`]).
+    pub fn irq_line_raw(vm_fd: i32, gsi: u32, level: bool) -> Result<()> {
+        #[repr(C)]
+        struct KvmIrqLevel {
+            irq: u32,
+            level: u32,
+        }
+        let mut irq = KvmIrqLevel {
+            irq: gsi,
+            level: u32::from(level),
+        };
+        if unsafe { ffi::flux_ioctl(vm_fd, ffi::KVM_IRQ_LINE, &mut irq as *mut _ as *mut c_void) }
+            < 0
+        {
+            return Err(FluxError::Hypervisor(format!(
+                "KVM_IRQ_LINE gsi={gsi} level={level}"
+            )));
+        }
+        Ok(())
+    }
+
     /// Firecracker `register_irq` — bind an eventfd to a GSI via `KVM_IRQFD`.
     pub fn register_irqfd(&self, eventfd: i32, gsi: u32) -> Result<()> {
         #[repr(C)]

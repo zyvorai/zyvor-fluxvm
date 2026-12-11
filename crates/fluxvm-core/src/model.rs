@@ -1787,6 +1787,12 @@ pub struct CreateVmRequest {
     /// overlay on a shared image (an imported OVA's extra disks).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_disks: Vec<DataDiskSpec>,
+    /// flux-vm on the in-tree KVM engine: boot with ACPI PCI hotplug so
+    /// `disk attach` and `disk detach` work on a running VM. Needs a guest
+    /// kernel with `acpiphp` and `virtio_pci`; off by default because the
+    /// guest then enumerates PCI and ACPI at boot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pci_hotplug: bool,
     /// QEMU only: install media (ISO) attached read-only as CD-ROMs. Boot
     /// order is left to the firmware, so a blank root disk falls through to
     /// the first CD-ROM and an installed one boots itself.

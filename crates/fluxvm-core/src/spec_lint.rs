@@ -59,6 +59,7 @@ pub const KNOWN_KEYS: &[&str] = &[
     "numa",
     "numa_node",
     "on_crash",
+    "pci_hotplug",
     "pod_uid",
     "power_schedule",
     "qga",
@@ -284,6 +285,15 @@ pub fn lint_spec(s: &CreateVmRequest, env: &SpecEnv<'_>) -> Vec<Finding> {
         s.disk_hotplug_ports.is_some(),
         &mut out,
     );
+    if s.pci_hotplug && !matches!(s.backend, BackendKind::FluxVm | BackendKind::Auto) {
+        out.push(warn(
+            "pci_hotplug",
+            format!(
+                "only the flux-vm backend uses `pci_hotplug`; the {backend} backend ignores it"
+            ),
+            Some("remove it, or set backend to flux-vm".into()),
+        ));
+    }
     qemu_only("secure_boot", s.secure_boot == Some(true), &mut out);
     qemu_only("tpm", s.tpm == Some(true), &mut out);
 

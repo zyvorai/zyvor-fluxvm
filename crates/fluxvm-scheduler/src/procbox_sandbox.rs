@@ -1337,6 +1337,7 @@ pub(crate) fn minimal_request(name: Option<String>, spec: &ProcboxSpec) -> Creat
         storage: Default::default(),
         shared_folders: Vec::new(),
         data_disks: vec![],
+        pci_hotplug: false,
         cdroms: vec![],
         numa_node: None,
         cpuset: None,

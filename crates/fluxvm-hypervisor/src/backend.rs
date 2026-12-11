@@ -121,6 +121,7 @@ impl VmBackend for FluxVmBackend {
                 .into_iter()
                 .map(|(_, p)| p)
                 .collect(),
+            pci_hotplug: req.pci_hotplug,
         };
 
         let boot_path = ctx.workspace.join("fluxvm-boot.json");
