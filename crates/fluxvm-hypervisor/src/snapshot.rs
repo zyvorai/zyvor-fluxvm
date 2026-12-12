@@ -74,7 +74,18 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
     // taken inside the pause window below.
     let hotplug = guest.pci_hotplug().and_then(|slot| slot.get().ok());
     let hot_before = hotplug.as_ref().map(|h| h.list()).unwrap_or_default();
-    let mut all_data: Vec<std::path::PathBuf> = boot.extra_disks.clone();
+    // A VM restored from a snapshot with hot-added disks already lists them in its boot config (they are among
+    // its data disks) as well as on the PCI bus; count each once, from the live bus.
+    let mut all_data: Vec<std::path::PathBuf> = boot
+        .extra_disks
+        .iter()
+        .filter(|p| {
+            !hot_before
+                .iter()
+                .any(|h| h.path.file_name() == p.file_name())
+        })
+        .cloned()
+        .collect();
     all_data.extend(hot_before.iter().map(|d| d.path.clone()));
     for d in &all_data {
         let name = d.file_name().context("data disk path has no file name")?;
