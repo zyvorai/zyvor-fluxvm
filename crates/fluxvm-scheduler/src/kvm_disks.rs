@@ -506,7 +506,6 @@ pub fn grow(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::MetadataExt as _;
 
     fn vm(dir: &Path, status: VmStatus) -> VmRecord {
         let ws = dir.join("ws");
