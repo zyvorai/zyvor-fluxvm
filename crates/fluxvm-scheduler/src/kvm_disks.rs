@@ -8,7 +8,7 @@
 //! images under `<workspace>/disks/` (see `fluxvm_hypervisor::data_disks`).
 
 use anyhow::{Context, Result, bail};
-use fluxvm_core::model::{VmDiskInfo, VmRecord, VmStatus};
+use fluxvm_core::model::{BackendKind, VmDiskInfo, VmRecord, VmStatus};
 use fluxvm_hypervisor::api::{ApiRequest, ApiResponse};
 use fluxvm_hypervisor::data_disks as dd;
 use fluxvm_hypervisor::pci_hotplug::HotDisk;
@@ -138,6 +138,114 @@ fn copy_in(vm: &VmRecord, name: &str, source: &Path) -> Result<std::path::PathBu
     Ok(path)
 }
 
+// ---- point-in-time copies of another VM's disk --------------------------
+
+/// The image file behind `disk` (`root` or a data disk name) of `src`, after
+/// checking both VMs are flux-vm and `name` is free on `dst`. Reads the
+/// workspaces and changes nothing.
+fn check_point_in_time(
+    src: &VmRecord,
+    disk: &str,
+    dst: &VmRecord,
+    name: &str,
+) -> Result<std::path::PathBuf> {
+    for (what, vm) in [("source", src), ("destination", dst)] {
+        if vm.backend != BackendKind::FluxVm {
+            bail!(
+                "the {what} VM must be a flux-vm VM on the in-tree KVM engine (it is {:?})",
+                vm.backend
+            );
+        }
+    }
+    check_new_name(dst, name)?;
+    let path = if disk == ROOT {
+        src.disk.clone()
+    } else {
+        match dd::list(&src.workspace)
+            .into_iter()
+            .find(|(n, _)| n == disk)
+        {
+            Some((_, p)) => p,
+            None => bail!("the source VM has no disk {disk:?}"),
+        }
+    };
+    if !path.is_file() {
+        bail!("the source disk image {} is missing", path.display());
+    }
+    Ok(path)
+}
+
+/// Only a running guest writes its disk behind our back. A paused or stopped
+/// one is already quiet, and a paused one must stay paused.
+fn needs_pause(status: VmStatus) -> bool {
+    status == VmStatus::Running
+}
+
+/// Copy `source` to `dest` while `src` is paused (if it runs), and always resume
+/// it. On any failure `dest` is removed.
+async fn consistent_copy(src: &VmRecord, source: &Path, dest: &Path) -> Result<()> {
+    let pause = needs_pause(src.status);
+    if pause && let Err(e) = control(src, ApiRequest::Pause).await {
+        // Whatever state the pause left the guest in, do not leave it stopped.
+        let _ = control(src, ApiRequest::Resume).await;
+        return Err(e.context("pausing the source VM for a consistent copy"));
+    }
+    let (from, to) = (source.to_path_buf(), dest.to_path_buf());
+    let copied = tokio::task::spawn_blocking(move || {
+        fluxvm_hypervisor::snapshot::clone_cow(&from, &to).context("copying the disk image")
+    })
+    .await
+    .context("disk copy worker panicked")
+    .and_then(|r| r);
+    // Resume first, whatever the copy did: a guest left paused is worse than a failed copy.
+    let resumed = if pause {
+        control(src, ApiRequest::Resume)
+            .await
+            .map(|_| ())
+            .context("resuming the source VM after the copy; resume it by hand")
+    } else {
+        Ok(())
+    };
+    let outcome = copied.and(resumed);
+    if outcome.is_err() {
+        let _ = std::fs::remove_file(dest);
+    }
+    outcome
+}
+
+/// Attach a crash-consistent, point-in-time copy of `src_disk` (`root` or a data
+/// disk) of VM `src` to VM `dst` as data disk `name`.
+///
+/// A running source is paused for the length of a reflink copy, which is
+/// milliseconds on a reflink filesystem, then resumed even if the copy fails.
+/// The copy is what the disk would hold after a power cut at that instant: the
+/// guest's page cache is not flushed. A running `pci_hotplug` destination takes
+/// it live, read-only; any other destination must be stopped and gets a
+/// writable copy at its next start (the boot-time device set has no read-only
+/// flag). The source is never modified.
+pub async fn attach_point_in_time(
+    src: &VmRecord,
+    src_disk: &str,
+    dst: &VmRecord,
+    name: &str,
+) -> Result<VmDiskInfo> {
+    let source = check_point_in_time(src, src_disk, dst, name)?;
+    let hot = is_hot(dst);
+    if !hot {
+        require_stopped(dst, "attach")?;
+    }
+    std::fs::create_dir_all(dd::disks_dir(&dst.workspace))?;
+    let path = dd::image_path(&dst.workspace, name);
+    consistent_copy(src, &source, &path).await?;
+    if hot {
+        hot_add(dst, name, &path, true).await
+    } else {
+        info(name, &path, device_of(&dst.workspace, name)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&path);
+        })
+    }
+}
+
 // ---- running VMs: ACPI PCI hotplug -------------------------------------
 
 /// A running VM that booted with `pci_hotplug` takes disks without a stop.
@@ -153,6 +261,8 @@ async fn control(vm: &VmRecord, req: ApiRequest) -> Result<String> {
     match fluxvm_hypervisor::control::request(&sock, &req).await? {
         ApiResponse::Ok { message } => Ok(message),
         ApiResponse::Error { message } => bail!("{message}"),
+        // Pause and resume answer with the new lifecycle state.
+        ApiResponse::State { .. } => Ok(String::new()),
         other => bail!("unexpected response from the VMM: {other:?}"),
     }
 }
@@ -168,12 +278,12 @@ fn hot_info(name: &str, path: &Path, hot: &HotDisk) -> Result<VmDiskInfo> {
     Ok(i)
 }
 
-async fn hot_add(vm: &VmRecord, name: &str, path: &Path) -> Result<VmDiskInfo> {
+async fn hot_add(vm: &VmRecord, name: &str, path: &Path, read_only: bool) -> Result<VmDiskInfo> {
     let added = control(
         vm,
         ApiRequest::PciDiskAdd {
             path: path.to_path_buf(),
-            read_only: false,
+            read_only,
             mbit_limit: 0,
         },
     )
@@ -199,13 +309,13 @@ pub async fn hot_attach_new(vm: &VmRecord, name: &str, size_gib: u64) -> Result<
     std::fs::create_dir_all(dd::disks_dir(&vm.workspace))?;
     let path = dd::image_path(&vm.workspace, name);
     dd::create_sparse(&path, size_gib).with_context(|| format!("creating {}", path.display()))?;
-    hot_add(vm, name, &path).await
+    hot_add(vm, name, &path, false).await
 }
 
 /// A copy of a raw image added to the running guest.
 pub async fn hot_attach_copy(vm: &VmRecord, name: &str, source: &Path) -> Result<VmDiskInfo> {
     let path = copy_in(vm, name, source)?;
-    hot_add(vm, name, &path).await
+    hot_add(vm, name, &path, false).await
 }
 
 /// Eject a hot-added disk and delete its image. A disk the VM booted with
@@ -396,7 +506,6 @@ pub fn grow(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fluxvm_core::model::BackendKind;
 
     fn vm(dir: &Path, status: VmStatus) -> VmRecord {
         let ws = dir.join("ws");
@@ -538,6 +647,61 @@ mod tests {
         }
     }
 
+    #[test]
+    fn point_in_time_checks_backends_names_and_the_source_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let mut src = vm(&a, VmStatus::Stopped);
+        let dst = vm(&b, VmStatus::Stopped);
+        attach_new(&src, "data", 1).unwrap();
+        src.status = VmStatus::Running;
+
+        let root = check_point_in_time(&src, "root", &dst, "snap").unwrap();
+        assert_eq!(root, src.disk);
+        let data = check_point_in_time(&src, "data", &dst, "snap").unwrap();
+        assert_eq!(data, dd::image_path(&src.workspace, "data"));
+
+        assert!(
+            check_point_in_time(&src, "nope", &dst, "snap")
+                .unwrap_err()
+                .to_string()
+                .contains("no disk")
+        );
+        assert!(check_point_in_time(&src, "root", &dst, "root").is_err());
+        assert!(check_point_in_time(&src, "root", &dst, "Bad Name").is_err());
+        attach_new(&dst, "snap", 1).unwrap();
+        assert!(
+            check_point_in_time(&src, "root", &dst, "snap")
+                .unwrap_err()
+                .to_string()
+                .contains("already exists")
+        );
+
+        let mut other = vm(&a, VmStatus::Running);
+        other.backend = BackendKind::Qemu;
+        for e in [
+            check_point_in_time(&other, "root", &dst, "x").unwrap_err(),
+            check_point_in_time(&src, "root", &other, "x").unwrap_err(),
+        ] {
+            assert!(e.to_string().contains("flux-vm"), "{e}");
+        }
+    }
+
+    #[test]
+    fn only_a_running_guest_is_paused_for_the_copy() {
+        assert!(needs_pause(VmStatus::Running));
+        for s in [
+            VmStatus::Paused,
+            VmStatus::Stopped,
+            VmStatus::Creating,
+            VmStatus::Failed,
+        ] {
+            assert!(!needs_pause(s), "{s:?}");
+        }
+    }
+
     #[tokio::test]
     async fn a_live_throttle_without_bps_total_says_what_to_set() {
         let dir = tempfile::tempdir().unwrap();
@@ -558,5 +722,44 @@ mod tests {
             format!("{err:#}").contains("only disks added while it runs"),
             "{err:#}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_stopped_source_is_copied_and_a_failed_copy_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let src = vm(&a, VmStatus::Stopped);
+        let dst = vm(&b, VmStatus::Stopped);
+        let info = attach_point_in_time(&src, "root", &dst, "snap")
+            .await
+            .unwrap();
+        assert_eq!(info.size_bytes, 4096);
+        let copy = dd::image_path(&dst.workspace, "snap");
+        assert_eq!(
+            std::fs::read(&copy).unwrap(),
+            std::fs::read(&src.disk).unwrap()
+        );
+        assert_ne!(
+            std::fs::metadata(&copy).unwrap().ino(),
+            std::fs::metadata(&src.disk).unwrap().ino(),
+            "a copy, not a link"
+        );
+
+        // A failed copy removes its partial file.
+        let gone = dir.path().join("gone.raw");
+        let dest = dir.path().join("dest.raw");
+        std::fs::write(&dest, b"partial").unwrap();
+        assert!(consistent_copy(&src, &gone, &dest).await.is_err());
+        assert!(!dest.exists());
+
+        // A running destination that is not hot is refused before anything is copied.
+        let busy = vm(&b, VmStatus::Running);
+        let e = attach_point_in_time(&src, "root", &busy, "later")
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("stop the VM"), "{e}");
+        assert!(!dd::image_path(&busy.workspace, "later").exists());
     }
 }

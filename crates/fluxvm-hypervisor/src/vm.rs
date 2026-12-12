@@ -7,9 +7,9 @@ use crate::config::VmConfig;
 use crate::console::Console;
 use crate::devices::cmos::CmosRtc;
 use crate::devices::rate_limiter::RateLimiter;
-use crate::devices::serial::{Serial16550, COM1_DATA_PORT};
+use crate::devices::serial::{COM1_DATA_PORT, Serial16550};
 use crate::devices::virtio_blk::BlockBackend;
-use crate::devices::virtio_mmio::{VirtioMmio, MMIO_LEN};
+use crate::devices::virtio_mmio::{MMIO_LEN, VirtioMmio};
 use crate::devices::virtio_net::VirtioNetConfig;
 use crate::devices::virtio_vsock::VsockBackend;
 use crate::error::{FluxError, Result};
@@ -18,7 +18,7 @@ use crate::gdbstub::{self, GdbCmd, GdbControl, GdbSetup};
 use crate::jailer::{self, JailerConfig};
 use crate::kvm::KvmVm;
 use crate::kvm_snap::{self, CpuSnapshot, SnapCmd};
-use crate::memory::{self, GuestMemory, GUEST_STACK, KERNEL_LOAD_ADDR, MMIO_WINDOW};
+use crate::memory::{self, GUEST_STACK, GuestMemory, KERNEL_LOAD_ADDR, MMIO_WINDOW};
 use crate::pause::{ApAcks, KickGuard, PauseHandles, VcpuKick};
 use crate::pci::{MsixBar, PciEcam};
 use crate::queue_service::{self, QueueService};
@@ -26,9 +26,9 @@ use crate::tap::Tap;
 use crate::vhost::{NetDatapath, VhostNet, VhostPair};
 use std::io;
 use std::sync::{
+    Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{Receiver, SyncSender},
-    Arc, Mutex,
 };
 use std::time::{Duration, Instant};
 
@@ -41,12 +41,17 @@ pub const MMIO_RNG_WINDOW: u64 = MMIO_WINDOW + MMIO_LEN * 4;
 pub const MAX_EXTRA_DISKS: usize = 8;
 const EXTRA_BLK_FIRST_WINDOW: u64 = MMIO_WINDOW + MMIO_LEN * 5;
 const EXTRA_BLK_FIRST_IRQ: u32 = 10;
+/// ISA lines 10..=15 are the only ones a guest can request for a platform device
+/// (GSIs 16 and up are PCI interrupts and have no IRQ descriptor, so
+/// `request_irq` fails with -EINVAL). Data disks beyond six share them; virtio-mmio
+/// requests its line `IRQF_SHARED` and checks its own interrupt status.
+const EXTRA_BLK_IRQ_LINES: u32 = 6;
 
 /// MMIO window and interrupt line of data disk `index` (0 = `/dev/vdb`).
 pub fn extra_blk_slot(index: usize) -> (u64, u32) {
     (
         EXTRA_BLK_FIRST_WINDOW + MMIO_LEN * index as u64,
-        EXTRA_BLK_FIRST_IRQ + index as u32,
+        EXTRA_BLK_FIRST_IRQ + index as u32 % EXTRA_BLK_IRQ_LINES,
     )
 }
 
@@ -1133,18 +1138,25 @@ mod extra_disk_tests {
             (MMIO_BALLOON_WINDOW, 8),
             (MMIO_RNG_WINDOW, 9),
         ];
-        let mut seen: Vec<(u64, u32)> = used.to_vec();
+        let mut windows: Vec<u64> = used.iter().map(|(b, _)| *b).collect();
         for i in 0..MAX_EXTRA_DISKS {
             let (base, irq) = extra_blk_slot(i);
-            assert!(
-                seen.iter().all(|(b, q)| *b != base && *q != irq),
-                "disk {i} overlaps another device"
-            );
+            assert!(!windows.contains(&base), "disk {i} overlaps another window");
             assert_eq!(base % MMIO_LEN, 0);
-            seen.push((base, irq));
+            windows.push(base);
+            // A guest can only request ISA lines for a platform device.
+            assert!((10..=15).contains(&irq), "disk {i} irq {irq}");
         }
-        // IOAPIC has 24 pins.
-        assert!(seen.iter().all(|(_, q)| *q < 24));
+        // The first six disks have a line of their own, away from the base devices.
+        let own: Vec<u32> = (0..6).map(|i| extra_blk_slot(i).1).collect();
+        assert!(own.iter().all(|q| used.iter().all(|(_, u)| u != q)));
+        let mut sorted = own.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), 6);
+        // Disks seven and eight share lines with the first two.
+        assert_eq!(extra_blk_slot(6).1, extra_blk_slot(0).1);
+        assert_eq!(extra_blk_slot(7).1, extra_blk_slot(1).1);
         assert_eq!(extra_blk_slot(0), (MMIO_RNG_WINDOW + MMIO_LEN, 10));
     }
 }

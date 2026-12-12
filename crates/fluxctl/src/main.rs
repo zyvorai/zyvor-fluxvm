@@ -3854,7 +3854,7 @@ enum DiskCommand {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
         name: String,
-        #[arg(long, required_unless_present_any = ["path", "backing", "url"], conflicts_with_all = ["path", "backing", "url"])]
+        #[arg(long, required_unless_present_any = ["path", "backing", "url", "from_vm"], conflicts_with_all = ["path", "backing", "url", "from_vm"])]
         size_gib: Option<u64>,
         /// Existing qcow2/raw file or block device; detach leaves it in place.
         #[arg(long, conflicts_with_all = ["backing", "url"])]
@@ -3868,6 +3868,12 @@ enum DiskCommand {
         /// vz: nbd://host:port/export or nbd+unix:///export?socket=PATH.
         #[arg(long, conflicts_with = "backing")]
         url: Option<String>,
+        /// Attach a point-in-time copy of a disk of this flux-vm VM (it keeps running).
+        #[arg(long, value_parser = output::parse_vm_ref, conflicts_with_all = ["path", "backing", "url"])]
+        from_vm: Option<Uuid>,
+        /// With --from-vm: which disk to copy (root or a data disk name). Default root.
+        #[arg(long, requires = "from_vm")]
+        from_disk: Option<String>,
         /// vz: attach read-only.
         #[arg(long)]
         read_only: bool,
@@ -5761,9 +5767,11 @@ async fn run_remote(
                 cache,
                 iothread,
                 queues,
+                from_vm,
+                from_disk,
             } => {
-                let mut body =
-                    json!({"name": name, "size_gib": size_gib, "path": path, "backing": backing});
+                let mut body = json!({"name": name, "size_gib": size_gib, "path": path, "backing": backing,
+                        "from_vm": from_vm, "from_disk": from_disk});
                 let io = json!({"bus": bus, "aio": aio, "cache": cache,
                     "iothread": iothread.then_some(true), "queues": queues});
                 let io: serde_json::Map<_, _> = io
@@ -7957,7 +7965,21 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 cache,
                 iothread,
                 queues,
+                from_vm,
+                from_disk,
             } => {
+                if let Some(src) = from_vm {
+                    let info = m
+                        .attach_point_in_time_vm_disk(
+                            id,
+                            &name,
+                            src,
+                            from_disk.as_deref().unwrap_or("root"),
+                        )
+                        .await?;
+                    println!("{}", output::json_pretty(&info)?);
+                    return Ok(());
+                }
                 let io: fluxvm_core::model::DiskIo = serde_json::from_value(serde_json::json!({
                     "bus": bus, "aio": aio, "cache": cache, "iothread": iothread, "queues": queues,
                 }))?;
@@ -12318,6 +12340,43 @@ mod tier2_cli_tests {
             ])
             .is_err()
         );
+        let src = "22222222-2222-2222-2222-222222222222";
+        assert!(matches!(
+            cli(&[
+                "disk",
+                "attach",
+                &id,
+                "snap",
+                "--from-vm",
+                src,
+                "--from-disk",
+                "data"
+            ])
+            .unwrap()
+            .command,
+            Command::Disk {
+                command: DiskCommand::Attach {
+                    size_gib: None,
+                    from_vm: Some(_),
+                    from_disk: Some(_),
+                    ..
+                }
+            }
+        ));
+        assert!(
+            cli(&[
+                "disk",
+                "attach",
+                &id,
+                "snap",
+                "--from-vm",
+                src,
+                "--size-gib",
+                "1"
+            ])
+            .is_err()
+        );
+        assert!(cli(&["disk", "attach", &id, "snap", "--from-disk", "data"]).is_err());
         assert!(matches!(
             cli(&["disk", "resize", &id, "root", "--size-gib", "20"])
                 .unwrap()

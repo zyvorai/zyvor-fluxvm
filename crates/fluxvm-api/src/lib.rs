@@ -3979,6 +3979,12 @@ struct AttachDiskRequest {
     path: Option<std::path::PathBuf>,
     #[serde(default)]
     backing: Option<std::path::PathBuf>,
+    /// flux-vm (KVM engine): attach a point-in-time copy of this VM's disk
+    /// (`from_disk`, default `root`); the source keeps running.
+    #[serde(default)]
+    from_vm: Option<Uuid>,
+    #[serde(default)]
+    from_disk: Option<String>,
     /// QEMU: bus (scsi, virtio-blk, vhost-user-blk), aio, cache, iothread, queues.
     #[serde(default)]
     io: Option<fluxvm_core::model::DiskIo>,
@@ -4018,6 +4024,26 @@ async fn attach_vm_disk(
     Json(req): Json<AttachDiskRequest>,
 ) -> ApiResult<impl IntoResponse> {
     require_admin(role)?;
+    if let Some(src) = req.from_vm {
+        if req.size_gib.is_some() || req.path.is_some() || req.backing.is_some() {
+            return Err(anyhow::anyhow!(
+                "from_vm cannot be combined with size_gib, path or backing"
+            )
+            .into());
+        }
+        let info = m
+            .attach_point_in_time_vm_disk(
+                id,
+                &req.name,
+                src,
+                req.from_disk.as_deref().unwrap_or("root"),
+            )
+            .await?;
+        return Ok((StatusCode::CREATED, Json(info)));
+    }
+    if req.from_disk.is_some() {
+        return Err(anyhow::anyhow!("from_disk needs from_vm").into());
+    }
     if m.get(id).await?.backend == fluxvm_core::model::BackendKind::Vz {
         if req.backing.is_some() {
             return Err(anyhow::anyhow!(

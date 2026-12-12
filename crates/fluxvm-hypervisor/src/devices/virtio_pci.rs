@@ -15,7 +15,7 @@
 //! Interrupts are legacy INTx on a GSI the ACPI `_PRT` routes; MSI-X is a
 //! later step.
 
-use crate::devices::virtio_mmio::{VirtioMmio, VIRTIO_ID_BLOCK};
+use crate::devices::virtio_mmio::{VIRTIO_ID_BLOCK, VirtioMmio};
 use crate::pci_bus::{PciConfig, PciDevice};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
@@ -417,7 +417,8 @@ mod tests {
         wr(&d, 0x14, 1, 0);
         assert_eq!(rd(&d, 0x14, 1), 0);
         assert_eq!(rd(&d, 0x1c, 2), 0);
-        assert_eq!(rd(&d, 0x18, 2), 0);
+        // Back to the maximum a driver may pick from, not 0 (Linux gives up on 0).
+        assert_eq!(rd(&d, 0x18, 2), 256);
     }
 
     #[test]
@@ -439,7 +440,7 @@ mod tests {
     fn it_works_on_the_bus_through_ecam_and_the_aperture() {
         use crate::bus::MmioDevice;
         use crate::memory::PCI_MMCONFIG_START;
-        use crate::pci_bus::{PciBus, PciEcam, PciMemWindow, PCI_MEM_START};
+        use crate::pci_bus::{PCI_MEM_START, PciBus, PciEcam, PciMemWindow};
         let bus = Arc::new(PciBus::new());
         let (ecam, win) = (PciEcam::new(bus.clone()), PciMemWindow::new(bus.clone()));
         let d = VirtioPciBlk::new(4096, false, 18);

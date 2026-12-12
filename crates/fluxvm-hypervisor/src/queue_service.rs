@@ -61,6 +61,9 @@ pub enum Dev {
 /// Everything the queue handlers touch. Shared behind one mutex so the
 /// worker, the vsock host-side poll and snapshot dumps never interleave on
 /// the same rings or guest RAM.
+/// A hot-added disk: PCI slot, its device, backend and rate limiter.
+pub type PciBlk = (u32, Arc<VirtioMmio>, Arc<BlockBackend>, Arc<RateLimiter>);
+
 pub struct QueueService {
     /// Shallow alias of the VM's RAM mapping; never unmapped from here.
     mem: ManuallyDrop<GuestMemory>,
@@ -69,7 +72,11 @@ pub struct QueueService {
     pub blk_backend: Option<Arc<BlockBackend>>,
     pub extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
     /// Disks added while the guest runs, by PCI slot (`pci_hotplug.rs`).
-    pub pci_blk: Vec<(u32, Arc<VirtioMmio>, Arc<BlockBackend>, Arc<RateLimiter>)>,
+    pub pci_blk: Vec<PciBlk>,
+    /// Block devices whose last pass stopped at the rate limiter; the workers
+    /// service them again shortly, because the guest will not ring again for a
+    /// request it already queued.
+    pub throttled: Vec<Dev>,
     pub vsock: Option<Arc<VirtioMmio>>,
     pub vsock_backend: Option<Arc<VsockBackend>>,
     pub balloon: Option<Arc<VirtioMmio>>,
@@ -124,6 +131,7 @@ impl QueueService {
             blk_backend,
             extra_blk,
             pci_blk: Vec::new(),
+            throttled: Vec::new(),
             vsock,
             vsock_backend,
             balloon,
@@ -487,7 +495,7 @@ impl QueueService {
             return;
         };
         let limiter = self.blk_limiter.clone();
-        self.service_blk(&blk, &backend, &limiter, q);
+        self.service_blk(Dev::Blk, &blk, &backend, &limiter, q);
     }
 
     fn notify_extra_blk(&mut self, index: usize, q: u32) {
@@ -495,7 +503,7 @@ impl QueueService {
             return;
         };
         let limiter = self.blk_limiter.clone();
-        self.service_blk(&blk, &backend, &limiter, q);
+        self.service_blk(Dev::ExtraBlk(index), &blk, &backend, &limiter, q);
     }
 
     fn notify_pci_blk(&mut self, slot: u32, q: u32) {
@@ -504,11 +512,26 @@ impl QueueService {
         else {
             return;
         };
-        self.service_blk(&blk, &backend, &limiter, q);
+        self.service_blk(Dev::Pci(slot), &blk, &backend, &limiter, q);
+    }
+
+    /// Service every device the rate limiter held back, again. True if there were any.
+    pub fn retry_throttled(&mut self) -> bool {
+        let devs = std::mem::take(&mut self.throttled);
+        let any = !devs.is_empty();
+        for d in devs {
+            self.notify(d, 0);
+        }
+        any
+    }
+
+    pub fn has_throttled(&self) -> bool {
+        !self.throttled.is_empty()
     }
 
     fn service_blk(
         &mut self,
+        dev: Dev,
         blk: &Arc<VirtioMmio>,
         backend: &Arc<BlockBackend>,
         limiter: &Arc<RateLimiter>,
@@ -528,8 +551,16 @@ impl QueueService {
                 };
                 drop(st);
                 blk.raise_vring_interrupt();
+                // The pass stops after a batch; the guest will not ring again for
+                // requests it already queued, so come back for the rest.
+                if n > virtio_blk::NOTIFY_BATCH {
+                    limiter.mark_denied();
+                }
             }
             Err(e) => eprintln!("[blk] notify err {e}"),
+        }
+        if limiter.take_denied() && !self.throttled.contains(&dev) {
+            self.throttled.push(dev);
         }
     }
 
@@ -738,7 +769,15 @@ fn worker(
                 revents: 0,
             }));
         }
-        let rc = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, 100) };
+        let wait = if svc.lock().unwrap().has_throttled() {
+            10
+        } else {
+            100
+        };
+        let rc = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, wait) };
+        if !is_paused {
+            svc.lock().unwrap().retry_throttled();
+        }
         if rc == 0 {
             rx_armed = tap_fd.is_some();
             continue;
@@ -831,8 +870,8 @@ mod tests {
     use crate::devices::eventfd::trigger_eventfd;
     use crate::devices::virtio_vsock::testing::GuestRings;
     use crate::devices::virtio_vsock::{
-        VsockHeader, VSOCK_HOST_CID, VSOCK_OP_REQUEST, VSOCK_OP_RESPONSE, VSOCK_OP_RW,
-        VSOCK_TYPE_STREAM,
+        VSOCK_HOST_CID, VSOCK_OP_REQUEST, VSOCK_OP_RESPONSE, VSOCK_OP_RW, VSOCK_TYPE_STREAM,
+        VsockHeader,
     };
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;

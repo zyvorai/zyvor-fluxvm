@@ -6148,6 +6148,50 @@ impl VmManager {
         Ok(info)
     }
 
+    /// Attach a crash-consistent, point-in-time copy of `src_disk` (`root` or a
+    /// data disk) of flux-vm VM `src_id` to flux-vm VM `id` as data disk `name`.
+    /// The source runs on throughout, paused only for the copy.
+    pub async fn attach_point_in_time_vm_disk(
+        &self,
+        id: Uuid,
+        name: &str,
+        src_id: Uuid,
+        src_disk: &str,
+    ) -> Result<fluxvm_core::model::VmDiskInfo> {
+        for vm_id in [src_id, id] {
+            let vm = self.get(vm_id).await?;
+            if !self.is_kvm_flux_vm(&vm) {
+                bail!("both VMs must be flux-vm VMs on the in-tree KVM engine");
+            }
+        }
+        // The source must not stop or restore mid-copy, and the destination
+        // must not change its disk set. Lock in id order so two calls cannot deadlock.
+        let (first, second) = if src_id <= id {
+            (src_id, id)
+        } else {
+            (id, src_id)
+        };
+        let _first = self.lock_vm(first).await?;
+        let _second = if second != first {
+            Some(self.lock_vm(second).await?)
+        } else {
+            None
+        };
+        let src = self.get(src_id).await?;
+        let dst = self.get(id).await?;
+        let info = kvm_disks::attach_point_in_time(&src, src_disk, &dst, name).await?;
+        audit_event(
+            "vm.disk.attach",
+            &[
+                ("vm_id", &id.to_string()),
+                ("disk", name),
+                ("point_in_time_of", &src_id.to_string()),
+                ("source_disk", src_disk),
+            ],
+        );
+        Ok(info)
+    }
+
     /// A live-attached vhost-user-blk disk's `qemu-storage-daemon` joins the
     /// VM's sidecar pids, so stop and delete terminate it.
     async fn record_vhost_user_pid(&self, id: Uuid, name: &str) -> Result<()> {
