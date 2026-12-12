@@ -7,7 +7,7 @@
 //! need the VM stopped; they take effect at its next start. Disks are raw
 //! images under `<workspace>/disks/` (see `fluxvm_hypervisor::data_disks`).
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use fluxvm_core::model::{BackendKind, VmDiskInfo, VmRecord, VmStatus};
 use fluxvm_hypervisor::api::{ApiRequest, ApiResponse};
 use fluxvm_hypervisor::data_disks as dd;
@@ -584,10 +584,12 @@ mod tests {
         let v = vm(dir.path(), VmStatus::Stopped);
         let q = dir.path().join("q.img");
         std::fs::write(&q, b"QFI\xfb0000").unwrap();
-        assert!(attach_copy(&v, "q", &q)
-            .unwrap_err()
-            .to_string()
-            .contains("qcow2"));
+        assert!(
+            attach_copy(&v, "q", &q)
+                .unwrap_err()
+                .to_string()
+                .contains("qcow2")
+        );
         let odd = dir.path().join("odd.raw");
         std::fs::write(&odd, vec![0u8; 700]).unwrap();
         assert!(attach_copy(&v, "odd", &odd).is_err());
@@ -659,17 +661,21 @@ mod tests {
         let data = check_point_in_time(&src, "data", &dst, "snap").unwrap();
         assert_eq!(data, dd::image_path(&src.workspace, "data"));
 
-        assert!(check_point_in_time(&src, "nope", &dst, "snap")
-            .unwrap_err()
-            .to_string()
-            .contains("no disk"));
+        assert!(
+            check_point_in_time(&src, "nope", &dst, "snap")
+                .unwrap_err()
+                .to_string()
+                .contains("no disk")
+        );
         assert!(check_point_in_time(&src, "root", &dst, "root").is_err());
         assert!(check_point_in_time(&src, "root", &dst, "Bad Name").is_err());
         attach_new(&dst, "snap", 1).unwrap();
-        assert!(check_point_in_time(&src, "root", &dst, "snap")
-            .unwrap_err()
-            .to_string()
-            .contains("already exists"));
+        assert!(
+            check_point_in_time(&src, "root", &dst, "snap")
+                .unwrap_err()
+                .to_string()
+                .contains("already exists")
+        );
 
         let mut other = vm(&a, VmStatus::Running);
         other.backend = BackendKind::Qemu;
