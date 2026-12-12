@@ -15,7 +15,7 @@
 //! Interrupts are legacy INTx on a GSI the ACPI `_PRT` routes; MSI-X is a
 //! later step.
 
-use crate::devices::virtio_mmio::{VIRTIO_ID_BLOCK, VirtioMmio};
+use crate::devices::virtio_mmio::{VirtioMmio, VIRTIO_ID_BLOCK};
 use crate::pci_bus::{PciConfig, PciDevice};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
@@ -440,7 +440,7 @@ mod tests {
     fn it_works_on_the_bus_through_ecam_and_the_aperture() {
         use crate::bus::MmioDevice;
         use crate::memory::PCI_MMCONFIG_START;
-        use crate::pci_bus::{PCI_MEM_START, PciBus, PciEcam, PciMemWindow};
+        use crate::pci_bus::{PciBus, PciEcam, PciMemWindow, PCI_MEM_START};
         let bus = Arc::new(PciBus::new());
         let (ecam, win) = (PciEcam::new(bus.clone()), PciMemWindow::new(bus.clone()));
         let d = VirtioPciBlk::new(4096, false, 18);

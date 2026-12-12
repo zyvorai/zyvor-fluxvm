@@ -52,7 +52,7 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8, hotplug: bool) -> Resul
     write_header(&mut fadt, b"FACP", 276, 5);
     fadt[40..44].copy_from_slice(&(DSDT_GPA as u32).to_le_bytes());
     fadt[45] = 1; // preferred_pm_profile = desktop
-    // pm1a_evt_blk @ 0x1000, len 4; pm1a_cnt_blk @ 0x1004, len 2 (legacy).
+                  // pm1a_evt_blk @ 0x1000, len 4; pm1a_cnt_blk @ 0x1004, len 2 (legacy).
     fadt[56..60].copy_from_slice(&0x1000u32.to_le_bytes());
     fadt[64..68].copy_from_slice(&0x1004u32.to_le_bytes());
     if hotplug {
@@ -63,7 +63,7 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8, hotplug: bool) -> Resul
     }
     fadt[88] = 4; // pm1_evt_len
     fadt[89] = 2; // pm1_cnt_len
-    // Flags bit 10 = RESET_REG_SUP.
+                  // Flags bit 10 = RESET_REG_SUP.
     fadt[112..116].copy_from_slice(&(1u32 << 10).to_le_bytes());
     // RESET_REG: System I/O, 8-bit, port 0xCF9, value 0x06 (ACPI reset).
     fadt[116] = 1; // SystemIO

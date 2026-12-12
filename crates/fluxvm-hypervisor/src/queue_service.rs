@@ -870,8 +870,8 @@ mod tests {
     use crate::devices::eventfd::trigger_eventfd;
     use crate::devices::virtio_vsock::testing::GuestRings;
     use crate::devices::virtio_vsock::{
-        VSOCK_HOST_CID, VSOCK_OP_REQUEST, VSOCK_OP_RESPONSE, VSOCK_OP_RW, VSOCK_TYPE_STREAM,
-        VsockHeader,
+        VsockHeader, VSOCK_HOST_CID, VSOCK_OP_REQUEST, VSOCK_OP_RESPONSE, VSOCK_OP_RW,
+        VSOCK_TYPE_STREAM,
     };
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;

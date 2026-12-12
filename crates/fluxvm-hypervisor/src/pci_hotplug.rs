@@ -14,7 +14,7 @@
 //! writes `B0EJ`, and only then is the device dropped, so a disk the guest
 //! still has mounted stays attached and the request times out.
 
-use crate::acpi_hotplug::{AcpiHotplug, SCI_GSI, slot_gsi};
+use crate::acpi_hotplug::{slot_gsi, AcpiHotplug, SCI_GSI};
 use crate::bus::Bus;
 use crate::devices::eventfd::{close_eventfd, create_eventfd, trigger_eventfd};
 use crate::devices::rate_limiter::RateLimiter;
