@@ -39,6 +39,8 @@ profile fluxctl /usr/local/bin/fluxctl flags=(attach_disconnected) {
   /usr/bin/gnu{cp,mv,sed,tar} rix,
   /usr/sbin/mkfs.vfat rix,
   /usr/sbin/mkfs.fat rix,
+  # Native KVM image injection (agent token, hostname, ssh keys) runs debugfs on the raw ext4 root disk.
+  /usr/sbin/debugfs rix,
   /usr/bin/ip rix,
   /usr/sbin/nft rix,
   /usr/sbin/sysctl rix,
@@ -242,6 +244,8 @@ profile fluxvm /usr/local/bin/fluxvm flags=(attach_disconnected) {
   /usr/bin/gnu{cp,mv,sed,tar} rix,
   /usr/sbin/mkfs.vfat rix,
   /usr/sbin/mkfs.fat rix,
+  # Native KVM image injection (agent token, hostname, ssh keys) runs debugfs on the raw ext4 root disk.
+  /usr/sbin/debugfs rix,
   /usr/bin/ip rix,
   /usr/sbin/nft rix,
   /usr/sbin/sysctl rix,
