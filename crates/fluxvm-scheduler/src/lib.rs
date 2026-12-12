@@ -518,6 +518,32 @@ fn secure_boot_or_tpm_backend_error(req: &CreateVmRequest) -> Option<String> {
 }
 
 /// Adds the guest agent's token file to a vz guest's cloud-init, replacing any earlier copy.
+/// A VM on the shared host bridge with no MAC of its own would boot with the hypervisor's fixed fallback
+/// (`02:00:AC:10:00:02`), so a second VM on the same bridge gets the same MAC: the DHCP server hands out two
+/// leases to one hardware address and only one guest is reachable. Give such a VM a locally administered MAC
+/// derived from its id. A VM in its own netns (or on a bridge-less direct tap) keeps the fallback, since nothing
+/// else shares its L2 segment.
+fn assign_bridge_mac(req: &mut CreateVmRequest, id: Uuid) {
+    if req.backend != BackendKind::FluxVm {
+        return;
+    }
+    if let NetworkSpec::Tap {
+        mac,
+        netns: false,
+        direct: None,
+        vnet: None,
+        ..
+    } = &mut req.network
+        && mac.is_none()
+    {
+        let b = id.as_bytes();
+        *mac = Some(format!(
+            "02:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+            b[0], b[1], b[2], b[3], b[4]
+        ));
+    }
+}
+
 fn vz_agent_token_via_cloud_init(req: &mut CreateVmRequest) {
     let Some(token) = req.agent.as_ref().and_then(|a| a.token.clone()) else {
         return;
@@ -3283,6 +3309,7 @@ impl VmManager {
         let expires_at = req
             .ttl_seconds
             .map(|s| Utc::now() + Duration::seconds(s as i64));
+        assign_bridge_mac(&mut req, id);
         let needs_cid = req.agent.as_ref().is_some_and(|a| a.enabled);
         // Every agent-enabled VM gets a token whether the caller supplied
         // one or not — generated here (before `placeholder` is built) so
@@ -8128,6 +8155,50 @@ mod tests {
     fn effective_cloud_init_returns_none_without_seed_or_shares() {
         let r = req(BackendKind::Qemu, None, None);
         assert!(VmManager::effective_cloud_init(&r).is_none());
+    }
+
+    #[test]
+    fn vms_on_the_shared_bridge_get_distinct_macs_and_other_modes_are_left_alone() {
+        let tap = |netns: bool, mac: Option<&str>| NetworkSpec::Tap {
+            tap_name: None,
+            bridge: Some("vmbr0".into()),
+            mac: mac.map(str::to_string),
+            netns,
+            extra: Vec::new(),
+            direct: None,
+            vnet: None,
+        };
+        let mac_of = |r: &CreateVmRequest| match &r.network {
+            NetworkSpec::Tap { mac, .. } => mac.clone(),
+            _ => None,
+        };
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut ra = req(BackendKind::FluxVm, None, None);
+        ra.network = tap(false, None);
+        let mut rb = ra.clone();
+        assign_bridge_mac(&mut ra, a);
+        assign_bridge_mac(&mut rb, b);
+        let (ma, mb) = (mac_of(&ra).unwrap(), mac_of(&rb).unwrap());
+        assert_ne!(ma, mb);
+        assert!(ma.starts_with("02:") && ma.len() == 17, "{ma}");
+        // Idempotent for the same id, and a caller-chosen MAC is kept.
+        let mut again = rb.clone();
+        again.network = tap(false, None);
+        assign_bridge_mac(&mut again, b);
+        assert_eq!(mac_of(&again).unwrap(), mb);
+        let mut chosen = req(BackendKind::FluxVm, None, None);
+        chosen.network = tap(false, Some("02:11:22:33:44:55"));
+        assign_bridge_mac(&mut chosen, a);
+        assert_eq!(mac_of(&chosen).unwrap(), "02:11:22:33:44:55");
+        // Own netns and other backends keep the fallback.
+        let mut ns = req(BackendKind::FluxVm, None, None);
+        ns.network = tap(true, None);
+        assign_bridge_mac(&mut ns, a);
+        assert!(mac_of(&ns).is_none());
+        let mut qemu = req(BackendKind::Qemu, None, None);
+        qemu.network = tap(false, None);
+        assign_bridge_mac(&mut qemu, a);
+        assert!(mac_of(&qemu).is_none());
     }
 
     #[test]
