@@ -185,10 +185,10 @@ fn needs_pause(status: VmStatus) -> bool {
 /// it. On any failure `dest` is removed.
 async fn consistent_copy(src: &VmRecord, source: &Path, dest: &Path) -> Result<()> {
     let pause = needs_pause(src.status);
-    if pause {
-        control(src, ApiRequest::Pause)
-            .await
-            .context("pausing the source VM for a consistent copy")?;
+    if pause && let Err(e) = control(src, ApiRequest::Pause).await {
+        // Whatever state the pause left the guest in, do not leave it stopped.
+        let _ = control(src, ApiRequest::Resume).await;
+        return Err(e.context("pausing the source VM for a consistent copy"));
     }
     let (from, to) = (source.to_path_buf(), dest.to_path_buf());
     let copied = tokio::task::spawn_blocking(move || {
@@ -261,6 +261,8 @@ async fn control(vm: &VmRecord, req: ApiRequest) -> Result<String> {
     match fluxvm_hypervisor::control::request(&sock, &req).await? {
         ApiResponse::Ok { message } => Ok(message),
         ApiResponse::Error { message } => bail!("{message}"),
+        // Pause and resume answer with the new lifecycle state.
+        ApiResponse::State { .. } => Ok(String::new()),
         other => bail!("unexpected response from the VMM: {other:?}"),
     }
 }
