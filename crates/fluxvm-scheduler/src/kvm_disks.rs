@@ -652,9 +652,10 @@ mod tests {
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
-        let src = vm(&a, VmStatus::Running);
+        let mut src = vm(&a, VmStatus::Stopped);
         let dst = vm(&b, VmStatus::Stopped);
         attach_new(&src, "data", 1).unwrap();
+        src.status = VmStatus::Running;
 
         let root = check_point_in_time(&src, "root", &dst, "snap").unwrap();
         assert_eq!(root, src.disk);
