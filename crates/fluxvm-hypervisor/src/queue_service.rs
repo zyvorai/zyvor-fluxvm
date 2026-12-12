@@ -61,6 +61,9 @@ pub enum Dev {
 /// Everything the queue handlers touch. Shared behind one mutex so the
 /// worker, the vsock host-side poll and snapshot dumps never interleave on
 /// the same rings or guest RAM.
+/// A hot-added disk: PCI slot, its device, backend and rate limiter.
+pub type PciBlk = (u32, Arc<VirtioMmio>, Arc<BlockBackend>, Arc<RateLimiter>);
+
 pub struct QueueService {
     /// Shallow alias of the VM's RAM mapping; never unmapped from here.
     mem: ManuallyDrop<GuestMemory>,
@@ -69,7 +72,7 @@ pub struct QueueService {
     pub blk_backend: Option<Arc<BlockBackend>>,
     pub extra_blk: Vec<(Arc<VirtioMmio>, Arc<BlockBackend>)>,
     /// Disks added while the guest runs, by PCI slot (`pci_hotplug.rs`).
-    pub pci_blk: Vec<(u32, Arc<VirtioMmio>, Arc<BlockBackend>, Arc<RateLimiter>)>,
+    pub pci_blk: Vec<PciBlk>,
     /// Block devices whose last pass stopped at the rate limiter; the workers
     /// service them again shortly, because the guest will not ring again for a
     /// request it already queued.
@@ -867,8 +870,8 @@ mod tests {
     use crate::devices::eventfd::trigger_eventfd;
     use crate::devices::virtio_vsock::testing::GuestRings;
     use crate::devices::virtio_vsock::{
-        VsockHeader, VSOCK_HOST_CID, VSOCK_OP_REQUEST, VSOCK_OP_RESPONSE, VSOCK_OP_RW,
-        VSOCK_TYPE_STREAM,
+        VSOCK_HOST_CID, VSOCK_OP_REQUEST, VSOCK_OP_RESPONSE, VSOCK_OP_RW, VSOCK_TYPE_STREAM,
+        VsockHeader,
     };
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;

@@ -130,14 +130,6 @@ impl AcpiHotplug {
     }
 }
 
-fn get(buf: &[u8], off: usize, len: usize) -> u32 {
-    let mut v = 0u32;
-    for i in 0..len.min(4) {
-        v |= (buf.get(off + i).copied().unwrap_or(0) as u32) << (8 * i);
-    }
-    v
-}
-
 impl PioDevice for AcpiHotplug {
     fn name(&self) -> &'static str {
         "acpi-pm-hotplug"
@@ -176,7 +168,7 @@ impl PioDevice for AcpiHotplug {
             }
         };
         for (i, d) in data.iter_mut().enumerate() {
-            *d = val(&mut *st, port + i as u16) as u8;
+            *d = val(&mut st, port + i as u16) as u8;
         }
         Ok(())
     }

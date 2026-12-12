@@ -15,7 +15,7 @@
 
 use crate::bus::MmioDevice;
 use crate::error::Result;
-use crate::memory::{PCI_MMCONFIG_SIZE, PCI_MMCONFIG_START};
+use crate::memory::PCI_MMCONFIG_START;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// Guest-physical window the BARs of every device are placed in.

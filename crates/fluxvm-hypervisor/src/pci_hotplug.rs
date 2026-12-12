@@ -14,7 +14,7 @@
 //! writes `B0EJ`, and only then is the device dropped, so a disk the guest
 //! still has mounted stays attached and the request times out.
 
-use crate::acpi_hotplug::{slot_gsi, AcpiHotplug, SCI_GSI};
+use crate::acpi_hotplug::{AcpiHotplug, SCI_GSI, slot_gsi};
 use crate::bus::Bus;
 use crate::devices::eventfd::{close_eventfd, create_eventfd, trigger_eventfd};
 use crate::devices::rate_limiter::RateLimiter;
@@ -199,7 +199,7 @@ impl PciHotplug {
     /// while the guest runs. The guest sees a capacity-change interrupt and
     /// resizes its device; the filesystem on it is the guest's to grow.
     pub fn resize_disk(&self, slot: u32, new_bytes: u64) -> Result<HotDisk> {
-        if new_bytes == 0 || new_bytes % 512 != 0 {
+        if new_bytes == 0 || !new_bytes.is_multiple_of(512) {
             return Err(FluxError::Unsupported(
                 "disk size must be a nonzero multiple of 512 bytes".into(),
             ));

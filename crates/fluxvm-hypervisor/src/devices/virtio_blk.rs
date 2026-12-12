@@ -48,8 +48,10 @@ pub struct BlockBackend {
 
 /// Backends by image path, so the snapshot code (which only knows the boot
 /// config) can reach the device the guest is writing through.
-fn registry() -> &'static Mutex<Vec<(PathBuf, Weak<BlockBackend>)>> {
-    static R: OnceLock<Mutex<Vec<(PathBuf, Weak<BlockBackend>)>>> = OnceLock::new();
+type BackendRegistry = Mutex<Vec<(PathBuf, Weak<BlockBackend>)>>;
+
+fn registry() -> &'static BackendRegistry {
+    static R: OnceLock<BackendRegistry> = OnceLock::new();
     R.get_or_init(|| Mutex::new(Vec::new()))
 }
 
