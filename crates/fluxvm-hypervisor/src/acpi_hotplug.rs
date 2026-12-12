@@ -50,6 +50,20 @@ pub fn slot_gsi(slot: u32) -> u32 {
 type SciFn = Box<dyn Fn(bool) + Send + Sync>;
 type EjectFn = Box<dyn Fn(u32) + Send + Sync>;
 
+/// The controller's registers and slot bits, for a snapshot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AcpiState {
+    pm1_sts: u16,
+    pm1_en: u16,
+    pm1_cnt: u16,
+    gpe_sts: [u8; 4],
+    gpe_en: [u8; 4],
+    up: u32,
+    down: u32,
+    present: u32,
+    sci_level: bool,
+}
+
 #[derive(Default)]
 struct State {
     pm1_sts: u16,
@@ -91,6 +105,36 @@ impl AcpiHotplug {
             st.sci_level = level;
             (self.sci)(level);
         }
+    }
+
+    pub fn export(&self) -> AcpiState {
+        let st = self.st.lock().unwrap();
+        AcpiState {
+            pm1_sts: st.pm1_sts,
+            pm1_en: st.pm1_en,
+            pm1_cnt: st.pm1_cnt,
+            gpe_sts: st.gpe_sts,
+            gpe_en: st.gpe_en,
+            up: st.up,
+            down: st.down,
+            present: st.present,
+            sci_level: st.sci_level,
+        }
+    }
+
+    /// Put the registers back. The SCI line itself comes back with the restored interrupt controller, so
+    /// `sci` is not called.
+    pub fn import(&self, s: &AcpiState) {
+        let mut st = self.st.lock().unwrap();
+        st.pm1_sts = s.pm1_sts;
+        st.pm1_en = s.pm1_en;
+        st.pm1_cnt = s.pm1_cnt;
+        st.gpe_sts = s.gpe_sts;
+        st.gpe_en = s.gpe_en;
+        st.up = s.up;
+        st.down = s.down;
+        st.present = s.present;
+        st.sci_level = s.sci_level;
     }
 
     /// A device is already in `slot` at boot: `_STA` reports it, no event.
@@ -549,5 +593,32 @@ mod tests {
     fn dump_hotplug_aml() {
         let all = crate::acpi::dsdt_table(true);
         std::fs::write(std::env::var("FLUX_AML_OUT").expect("FLUX_AML_OUT"), all).unwrap();
+    }
+
+    #[test]
+    fn exported_controller_state_comes_back_without_raising_the_sci() {
+        let raised = Arc::new(Mutex::new(Vec::new()));
+        let r = raised.clone();
+        let a = AcpiHotplug::new(
+            Box::new(move |l| r.lock().unwrap().push(l)),
+            Box::new(|_| {}),
+        );
+        a.device_added(3);
+        a.eject_requested(3);
+        let state = a.export();
+        assert_eq!(state.present & (1 << 3), 1 << 3);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let c = calls.clone();
+        let b = AcpiHotplug::new(
+            Box::new(move |l| c.lock().unwrap().push(l)),
+            Box::new(|_| {}),
+        );
+        b.import(&state);
+        assert_eq!(b.export(), state);
+        assert!(b.is_present(3));
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "import must not touch the SCI line"
+        );
     }
 }

@@ -138,6 +138,10 @@ pub struct BootConfig {
     /// guest kernel needs `acpiphp` and `virtio_pci`.
     #[serde(default)]
     pub pci_hotplug: bool,
+    /// Disks that were hot-added when a snapshot was taken (set by the snapshot, used by a restore). Each is
+    /// one of `extra_disks`, found by file name, and comes back on the PCI bus as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hot_plug: Option<crate::pci_hotplug::HotplugSnapshot>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

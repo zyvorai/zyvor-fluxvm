@@ -523,8 +523,21 @@ fn boot_to_vm_config(cfg: &BootConfig) -> Result<VmConfig> {
             .enumerate()
             .map(|(i, p)| (format!("fs{i}"), p.clone()))
             .collect(),
-        extra_disks: cfg.extra_disks.clone(),
+        extra_disks: match &cfg.hot_plug {
+            // The snapshot's hot-added disks are PCI devices again; the rest are boot-time data disks.
+            Some(h) => cfg
+                .extra_disks
+                .iter()
+                .filter(|p| {
+                    let n = p.file_name().and_then(|n| n.to_str());
+                    !h.disks.iter().any(|d| Some(d.name.as_str()) == n)
+                })
+                .cloned()
+                .collect(),
+            None => cfg.extra_disks.clone(),
+        },
         pci_hotplug: cfg.pci_hotplug,
+        hot_plug: cfg.hot_plug.clone().map(|h| (h, cfg.extra_disks.clone())),
     })
 }
 
@@ -905,6 +918,7 @@ mod tests {
             shared_folders: Vec::new(),
             extra_disks: Vec::new(),
             pci_hotplug: false,
+            hot_plug: None,
         }
     }
 

@@ -165,6 +165,18 @@ impl PciConfig {
         decode_changed
     }
 
+    /// The 256 bytes of standard configuration space, for a snapshot.
+    pub fn dump(&self) -> Vec<u8> {
+        self.space.lock().unwrap().b[..0x100].to_vec()
+    }
+
+    /// Put back what [`Self::dump`] returned: every byte, writable or not, BARs included.
+    pub fn load(&self, bytes: &[u8]) {
+        let mut s = self.space.lock().unwrap();
+        let n = bytes.len().min(0x100);
+        s.b[..n].copy_from_slice(&bytes[..n]);
+    }
+
     /// Set a byte the guest cannot write (interrupt pin and the like).
     pub fn set_read_only_byte(&self, reg: usize, v: u8) {
         self.space.lock().unwrap().b[reg] = v;
