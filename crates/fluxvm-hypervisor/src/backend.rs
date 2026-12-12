@@ -3,7 +3,7 @@
 
 use crate::api::{ApiRequest, BootConfig};
 use crate::control;
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use fluxvm_core::{
     backend::{LaunchContext, LaunchResult, VmBackend},

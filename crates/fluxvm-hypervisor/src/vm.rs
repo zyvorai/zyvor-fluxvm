@@ -7,9 +7,9 @@ use crate::config::VmConfig;
 use crate::console::Console;
 use crate::devices::cmos::CmosRtc;
 use crate::devices::rate_limiter::RateLimiter;
-use crate::devices::serial::{COM1_DATA_PORT, Serial16550};
+use crate::devices::serial::{Serial16550, COM1_DATA_PORT};
 use crate::devices::virtio_blk::BlockBackend;
-use crate::devices::virtio_mmio::{MMIO_LEN, VirtioMmio};
+use crate::devices::virtio_mmio::{VirtioMmio, MMIO_LEN};
 use crate::devices::virtio_net::VirtioNetConfig;
 use crate::devices::virtio_vsock::VsockBackend;
 use crate::error::{FluxError, Result};
@@ -18,7 +18,7 @@ use crate::gdbstub::{self, GdbCmd, GdbControl, GdbSetup};
 use crate::jailer::{self, JailerConfig};
 use crate::kvm::KvmVm;
 use crate::kvm_snap::{self, CpuSnapshot, SnapCmd};
-use crate::memory::{self, GUEST_STACK, GuestMemory, KERNEL_LOAD_ADDR, MMIO_WINDOW};
+use crate::memory::{self, GuestMemory, GUEST_STACK, KERNEL_LOAD_ADDR, MMIO_WINDOW};
 use crate::pause::{ApAcks, KickGuard, PauseHandles, VcpuKick};
 use crate::pci::{MsixBar, PciEcam};
 use crate::queue_service::{self, QueueService};
@@ -26,9 +26,9 @@ use crate::tap::Tap;
 use crate::vhost::{NetDatapath, VhostNet, VhostPair};
 use std::io;
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{Receiver, SyncSender},
+    Arc, Mutex,
 };
 use std::time::{Duration, Instant};
 
