@@ -669,6 +669,30 @@ impl VirtualMachine {
         queue_service::start(&kvm, queue_svc.clone(), stop.clone(), paused.clone())?;
         if let Some(hot) = &self.pci_hot {
             hot.start(queue_svc.clone(), kvm.clone(), stop.clone());
+            if let Some((snap, files)) = &self.cfg.hot_plug {
+                let hp = hot.slot.get()?;
+                let find = |n: &str| {
+                    files
+                        .iter()
+                        .find(|p| p.file_name().and_then(|f| f.to_str()) == Some(n))
+                        .cloned()
+                };
+                if was_restored {
+                    hp.restore(snap, &find)?;
+                } else {
+                    // Not a restore: the disks were only taken off the boot-time list, so add them the usual way.
+                    for d in &snap.disks {
+                        if let Some(path) = find(&d.name) {
+                            hp.add_disk(&path, d.read_only, d.mbit_limit)?;
+                        }
+                    }
+                }
+            }
+        } else if self.cfg.hot_plug.is_some() {
+            return Err(FluxError::Unsupported(
+                "the snapshot has hot-added disks but this VM was started without pci_hotplug"
+                    .into(),
+            ));
         }
 
         let mut gdb_cmd_rx: Option<Receiver<GdbCmd>> = None;

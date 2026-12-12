@@ -62,12 +62,6 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
     // A snapshot carries its own copy of every data disk, named like the live
     // file, so a restore can put each one back where it belongs.
     let mut data_names = std::collections::HashSet::new();
-    for d in &boot.extra_disks {
-        let name = d.file_name().context("data disk path has no file name")?;
-        if !data_names.insert(name.to_owned()) {
-            bail!("two data disks are called {name:?}; a snapshot keeps them by file name");
-        }
-    }
     let Some(guest) = st.guest.as_ref() else {
         match &st.guest_exit {
             Some(why) => {
@@ -76,16 +70,16 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
             None => bail!("no live guest to snapshot"),
         }
     };
-    // A hot-added PCI disk lives in guest memory as bound driver state and on
-    // the bus as a device the snapshot does not describe yet; saving now would
-    // restore a guest whose disk is gone.
-    if let Some(hot) = guest.pci_hotplug().and_then(|slot| slot.get().ok()) {
-        let attached = hot.list();
-        if !attached.is_empty() {
-            bail!(
-                "snapshots of a VM with hot-added disks are not supported yet (slots {:?}); detach them, or stop the VM and start it again so they become ordinary data disks",
-                attached.iter().map(|d| d.slot).collect::<Vec<_>>()
-            );
+    // Disks hot-added since boot are data disks like the rest as far as their files go; their PCI state is
+    // taken inside the pause window below.
+    let hotplug = guest.pci_hotplug().and_then(|slot| slot.get().ok());
+    let hot_before = hotplug.as_ref().map(|h| h.list()).unwrap_or_default();
+    let mut all_data: Vec<std::path::PathBuf> = boot.extra_disks.clone();
+    all_data.extend(hot_before.iter().map(|d| d.path.clone()));
+    for d in &all_data {
+        let name = d.file_name().context("data disk path has no file name")?;
+        if !data_names.insert(name.to_owned()) {
+            bail!("two data disks are called {name:?}; a snapshot keeps them by file name");
         }
     }
     if let Some(parent) = path.parent() {
@@ -121,10 +115,10 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
         let precopy = begin_precopy(&boot.rootfs, &staged_disk, &stage).await;
         let staged_data_dir = stage.join("disks");
         let mut data_copies = Vec::new();
-        if !boot.extra_disks.is_empty() {
+        if !all_data.is_empty() {
             fs::create_dir(&staged_data_dir)?;
         }
-        for src in &boot.extra_disks {
+        for src in &all_data {
             let dst = staged_data_dir.join(src.file_name().context("data disk file name")?);
             let pre = begin_precopy(src, &dst, &stage).await;
             data_copies.push((src.clone(), dst, pre));
@@ -136,6 +130,25 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
             .await
             .context("quiescing guest for snapshot")?;
         let paused_at = std::time::Instant::now();
+        // The hot-added disks' device state, read while nothing runs. If the set changed since the files
+        // were chosen, the copies would not match it.
+        let hot_plug = match (&hotplug, hot_before.is_empty()) {
+            (Some(h), false) => {
+                let snap = h.export().context("reading hot-added disk state")?;
+                let mut now: Vec<_> = snap.disks.iter().map(|d| d.name.clone()).collect();
+                let mut then: Vec<_> = hot_before
+                    .iter()
+                    .filter_map(|d| d.path.file_name()?.to_str().map(str::to_owned))
+                    .collect();
+                now.sort();
+                then.sort();
+                if now != then {
+                    bail!("a disk was hot-added or removed while the snapshot started; try again");
+                }
+                Some(snap)
+            }
+            _ => None,
+        };
         let parent_snap = match incremental_from {
             Some(p) => {
                 let spec = load_spec(p).context("reading parent snapshot")?;
@@ -173,11 +186,11 @@ pub async fn save(st: &VmState, path: &Path, incremental_from: Option<&Path>) ->
 
         let mut boot = boot.clone();
         boot.rootfs = disk_snap.clone();
-        boot.extra_disks = boot
-            .extra_disks
+        boot.extra_disks = all_data
             .iter()
             .filter_map(|d| d.file_name().map(|n| data_snap.join(n)))
             .collect();
+        boot.hot_plug = hot_plug;
         let spec = SnapshotSpec {
             memory_path: mem_snap.clone(),
             disk_path: disk_snap.clone(),

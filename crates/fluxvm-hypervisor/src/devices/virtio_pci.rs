@@ -66,6 +66,29 @@ type NotifyFn = Arc<dyn Fn(u32) + Send + Sync>;
 /// Injects one message-signalled interrupt: `(address, data)`.
 pub type MsiSender = Arc<dyn Fn(u64, u32) + Send + Sync>;
 
+/// Everything of one virtio-pci disk a snapshot must keep besides its backing file.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PciDiskState {
+    /// Configuration space (BARs, command, MSI-X control, interrupt line).
+    pub cfg: Vec<u8>,
+    /// MSI-X table: `(address, data, masked)` per vector, and the pending bits.
+    pub msix: Vec<(u64, u32, bool)>,
+    pub msix_pending: u64,
+    pub config_vector: u16,
+    pub queue_vectors: Vec<u16>,
+    pub dev_feat_sel: u32,
+    pub drv_feat_sel: u32,
+    pub features: u64,
+    pub driver_features: u64,
+    pub status: u32,
+    pub interrupt_status: u32,
+    pub config_generation: u32,
+    pub queue_sel: u32,
+    pub num_queues: u32,
+    /// `(num, ready, desc, avail, used, last_avail)` per queue.
+    pub queues: Vec<(u32, u32, u64, u64, u64, u16)>,
+}
+
 /// One MSI-X table entry as the guest programmed it.
 #[derive(Clone, Copy)]
 struct MsixEntry {
@@ -174,6 +197,80 @@ impl VirtioPciBlk {
             weak.upgrade().is_some_and(|d| d.msix_fire(config))
         }));
         me
+    }
+
+    /// The device's state for a snapshot; the VM must be paused.
+    pub fn export(&self) -> PciDiskState {
+        let st = self.engine.state.lock().unwrap();
+        let m = self.msix.lock().unwrap();
+        PciDiskState {
+            cfg: self.cfg.dump(),
+            msix: m
+                .entries
+                .iter()
+                .map(|e| (e.addr, e.data, e.masked))
+                .collect(),
+            msix_pending: m.pending,
+            config_vector: self.msix_config_vec.load(Ordering::SeqCst),
+            queue_vectors: self.queue_vec.lock().unwrap().clone(),
+            dev_feat_sel: self.dev_feat_sel.load(Ordering::SeqCst),
+            drv_feat_sel: self.drv_feat_sel.load(Ordering::SeqCst),
+            features: st.features,
+            driver_features: st.driver_features,
+            status: st.status,
+            interrupt_status: st.interrupt_status,
+            config_generation: st.config_generation,
+            queue_sel: st.sel,
+            num_queues: st.num_queues,
+            queues: st
+                .queues
+                .iter()
+                .take(st.num_queues as usize)
+                .map(|q| (q.num, q.ready, q.desc, q.avail, q.used, q.last_avail))
+                .collect(),
+        }
+    }
+
+    /// Put a snapshot's state back on a freshly built device.
+    pub fn import(&self, s: &PciDiskState) {
+        self.cfg.load(&s.cfg);
+        {
+            let mut m = self.msix.lock().unwrap();
+            for (e, (addr, data, masked)) in m.entries.iter_mut().zip(&s.msix) {
+                *e = MsixEntry {
+                    addr: *addr,
+                    data: *data,
+                    masked: *masked,
+                };
+            }
+            m.pending = s.msix_pending;
+        }
+        self.msix_config_vec
+            .store(s.config_vector, Ordering::SeqCst);
+        {
+            let mut qv = self.queue_vec.lock().unwrap();
+            for (d, v) in qv.iter_mut().zip(&s.queue_vectors) {
+                *d = *v;
+            }
+        }
+        self.dev_feat_sel.store(s.dev_feat_sel, Ordering::SeqCst);
+        self.drv_feat_sel.store(s.drv_feat_sel, Ordering::SeqCst);
+        let mut st = self.engine.state.lock().unwrap();
+        st.features = s.features;
+        st.driver_features = s.driver_features;
+        st.status = s.status;
+        st.interrupt_status = s.interrupt_status;
+        st.config_generation = s.config_generation;
+        st.sel = s.queue_sel;
+        st.num_queues = s.num_queues;
+        for (q, (num, ready, desc, avail, used, last)) in st.queues.iter_mut().zip(&s.queues) {
+            q.num = *num;
+            q.ready = *ready;
+            q.desc = *desc;
+            q.avail = *avail;
+            q.used = *used;
+            q.last_avail = *last;
+        }
     }
 
     /// Where MSIs go (`KVM_SIGNAL_MSI` on the VM). Without one, interrupts stay on INTx.
@@ -848,5 +945,42 @@ mod tests {
         wr(&d, 0x14, 1, 0); // status = 0 resets
         assert_eq!(rd(&d, 0x10, 2), NO_VECTOR as u64);
         assert_eq!(rd(&d, 0x1a, 2), NO_VECTOR as u64);
+    }
+
+    #[test]
+    fn exported_state_brings_a_fresh_device_back_to_the_same_point() {
+        let a = VirtioPciBlk::new(2048, false, 17);
+        a.config().write(0x10, &0xd000_0000u32.to_le_bytes());
+        a.config().write(0x04, &0x0406u16.to_le_bytes());
+        program_vector(&a, 1, 0xfee0_2000, 0x52, false);
+        wr(&a, 0x10, 2, 0);
+        wr(&a, 0x16, 2, 0);
+        wr(&a, 0x1a, 2, 1);
+        enable_msix(&a, false);
+        wr(&a, 0x14, 1, 0x0b); // acknowledge, driver, features ok
+        {
+            let mut st = a.engine().state.lock().unwrap();
+            st.queues[0].num = 128;
+            st.queues[0].ready = 1;
+            st.queues[0].desc = 0x1000;
+            st.queues[0].avail = 0x2000;
+            st.queues[0].used = 0x3000;
+            st.queues[0].last_avail = 41;
+            st.config_generation = 3;
+            st.interrupt_status = 1;
+        }
+        let state = a.export();
+        let json = serde_json::to_string(&state).unwrap();
+        let state: PciDiskState = serde_json::from_str(&json).unwrap();
+
+        let b = VirtioPciBlk::new(2048, false, 17);
+        b.import(&state);
+        assert_eq!(b.export(), state);
+        // And it behaves like the original: the BAR is where it was, the vector still delivers.
+        assert_eq!(b.config().bar_range(0), a.config().bar_range(0));
+        let got = collect(&b);
+        b.engine().raise_vring_interrupt();
+        assert_eq!(*got.lock().unwrap(), vec![(0xfee0_2000, 0x52)]);
+        assert_eq!(b.engine().state.lock().unwrap().queues[0].last_avail, 41);
     }
 }

@@ -14,12 +14,12 @@
 //! writes `B0EJ`, and only then is the device dropped, so a disk the guest
 //! still has mounted stays attached and the request times out.
 
-use crate::acpi_hotplug::{slot_gsi, AcpiHotplug, SCI_GSI};
+use crate::acpi_hotplug::{slot_gsi, AcpiHotplug, AcpiState, SCI_GSI};
 use crate::bus::Bus;
 use crate::devices::eventfd::{close_eventfd, create_eventfd, trigger_eventfd};
 use crate::devices::rate_limiter::RateLimiter;
 use crate::devices::virtio_blk::BlockBackend;
-use crate::devices::virtio_pci::VirtioPciBlk;
+use crate::devices::virtio_pci::{PciDiskState, VirtioPciBlk};
 use crate::error::{FluxError, Result};
 use crate::kvm::KvmVm;
 use crate::pci_bus::{PciBus, PciConfigPorts, PciDevice, PciEcam, PciMemWindow};
@@ -44,6 +44,25 @@ pub struct HotDisk {
     pub mbit_limit: u32,
     /// The guest was asked to release it and has not yet.
     pub ejecting: bool,
+}
+
+/// One hot-added disk as a snapshot keeps it. The backing file is found again by `name` among the VM's
+/// data disks, so a restored, forked or cloned VM uses its own copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotDiskState {
+    pub slot: u32,
+    pub name: String,
+    pub read_only: bool,
+    #[serde(default)]
+    pub mbit_limit: u32,
+    pub dev: PciDiskState,
+}
+
+/// The hot-added disks and the ACPI controller, for a snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotplugSnapshot {
+    pub disks: Vec<HotDiskState>,
+    pub acpi: AcpiState,
 }
 
 struct Hot {
@@ -99,14 +118,32 @@ impl PciHotplug {
             .first_free_slot()
             .ok_or_else(|| FluxError::Unsupported("no free PCI slot".into()))?
             as u32;
+        self.attach(slot, path, read_only, mbit_limit, None)
+    }
+
+    /// Build the disk in `slot`. With `restored` it is a disk a snapshot had: its saved state goes back in and
+    /// the guest is not told anything, because it already knows the device.
+    fn attach(
+        &self,
+        slot: u32,
+        path: &Path,
+        read_only: bool,
+        mbit_limit: u32,
+        restored: Option<&PciDiskState>,
+    ) -> Result<HotDisk> {
         let backend = BlockBackend::open(path, read_only)?;
         let gsi = slot_gsi(slot);
         let dev = VirtioPciBlk::new(backend.capacity_sectors(), read_only, gsi);
 
-        // Firmware's job: give every BAR an address inside the bridge window.
-        for (bar, addr) in self.bus.allocate_bars(dev.as_ref()) {
-            dev.config()
-                .write(0x10 + bar * 4, &(addr as u32).to_le_bytes());
+        match restored {
+            Some(state) => dev.import(state),
+            None => {
+                // Firmware's job: give every BAR an address inside the bridge window.
+                for (bar, addr) in self.bus.allocate_bars(dev.as_ref()) {
+                    dev.config()
+                        .write(0x10 + bar * 4, &(addr as u32).to_le_bytes());
+                }
+            }
         }
 
         let notify_fd = create_eventfd();
@@ -169,8 +206,62 @@ impl PciHotplug {
                 notify_fd,
             },
         );
-        self.acpi.device_added(slot);
+        if restored.is_none() {
+            self.acpi.device_added(slot);
+        }
         Ok(info)
+    }
+
+    /// The disks and controller state for a snapshot. Refused while a disk is being ejected: the guest is
+    /// halfway through releasing it and a restore could not finish that.
+    pub fn export(&self) -> Result<HotplugSnapshot> {
+        let disks = self.disks.lock().unwrap();
+        let mut out = Vec::new();
+        for (slot, h) in disks.iter() {
+            if h.info.ejecting {
+                return Err(FluxError::Unsupported(format!(
+                    "slot {slot} is being ejected; wait for it to finish, then snapshot"
+                )));
+            }
+            let name = h
+                .info
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| {
+                    FluxError::Unsupported("a hot-added disk has no file name".into())
+                })?;
+            out.push(HotDiskState {
+                slot: *slot,
+                name: name.to_string(),
+                read_only: h.info.read_only,
+                mbit_limit: h.info.mbit_limit,
+                dev: h.dev.export(),
+            });
+        }
+        Ok(HotplugSnapshot {
+            disks: out,
+            acpi: self.acpi.export(),
+        })
+    }
+
+    /// Bring back the disks a snapshot had. `find` maps a disk's file name to the VM's own copy of it.
+    pub fn restore(
+        &self,
+        snap: &HotplugSnapshot,
+        find: &dyn Fn(&str) -> Option<PathBuf>,
+    ) -> Result<()> {
+        for d in &snap.disks {
+            let path = find(&d.name).ok_or_else(|| {
+                FluxError::Unsupported(format!(
+                    "the snapshot's hot-added disk {} is not among the VM's data disks",
+                    d.name
+                ))
+            })?;
+            self.attach(d.slot, &path, d.read_only, d.mbit_limit, Some(&d.dev))?;
+        }
+        self.acpi.import(&snap.acpi);
+        Ok(())
     }
 
     /// Ask the guest to release the disk in `slot` and wait up to `timeout`

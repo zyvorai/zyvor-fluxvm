@@ -57,6 +57,8 @@ pub struct VmConfig {
     pub shared_dirs: Vec<(String, PathBuf)>,
     /// H4: additional virtio-blk images beyond `--disk`.
     pub extra_disks: Vec<PathBuf>,
+    /// Hot-added disks a restore brings back, with the VM's data disk files to find them in.
+    pub hot_plug: Option<(crate::pci_hotplug::HotplugSnapshot, Vec<PathBuf>)>,
 }
 
 impl Default for VmConfig {
@@ -91,6 +93,7 @@ impl Default for VmConfig {
             max_cpus: 1,
             shared_dirs: Vec::new(),
             extra_disks: Vec::new(),
+            hot_plug: None,
         }
     }
 }
