@@ -52,7 +52,7 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8, hotplug: bool) -> Resul
     write_header(&mut fadt, b"FACP", 276, 5);
     fadt[40..44].copy_from_slice(&(DSDT_GPA as u32).to_le_bytes());
     fadt[45] = 1; // preferred_pm_profile = desktop
-                  // pm1a_evt_blk @ 0x1000, len 4; pm1a_cnt_blk @ 0x1004, len 2 (legacy).
+    // pm1a_evt_blk @ 0x1000, len 4; pm1a_cnt_blk @ 0x1004, len 2 (legacy).
     fadt[56..60].copy_from_slice(&0x1000u32.to_le_bytes());
     fadt[64..68].copy_from_slice(&0x1004u32.to_le_bytes());
     if hotplug {
@@ -63,7 +63,7 @@ pub fn write_tables(mem: &mut GuestMemory, num_cpus: u8, hotplug: bool) -> Resul
     }
     fadt[88] = 4; // pm1_evt_len
     fadt[89] = 2; // pm1_cnt_len
-                  // Flags bit 10 = RESET_REG_SUP.
+    // Flags bit 10 = RESET_REG_SUP.
     fadt[112..116].copy_from_slice(&(1u32 << 10).to_le_bytes());
     // RESET_REG: System I/O, 8-bit, port 0xCF9, value 0x06 (ACPI reset).
     fadt[116] = 1; // SystemIO
@@ -257,9 +257,11 @@ fn dword_memory(base: u32, len: u32) -> Vec<u8> {
 }
 
 /// `Device (MB00)` with `_HID PNP0C02`: reserves the ECAM window so the guest
-/// accepts it for PCI configuration access.
+/// accepts it for PCI configuration access, and the virtio-mmio window, which
+/// is not behind the host bridge and so does not belong in its `_CRS`.
 fn motherboard_resources() -> Vec<u8> {
     let mut res = memory32_fixed(memory::PCI_MMCONFIG_START as u32, 0x0010_0000);
+    res.extend(memory32_fixed(memory::MMIO_WINDOW as u32, VIRTIO_MMIO_SPAN));
     res.extend_from_slice(&[0x79, 0x00]); // end tag
     let mut inner = vec![0x0A, res.len() as u8];
     inner.extend(res);
@@ -280,6 +282,10 @@ fn motherboard_resources() -> Vec<u8> {
     push_pkg(&[0x5B, 0x82], &name_seg("MB00"), &body)
 }
 
+/// Room for the virtio-mmio devices: slots 0..=12 of 0x200 bytes (root, net, vsock,
+/// balloon, rng and up to eight data disks).
+const VIRTIO_MMIO_SPAN: u32 = 0x2000;
+
 fn dsdt_aml(hotplug: bool) -> Vec<u8> {
     // With hotplug the ECAM window belongs to a PNP0C02 motherboard device below:
     // Linux only trusts MMCONFIG that firmware reserved there ("not reserved in
@@ -289,7 +295,9 @@ fn dsdt_aml(hotplug: bool) -> Vec<u8> {
     } else {
         memory32_fixed(memory::PCI_MMCONFIG_START as u32, 0x0010_0000)
     };
-    crs_bytes.extend(memory32_fixed(memory::MMIO_WINDOW as u32, 0x1000));
+    if !hotplug {
+        crs_bytes.extend(memory32_fixed(memory::MMIO_WINDOW as u32, 0x1000));
+    }
     if hotplug {
         crs_bytes.extend(word_bus_number(0, 0xff));
         crs_bytes.extend(dword_memory(
@@ -362,6 +370,21 @@ mod tests {
             "DSDT missing PCI Express _HID"
         );
         assert!(table.windows(4).any(|w| w == cid), "DSDT missing PCI _CID");
+    }
+
+    #[test]
+    fn the_virtio_mmio_window_sits_beside_the_bridge_not_behind_it_when_hotplug_is_on() {
+        let find = |t: &[u8], needle: &[u8]| t.windows(needle.len()).position(|w| w == needle);
+        let small = memory32_fixed(memory::MMIO_WINDOW as u32, 0x1000);
+        let wide = memory32_fixed(memory::MMIO_WINDOW as u32, VIRTIO_MMIO_SPAN);
+        let (plain, hp) = (dsdt_table(false), dsdt_table(true));
+        assert!(find(&plain, &small).is_some(), "plain keeps it in PCI0");
+        assert!(find(&hp, &small).is_none(), "not in the bridge's _CRS");
+        let mb = find(&hp, b"MB00").unwrap();
+        assert!(
+            find(&hp, &wide).unwrap() > mb,
+            "reserved by the motherboard device"
+        );
     }
 
     #[test]
