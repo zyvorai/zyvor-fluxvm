@@ -424,6 +424,9 @@ profile fluxvm-hypervisor /usr/local/bin/fluxvm-hypervisor flags=(attach_disconn
   /usr/local/bin/firecracker Pix,
   /dev/kvm rw,
   /dev/net/tun rw,
+  # Demand-paged snapshot restore (FLUXVM_KVM_UFFD=1). With vm.unprivileged_userfaultfd=0 the userfaultfd(2) call needs
+  # CAP_SYS_PTRACE; the device node is the narrower way in.
+  /dev/userfaultfd rw,
   # lsof (guestkit cleanup) walks from /
   / r,
   /**/ r,
