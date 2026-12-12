@@ -640,6 +640,42 @@ impl KvmVm {
         Ok(())
     }
 
+    /// Inject one MSI (`KVM_SIGNAL_MSI`) on the VM behind `vm_fd`: the guest's programmed address and data.
+    pub fn signal_msi_raw(vm_fd: i32, addr: u64, data: u32) -> Result<()> {
+        #[repr(C)]
+        struct KvmMsi {
+            address_lo: u32,
+            address_hi: u32,
+            data: u32,
+            flags: u32,
+            devid: u32,
+            pad: [u8; 12],
+        }
+        let mut msi = KvmMsi {
+            address_lo: addr as u32,
+            address_hi: (addr >> 32) as u32,
+            data,
+            flags: 0,
+            devid: 0,
+            pad: [0; 12],
+        };
+        // Returns 0 when the interrupt was blocked by the guest (masked in the LAPIC), > 0 when delivered.
+        if unsafe {
+            ffi::flux_ioctl(
+                vm_fd,
+                ffi::KVM_SIGNAL_MSI,
+                &mut msi as *mut _ as *mut c_void,
+            )
+        } < 0
+        {
+            return Err(FluxError::Hypervisor(format!(
+                "KVM_SIGNAL_MSI addr={addr:#x} data={data:#x}: {}",
+                std::io::Error::last_os_error()
+            )));
+        }
+        Ok(())
+    }
+
     /// Assert or deassert a GSI by raw VM fd (see [`Self::irqfd_raw`]).
     pub fn irq_line_raw(vm_fd: i32, gsi: u32, level: bool) -> Result<()> {
         #[repr(C)]

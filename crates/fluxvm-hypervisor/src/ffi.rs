@@ -124,6 +124,8 @@ pub const KVM_CREATE_IRQCHIP: c_ulong = 0xae60;
 pub const KVM_IRQ_LINE: c_ulong = 0x4008_ae61;
 /// `sizeof(struct kvm_irqfd)` == 32 — Firecracker wires COM1 via this (GSI 4).
 pub const KVM_IRQFD: c_ulong = 0x4020_ae76;
+/// `sizeof(struct kvm_msi)` == 32 — inject one message-signalled interrupt.
+pub const KVM_SIGNAL_MSI: c_ulong = 0x4020_aea5;
 /// `sizeof(struct kvm_pit_config)` == 64
 /// `sizeof(struct kvm_ioeventfd)` == 64 -- binds a guest MMIO/PIO write to an eventfd.
 pub const KVM_IOEVENTFD: c_ulong = 0x4040_ae79;

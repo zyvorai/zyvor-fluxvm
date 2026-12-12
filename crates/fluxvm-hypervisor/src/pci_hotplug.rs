@@ -116,6 +116,11 @@ impl PciHotplug {
             ));
         }
         dev.set_notify_handler(Arc::new(move |_q| trigger_eventfd(notify_fd)));
+        // MSI-X interrupts go straight to the VM; INTx (the irqfd below) stays for guests that never enable it.
+        let msi_vm_fd = self.vm_fd;
+        dev.set_msi_sender(Arc::new(move |addr, data| {
+            let _ = KvmVm::signal_msi_raw(msi_vm_fd, addr, data);
+        }));
         let irq_fd = dev
             .engine()
             .interrupt_evt()
