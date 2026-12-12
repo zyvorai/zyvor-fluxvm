@@ -10,22 +10,30 @@
 //! the block backend and dirty tracking serve a PCI disk exactly as they serve
 //! an mmio one.
 //!
-//! BAR0 layout (16 KiB): common configuration at 0x0000, ISR at 0x1000,
-//! device configuration at 0x2000, notify at 0x3000 with a 4-byte multiplier.
-//! Interrupts are legacy INTx on a GSI the ACPI `_PRT` routes; MSI-X is a
-//! later step.
+//! BAR0 layout (32 KiB): common configuration at 0x0000, ISR at 0x1000,
+//! device configuration at 0x2000, notify at 0x3000 with a 4-byte multiplier,
+//! the MSI-X table at 0x4000 and its pending bits at 0x5000.
+//! Interrupts are legacy INTx on a GSI the ACPI `_PRT` routes until the guest
+//! enables MSI-X; then each one is a `KVM_SIGNAL_MSI` with the address and data
+//! the guest programmed (vector 0 = configuration change, 1.. = the queues).
 
 use crate::devices::virtio_mmio::{VirtioMmio, VIRTIO_ID_BLOCK};
 use crate::pci_bus::{PciConfig, PciDevice};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
 pub const VENDOR_VIRTIO: u16 = 0x1af4;
 /// Modern block device: 0x1040 + device id 2.
 pub const DEVICE_VIRTIO_BLK: u16 = 0x1042;
 const CLASS_MASS_STORAGE_OTHER: u32 = 0x01_8000;
 
-pub const BAR_SIZE: u32 = 0x4000;
+pub const BAR_SIZE: u32 = 0x8000;
+const MSIX_TABLE: u64 = 0x4000;
+const MSIX_PBA: u64 = 0x5000;
+const MSIX_ENTRY: u64 = 16;
+/// Message control bits: enable (15) and function mask (14), in the capability's second word.
+const MSIX_ENABLE: u16 = 1 << 15;
+const MSIX_FN_MASK: u16 = 1 << 14;
 const COMMON: u64 = 0x0000;
 const COMMON_LEN: u64 = 0x38;
 const ISR: u64 = 0x1000;
@@ -55,6 +63,22 @@ const M_Q_USED: u64 = 0x0a0;
 const M_CONFIG: u64 = 0x100;
 
 type NotifyFn = Arc<dyn Fn(u32) + Send + Sync>;
+/// Injects one message-signalled interrupt: `(address, data)`.
+pub type MsiSender = Arc<dyn Fn(u64, u32) + Send + Sync>;
+
+/// One MSI-X table entry as the guest programmed it.
+#[derive(Clone, Copy)]
+struct MsixEntry {
+    addr: u64,
+    data: u32,
+    masked: bool,
+}
+
+struct Msix {
+    entries: Vec<MsixEntry>,
+    /// Bit n set: vector n fired while masked.
+    pending: u64,
+}
 
 pub struct VirtioPciBlk {
     cfg: PciConfig,
@@ -63,6 +87,11 @@ pub struct VirtioPciBlk {
     dev_feat_sel: AtomicU32,
     drv_feat_sel: AtomicU32,
     on_notify: RwLock<Option<NotifyFn>>,
+    msix_cap: usize,
+    msix: Mutex<Msix>,
+    msix_config_vec: AtomicU16,
+    queue_vec: Mutex<Vec<u16>>,
+    msi_sender: RwLock<Option<MsiSender>>,
 }
 
 fn vendor_cap(cfg_type: u8, offset: u32, length: u32, extra: Option<u32>) -> Vec<u8> {
@@ -103,6 +132,16 @@ impl VirtioPciBlk {
             &vendor_cap(4, DEVICE_CFG as u32, DEVICE_CFG_LEN as u32, None),
             &[],
         );
+        // MSI-X: one vector for configuration changes plus one per queue.
+        let n_queues = engine.state.lock().unwrap().num_queues.max(1) as usize;
+        let vectors = 1 + n_queues;
+        let mut cap = [0u8; 12];
+        cap[0] = 0x11; // MSI-X
+        cap[2..4].copy_from_slice(&((vectors - 1) as u16).to_le_bytes());
+        cap[4..8].copy_from_slice(&(MSIX_TABLE as u32).to_le_bytes()); // table offset, BIR 0
+        cap[8..12].copy_from_slice(&(MSIX_PBA as u32).to_le_bytes()); // PBA offset, BIR 0
+                                                                      // Only the high byte of message control (enable, function mask) is guest-writable.
+        let msix_cap = cfg.add_capability(&cap, &[(3, 1)]);
         // Legacy interrupt: pin INTA, line = the GSI.
         cfg.write(0x3c, &[gsi as u8]);
         let me = Arc::new(Self {
@@ -112,9 +151,147 @@ impl VirtioPciBlk {
             dev_feat_sel: AtomicU32::new(0),
             drv_feat_sel: AtomicU32::new(0),
             on_notify: RwLock::new(None),
+            msix_cap,
+            msix: Mutex::new(Msix {
+                // Entries reset masked (PCI 6.8.2.9).
+                entries: vec![
+                    MsixEntry {
+                        addr: 0,
+                        data: 0,
+                        masked: true
+                    };
+                    vectors
+                ],
+                pending: 0,
+            }),
+            msix_config_vec: AtomicU16::new(NO_VECTOR),
+            queue_vec: Mutex::new(vec![NO_VECTOR; n_queues]),
+            msi_sender: RwLock::new(None),
         });
         me.cfg_set_interrupt_pin();
+        let weak: Weak<Self> = Arc::downgrade(&me);
+        me.engine.set_irq_hook(Arc::new(move |config| {
+            weak.upgrade().is_some_and(|d| d.msix_fire(config))
+        }));
         me
+    }
+
+    /// Where MSIs go (`KVM_SIGNAL_MSI` on the VM). Without one, interrupts stay on INTx.
+    pub fn set_msi_sender(&self, f: MsiSender) {
+        *self.msi_sender.write().unwrap() = Some(f);
+    }
+
+    fn msix_control(&self) -> u16 {
+        let mut b = [0u8; 2];
+        self.cfg.read(self.msix_cap + 2, &mut b);
+        u16::from_le_bytes(b)
+    }
+
+    pub fn msix_enabled(&self) -> bool {
+        self.msix_control() & MSIX_ENABLE != 0
+    }
+
+    /// An interrupt from the queue engine. `true` when MSI-X took it (delivered, held pending, or dropped
+    /// because the device has no vector for it); `false` leaves it to INTx.
+    fn msix_fire(&self, config: bool) -> bool {
+        if !self.msix_enabled() || self.msi_sender.read().unwrap().is_none() {
+            return false;
+        }
+        let vec = if config {
+            self.msix_config_vec.load(Ordering::SeqCst)
+        } else {
+            self.queue_vec
+                .lock()
+                .unwrap()
+                .first()
+                .copied()
+                .unwrap_or(NO_VECTOR)
+        };
+        let mut m = self.msix.lock().unwrap();
+        if vec == NO_VECTOR || vec as usize >= m.entries.len() {
+            return true;
+        }
+        m.pending |= 1 << vec;
+        drop(m);
+        self.msix_flush();
+        true
+    }
+
+    /// Send every pending vector that is no longer masked.
+    fn msix_flush(&self) {
+        let ctrl = self.msix_control();
+        if ctrl & MSIX_ENABLE == 0 || ctrl & MSIX_FN_MASK != 0 {
+            return;
+        }
+        let Some(send) = self.msi_sender.read().unwrap().clone() else {
+            return;
+        };
+        let mut out = Vec::new();
+        {
+            let mut m = self.msix.lock().unwrap();
+            for v in 0..m.entries.len() {
+                let e = m.entries[v];
+                if m.pending & (1 << v) != 0 && !e.masked {
+                    m.pending &= !(1 << v);
+                    out.push((e.addr, e.data));
+                }
+            }
+        }
+        for (addr, data) in out {
+            send(addr, data);
+        }
+    }
+
+    fn msix_table_read(&self, off: u64, data: &mut [u8]) {
+        let m = self.msix.lock().unwrap();
+        let (entry, field) = (off / MSIX_ENTRY, off % MSIX_ENTRY);
+        let v: u32 = match m.entries.get(entry as usize) {
+            None => 0,
+            Some(e) => match field & !3 {
+                0 => e.addr as u32,
+                4 => (e.addr >> 32) as u32,
+                8 => e.data,
+                _ => u32::from(e.masked),
+            },
+        };
+        let sh = (field & 3) as usize;
+        let b = v.to_le_bytes();
+        for (i, d) in data.iter_mut().enumerate() {
+            *d = b.get(sh + i).copied().unwrap_or(0);
+        }
+    }
+
+    fn msix_table_write(&self, off: u64, data: &[u8]) {
+        {
+            let mut m = self.msix.lock().unwrap();
+            let (entry, field) = ((off / MSIX_ENTRY) as usize, off % MSIX_ENTRY);
+            let Some(e) = m.entries.get_mut(entry) else {
+                return;
+            };
+            // Registers are dwords; a narrower write merges into the current value.
+            let word = field & !3;
+            let mut cur = match word {
+                0 => e.addr as u32,
+                4 => (e.addr >> 32) as u32,
+                8 => e.data,
+                _ => u32::from(e.masked),
+            }
+            .to_le_bytes();
+            let sh = (field & 3) as usize;
+            for (i, b) in data.iter().enumerate() {
+                if sh + i < 4 {
+                    cur[sh + i] = *b;
+                }
+            }
+            let v = u32::from_le_bytes(cur);
+            match word {
+                0 => e.addr = (e.addr & !0xffff_ffff) | u64::from(v & !3),
+                4 => e.addr = (e.addr & 0xffff_ffff) | (u64::from(v) << 32),
+                8 => e.data = v,
+                _ => e.masked = v & 1 != 0,
+            }
+        }
+        self.msix_flush();
     }
 
     fn cfg_set_interrupt_pin(&self) {
@@ -148,11 +325,11 @@ impl VirtioPciBlk {
     }
 
     fn common_read(&self, off: u64, data: &mut [u8]) {
-        let (q_num, q_desc, q_avail, q_used, n_queues) = {
+        let (q_num, q_desc, q_avail, q_used, n_queues, sel_queue) = {
             let st = self.engine.state.lock().unwrap();
             let i = (st.sel as usize).min(st.queues.len() - 1);
             let q = &st.queues[i];
-            (q.num, q.desc, q.avail, q.used, st.num_queues)
+            (q.num, q.desc, q.avail, q.used, st.num_queues, st.sel)
         };
         let mut v: u64 = match off {
             0x00 => self.dev_feat_sel.load(Ordering::SeqCst) as u64,
@@ -166,7 +343,14 @@ impl VirtioPciBlk {
                     f >> 32
                 }
             }
-            0x10 | 0x1a => NO_VECTOR as u64,
+            0x10 => self.msix_config_vec.load(Ordering::SeqCst) as u64,
+            0x1a => self
+                .queue_vec
+                .lock()
+                .unwrap()
+                .get(sel_queue as usize)
+                .copied()
+                .unwrap_or(NO_VECTOR) as u64,
             0x12 => n_queues as u64,
             0x14 => self.m_read32(M_STATUS) as u64 & 0xff,
             0x15 => self.engine.config_generation() as u8 as u64,
@@ -217,6 +401,8 @@ impl VirtioPciBlk {
                 if v as u32 & 0xff == 0 {
                     self.dev_feat_sel.store(0, Ordering::SeqCst);
                     self.drv_feat_sel.store(0, Ordering::SeqCst);
+                    self.msix_config_vec.store(NO_VECTOR, Ordering::SeqCst);
+                    self.queue_vec.lock().unwrap().fill(NO_VECTOR);
                 }
             }
             0x16 => self.m_write32(M_Q_SEL, v as u32 & 0xffff),
@@ -241,7 +427,23 @@ impl VirtioPciBlk {
                 };
                 self.m_write32(reg + 4, v as u32);
             }
-            // msix vectors, notify offset and the rest are read-only or unused.
+            0x10 => {
+                let v = v as u16;
+                let n = self.msix.lock().unwrap().entries.len();
+                self.msix_config_vec.store(
+                    if (v as usize) < n { v } else { NO_VECTOR },
+                    Ordering::SeqCst,
+                );
+            }
+            0x1a => {
+                let v = v as u16;
+                let n = self.msix.lock().unwrap().entries.len();
+                let sel = self.engine.state.lock().unwrap().sel as usize;
+                if let Some(slot) = self.queue_vec.lock().unwrap().get_mut(sel) {
+                    *slot = if (v as usize) < n { v } else { NO_VECTOR };
+                }
+            }
+            // The notify offset and the rest are read-only or unused.
             _ => {}
         }
     }
@@ -273,6 +475,14 @@ impl PciDevice for VirtioPciBlk {
                 M_CONFIG + (offset - DEVICE_CFG),
                 data,
             );
+        } else if (MSIX_TABLE..MSIX_TABLE + 0x1000).contains(&offset) {
+            self.msix_table_read(offset - MSIX_TABLE, data);
+        } else if (MSIX_PBA..MSIX_PBA + 8).contains(&offset) {
+            let p = self.msix.lock().unwrap().pending.to_le_bytes();
+            let at = (offset - MSIX_PBA) as usize;
+            for (i, d) in data.iter_mut().enumerate() {
+                *d = p.get(at + i).copied().unwrap_or(0);
+            }
         } else {
             data.fill(0);
         }
@@ -290,7 +500,20 @@ impl PciDevice for VirtioPciBlk {
             if let Some(f) = self.on_notify.read().unwrap().as_ref() {
                 f(q);
             }
+        } else if (MSIX_TABLE..MSIX_TABLE + 0x1000).contains(&offset) {
+            self.msix_table_write(offset - MSIX_TABLE, data);
         }
+    }
+
+    fn config_written(&self, _reg: usize, _len: usize) {
+        // Only enable and function mask are the guest's; the table size (bits 10:8 sit in this byte) is not.
+        let hi = self.msix_cap + 3;
+        let mut b = [0u8];
+        self.cfg.read(hi, &mut b);
+        let size_hi = (((self.msix.lock().unwrap().entries.len() - 1) >> 8) & 0x07) as u8;
+        self.cfg.set_read_only_byte(hi, (b[0] & 0xc0) | size_hi);
+        // Enabling MSI-X or clearing the function mask may release held interrupts.
+        self.msix_flush();
     }
 }
 
@@ -323,6 +546,10 @@ mod tests {
         while at != 0 {
             let mut c = [0u8; 20];
             d.config().read(at, &mut c);
+            if c[0] == 0x11 {
+                at = c[1] as usize; // MSI-X, checked by its own test
+                continue;
+            }
             assert_eq!(c[0], 0x09);
             found.push((
                 c[3],
@@ -487,5 +714,139 @@ mod tests {
         assert_eq!(rd(&d, COMMON + 0x18, 2), 256, "maximum before any write");
         wr(&d, COMMON + 0x18, 2, 128);
         assert_eq!(rd(&d, COMMON + 0x18, 2), 128, "the size the driver chose");
+    }
+
+    /// MSI-X capability offset, found by walking the chain.
+    fn msix_cap(d: &VirtioPciBlk) -> usize {
+        d.msix_cap
+    }
+
+    fn collect(d: &VirtioPciBlk) -> Arc<Mutex<Vec<(u64, u32)>>> {
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let g = got.clone();
+        d.set_msi_sender(Arc::new(move |a, v| g.lock().unwrap().push((a, v))));
+        got
+    }
+
+    fn enable_msix(d: &VirtioPciBlk, fn_mask: bool) {
+        let ctrl = MSIX_ENABLE | if fn_mask { MSIX_FN_MASK } else { 0 };
+        d.config().write(msix_cap(d) + 2, &ctrl.to_le_bytes());
+        d.config_written(msix_cap(d) + 2, 2);
+    }
+
+    fn program_vector(d: &VirtioPciBlk, vec: u64, addr: u64, data: u32, masked: bool) {
+        let at = MSIX_TABLE + vec * MSIX_ENTRY;
+        d.bar_write(0, at, &(addr as u32).to_le_bytes());
+        d.bar_write(0, at + 4, &((addr >> 32) as u32).to_le_bytes());
+        d.bar_write(0, at + 8, &data.to_le_bytes());
+        d.bar_write(0, at + 12, &u32::from(masked).to_le_bytes());
+    }
+
+    #[test]
+    fn the_msix_capability_sizes_the_table_to_a_config_vector_plus_one_per_queue() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        let mut c = [0u8; 12];
+        d.config().read(msix_cap(&d), &mut c);
+        assert_eq!(c[0], 0x11);
+        let table_size = u16::from_le_bytes([c[2], c[3]]) & 0x7ff;
+        let queues = d.engine().state.lock().unwrap().num_queues as u16;
+        assert_eq!(table_size + 1, 1 + queues);
+        assert_eq!(
+            u32::from_le_bytes(c[4..8].try_into().unwrap()),
+            MSIX_TABLE as u32
+        );
+        assert_eq!(
+            u32::from_le_bytes(c[8..12].try_into().unwrap()),
+            MSIX_PBA as u32
+        );
+        // The guest can set enable and function mask, not the table size.
+        d.config().write(msix_cap(&d) + 2, &0xffffu16.to_le_bytes());
+        d.config_written(msix_cap(&d) + 2, 2);
+        let now = {
+            let mut b = [0u8; 2];
+            d.config().read(msix_cap(&d) + 2, &mut b);
+            u16::from_le_bytes(b)
+        };
+        assert_eq!(now & 0x7ff, table_size);
+        assert_ne!(now & MSIX_ENABLE, 0);
+    }
+
+    #[test]
+    fn table_entries_reset_masked_and_read_back() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        assert_eq!(rd(&d, MSIX_TABLE + 12, 4), 1);
+        program_vector(&d, 1, 0xfee0_1000, 0x41, true);
+        assert_eq!(rd(&d, MSIX_TABLE + MSIX_ENTRY, 4), 0xfee0_1000);
+        assert_eq!(rd(&d, MSIX_TABLE + MSIX_ENTRY + 8, 4), 0x41);
+    }
+
+    #[test]
+    fn a_queue_interrupt_becomes_the_msi_the_guest_programmed() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        let got = collect(&d);
+        program_vector(&d, 1, 0xfee0_2000, 0x52, false);
+        wr(&d, 0x16, 2, 0); // queue_select 0
+        wr(&d, 0x1a, 2, 1); // queue_msix_vector = 1
+        assert_eq!(rd(&d, 0x1a, 2), 1);
+        enable_msix(&d, false);
+        d.engine().raise_vring_interrupt();
+        assert_eq!(*got.lock().unwrap(), vec![(0xfee0_2000, 0x52)]);
+    }
+
+    #[test]
+    fn a_masked_vector_holds_the_interrupt_until_it_is_unmasked() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        let got = collect(&d);
+        program_vector(&d, 1, 0xfee0_2000, 0x52, true);
+        wr(&d, 0x16, 2, 0);
+        wr(&d, 0x1a, 2, 1);
+        enable_msix(&d, false);
+        d.engine().raise_vring_interrupt();
+        assert!(got.lock().unwrap().is_empty());
+        assert_eq!(rd(&d, MSIX_PBA, 8), 1 << 1, "pending bit set");
+        d.bar_write(0, MSIX_TABLE + MSIX_ENTRY + 12, &0u32.to_le_bytes());
+        assert_eq!(*got.lock().unwrap(), vec![(0xfee0_2000, 0x52)]);
+        assert_eq!(rd(&d, MSIX_PBA, 8), 0);
+    }
+
+    #[test]
+    fn the_function_mask_holds_everything_and_clearing_it_releases() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        let got = collect(&d);
+        program_vector(&d, 0, 0xfee0_3000, 0x60, false);
+        wr(&d, 0x10, 2, 0); // msix_config = vector 0
+        enable_msix(&d, true);
+        d.engine().raise_config_interrupt();
+        assert!(got.lock().unwrap().is_empty());
+        enable_msix(&d, false);
+        assert_eq!(*got.lock().unwrap(), vec![(0xfee0_3000, 0x60)]);
+    }
+
+    #[test]
+    fn without_msix_enabled_or_a_vector_the_interrupt_stays_on_intx() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        let got = collect(&d);
+        program_vector(&d, 1, 0xfee0_2000, 0x52, false);
+        wr(&d, 0x1a, 2, 1);
+        d.engine().raise_vring_interrupt(); // MSI-X still disabled
+        assert!(got.lock().unwrap().is_empty());
+        assert_ne!(d.engine().state.lock().unwrap().interrupt_status, 0);
+        // Enabled but this queue has no vector: nothing is sent either.
+        wr(&d, 0x1a, 2, NO_VECTOR as u64);
+        enable_msix(&d, false);
+        d.engine().raise_vring_interrupt();
+        assert!(got.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_device_reset_drops_the_vector_assignments() {
+        let d = VirtioPciBlk::new(2048, false, 17);
+        wr(&d, 0x10, 2, 0);
+        wr(&d, 0x16, 2, 0);
+        wr(&d, 0x1a, 2, 1);
+        assert_eq!(rd(&d, 0x10, 2), 0);
+        wr(&d, 0x14, 1, 0); // status = 0 resets
+        assert_eq!(rd(&d, 0x10, 2), NO_VECTOR as u64);
+        assert_eq!(rd(&d, 0x1a, 2), NO_VECTOR as u64);
     }
 }

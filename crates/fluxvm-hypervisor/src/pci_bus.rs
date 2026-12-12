@@ -219,6 +219,8 @@ pub trait PciDevice: Send + Sync {
     fn config(&self) -> &PciConfig;
     fn bar_read(&self, bar: usize, offset: u64, data: &mut [u8]);
     fn bar_write(&self, bar: usize, offset: u64, data: &[u8]);
+    /// Called after the guest wrote `len` bytes of configuration space at `reg` (MSI-X enable and mask bits live there).
+    fn config_written(&self, _reg: usize, _len: usize) {}
 }
 
 #[derive(Default)]
@@ -289,6 +291,7 @@ impl PciBus {
     pub fn config_write(&self, bus: u8, dev: u8, func: u8, reg: usize, data: &[u8]) {
         if let Some(d) = self.device_at(bus, dev, func) {
             d.config().write(reg, data);
+            d.config_written(reg, data.len());
         }
     }
 

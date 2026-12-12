@@ -104,7 +104,12 @@ pub struct VirtioMmio {
     drv_feat_sel: AtomicU32,
     /// Firecracker-style interrupt eventfd → `KVM_IRQFD`.
     interrupt_evt: i32,
+    /// Delivers an interrupt another way (MSI-X) when it returns `true`; the argument is `true` for a configuration change.
+    irq_hook: std::sync::RwLock<Option<IrqHook>>,
 }
+
+/// See [`VirtioMmio::set_irq_hook`].
+pub type IrqHook = Arc<dyn Fn(bool) -> bool + Send + Sync>;
 
 impl VirtioMmio {
     fn new(base: u64, st: VirtioState) -> Self {
@@ -115,7 +120,26 @@ impl VirtioMmio {
             dev_feat_sel: AtomicU32::new(0),
             drv_feat_sel: AtomicU32::new(0),
             interrupt_evt: create_eventfd(),
+            irq_hook: std::sync::RwLock::new(None),
         }
+    }
+
+    /// Route interrupts through `f` first; the eventfd is used only when it returns `false`.
+    pub fn set_irq_hook(&self, f: IrqHook) {
+        *self.irq_hook.write().unwrap() = Some(f);
+    }
+
+    fn fire(&self, config: bool) {
+        let handled = self
+            .irq_hook
+            .read()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|h| h(config));
+        if handled {
+            return;
+        }
+        trigger_eventfd(self.interrupt_evt);
     }
 
     pub fn net(base: u64, mac: [u8; 6]) -> Self {
@@ -244,7 +268,7 @@ impl VirtioMmio {
         let mut st = self.state.lock().unwrap();
         st.interrupt_status |= VIRTIO_MMIO_INT_VRING;
         drop(st);
-        trigger_eventfd(self.interrupt_evt);
+        self.fire(false);
     }
 
     /// A block device grew: publish the new capacity, bump the configuration
@@ -267,7 +291,7 @@ impl VirtioMmio {
         let mut st = self.state.lock().unwrap();
         st.interrupt_status |= VIRTIO_MMIO_INT_CONFIG;
         drop(st);
-        trigger_eventfd(self.interrupt_evt);
+        self.fire(true);
     }
 
     fn rel(&self, addr: u64) -> u64 {
