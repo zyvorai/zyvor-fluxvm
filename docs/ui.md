@@ -17,12 +17,12 @@ tab's session storage and is never put in a URL.
 [cluster-home.md](cluster-home.md)), Overview (live events, at `#/overview`), Machines (create wizard, detail with Console, Connect (SSH commands and published ports), Display (a `vz` guest's screen
 with clicks and keys, or a QEMU machine's VNC console), Guest, Network and egress policy, Storage, Protect, Migration), Kubernetes (nodes and pods with CPU and memory, workloads, events, logs, a shell, traffic), Docker (the `fluxctl docker` engine: containers with start, stop and restart, images, container logs), Sandboxes, Agent sessions, Network (virtual networks, groups, network policies, services
 with apply, flows, inspect, node default egress policy, traffic), Images (catalog, templates, pools, OCI),
-Volumes, Branches, Backups, Host (memory, pressure, topology, GPU passthrough on Linux, Apple host and the Mac pool on a Mac), and
-Access & audit (quota, events, an API explorer).
+Volumes, Branches, Backups, Node (memory, pressure, topology, GPU passthrough on Linux, Apple host and the Mac pool on a Mac), and
+Access and audit (quota, events, an API explorer).
 
-**Fleet central:** Overview, Hosts (cordon, drain, scrub, lease), Virtual machines (launch, power, logs, delete),
+**Fleet central:** Overview, Hosts (cordon, drain, scrub, lease), Machines (launch, power, logs, delete),
 Networks, Volumes, Warm pools, Tunnels, Images (the catalog), Enrollment (join tokens, node credentials), Operations, Tenants (quota, token
-rotation, and each tenant's members) or API keys and Members (a tenant's team), Billing & usage (usage, budgets, invoices when there are any), Activity (audit log, alerts,
+rotation, and each tenant's members) or API keys and Members (a tenant's team), Billing and usage (usage, budgets, invoices when there are any), Activity (audit log, alerts,
 webhooks).
 
 A VM's sheet on central has an Overview (power, console log), a **Screen** (for a macOS guest the display, refreshed every 2 seconds,

@@ -28,8 +28,8 @@ the sign-in card; it stays in the tab's session storage.
 |---|---|
 | Home | Home (is everything OK, with a fix per problem), Overview (counts, live events), Alerts |
 | Machines | Machines (create wizard; per-VM console, connect, display, guest, network, storage, protect), Branches |
-| Agents | Sandboxes, Agent sessions |
-| Platform | Network, Kubernetes, Mac, Apps, Docker, Mac fleet, Templates, Images, Volumes, Backups, Usage, Host, Access & audit, Audit log, Events, Cheatsheet |
+| Agents | Agent sandboxes, Agent sessions |
+| Platform | Network, Kubernetes, Mac, Apps, Docker, Mac fleet, Templates, Images, Volumes, Backups, Usage, Node, Access and audit, Audit log, Events, Cheatsheet |
 
 Press **Cmd-K** to jump to any page or machine (the CLI twin is `fluxctl find`). Many buttons offer "Copy as fluxctl".
 Pages your host cannot serve are hidden.
@@ -39,7 +39,7 @@ Branches; sandboxes and sessions (15) under Agents; backups and volumes (11) und
 
 ## The fleet console
 
-`fluxvm-agent central` serves a different console at its own `/console/`: Hosts, Virtual machines, Networks, Volumes,
+`fluxvm-agent central` serves a different console at its own `/console/`: Hosts, Machines, Networks, Volumes,
 Warm pools, Tenants, Billing, Activity and more. Try it with the simulated Macs from [chapter 13](13-mac-fleet.md) and
 paste the operator token.
 

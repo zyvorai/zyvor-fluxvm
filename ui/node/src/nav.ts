@@ -23,7 +23,7 @@ export const NAV: NavGroup[] = [
   {
     label: 'Agents',
     items: [
-      { to: '/sandboxes', label: 'Sandboxes', desc: 'Disposable, isolated machines' },
+      { to: '/sandboxes', label: 'Agent sandboxes', desc: 'Disposable, isolated machines' },
       { to: '/agents', label: 'Agent sessions', desc: 'Confined workspaces for agents' },
     ],
   },
@@ -41,8 +41,8 @@ export const NAV: NavGroup[] = [
       { to: '/volumes', label: 'Volumes', desc: 'Disks that outlive a machine' },
       { to: '/backups', label: 'Backups', desc: 'Standalone disk copies' },
       { to: '/usage', label: 'Usage', desc: 'CPU, memory and cost per machine' },
-      { to: '/host', label: 'Host', desc: 'Memory, GPUs and topology' },
-      { to: '/access', label: 'Access & audit', desc: 'Quota, events and the API' },
+      { to: '/host', label: 'Node', desc: 'Memory, GPUs and topology' },
+      { to: '/access', label: 'Access and audit', desc: 'Quota, events and the API' },
       { to: '/audit', label: 'Audit log', desc: 'Who changed what, and when' },
       { to: '/events', label: 'Events', desc: 'Everything that happened, live' },
       { to: '/cheatsheet', label: 'Cheatsheet', desc: 'The commands you will want' },

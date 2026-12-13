@@ -25,7 +25,7 @@ export function Overview({ role }: Ctx) {
   return (
     <>
       <Hero eyebrow="FluxVM Cloud" title={role === 'operator' ? 'Your whole fleet,' : 'Your machines,'} accent={role === 'operator' ? 'one calm view.' : 'on your own hosts.'} lede={role === 'operator' ? 'Hosts, tenants and every VM they run. Press ⌘K to jump anywhere.' : 'Lease a host, launch VMs, and keep an eye on what they cost.'}>
-        <Button variant="primary" size="lg" onClick={() => navigate('/vms')}>Virtual machines</Button>
+        <Button variant="primary" size="lg" onClick={() => navigate('/vms')}>Machines</Button>
       </Hero>
       <div className="fx-grid cols-4">
         {loading ? [0, 1, 2, 3].map((i) => <Skeleton key={i} h={104} />) : role === 'operator' ? (

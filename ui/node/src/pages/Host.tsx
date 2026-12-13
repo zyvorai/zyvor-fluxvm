@@ -124,7 +124,7 @@ export function HostPage({ notify, os }: { notify: Notify; os: 'linux' | 'macos'
   const t = tabs.some((x) => x.value === tab) ? tab : 'overview';
   return (
     <>
-      <Hero eyebrow="Host" title="The machine under" accent="your machines." lede="Memory, pressure and topology, plus GPU passthrough on Linux and Virtualization.framework details on a Mac." />
+      <Hero eyebrow="Node" title="The machine under" accent="your machines." lede="Memory, pressure and topology, plus GPU passthrough on Linux and Virtualization.framework details on a Mac." />
       <Tabs<Tab> value={t} onChange={setTab} tabs={tabs} />
       <div className="fx-section">
         {t === 'overview' ? (

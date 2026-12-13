@@ -59,7 +59,7 @@ export function VmsPage({ role, notify }: Ctx) {
   const power = (v: FleetVm, a: string) => run(a + vmKey(v), () => api.post(`/fleet/vms/${enc(v.node)}/${enc(v.id)}/${a}`), `${v.name}: ${a}`, list.refresh);
   return (
     <>
-      <Hero eyebrow="Virtual machines" title="Every VM," accent="on every host." lede={role === 'operator' ? 'Everything tenants have launched through this central.' : 'Your VMs, on the hosts you lease and on shared hosts.'}>
+      <Hero eyebrow="Machines" title="Every VM," accent="on every host." lede={role === 'operator' ? 'Everything tenants have launched through this central.' : 'Your VMs, on the hosts you lease and on shared hosts.'}>
         <Button variant="primary" size="lg" onClick={() => setLaunch(true)}><Plus size={18} />Launch VM</Button>
       </Hero>
       {list.data?.unreachable.length ? <p className="fx-error" role="status">Not listed because they did not answer: {list.data.unreachable.map((u) => u.node).join(', ')}.</p> : null}

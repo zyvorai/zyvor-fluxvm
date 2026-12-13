@@ -64,7 +64,7 @@ export function AccessPage({ notify }: { notify: Notify }) {
   const qrows = flatten(quota.data);
   return (
     <>
-      <Hero eyebrow="Access & audit" title="Know who can do" accent="what, and what happened." lede="Your quota, what this node can enforce, the event history and every route the daemon serves." />
+      <Hero eyebrow="Access and audit" title="Know who can do" accent="what, and what happened." lede="Your quota, what this node can enforce, the event history and every route the daemon serves." />
       <Tabs<Tab> value={tab} onChange={setTab} tabs={[{ value: 'access', label: 'Access' }, { value: 'events', label: 'Events' }, { value: 'api', label: 'API explorer' }]} />
       <div className="fx-section">
         {tab === 'access' ? (
