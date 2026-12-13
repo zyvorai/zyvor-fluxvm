@@ -124,7 +124,7 @@ fluxctl dashboard --no-open            # http://127.0.0.1:47788/console/
 Open that URL in a browser (through the SSH tunnel for a remote host). When tokens are configured the sign-in card asks for
 one; it is kept in the tab's session storage and never put in the URL. The page loaded over HTTP while writing this; **the
 UI itself was not clicked through in a browser**. According to [the UI guide](../../ui.md) it covers Home, Overview,
-Machines (create, console, connect, network, storage, protect), Sandboxes, Agent sessions, Network, Images, Volumes,
+Machines (create, console, connect, network, storage, protect), Agent sandboxes, Agent sessions, Network, Images, Volumes,
 Backups, Host, and Access and audit. Press Ctrl+K to search.
 
 ## What can go wrong

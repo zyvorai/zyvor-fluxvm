@@ -51,7 +51,7 @@ export function SandboxesPage({ notify }: { notify: Notify }) {
   };
   return (
     <>
-      <Hero eyebrow="Sandboxes" title="Disposable machines," accent="ready in a blink." lede="Short-lived, isolated machines for agents and experiments, with a warm pool so they start instantly.">
+      <Hero eyebrow="Agent sandboxes" title="Disposable machines," accent="ready in a blink." lede="Short-lived, isolated machines for agents and experiments, with a warm pool so they start instantly.">
         <Button variant="primary" size="lg" onClick={() => setCreate(true)}><Plus size={18} />New sandbox</Button>
       </Hero>
       <div className="fx-grid cols-4">
@@ -109,10 +109,10 @@ export function SandboxDetail({ id, notify }: { id: string; notify: Notify }) {
   const vm = usePoll(async () => (await api.get<{ items: Vm[] }>('/v1/sandboxes')).items.find((v) => v.id === id) ?? null, 4000, [id]);
   const v = vm.data;
   if (vm.loading && !v) return <Skeleton h={160} />;
-  if (!v) return <><a className="fx-back" href="#/sandboxes">‹ Sandboxes</a><Card><p className="fx-muted">This sandbox no longer exists.</p></Card></>;
+  if (!v) return <><a className="fx-back" href="#/sandboxes">‹ Agent sandboxes</a><Card><p className="fx-muted">This sandbox no longer exists.</p></Card></>;
   return (
     <>
-      <a className="fx-back" href="#/sandboxes">‹ Sandboxes</a>
+      <a className="fx-back" href="#/sandboxes">‹ Agent sandboxes</a>
       <div className="fx-detail-head"><h1>{v.name} <Pill tone={statusTone(v.status)}>{v.status}</Pill></h1></div>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'run', label: 'Run' }, { value: 'changes', label: 'Changes' }, { value: 'grants', label: 'Access grants' }, { value: 'logs', label: 'Logs' }]} />
       {tab === 'run' && <RunTab id={id} notify={notify} />}

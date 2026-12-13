@@ -10,7 +10,7 @@ export const navFor = (role: Role): NavGroup[] => [
     label: 'Compute',
     items: [
       { to: '/hosts', label: role === 'operator' ? 'Hosts' : 'My hosts', desc: role === 'operator' ? 'Every machine that reports in' : 'Hosts you lease' },
-      { to: '/vms', label: 'Virtual machines', desc: 'Launch and control VMs across hosts' },
+      { to: '/vms', label: 'Machines', desc: 'Launch and control VMs across hosts' },
       { to: '/networks', label: 'Networks', desc: 'Private networks across hosts' },
       { to: '/volumes', label: 'Volumes', desc: 'Disks that outlive a VM' },
       { to: '/pools', label: 'Warm pools', desc: 'VMs booted and waiting' },
@@ -22,7 +22,7 @@ export const navFor = (role: Role): NavGroup[] => [
     label: 'Account',
     items: [
       ...(role === 'operator' ? [{ to: '/tenants', label: 'Tenants', desc: 'Quotas, tokens and keys' }] : [{ to: '/keys', label: 'API keys', desc: 'Named keys for your tools' }, { to: '/members', label: 'Members', desc: 'People who sign in, and their roles' }]),
-      { to: '/billing', label: 'Billing & usage', desc: 'What it costs, and why' },
+      { to: '/billing', label: 'Billing and usage', desc: 'What it costs, and why' },
     ],
   },
   { label: 'Activity', items: [{ to: '/activity', label: 'Activity' }] },
