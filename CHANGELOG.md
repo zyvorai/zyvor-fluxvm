@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fix: about one sandbox in three had no working network.** The namespace bridge took the lowest MAC among its ports, and the veth end's MAC is random: when it sorted below the tap's (the guest's `52:54:...`), the bridge treated the guest's MAC as local to the tap port and handed every frame the host sent to the guest (replies, a SYN-ACK to a host address, anything) up to the namespace stack, which dropped it. The guest's connections then timed out or failed with `EHOSTUNREACH`. The bridge's MAC is now set to the guest's when it is created, so it no longer depends on port order. Seen live: 8 of 8 sandboxes followed the rule (bridge MAC equal to the guest's: working; different: failing), and setting the bridge MAC mid-run fixed a failing one.
 - **Fix: the snapshot pre-copy no longer makes the RAM dump time out.** A live test of the pre-copy found "KVM snapshot
   timed out" on a quiet disk: the pre-copy left GBs of dirty pages that throttled the RAM dump past its fixed 30 s wait.
   The pre-copy is now synced before the guest is paused, and the wait scales with guest RAM (30 s + 1 s per 16 MiB).
