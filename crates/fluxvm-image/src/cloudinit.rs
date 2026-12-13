@@ -201,9 +201,15 @@ fn write_seed_files(
     } else {
         fs::write(&user_data, body).context("writing cloud-init user-data")?;
     }
+    // JSON, not `key: value` lines: it is also valid YAML for cloud-init, and CirrOS's NoCloud reader parses
+    // meta-data as JSON only ("json2fstree failed"), which left its guests waiting on a metadata service that
+    // does not exist instead of using this seed.
     fs::write(
         &meta_data,
-        format!("instance-id: {}\nlocal-hostname: {}\n", instance, hostname),
+        format!(
+            "{}\n",
+            serde_json::json!({"instance-id": instance, "local-hostname": hostname})
+        ),
     )?;
 
     let network_config = dir.join("network-config");
@@ -445,11 +451,9 @@ mod tests {
         };
         let (user, meta, _) = write_seed_files(d.path(), &ci, None).unwrap();
         assert!(!fs::read_to_string(&user).unwrap().contains("ssh_keys"));
-        assert!(
-            fs::read_to_string(&meta)
-                .unwrap()
-                .starts_with("instance-id: fluxvm-vm\n")
-        );
+        let first: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&meta).unwrap()).unwrap();
+        assert_eq!(first["instance-id"], "fluxvm-vm");
 
         put_key(d.path(), "first");
         write_seed_files(d.path(), &ci, None).unwrap();
@@ -458,11 +462,15 @@ mod tests {
             "\nssh_keys:\n  ed25519_private: |\n    -----BEGIN OPENSSH PRIVATE KEY-----\n    first\n"
         ));
         assert!(body.contains("ed25519_public: 'ssh-ed25519 AAAAC3Nza/first fluxvm'"));
-        let meta = fs::read_to_string(&meta).unwrap();
+        let meta: serde_json::Value = serde_json::from_str(&fs::read_to_string(&meta).unwrap())
+            .expect("meta-data must be JSON (CirrOS cannot read YAML meta-data)");
         assert!(
-            meta.contains("instance-id: fluxvm-vm-")
-                && meta.contains("local-hostname: fluxvm-vm\n")
+            meta["instance-id"]
+                .as_str()
+                .unwrap()
+                .starts_with("fluxvm-vm-")
         );
+        assert_eq!(meta["local-hostname"], "fluxvm-vm");
 
         put_key(d.path(), "second");
         let swapped = with_host_key(&body, &HostKey::read(d.path()).unwrap().unwrap());
