@@ -207,6 +207,15 @@ async fn stop_dnsmasq(dir: &Path) {
     }
 }
 
+/// `ip` arguments (after `netns exec <ns> ip`) that give the bridge the guest's MAC, so which port is lowest never
+/// decides it.
+fn bridge_mac_args(bridge: &str, mac: &str) -> Vec<String> {
+    ["link", "set", "dev", bridge, "address", mac]
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
 /// Creates the namespace, veth pair, internal bridge, and tap device
 /// described in the module doc, and wires up NAT so the VM can reach
 /// outbound. Best-effort torn down (via `cleanup`) if any step fails partway
@@ -327,6 +336,15 @@ pub async fn prepare(state_dir: &Path, id: Uuid, mac: Option<&str>) -> Result<Ne
         )
         .await
         .context("creating internal bridge in namespace")?;
+        // Pin the bridge's own MAC to the guest's. A Linux bridge otherwise takes the lowest MAC among its ports, and
+        // the veth end gets a random one: when that sorts below the tap's (the guest's `52:54:...`), the bridge keeps
+        // its own MAC, treats the guest's MAC as local to the tap port and hands frames the host sends straight to the
+        // guest (a SYN-ACK to 10.42.0.1, any reply) up to the namespace stack, which drops them as meant for someone
+        // else. About one sandbox in three then has no working network. With the two equal, the namespace accepts those
+        // frames and routes them on to the guest, which is what the other two in three already did by luck.
+        run_checked("ip", &in_ns(bridge_mac_args(&bridge, mac)))
+            .await
+            .context("setting the internal bridge MAC to the guest's")?;
         run_checked(
             "ip",
             &in_ns(vec![
@@ -615,6 +633,20 @@ pub fn guest_ip_from_lease(leasefile: &std::path::Path, mac: &str) -> Option<Str
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_bridge_mac_is_set_to_the_guests_not_left_to_the_lowest_port() {
+        assert_eq!(
+            super::bridge_mac_args("br1a2b3c4d", "52:54:00:9f:a9:1e"),
+            [
+                "link",
+                "set",
+                "dev",
+                "br1a2b3c4d",
+                "address",
+                "52:54:00:9f:a9:1e"
+            ]
+        );
+    }
 
     /// A `sh` whose command line names `dir`, standing in for a dnsmasq serving that namespace.
     fn server_named_by(dir: &Path) -> std::process::Child {
