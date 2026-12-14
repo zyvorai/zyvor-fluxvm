@@ -51,3 +51,5 @@ fluxctl catalog add agent-micro --source /path/agent-micro-arm64.raw --format ra
 
 The image has not been built and booted in CI; its boot time and size on a Mac are not measured. It is about the size of
 `debian-13` (a few hundred MB used in a sparse 3 GiB disk), not a minimal rootfs.
+
+For a Linux/x86_64 microVM template built from your own existing disk, see [microvm-template-from-disk.md](microvm-template-from-disk.md).

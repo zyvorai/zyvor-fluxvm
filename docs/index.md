@@ -144,6 +144,7 @@ Eleven use cases map onto what is implemented today — nothing below is aspirat
 | USB passthrough (design: macOS `vz` today, QEMU on Linux next) | [docs/USB-PASSTHROUGH.md](USB-PASSTHROUGH.md) |
 | Virtual networks (eBPF routing, Geneve, SNAT, floating IPs) | [docs/virtual-network.md](virtual-network.md) |
 | Native KVM, no QEMU (golden template, snapshots, SMP) | [docs/native-kvm-no-qemu.md](native-kvm-no-qemu.md) · [crates/fluxvm-hypervisor/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-hypervisor/README.md) |
+| microVM sandbox template from an existing cloud/qcow2 disk | [docs/microvm-template-from-disk.md](microvm-template-from-disk.md) |
 | Egress HTTP method/path ACL and HTTPS interception | [docs/http-acl.md](http-acl.md) |
 | Sandbox file change-set (baseline / changes) | [docs/sandbox-changes.md](sandbox-changes.md) |
 | procbox: rootless Landlock + seccomp sandbox, and as a `/v1/sandboxes` kind | [docs/procbox.md](procbox.md) · [docs/procbox-backend.md](procbox-backend.md) |
