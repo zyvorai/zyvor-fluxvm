@@ -489,6 +489,10 @@ The kernel smoke covers:
 - Set 14 Pod-scoped rules (rich CIDR + L4 tuples, SCTP) enforced by both the egress and the separate
   Pod-ingress program sharing pinned maps (including the Set 19 rule index `fluxvm_pridx`).
 
+Sandbox namespace bridge MAC: `sudo ./scripts/test-netns-bridge-smoke.sh` builds throwaway `fxbs-*` namespaces and checks
+that a default or derived `02:...` bridge MAC passes guest traffic while a bridge pinned to the guest MAC does not
+(the #1124/#1125 regression).
+
 Further privileged checks for the bridge-less datapath and the verifier budget are listed in
 [direct-datapath.md](direct-datapath.md#-evidence).
 
