@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **Docs: a microVM sandbox template from an existing cloud/qcow2 disk.** New `docs/microvm-template-from-disk.md`: the agent build, image build, kernel, template spec and the permission pitfalls seen on a lab host, with verified and unverified steps marked.
+- **Fix: a VM created from a read-only golden image is no longer read-only.** The disk clone is a plain `cp`, which
+  gives the copy the source's mode, so a golden image at 0444 (which `scripts/setup-native-agent-template.sh` makes)
+  produced a 0444 `root.raw` and Firecracker exited with "Unable to create the virtio block device ... Permission
+  denied". `clone_for_vm` now adds the owner write bit to the copy; the golden image keeps its 0444.
 - **Fix: a Firecracker snapshot of a larger guest no longer times out.** `/snapshot/create` and `/snapshot/load` got the
   same fixed 10 s as every other Firecracker API call, but writing a guest's RAM takes time that grows with its size: a
   2 GiB guest took 14.8 s on the lab host and the request failed with "Firecracker PUT /snapshot/create timed out"

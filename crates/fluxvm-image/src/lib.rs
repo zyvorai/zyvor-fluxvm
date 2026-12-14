@@ -919,6 +919,9 @@ pub async fn clone_for_vm(
             "VM has an unresolved BackendKind::Auto — this is a bug, backend selection must happen before cloning its disk"
         ),
     }
+    // `cp` gives the copy the source's mode, so a read-only golden image (0444) would yield a read-only VM disk that
+    // Firecracker cannot open read-write. A VM's own disk is always writable by its owner.
+    ensure_owner_writable(out)?;
     if let Some(size) = size_gib {
         let new_len = size
             .checked_mul(1024 * 1024 * 1024)
@@ -938,6 +941,20 @@ pub async fn clone_for_vm(
             )
             .await?;
         }
+    }
+    Ok(())
+}
+
+/// Add the owner write bit to `path`, leaving every other bit as it is.
+fn ensure_owner_writable(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = fs::metadata(path)
+        .with_context(|| format!("reading mode of {}", path.display()))?
+        .permissions();
+    if perms.mode() & 0o200 == 0 {
+        perms.set_mode(perms.mode() | 0o200);
+        fs::set_permissions(path, perms)
+            .with_context(|| format!("making {} writable", path.display()))?;
     }
     Ok(())
 }
@@ -1020,6 +1037,29 @@ mod qemu_free_raw_tests {
             .await
             .unwrap();
         assert_eq!(fs::read(dest).unwrap(), fs::read(base).unwrap());
+    }
+
+    #[tokio::test]
+    async fn clone_of_a_read_only_golden_image_is_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (base, dest) = (dir.path().join("golden.raw"), dir.path().join("root.raw"));
+        fs::write(&base, vec![0x5a; 4096]).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o444)).unwrap();
+        let cfg = Config {
+            qemu_img_binary: "/definitely/missing/qemu-img".into(),
+            ..Config::default()
+        };
+        clone_for_vm(&cfg, &base, BackendKind::Firecracker, &dest, Some(1))
+            .await
+            .unwrap();
+        let mode = fs::metadata(&dest).unwrap().permissions().mode();
+        assert_ne!(mode & 0o200, 0, "mode {mode:o}");
+        assert_eq!(
+            fs::metadata(&base).unwrap().permissions().mode() & 0o777,
+            0o444
+        );
+        fs::OpenOptions::new().write(true).open(&dest).unwrap();
     }
 
     #[tokio::test]
