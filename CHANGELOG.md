@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Docs: a microVM sandbox template from an existing cloud/qcow2 disk.** New `docs/microvm-template-from-disk.md`: the agent build, image build, kernel, template spec and the permission pitfalls seen on a lab host, with verified and unverified steps marked.
 - **Fix: a Firecracker snapshot of a larger guest no longer times out.** `/snapshot/create` and `/snapshot/load` got the
   same fixed 10 s as every other Firecracker API call, but writing a guest's RAM takes time that grows with its size: a
   2 GiB guest took 14.8 s on the lab host and the request failed with "Firecracker PUT /snapshot/create timed out"
