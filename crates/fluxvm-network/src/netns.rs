@@ -207,8 +207,19 @@ async fn stop_dnsmasq(dir: &Path) {
     }
 }
 
-/// `ip` arguments (after `netns exec <ns> ip`) that give the bridge the guest's MAC, so which port is lowest never
-/// decides it.
+/// A stable, locally administered unicast MAC for the namespace bridge, derived from the VM id. It is never the
+/// guest's MAC: a bridge whose own address equals the source address of a frame arriving on a port drops that frame
+/// ("received packet on <port> with own address as source address"), so a bridge pinned to the guest's MAC silences
+/// the guest completely. It is also not left to the lowest port, which made it vary from sandbox to sandbox.
+fn bridge_mac(id: Uuid) -> String {
+    let b = id.as_bytes();
+    format!(
+        "02:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+        b[0], b[1], b[2], b[3], b[4]
+    )
+}
+
+/// `ip` arguments (after `netns exec <ns> ip`) that pin the bridge's MAC.
 fn bridge_mac_args(bridge: &str, mac: &str) -> Vec<String> {
     ["link", "set", "dev", bridge, "address", mac]
         .into_iter()
@@ -336,15 +347,11 @@ pub async fn prepare(state_dir: &Path, id: Uuid, mac: Option<&str>) -> Result<Ne
         )
         .await
         .context("creating internal bridge in namespace")?;
-        // Pin the bridge's own MAC to the guest's. A Linux bridge otherwise takes the lowest MAC among its ports, and
-        // the veth end gets a random one: when that sorts below the tap's (the guest's `52:54:...`), the bridge keeps
-        // its own MAC, treats the guest's MAC as local to the tap port and hands frames the host sends straight to the
-        // guest (a SYN-ACK to 10.42.0.1, any reply) up to the namespace stack, which drops them as meant for someone
-        // else. About one sandbox in three then has no working network. With the two equal, the namespace accepts those
-        // frames and routes them on to the guest, which is what the other two in three already did by luck.
-        run_checked("ip", &in_ns(bridge_mac_args(&bridge, mac)))
+        // Pin the bridge's own MAC to one derived from the VM id (never the guest's, see `bridge_mac`), so the
+        // address the namespace answers ARP with does not depend on which port happens to have the lowest MAC.
+        run_checked("ip", &in_ns(bridge_mac_args(&bridge, &bridge_mac(id))))
             .await
-            .context("setting the internal bridge MAC to the guest's")?;
+            .context("pinning the internal bridge MAC")?;
         run_checked(
             "ip",
             &in_ns(vec![
@@ -634,7 +641,25 @@ pub fn guest_ip_from_lease(leasefile: &std::path::Path, mac: &str) -> Option<Str
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_bridge_mac_is_set_to_the_guests_not_left_to_the_lowest_port() {
+    fn the_bridge_mac_is_derived_from_the_id_and_is_never_the_guests() {
+        let id = Uuid::parse_str("aabbccdd-eeff-0011-2233-445566778899").unwrap();
+        let derived = super::bridge_mac(id);
+        assert_eq!(derived, "02:aa:bb:cc:dd:ee");
+        // Locally administered, unicast: bit 1 set, bit 0 clear.
+        assert_eq!(u8::from_str_radix(&derived[..2], 16).unwrap() & 0b11, 0b10);
+        // A guest MAC (`52:54:..`, or whatever the caller supplies) can never equal it.
+        assert_ne!(derived, "52:54:00:9f:a9:1e");
+        assert_eq!(
+            super::bridge_mac_args("br1a2b3c4d", &derived),
+            [
+                "link",
+                "set",
+                "dev",
+                "br1a2b3c4d",
+                "address",
+                "02:aa:bb:cc:dd:ee"
+            ]
+        );
         assert_eq!(
             super::bridge_mac_args("br1a2b3c4d", "52:54:00:9f:a9:1e"),
             [
