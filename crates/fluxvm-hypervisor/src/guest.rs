@@ -36,6 +36,9 @@ enum GuestEngine {
     Firecracker {
         child: Child,
         api_sock: PathBuf,
+        /// How long `/snapshot/create` may take: the guest's RAM is written to disk while it is paused, which
+        /// is far slower than the 10 s every other API call gets (a 2 GiB guest took 14.8 s on the lab host).
+        snapshot_wait: Duration,
     },
     Kvm {
         stop: Arc<AtomicBool>,
@@ -172,7 +175,9 @@ impl GuestHandle {
 
     pub async fn shutdown(mut self) -> Result<()> {
         match &mut self.engine {
-            GuestEngine::Firecracker { child, api_sock } => {
+            GuestEngine::Firecracker {
+                child, api_sock, ..
+            } => {
                 shutdown(api_sock).await.ok();
                 let _ = child.kill().await;
             }
@@ -198,11 +203,15 @@ impl GuestHandle {
         parent: Option<kvm_snap::SnapParent>,
     ) -> Result<()> {
         match &self.engine {
-            GuestEngine::Firecracker { api_sock, .. } => {
+            GuestEngine::Firecracker {
+                api_sock,
+                snapshot_wait,
+                ..
+            } => {
                 if parent.is_some() {
                     tracing::warn!("incremental snapshots need the in-tree KVM engine; writing a full snapshot");
                 }
-                snapshot_create(api_sock, vmstate, mem).await
+                snapshot_create(api_sock, vmstate, mem, *snapshot_wait).await
             }
             GuestEngine::Kvm {
                 paused,
@@ -318,7 +327,11 @@ pub async fn start(cfg: &BootConfig, workspace: &Path) -> Result<GuestHandle> {
     );
     Ok(GuestHandle {
         workspace: workspace.to_path_buf(),
-        engine: GuestEngine::Firecracker { child, api_sock },
+        engine: GuestEngine::Firecracker {
+            child,
+            api_sock,
+            snapshot_wait: kvm_snapshot_wait(cfg.memory_mib.min(u32::MAX as u64) as u32),
+        },
     })
 }
 
@@ -687,8 +700,13 @@ pub async fn shutdown(api: &Path) -> Result<()> {
 }
 
 /// Create a full Firecracker snapshot (VM must already be Paused).
-pub async fn snapshot_create(api: &Path, snapshot_path: &Path, mem_path: &Path) -> Result<()> {
-    fc_request(
+pub async fn snapshot_create(
+    api: &Path,
+    snapshot_path: &Path,
+    mem_path: &Path,
+    wait: Duration,
+) -> Result<()> {
+    fc_request_timeout(
         api,
         "PUT",
         "/snapshot/create",
@@ -697,6 +715,7 @@ pub async fn snapshot_create(api: &Path, snapshot_path: &Path, mem_path: &Path) 
             "snapshot_path": snapshot_path.display().to_string(),
             "mem_file_path": mem_path.display().to_string()
         })),
+        FC_API_TIMEOUT.max(wait),
     )
     .await
 }
@@ -757,7 +776,20 @@ pub async fn start_from_snapshot(
             .insert("vsock_override".into(), json!(uds.display().to_string()));
     }
 
-    if let Err(e) = fc_request(&api_sock, "PUT", "/snapshot/load", Some(&body)).await {
+    // The wait scales with the memory file being read back in, like the one for writing it.
+    let mem_mib = fs::metadata(mem_path)
+        .map(|m| (m.len() >> 20).min(u32::MAX as u64) as u32)
+        .unwrap_or(0);
+    let snapshot_wait = kvm_snapshot_wait(mem_mib);
+    if let Err(e) = fc_request_timeout(
+        &api_sock,
+        "PUT",
+        "/snapshot/load",
+        Some(&body),
+        FC_API_TIMEOUT.max(snapshot_wait),
+    )
+    .await
+    {
         let _ = child.kill().await;
         return Err(e).context("Firecracker snapshot load");
     }
@@ -768,7 +800,11 @@ pub async fn start_from_snapshot(
     );
     Ok(GuestHandle {
         workspace: workspace.to_path_buf(),
-        engine: GuestEngine::Firecracker { child, api_sock },
+        engine: GuestEngine::Firecracker {
+            child,
+            api_sock,
+            snapshot_wait,
+        },
     })
 }
 
@@ -778,7 +814,19 @@ async fn fc_request(
     path: &str,
     body: Option<&serde_json::Value>,
 ) -> Result<()> {
-    tokio::time::timeout(FC_API_TIMEOUT, fc_request_inner(socket, method, path, body))
+    fc_request_timeout(socket, method, path, body, FC_API_TIMEOUT).await
+}
+
+/// [`fc_request`] with a caller-chosen deadline, for the calls that legitimately take longer than a config write
+/// (writing or reading a guest's RAM).
+async fn fc_request_timeout(
+    socket: &Path,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+    timeout: Duration,
+) -> Result<()> {
+    tokio::time::timeout(timeout, fc_request_inner(socket, method, path, body))
         .await
         .with_context(|| format!("Firecracker {method} {path} timed out"))?
 }
@@ -863,6 +911,9 @@ mod tests {
     fn snapshot_wait_grows_with_guest_ram() {
         assert_eq!(kvm_snapshot_wait(1024), Duration::from_secs(94));
         assert!(kvm_snapshot_wait(65536) > kvm_snapshot_wait(1024));
+        // A Firecracker snapshot of a 2 GiB guest took 14.8 s on the lab host: the wait must clear that, with room,
+        // where the fixed 10 s `FC_API_TIMEOUT` did not.
+        assert!(kvm_snapshot_wait(2048) > FC_API_TIMEOUT * 10);
     }
 
     #[tokio::test]
@@ -989,6 +1040,7 @@ mod exit_tests {
             engine: GuestEngine::Firecracker {
                 child,
                 api_sock: PathBuf::from("/nonexistent/firecracker.sock"),
+                snapshot_wait: Duration::from_secs(1),
             },
         }
     }

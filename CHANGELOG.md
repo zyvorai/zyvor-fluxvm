@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Fix: a Firecracker snapshot of a larger guest no longer times out.** `/snapshot/create` and `/snapshot/load` got the
+  same fixed 10 s as every other Firecracker API call, but writing a guest's RAM takes time that grows with its size: a
+  2 GiB guest took 14.8 s on the lab host and the request failed with "Firecracker PUT /snapshot/create timed out"
+  (hibernating a sandbox, a fork, a snapshot). Both now wait 30 s plus 1 s per 16 MiB of RAM, the wait the in-tree KVM
+  engine already used (about 158 s for 2 GiB); every other call keeps 10 s. Seen live: a 512 MiB guest snapshotted and
+  resumed before, a 2 GiB one only fails without this.
 - **Fix: the namespace bridge no longer takes the guest's MAC.** The bridge in a sandbox's network namespace took the
   lowest MAC among its ports, so its own address varied from sandbox to sandbox. Pinning it to the guest's MAC (the
   first attempt at this) made it worse: a Linux bridge drops every frame whose source address is its own ("received
