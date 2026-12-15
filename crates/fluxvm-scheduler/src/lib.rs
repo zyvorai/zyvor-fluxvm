@@ -30,6 +30,7 @@ pub mod backup;
 pub mod backup_verify;
 pub mod branch;
 pub mod capture;
+pub mod snapshot_delete;
 pub mod cbt;
 pub mod changes;
 mod clone_ports;

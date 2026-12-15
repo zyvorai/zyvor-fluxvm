@@ -458,6 +458,9 @@ pub struct SandboxConfig {
     pub idle_balloon_secs: u64,
     /// Share of guest memory (percent, 1-90) an idle balloon reclaims.
     pub idle_balloon_percent: u8,
+    /// Directories `POST /v1/snapshots/delete` may delete snapshots from. Empty = any directory (the call is
+    /// admin-only and still removes only the five files of a snapshot whose metadata names exactly those files).
+    pub snapshot_roots: Vec<std::path::PathBuf>,
     /// Idle seconds before a `vz` sandbox is hibernated: its memory is saved
     /// to disk and the VM stopped, freeing all of its RAM. The next request to
     /// it restores the saved state (0 = disabled). Should be longer than
@@ -646,6 +649,7 @@ impl Default for SandboxConfig {
             autopause_scan_secs: 10,
             idle_balloon_secs: 0,
             idle_balloon_percent: 50,
+            snapshot_roots: Vec::new(),
             hibernate_idle_secs: 0,
             egress_allow_domains: Vec::new(),
             egress_http_rules: Vec::new(),

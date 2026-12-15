@@ -141,6 +141,7 @@ POST   /v1/pools/{name}/resize
 POST   /v1/sandboxes                     # an unknown field is refused (422); optional volumes; vz: "offline", "host_gpu" (host-inference.md), "oci": {...} (oci-sandboxes.md)
 GET    /v1/sandboxes
 POST   /v1/sandboxes/{id}/snapshot
+POST   /v1/snapshots/delete          # {path}: remove a snapshot (the .snapshot file plus .mem/.vmstate/.rootfs/.disks); admin; 404 if gone
 POST   /v1/sandboxes/{id}/fs/read
 POST   /v1/sandboxes/{id}/fs/write
 POST   /v1/sandboxes/{id}/process        # {"command", "timeout_seconds"?, "policy"?} or {"process": {"argv", "env"?, "cwd"?}} (no shell; agent); see guest-exec-policy.md

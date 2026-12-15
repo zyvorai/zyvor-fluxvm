@@ -861,6 +861,11 @@ impl VmManager {
         })
     }
 
+    /// Directories `snapshot_delete` may act in (empty = any).
+    pub fn snapshot_roots(&self) -> Vec<std::path::PathBuf> {
+        self.cfg.sandbox.snapshot_roots.clone()
+    }
+
     /// Snapshot a running FluxVm sandbox into its template dir (or a named path).
     pub async fn snapshot_sandbox(&self, id: Uuid, dest: &Path) -> Result<()> {
         let vm = self.get(id).await?;
