@@ -239,11 +239,7 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
             let mut st = state.lock().await;
             st.reap_exited_guest();
             let result = snapshot::save(&st, &path, parent.as_deref()).await;
-            if st.lifecycle == VmLifecycle::Running {
-                if let Some(g) = &st.guest {
-                    let _ = g.resume().await;
-                }
-            }
+            let result = with_resume_outcome(resume_after_save(&st).await, result);
             match result {
                 Ok(()) => ApiResponse::Ok {
                     message: format!("saved {}", path.display()),
@@ -324,11 +320,7 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
                     let st = state.lock().await;
                     if st.guest.is_some() {
                         let result = snapshot::save(&st, &path, None).await;
-                        if st.lifecycle == VmLifecycle::Running {
-                            if let Some(g) = &st.guest {
-                                let _ = g.resume().await;
-                            }
-                        }
+                        let result = with_resume_outcome(resume_after_save(&st).await, result);
                         return match result {
                             Ok(()) => ApiResponse::Ok {
                                 message: format!("migrated out {}", path.display()),
@@ -571,6 +563,35 @@ async fn dispatch(state: Arc<Mutex<VmState>>, req: ApiRequest, workspace: &Path)
     }
 }
 
+/// Resume a guest that a snapshot save paused (a running VM only). A failed resume is logged and
+/// returned: the VM may still be paused, and the caller must not report a clean outcome.
+async fn resume_after_save(st: &VmState) -> Result<()> {
+    if st.lifecycle != VmLifecycle::Running {
+        return Ok(());
+    }
+    let Some(g) = &st.guest else {
+        return Ok(());
+    };
+    g.resume_after_snapshot().await.map_err(|e| {
+        tracing::error!(error = %format!("{e:#}"), "resume after snapshot failed; the VM may still be paused");
+        e
+    })
+}
+
+/// Fold the resume outcome into the snapshot result: a failed resume is never dropped, and the
+/// snapshot error (if any) is kept in the message.
+fn with_resume_outcome(resume: Result<()>, saved: Result<()>) -> Result<()> {
+    match (resume, saved) {
+        (Ok(()), saved) => saved,
+        (Err(r), Ok(())) => Err(r).context(
+            "snapshot saved, but the VM failed to resume afterward and may be paused, not running",
+        ),
+        (Err(r), Err(s)) => Err(s.context(format!(
+            "snapshot failed, and the VM also failed to resume afterward (it may be paused): {r:#}"
+        ))),
+    }
+}
+
 async fn boot_inner(st: &mut VmState, cfg: BootConfig, workspace: &Path) -> Result<()> {
     if st.lifecycle != VmLifecycle::Stopped && st.lifecycle != VmLifecycle::Created {
         bail!("cannot boot from state {:?}", st.lifecycle);
@@ -668,6 +689,25 @@ async fn request_inner(api_sock: &Path, req: &ApiRequest) -> Result<ApiResponse>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_resume_is_reported_with_the_snapshot_outcome() {
+        assert!(with_resume_outcome(Ok(()), Ok(())).is_ok());
+        let e = with_resume_outcome(Ok(()), Err(anyhow::anyhow!("disk full"))).unwrap_err();
+        assert_eq!(format!("{e:#}"), "disk full");
+        let e = with_resume_outcome(Err(anyhow::anyhow!("timed out")), Ok(())).unwrap_err();
+        assert!(format!("{e:#}").contains("may be paused, not running"));
+        let e = with_resume_outcome(
+            Err(anyhow::anyhow!("timed out")),
+            Err(anyhow::anyhow!("disk full")),
+        )
+        .unwrap_err();
+        let msg = format!("{e:#}");
+        assert!(
+            msg.contains("disk full") && msg.contains("timed out"),
+            "{msg}"
+        );
+    }
 
     #[tokio::test]
     async fn initial_boot_failure_is_reported_by_metrics() {
