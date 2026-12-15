@@ -970,6 +970,7 @@ pub fn router(manager: Arc<VmManager>) -> Router {
         .route("/v1/sandboxes/warm", post(warm_sandboxes))
         .route("/v1/sandboxes/density", get(sandbox_density))
         .route("/v1/sandboxes/{id}/snapshot", post(snapshot_sandbox))
+        .route("/v1/snapshots/delete", post(delete_snapshot))
         .route("/v1/sandboxes/{id}/fs/read", post(sandbox_fs_read))
         .route("/v1/sandboxes/{id}/fs/write", post(sandbox_fs_write))
         .route("/v1/sandboxes/{id}/process", post(sandbox_process))
@@ -1836,6 +1837,36 @@ async fn snapshot_sandbox(
     require_admin(role)?;
     m.snapshot_sandbox(id, &body.path).await?;
     Ok(Json(json!({ "ok": true, "path": body.path })))
+}
+
+/// `POST /v1/snapshots/delete {path}`: remove the snapshot whose metadata file is `path` (a `.snapshot` file written
+/// by `/v1/sandboxes/{id}/snapshot`) and its `.mem`, `.vmstate`, `.rootfs` and `.disks` siblings. 404 when it is
+/// already gone. Admin only; see `fluxvm_scheduler::snapshot_delete` for what it refuses.
+async fn delete_snapshot(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Json(body): Json<SnapshotBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_admin(role)?;
+    let roots = m.snapshot_roots();
+    let path = body.path.clone();
+    let res = tokio::task::spawn_blocking(move || fluxvm_scheduler::snapshot_delete::delete(&path, &roots))
+        .await
+        .map_err(|e| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: e.to_string(),
+        })?
+        .map_err(|e| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("{e:#}"),
+        })?;
+    match res {
+        Some(d) => Ok(Json(json!({ "ok": true, "removed": d.removed, "bytes_freed": d.bytes_freed }))),
+        None => Err(ApiError {
+            status: StatusCode::NOT_FOUND,
+            message: "snapshot not found".into(),
+        }),
+    }
 }
 
 #[derive(Deserialize)]
