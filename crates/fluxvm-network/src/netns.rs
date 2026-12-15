@@ -219,6 +219,19 @@ fn bridge_mac(id: Uuid) -> String {
     )
 }
 
+/// A stable, locally administered unicast MAC for the tap device, derived from the VM id and different from both
+/// the guest's and the bridge's. A port whose address equals the guest's gets a permanent (local) forwarding entry
+/// in the bridge, so every frame addressed straight to the guest (a host service's TCP reply arrives that way, over
+/// the host veth's on-link route) is handed to the namespace instead of out the tap and the guest never sees it.
+/// The guest keeps its own MAC; DHCP and ARP see that one.
+fn tap_mac(id: Uuid) -> String {
+    let b = id.as_bytes();
+    format!(
+        "06:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+        b[0], b[1], b[2], b[3], b[4]
+    )
+}
+
 /// `ip` arguments (after `netns exec <ns> ip`) that pin the bridge's MAC.
 fn bridge_mac_args(bridge: &str, mac: &str) -> Vec<String> {
     ["link", "set", "dev", bridge, "address", mac]
@@ -385,7 +398,7 @@ pub async fn prepare(state_dir: &Path, id: Uuid, mac: Option<&str>) -> Result<Ne
                 "dev".into(),
                 tap.clone(),
                 "address".into(),
-                mac.to_string(),
+                tap_mac(id),
             ]),
         )
         .await
@@ -640,6 +653,17 @@ pub fn guest_ip_from_lease(leasefile: &std::path::Path, mac: &str) -> Option<Str
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_tap_mac_is_derived_from_the_id_and_differs_from_the_guest_and_the_bridge() {
+        let id = Uuid::parse_str("aabbccdd-eeff-0011-2233-445566778899").unwrap();
+        let tap = super::tap_mac(id);
+        assert_eq!(tap, "06:aa:bb:cc:dd:ee");
+        assert_eq!(u8::from_str_radix(&tap[..2], 16).unwrap() & 0b11, 0b10);
+        assert_ne!(tap, super::bridge_mac(id));
+        // The guest MAC the KVM engine uses; a tap carrying it makes the bridge swallow replies to the guest.
+        assert_ne!(tap, "52:54:00:9f:a9:2e");
+    }
+
     #[test]
     fn the_bridge_mac_is_derived_from_the_id_and_is_never_the_guests() {
         let id = Uuid::parse_str("aabbccdd-eeff-0011-2233-445566778899").unwrap();
