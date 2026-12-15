@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: the `SnapshotSave` deadline can no longer be shorter than the engine's RAM wait.** The deadline was capped at 900 s, but the hypervisor waits on the engine for 30 s plus 1 s per 16 MiB of RAM, so above about 13.9 GiB the client gave up while the hypervisor still waited with its state locked. The cap is now the larger of 900 s and the engine wait plus 60 s. Nothing changes below that size, and the QEMU, Cloud Hypervisor and Firecracker-crate waits are untouched.
+
 - **Fix: a Firecracker VM no longer stays paused after a snapshot that timed out.** After a failed `SnapshotSave` (or `MigrateExport`) the hypervisor resumed the guest with the usual 10 s deadline and discarded the result. Firecracker handles API requests one at a time, so when `/snapshot/create` timed out client-side while RAM was still being written, the `PATCH /vm Resumed` queued behind the write, timed out too, and the VM stayed Paused while the scheduler was told only that the snapshot failed. The resume now waits as long as the snapshot did, and a failed resume is logged and returned in the error ("the VM may be paused") instead of dropped.
 
 - **Fix: a disk copied from a read-only image is no longer read-only.** `clone_cow` (fork, snapshot restore, snapshot
