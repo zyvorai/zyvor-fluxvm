@@ -8,7 +8,7 @@
 //! names, only for a metadata file that proves it is a snapshot (its three path fields are exactly the siblings this
 //! module would remove), never follows a symlink, and, when `snapshot_roots` is configured, only inside one of them.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::path::{Component, Path, PathBuf};
 
@@ -34,7 +34,10 @@ pub fn check(path: &Path, roots: &[PathBuf]) -> Result<()> {
     if !path.is_absolute() {
         bail!("snapshot path must be absolute");
     }
-    if path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
         bail!("snapshot path must not contain . or ..");
     }
     if path.extension().and_then(|e| e.to_str()) != Some("snapshot") {
@@ -42,7 +45,9 @@ pub fn check(path: &Path, roots: &[PathBuf]) -> Result<()> {
     }
     if !roots.is_empty() {
         let dir = path.parent().context("snapshot path has no directory")?;
-        let dir = dir.canonicalize().with_context(|| format!("resolving {}", dir.display()))?;
+        let dir = dir
+            .canonicalize()
+            .with_context(|| format!("resolving {}", dir.display()))?;
         let inside = roots
             .iter()
             .filter_map(|r| r.canonicalize().ok())
@@ -75,10 +80,16 @@ pub fn delete(meta: &Path, roots: &[PathBuf]) -> Result<Option<DeletedSnapshot>>
     ] {
         let recorded = doc.get(key).and_then(|v| v.as_str()).map(PathBuf::from);
         if recorded.as_deref() != Some(meta.with_extension(ext).as_path()) {
-            bail!("{} does not describe a snapshot at this path ({key} differs)", meta.display());
+            bail!(
+                "{} does not describe a snapshot at this path ({key} differs)",
+                meta.display()
+            );
         }
     }
-    let mut out = DeletedSnapshot { removed: vec![], bytes_freed: 0 };
+    let mut out = DeletedSnapshot {
+        removed: vec![],
+        bytes_freed: 0,
+    };
     for p in siblings(meta) {
         let md = match std::fs::symlink_metadata(&p) {
             Ok(m) => m,
@@ -96,12 +107,22 @@ pub fn delete(meta: &Path, roots: &[PathBuf]) -> Result<Option<DeletedSnapshot>>
             out.bytes_freed += md.len();
             std::fs::remove_file(&p)?;
         }
-        out.removed.push(p.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        out.removed.push(
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        );
     }
     // The metadata goes last: while it exists, the snapshot is still listed and a retry finds the rest.
     out.bytes_freed += md.len();
     std::fs::remove_file(meta)?;
-    out.removed.push(meta.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    out.removed.push(
+        meta.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+    );
     Ok(Some(out))
 }
 
@@ -148,7 +169,9 @@ mod tests {
         let r = delete(&a, &[]).unwrap().unwrap();
         assert_eq!(r.removed.len(), 5);
         assert!(r.bytes_freed >= 4096 + 100 + 8192 + 1000);
-        assert!(!a.exists() && !a.with_extension("mem").exists() && !a.with_extension("disks").exists());
+        assert!(
+            !a.exists() && !a.with_extension("mem").exists() && !a.with_extension("disks").exists()
+        );
         assert!(b.exists() && b.with_extension("mem").exists());
         assert!(d.path().join("aaaa.other").exists());
     }
@@ -173,7 +196,8 @@ mod tests {
         let victim = d.path().join("victim.txt");
         std::fs::write(&victim, b"keep").unwrap();
         let meta = d.path().join("evil.snapshot");
-        let doc = serde_json::json!({"memory_path": victim, "vmstate_path": victim, "disk_path": victim});
+        let doc =
+            serde_json::json!({"memory_path": victim, "vmstate_path": victim, "disk_path": victim});
         std::fs::write(&meta, doc.to_string()).unwrap();
         assert!(delete(&meta, &[]).is_err());
         assert!(victim.exists() && meta.exists());
