@@ -1850,18 +1850,22 @@ async fn delete_snapshot(
     require_admin(role)?;
     let roots = m.snapshot_roots();
     let path = body.path.clone();
-    let res = tokio::task::spawn_blocking(move || fluxvm_scheduler::snapshot_delete::delete(&path, &roots))
-        .await
-        .map_err(|e| ApiError {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
-            message: e.to_string(),
-        })?
-        .map_err(|e| ApiError {
-            status: StatusCode::BAD_REQUEST,
-            message: format!("{e:#}"),
-        })?;
+    let res = tokio::task::spawn_blocking(move || {
+        fluxvm_scheduler::snapshot_delete::delete(&path, &roots)
+    })
+    .await
+    .map_err(|e| ApiError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        message: e.to_string(),
+    })?
+    .map_err(|e| ApiError {
+        status: StatusCode::BAD_REQUEST,
+        message: format!("{e:#}"),
+    })?;
     match res {
-        Some(d) => Ok(Json(json!({ "ok": true, "removed": d.removed, "bytes_freed": d.bytes_freed }))),
+        Some(d) => Ok(Json(
+            json!({ "ok": true, "removed": d.removed, "bytes_freed": d.bytes_freed }),
+        )),
         None => Err(ApiError {
             status: StatusCode::NOT_FOUND,
             message: "snapshot not found".into(),
