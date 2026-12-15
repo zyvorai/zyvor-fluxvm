@@ -311,7 +311,21 @@ pub fn clone_cow(src: &Path, dst: &Path) -> Result<()> {
     if !cloned {
         copy_sparse(&mut input, &mut output)?;
     }
-    fs::set_permissions(dst, meta.permissions())?;
+    copy_mode_writable(dst, &meta)?;
+    Ok(())
+}
+
+/// Give `dst` the mode of the file `meta` describes, plus the owner write bit.
+/// Every copy made here is opened read-write by a VMM (a VM's disk, a data
+/// disk, the disk a restore or fork boots from) or is copied again into one,
+/// so a read-only source (a 0444 golden image, a user-supplied image) must not
+/// give a copy the VMM cannot open. The other bits are kept; the source is
+/// never touched.
+fn copy_mode_writable(dst: &Path, meta: &fs::Metadata) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = meta.permissions();
+    perms.set_mode(perms.mode() | 0o200);
+    fs::set_permissions(dst, perms)?;
     Ok(())
 }
 
@@ -475,7 +489,7 @@ fn apply_dirty_ranges(src: &Path, dst: &Path, ranges: &[(u64, u64)]) -> Result<(
         }
     }
     output.set_len(meta.len())?;
-    fs::set_permissions(dst, meta.permissions())?;
+    copy_mode_writable(dst, &meta)?;
     Ok(())
 }
 
@@ -514,6 +528,35 @@ mod tests {
         // An existing destination is replaced, not appended to.
         clone_cow(&src, &dst).unwrap();
         assert_eq!(fs::read(&dst).unwrap(), data);
+    }
+
+    #[test]
+    fn clone_cow_of_a_read_only_source_is_owner_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("golden.raw");
+        let dst = dir.path().join("disk.raw");
+        fs::write(&src, vec![7u8; 4096]).unwrap();
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o444)).unwrap();
+        clone_cow(&src, &dst).unwrap();
+        assert_eq!(
+            fs::metadata(&dst).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        // The VMM opens it read-write, and the source stays read-only.
+        fs::OpenOptions::new().write(true).open(&dst).unwrap();
+        assert_eq!(
+            fs::metadata(&src).unwrap().permissions().mode() & 0o777,
+            0o444
+        );
+        // The delta path used after a pre-copy gives the same mode.
+        let staged = dir.path().join("staged.raw");
+        fs::write(&staged, vec![0u8; 4096]).unwrap();
+        apply_dirty_ranges(&src, &staged, &[(0, 4096)]).unwrap();
+        assert_eq!(
+            fs::metadata(&staged).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
     }
 
     #[test]

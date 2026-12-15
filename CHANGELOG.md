@@ -3,6 +3,12 @@
 ## Unreleased
 
 - **Fix: a Firecracker VM no longer stays paused after a snapshot that timed out.** After a failed `SnapshotSave` (or `MigrateExport`) the hypervisor resumed the guest with the usual 10 s deadline and discarded the result. Firecracker handles API requests one at a time, so when `/snapshot/create` timed out client-side while RAM was still being written, the `PATCH /vm Resumed` queued behind the write, timed out too, and the VM stayed Paused while the scheduler was told only that the snapshot failed. The resume now waits as long as the snapshot did, and a failed resume is logged and returned in the error ("the VM may be paused") instead of dropped.
+
+- **Fix: a disk copied from a read-only image is no longer read-only.** `clone_cow` (fork, snapshot restore, snapshot
+  staging, data-disk attach and copy) gave the copy the source's mode, so a user-supplied 0444 data disk, or a snapshot
+  of a 0444 disk, produced a copy the VMM could not open read-write ("Permission denied", or a disk that could not
+  grow). The copy now also has the owner write bit; other bits are kept and the source is untouched.
+
 - **Docs: a microVM sandbox template from an existing cloud/qcow2 disk.** New `docs/microvm-template-from-disk.md`: the agent build, image build, kernel, template spec and the permission pitfalls seen on a lab host, with verified and unverified steps marked.
 - **Fix: a VM created from a read-only golden image is no longer read-only.** The disk clone is a plain `cp`, which
   gives the copy the source's mode, so a golden image at 0444 (which `scripts/setup-native-agent-template.sh` makes)
