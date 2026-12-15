@@ -173,6 +173,20 @@ impl GuestHandle {
         }
     }
 
+    /// Resume after a snapshot attempt. Firecracker serves one API request at a time, so when
+    /// `/snapshot/create` timed out client-side while it was still writing RAM, this `PATCH /vm` queues
+    /// behind that write: it gets the same deadline the write had instead of the usual 10 s.
+    pub async fn resume_after_snapshot(&self) -> Result<()> {
+        match &self.engine {
+            GuestEngine::Firecracker {
+                api_sock,
+                snapshot_wait,
+                ..
+            } => resume_timeout(api_sock, fc_resume_timeout(*snapshot_wait)).await,
+            GuestEngine::Kvm { .. } => self.resume().await,
+        }
+    }
+
     pub async fn shutdown(mut self) -> Result<()> {
         match &mut self.engine {
             GuestEngine::Firecracker {
@@ -686,7 +700,24 @@ pub async fn pause(api: &Path) -> Result<()> {
 }
 
 pub async fn resume(api: &Path) -> Result<()> {
-    fc_request(api, "PATCH", "/vm", Some(&json!({"state": "Resumed"}))).await
+    resume_timeout(api, FC_API_TIMEOUT).await
+}
+
+/// [`resume`] with a caller-chosen deadline.
+async fn resume_timeout(api: &Path, timeout: Duration) -> Result<()> {
+    fc_request_timeout(
+        api,
+        "PATCH",
+        "/vm",
+        Some(&json!({"state": "Resumed"})),
+        timeout,
+    )
+    .await
+}
+
+/// Deadline for the resume that follows a snapshot attempt: never shorter than the snapshot's own wait.
+fn fc_resume_timeout(snapshot_wait: Duration) -> Duration {
+    FC_API_TIMEOUT.max(snapshot_wait)
 }
 
 pub async fn shutdown(api: &Path) -> Result<()> {
@@ -914,6 +945,42 @@ mod tests {
         // A Firecracker snapshot of a 2 GiB guest took 14.8 s on the lab host: the wait must clear that, with room,
         // where the fixed 10 s `FC_API_TIMEOUT` did not.
         assert!(kvm_snapshot_wait(2048) > FC_API_TIMEOUT * 10);
+    }
+
+    #[test]
+    fn resume_after_snapshot_waits_at_least_as_long_as_the_write() {
+        assert_eq!(
+            fc_resume_timeout(Duration::from_secs(158)),
+            Duration::from_secs(158)
+        );
+        assert_eq!(fc_resume_timeout(Duration::from_secs(1)), FC_API_TIMEOUT);
+    }
+
+    /// A fake Firecracker that answers the resume only after a delay (as when it is still writing RAM):
+    /// the deadline passed in decides, not the default 10 s.
+    #[tokio::test]
+    async fn resume_timeout_waits_for_a_slow_response() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("fc.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf).await;
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    let _ = s
+                        .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                        .await;
+                });
+            }
+        });
+        let short = resume_timeout(&sock, Duration::from_millis(50)).await;
+        assert!(format!("{:#}", short.unwrap_err()).contains("timed out"));
+        resume_timeout(&sock, Duration::from_secs(5)).await.unwrap();
     }
 
     #[tokio::test]
