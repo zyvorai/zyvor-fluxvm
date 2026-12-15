@@ -386,7 +386,13 @@ pub async fn start_kvm_from_snapshot(
 /// throttling (a fixed 30 s timed out a 1 GiB guest beside a freshly copied
 /// disk).
 fn kvm_snapshot_wait(memory_mib: u32) -> Duration {
-    Duration::from_secs(30 + u64::from(memory_mib) / 16)
+    snapshot_engine_wait(u64::from(memory_mib))
+}
+
+/// The engine wait as a function of RAM in MiB: 30 s plus 1 s per 16 MiB. The control socket's
+/// `SnapshotSave` deadline (`control::snapshot_save_ceiling`) is derived from it, so the two cannot drift apart.
+pub fn snapshot_engine_wait(memory_mib: u64) -> Duration {
+    Duration::from_secs(30u64.saturating_add(memory_mib / 16))
 }
 
 async fn spawn_kvm(

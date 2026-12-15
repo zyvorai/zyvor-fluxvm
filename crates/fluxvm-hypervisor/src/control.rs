@@ -36,8 +36,9 @@ const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// a caller that knows those sizes should use [`snapshot_save_timeout`].
 const SNAPSHOT_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Longest [`snapshot_save_timeout`] ever returns: a snapshot that needs more
-/// than this is stuck, not slow.
+/// Base for the longest [`snapshot_save_timeout`] returns: a snapshot that needs
+/// more than this is stuck, not slow. A guest whose engine wait alone gets near
+/// it raises the cap, see [`snapshot_save_ceiling`].
 pub const SNAPSHOT_SAVE_TIMEOUT_CEILING: Duration = Duration::from_secs(900);
 
 /// Pessimistic copy rate used to scale the snapshot deadline: 16 MiB/s, about
@@ -47,8 +48,7 @@ const SNAPSHOT_ASSUMED_BYTES_PER_SEC: u64 = 16 << 20;
 
 /// Client deadline for a `SnapshotSave` of a guest with `memory_mib` of RAM and
 /// a `disk_bytes` root image: the 120 s floor plus the time to write both at
-/// [`SNAPSHOT_ASSUMED_BYTES_PER_SEC`], capped at
-/// [`SNAPSHOT_SAVE_TIMEOUT_CEILING`] (900 s).
+/// [`SNAPSHOT_ASSUMED_BYTES_PER_SEC`], capped at [`snapshot_save_ceiling`].
 pub fn snapshot_save_timeout(memory_mib: u64, disk_bytes: u64) -> Duration {
     let bytes = memory_mib
         .saturating_mul(1 << 20)
@@ -56,7 +56,21 @@ pub fn snapshot_save_timeout(memory_mib: u64, disk_bytes: u64) -> Duration {
     let secs = SNAPSHOT_REQUEST_TIMEOUT
         .as_secs()
         .saturating_add(bytes / SNAPSHOT_ASSUMED_BYTES_PER_SEC);
-    Duration::from_secs(secs).min(SNAPSHOT_SAVE_TIMEOUT_CEILING)
+    Duration::from_secs(secs).min(snapshot_save_ceiling(memory_mib))
+}
+
+/// Extra time the control deadline keeps beyond the engine's RAM wait, for the
+/// pause, resume and disk copy around it.
+const SNAPSHOT_CEILING_MARGIN: Duration = Duration::from_secs(60);
+
+/// Cap for [`snapshot_save_timeout`] of a guest with `memory_mib` of RAM: the
+/// larger of [`SNAPSHOT_SAVE_TIMEOUT_CEILING`] and the engine's RAM wait
+/// ([`guest::snapshot_engine_wait`]) plus a 60 s margin. Without the second term
+/// a guest above about 13.9 GiB makes the client give up at 900 s while the
+/// hypervisor may still wait on the engine with its state locked.
+pub fn snapshot_save_ceiling(memory_mib: u64) -> Duration {
+    SNAPSHOT_SAVE_TIMEOUT_CEILING
+        .max(guest::snapshot_engine_wait(memory_mib).saturating_add(SNAPSHOT_CEILING_MARGIN))
 }
 
 /// Short, stable label for a request kind, used only in timeout/error
@@ -687,6 +701,23 @@ mod tests {
     }
 
     #[test]
+    fn the_control_ceiling_always_outlasts_the_engine_wait() {
+        let wait = guest::snapshot_engine_wait;
+        assert_eq!(snapshot_save_ceiling(0), SNAPSHOT_SAVE_TIMEOUT_CEILING);
+        assert_eq!(snapshot_save_ceiling(2048), SNAPSHOT_SAVE_TIMEOUT_CEILING);
+        // 14 GiB: the engine wait (30 s + 14336/16 s = 926 s) is past 900 s.
+        assert!(wait(14 * 1024) > SNAPSHOT_SAVE_TIMEOUT_CEILING);
+        for mib in [1024, 8 * 1024, 14 * 1024, 64 * 1024, 1 << 20] {
+            assert!(
+                snapshot_save_ceiling(mib) >= wait(mib) + Duration::from_secs(60),
+                "{mib} MiB"
+            );
+            // The client deadline is never shorter than the engine wait.
+            assert!(snapshot_save_timeout(mib, 0) > wait(mib), "{mib} MiB");
+        }
+    }
+
+    #[test]
     fn snapshot_save_timeout_scales_with_the_work_between_a_floor_and_a_ceiling() {
         let gib = 1u64 << 30;
         assert_eq!(snapshot_save_timeout(0, 0), SNAPSHOT_REQUEST_TIMEOUT);
@@ -698,7 +729,7 @@ mod tests {
         assert!(snapshot_save_timeout(2048, 4 * gib) > traced);
         assert!(snapshot_save_timeout(1024, 8 * gib) > traced);
         assert_eq!(
-            snapshot_save_timeout(u64::MAX, u64::MAX),
+            snapshot_save_timeout(1024, u64::MAX),
             SNAPSHOT_SAVE_TIMEOUT_CEILING
         );
     }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fix: the `SnapshotSave` deadline can no longer be shorter than the engine's RAM wait.** The deadline was capped at 900 s, but the hypervisor waits on the engine for 30 s plus 1 s per 16 MiB of RAM, so above about 13.9 GiB the client gave up while the hypervisor still waited with its state locked. The cap is now the larger of 900 s and the engine wait plus 60 s. Nothing changes below that size, and the QEMU, Cloud Hypervisor and Firecracker-crate waits are untouched.
 - **Docs: a microVM sandbox template from an existing cloud/qcow2 disk.** New `docs/microvm-template-from-disk.md`: the agent build, image build, kernel, template spec and the permission pitfalls seen on a lab host, with verified and unverified steps marked.
 - **Fix: a VM created from a read-only golden image is no longer read-only.** The disk clone is a plain `cp`, which
   gives the copy the source's mode, so a golden image at 0444 (which `scripts/setup-native-agent-template.sh` makes)
