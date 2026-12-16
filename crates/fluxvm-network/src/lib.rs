@@ -323,11 +323,12 @@ pub async fn prepare(cfg: &Config, id: Uuid, spec: &NetworkSpec) -> Result<Prepa
             if tap.len() > 15 {
                 bail!("tap interface name must be <= 15 characters");
             }
+            let from_default = bridge.is_none();
             let bridge = bridge.clone().or_else(|| cfg.default_bridge.clone());
 
             create_tap(&tap).await?;
             if let Some(br) = &bridge
-                && let Err(e) = set_master(&tap, br).await
+                && let Err(e) = set_master_checked(&tap, br, from_default).await
             {
                 let _ = cleanup_tap(&tap).await;
                 return Err(e);
@@ -689,6 +690,48 @@ pub(crate) async fn create_tap(tap: &str) -> Result<()> {
     Ok(())
 }
 
+/// Names of the host's Linux bridges (`/sys/class/net/<n>/bridge` exists), sorted.
+fn existing_bridges(sys_net: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(sys_net)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().join("bridge").is_dir())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// The error for a bridge that does not exist: names the config key (or request field) to change and
+/// lists the bridges that do.
+fn missing_bridge_message(bridge: &str, from_default: bool, existing: &[String]) -> String {
+    let fix = if from_default {
+        "set `default_bridge` in the FluxVM config (/etc/fluxvm.toml) or give network.bridge in the create request"
+    } else {
+        "change network.bridge in the create request"
+    };
+    let list = if existing.is_empty() {
+        "none found".to_string()
+    } else {
+        existing.join(", ")
+    };
+    format!("bridge {bridge:?} does not exist on this host; {fix}. Existing bridges: {list}")
+}
+
+async fn set_master_checked(tap: &str, bridge: &str, from_default: bool) -> Result<()> {
+    let sys = std::path::Path::new("/sys/class/net");
+    if !sys.join(bridge).exists() {
+        bail!(missing_bridge_message(
+            bridge,
+            from_default,
+            &existing_bridges(sys)
+        ));
+    }
+    set_master(tap, bridge).await
+}
+
 async fn set_master(tap: &str, bridge: &str) -> Result<()> {
     run_checked(
         "ip",
@@ -733,4 +776,37 @@ pub async fn cleanup_tap(tap: &str) -> Result<()> {
 pub async fn cleanup_macvtap(name: &str) -> Result<()> {
     let _ = run_checked("ip", &["link".into(), "del".into(), name.into()]).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+
+    #[test]
+    fn missing_default_bridge_names_the_config_key_and_lists_existing_bridges() {
+        let m = missing_bridge_message("vmbr0", true, &["virbr0".into(), "docker0".into()]);
+        assert!(m.contains("default_bridge"), "{m}");
+        assert!(m.contains("\"vmbr0\""), "{m}");
+        assert!(m.contains("virbr0, docker0"), "{m}");
+    }
+
+    #[test]
+    fn missing_requested_bridge_points_at_the_request_field() {
+        let m = missing_bridge_message("br9", false, &[]);
+        assert!(
+            m.contains("network.bridge") && !m.contains("default_bridge"),
+            "{m}"
+        );
+        assert!(m.contains("none found"), "{m}");
+    }
+
+    #[test]
+    fn existing_bridges_lists_only_bridge_devices() {
+        let d = std::env::temp_dir().join(format!("fxbr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("virbr0/bridge")).unwrap();
+        std::fs::create_dir_all(d.join("eth0")).unwrap();
+        assert_eq!(existing_bridges(&d), vec!["virbr0".to_string()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

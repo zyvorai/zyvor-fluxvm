@@ -90,6 +90,10 @@ pub struct State {
     /// Consecutive restarts since the last stable run.
     #[serde(default)]
     pub restarts: u32,
+    /// Every time the VM's process was found dead without a stop request, whatever the run
+    /// strategy (a SIGKILLed hypervisor included). Never reset.
+    #[serde(default)]
+    pub exits: u64,
     /// When the supervisor last started this VM.
     #[serde(default)]
     pub last_started_at: Option<DateTime<Utc>>,
@@ -294,6 +298,12 @@ mod tests {
         st: State,
     ) -> (Decision, State) {
         decide(strategy, on_crash, reason, st, now(), &Policy::default())
+    }
+
+    #[test]
+    fn old_state_files_without_the_exit_counter_still_load() {
+        let st: State = serde_json::from_str(r#"{"restarts":2}"#).unwrap();
+        assert_eq!((st.restarts, st.exits), (2, 0));
     }
 
     #[test]
