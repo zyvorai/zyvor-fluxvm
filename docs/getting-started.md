@@ -6,8 +6,8 @@ Clone, build, install and run your first VM, plus the day-2 verbs and the networ
 
 ## Quick start
 
-**Prebuilt (Linux):** [v0.4.34](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.34):
-`curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.34`
+**Prebuilt (Linux):** [v0.4.35](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.35):
+`curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.35`
 ([install.md](install.md)). To build from source instead:
 
 ```bash

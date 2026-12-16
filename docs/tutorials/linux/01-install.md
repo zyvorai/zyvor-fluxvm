@@ -17,7 +17,7 @@ sudo usermod -aG kvm "$USER"      # then log out and in again
 ## Option A: the prebuilt release
 
 ```bash
-curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.34
+curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.35
 ```
 
 `--version` is required today. GitHub's "latest" release is the Mac app, and the installer published on the website is
@@ -27,12 +27,12 @@ older than `scripts/install.sh` in the repository. Read [the data-loss notes](#b
 (trimmed):
 
 ```console
-$ bash scripts/install.sh --version 0.4.34 --dry-run
-==> FluxVM 0.4.34 for linux-x86_64
-==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.34/fluxvm-0.4.34-linux-x86_64.tar.gz
+$ bash scripts/install.sh --version 0.4.35 --dry-run
+==> FluxVM 0.4.35 for linux-x86_64
+==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.35/fluxvm-0.4.35-linux-x86_64.tar.gz
 would download: ...tar.gz
 ...sha256
-would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.34,
+would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.35,
 link /home/you/.local/share/fluxvm/current/bin/* into /home/you/.local/bin
 ```
 
