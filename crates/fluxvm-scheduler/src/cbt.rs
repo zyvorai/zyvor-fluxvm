@@ -1661,7 +1661,10 @@ mod tests {
             eprintln!("skipping: QEMU tools not installed");
             return;
         }
-        let dir = tempfile::tempdir().unwrap();
+        // qemu-storage-daemon binds a unix socket under the state dir, and
+        // sun_path is limited to 104 bytes on macOS, where the default
+        // TMPDIR (/var/folders/...) alone nearly fills it. Use a short base.
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
         let mut cfg = fluxvm_core::config::Config::default();
         cfg.state_dir = dir.path().join("state");
         cfg.run_dir = dir.path().join("run");
