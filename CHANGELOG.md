@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix: backend limits are refused when the VM is created, with a message that says what to use instead.** `qga.enabled` on the `flux-vm` or `firecracker` backend, and `network.mode=user` on either, used to be accepted and failed at launch (about 40 s later for the network, as a looping Error/Starting phase for the guest agent). Both are now rejected synchronously by `create`. The guest-agent refusal (also the error from `qga/*` calls such as `fsfreeze`) says the backend has no guest agent and points to `fluxctl exec` and the host cgroup freezer (`POST /v1/vms/{id}/freeze`). The network refusal names the supported modes. A tap whose bridge is missing (the default `vmbr0` on a host that only has `virbr0`) now fails with the config key to change (`default_bridge`) and the bridges that exist, instead of `ip ... Device does not exist`.
+
+- **Feature: an unexpected VM process exit is now recorded.** When a hypervisor or VMM process is found dead without a stop request (for example `kill -9`), the daemon records a `vm.process-exited` event (with `exit_count` and `pid`) and keeps a persisted `exits` counter in the VM's supervisor state, whether or not a `run_strategy` is set. Before, only VMs with a strategy produced an event, so a restart by an outside controller left no trace.
+
 - **Fix: a KVM-engine guest can now reach TCP services on the host (the sandbox egress broker, for one).** The namespace tap
   was given the guest's MAC, so the namespace bridge kept a permanent local entry for that address. A host service's
   reply reaches the guest straight over the host veth's on-link route, addressed to the guest's MAC, and the bridge

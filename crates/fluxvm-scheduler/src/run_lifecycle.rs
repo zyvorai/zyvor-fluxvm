@@ -28,18 +28,50 @@ fn power_checked() -> &'static Mutex<HashMap<Uuid, DateTime<Utc>>> {
     W.get_or_init(Default::default)
 }
 
+/// Bumps the persisted exit counter and returns it with the fields of the `vm.process-exited` event.
+pub(crate) fn note_unexpected_exit(
+    state: &mut supervisor::State,
+    id: Uuid,
+    pid: Option<u32>,
+) -> (u64, Vec<(&'static str, String)>) {
+    state.exits = state.exits.saturating_add(1);
+    let fields = vec![
+        ("vm_id", id.to_string()),
+        ("exit_count", state.exits.to_string()),
+        ("pid", pid.map(|p| p.to_string()).unwrap_or_default()),
+        (
+            "detail",
+            "process exited without a stop request (killed or crashed)".to_string(),
+        ),
+    ];
+    (state.exits, fields)
+}
+
 impl VmManager {
     /// Exit hook, called by `reconcile()` for a VM whose hypervisor process
     /// died without a stop request (`vm` is the record after it was marked
     /// Stopped). Decides, persists the decision and records events; the
     /// restart itself happens in [`Self::run_pending_restarts`].
     pub(crate) async fn on_vm_exit(&self, vm: &VmRecord) {
-        if vm.request.run_strategy.is_none() && vm.request.on_crash.is_none() {
-            return;
-        }
         let now = Utc::now();
         let state_dir = &self.cfg.state_dir;
-        let state = supervisor::load(state_dir, vm.id);
+        let mut state = supervisor::load(state_dir, vm.id);
+        // Count and announce the death even with no run_strategy: an external controller may restart
+        // the VM, and without this a killed hypervisor left no trace anywhere.
+        let (state_exits, event_fields) = note_unexpected_exit(&mut state, vm.id, vm.pid);
+        events::record(
+            "vm.process-exited",
+            &event_fields
+                .iter()
+                .map(|(k, v)| (*k, v.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        if vm.request.run_strategy.is_none() && vm.request.on_crash.is_none() {
+            if let Err(e) = supervisor::save(state_dir, vm.id, &state) {
+                tracing::warn!(vm = %vm.id, exits = state_exits, error = %e, "saving exit count failed");
+            }
+            return;
+        }
         let reason = supervisor::classify(&state, now);
         let (decision, next) = supervisor::decide(
             vm.request.run_strategy,
@@ -214,5 +246,23 @@ impl VmManager {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod exit_count_tests {
+    use super::*;
+
+    #[test]
+    fn each_unexpected_exit_bumps_the_counter_and_fills_the_event() {
+        let (id, pid) = (Uuid::new_v4(), Some(4242));
+        let mut st = supervisor::State::default();
+        let (n, f) = note_unexpected_exit(&mut st, id, pid);
+        assert_eq!(n, 1);
+        let (n2, f2) = note_unexpected_exit(&mut st, id, pid);
+        assert_eq!((n2, st.exits), (2, 2));
+        assert!(f.iter().any(|(k, v)| *k == "exit_count" && v == "1"));
+        assert!(f2.iter().any(|(k, v)| *k == "exit_count" && v == "2"));
+        assert!(f2.iter().any(|(k, v)| *k == "pid" && v == "4242"));
     }
 }

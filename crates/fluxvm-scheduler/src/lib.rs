@@ -961,6 +961,45 @@ fn validate_netns_extras(req: &CreateVmRequest) -> Result<()> {
     Ok(())
 }
 
+/// Why a backend has no QEMU guest agent, and what to use for the operation that needed it.
+pub(crate) fn no_guest_agent_hint(backend: BackendKind) -> &'static str {
+    match backend {
+        BackendKind::FluxVm | BackendKind::Firecracker => {
+            "the flux-vm and firecracker backends have no guest agent channel (qga is qemu and cloud-hypervisor only). \
+             Use `fluxctl exec` (vsock agent) for commands; for a consistent disk use a snapshot, or freeze the VM \
+             with the host cgroup freezer (`fluxctl freeze`, POST /v1/vms/{id}/freeze), which needs no guest agent"
+        }
+        _ => "this backend has no guest agent channel (qga is qemu and cloud-hypervisor only)",
+    }
+}
+
+/// Create-time checks that a backend/option pair can ever work, so the caller is told before
+/// anything is prepared (the same refusal at launch comes ~40 s later and as an Error phase).
+fn validate_backend_support(req: &CreateVmRequest) -> Result<()> {
+    if req.qga.as_ref().is_some_and(|q| q.enabled)
+        && !matches!(
+            req.backend,
+            BackendKind::Qemu | BackendKind::CloudHypervisor
+        )
+    {
+        bail!(
+            "qga.enabled is not supported on backend {:?}: {}",
+            req.backend,
+            no_guest_agent_hint(req.backend)
+        );
+    }
+    if matches!(req.backend, BackendKind::FluxVm | BackendKind::Firecracker)
+        && matches!(req.network, NetworkSpec::User { .. })
+    {
+        bail!(
+            "backend {:?} supports network.mode=none or tap (with network.netns=true for an isolated namespace); \
+             network.mode=user is not available. Set network.mode to \"tap\" or \"none\"",
+            req.backend
+        );
+    }
+    Ok(())
+}
+
 /// A new `vz` Linux guest made from a built-in image without USB drivers gets no USB keyboard and pointer: it could not
 /// use them, and with them its memory snapshots could not be restored. An explicit `apple.usb_input` is kept.
 fn default_usb_input(cfg: &Config, req: &mut CreateVmRequest) {
@@ -3189,6 +3228,7 @@ impl VmManager {
         validate_policy(&req, &self.cfg)?;
         validate_native_kvm_profile(&req, &self.cfg)?;
         validate_netns_extras(&req)?;
+        validate_backend_support(&req)?;
         if !req.cdroms.is_empty() {
             if req.backend != BackendKind::Qemu {
                 anyhow::bail!("cdroms requires backend qemu");
@@ -6553,7 +6593,16 @@ impl VmManager {
                     .filter(|q| q.enabled)
                     .map(|_| vm.workspace.join("qga.sock"))
             })
-            .context("QGA not enabled for this VM (set qga.enabled in the create spec)")
+            .with_context(|| {
+                if matches!(vm.backend, BackendKind::Qemu | BackendKind::CloudHypervisor) {
+                    "QGA not enabled for this VM (set qga.enabled in the create spec)".to_string()
+                } else {
+                    format!(
+                        "this VM has no guest agent: {}",
+                        no_guest_agent_hint(vm.backend)
+                    )
+                }
+            })
     }
 
     pub async fn qga_ping(&self, id: Uuid) -> Result<()> {
@@ -8549,6 +8598,45 @@ mod tests {
         assert!(validate_netns_extras(&r).is_err());
         r.backend = BackendKind::CloudHypervisor;
         assert!(validate_netns_extras(&r).is_err());
+    }
+
+    #[test]
+    fn qga_is_refused_at_create_on_backends_without_a_guest_agent() {
+        let mut r = req(BackendKind::FluxVm, None, None);
+        r.qga = Some(fluxvm_core::model::QgaSpec { enabled: true });
+        let msg = validate_backend_support(&r).unwrap_err().to_string();
+        assert!(msg.contains("qga.enabled is not supported"), "{msg}");
+        assert!(
+            msg.contains("fluxctl exec") && msg.contains("freeze"),
+            "{msg}"
+        );
+        r.backend = BackendKind::Firecracker;
+        assert!(validate_backend_support(&r).is_err());
+        r.backend = BackendKind::Qemu;
+        assert!(validate_backend_support(&r).is_ok());
+        r.backend = BackendKind::CloudHypervisor;
+        assert!(validate_backend_support(&r).is_ok());
+    }
+
+    #[test]
+    fn user_network_is_refused_at_create_on_flux_vm_and_firecracker() {
+        for b in [BackendKind::FluxVm, BackendKind::Firecracker] {
+            let mut r = req(b, None, None);
+            r.network = NetworkSpec::User { forwards: vec![] };
+            let msg = validate_backend_support(&r).unwrap_err().to_string();
+            assert!(msg.contains("network.mode=none or tap"), "{msg}");
+            r.network = NetworkSpec::None;
+            assert!(validate_backend_support(&r).is_ok());
+        }
+        let mut q = req(BackendKind::Qemu, None, None);
+        q.network = NetworkSpec::User { forwards: vec![] };
+        assert!(validate_backend_support(&q).is_ok());
+    }
+
+    #[test]
+    fn missing_guest_agent_hint_names_the_alternative() {
+        assert!(no_guest_agent_hint(BackendKind::FluxVm).contains("fluxctl exec"));
+        assert!(!no_guest_agent_hint(BackendKind::Vz).contains("fluxctl exec"));
     }
 
     #[test]
