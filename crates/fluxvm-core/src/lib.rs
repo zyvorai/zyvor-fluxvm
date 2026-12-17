@@ -6,6 +6,7 @@ pub mod agent_token;
 pub mod backend;
 pub mod bench_report;
 pub mod cheatsheet;
+pub mod detect;
 pub mod config;
 pub mod config_lint;
 pub mod egress;

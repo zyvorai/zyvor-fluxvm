@@ -92,6 +92,9 @@ pub struct Config {
     /// Guest-network observability (`/v1/netobs/*`).
     #[serde(default)]
     pub netobs: NetobsConfig,
+    /// Detection of the Kubernetes and container runtimes already on the host (`[detect]`).
+    #[serde(default)]
+    pub detect: crate::detect::DetectConfig,
     /// Outbound event webhooks (`[[event_sinks]]`); see `docs/event-webhooks.md`.
     #[serde(default)]
     pub event_sinks: Vec<EventSinkConfig>,
@@ -380,6 +383,7 @@ impl Default for Config {
             fluxvm_engine: FluxVmEngine::default(),
             security: SecurityConfig::default(),
             netobs: NetobsConfig::default(),
+            detect: Default::default(),
             event_sinks: Vec::new(),
             apple: AppleConfig::default(),
             hibernation_dir: None,

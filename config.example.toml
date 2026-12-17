@@ -349,3 +349,12 @@ reaper_interval_secs = 5
 # backoff_base_ms = 500                 # doubles per retry
 # backoff_max_ms = 30000
 # timeout_secs = 10
+
+# Detection of what is already on this host (GET /v1/environment, the "Detected on this host" cards in Studio).
+# Read-only: it stats well-known paths, reads unit descriptions and process names, and runs 
+# for a fixed list of binary names. It never reads a kubeconfig, token or certificate unless you list the kubeconfig below.
+[detect]
+enabled = true
+# Optional: kubeconfigs of clusters FluxVM did not create. They are used only to ask the cluster for its version and
+# node count (read-only GETs to a loopback address); credentials are never logged or returned.
+# extra_kubeconfigs = ["/etc/rancher/k3s/k3s.yaml"]
