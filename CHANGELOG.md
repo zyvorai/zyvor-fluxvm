@@ -35,6 +35,14 @@
   disabled with the reason on a read-only sign-in. Four more read-only probes join the Studio self-test. `POST /v1/support-bundle`
   from a username and password session now sends its CSRF token. `/v1/migration/receivers` is reclassified CLI-only with a
   written reason; `docs/studio-coverage.md` is regenerated (20 routes newly counted as wired, 4 reclassified).
+- **Studio: agent sessions and sandboxes are now finished pages.** A session gets Files (browse, edit, save, delete with a
+  typed name, ranged reads of big files with SHA-256), a Workbench (run a command with the 428 approve-and-run flow, git
+  status/diff/log/commit/branch, chunked resumable uploads, preview URLs shown once, headless browser, environment probe, ssh
+  and screen), History (rewind with pin, undo, branch and bisect; timeline; replay; promote with a plan), Access (tokens and
+  secret grants, shown once and then masked) and Approvals. Sandboxes get dry run, changesets with side effects, baseline and
+  changes, file read/write, access grants, runtime inspect, the warm pool and the host runtimes. A read-only sign-in sees
+  everything with the changing buttons off and the reason shown. New command palette entries and two read-only self-test
+  probes. Sandbox snapshot stays CLI-only.
 - **Studio sign-in with a username and password, so other people can use it safely.** Add users with
   `fluxctl user add NAME --role admin|read-only` (also `list`, `remove`, `passwd`). The password comes from a hidden
   prompt or from stdin, never from an argument or the environment, and only its argon2id hash is stored (in

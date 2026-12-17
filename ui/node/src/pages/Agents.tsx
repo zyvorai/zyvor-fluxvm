@@ -1,12 +1,17 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { useEffect, useState } from 'react';
-import { ArrowUp, Folder, FileText, Plus, Trash2 } from 'lucide-react';
-import { Button, Card, EmptyState, Field, Hero, KV, Pill, Segmented, Sheet, Skeleton, Tabs, ago, api, left, navigate, streamEvents, usePoll } from '@fluxvm/ui-core';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { Button, Card, EmptyState, Field, Hero, KV, Pill, Segmented, Sheet, Skeleton, Tabs, ago, api, left, navigate, streamEvents, useRoute, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
-import { baseName, download, fromBase64, isAbsPath } from '../lib/exec';
+import { errText, probeRole } from '../lib/agentRole';
 import { TerminalView } from './TerminalView';
+import { Confirm, ReadOnlyNote, useMay } from './agentUi';
+import { FilesTab } from './AgentFiles';
+import { WorkbenchTab } from './AgentWorkbench';
+import { HistoryTab } from './AgentHistory';
+import { AccessTab, ApprovalsTab } from './AgentAccess';
 
 interface Checkpoint { tag: string; memory?: boolean; created_at?: string }
 interface Session {
@@ -15,6 +20,8 @@ interface Session {
   state: string;
   created_at?: string;
   expires_at?: string | null;
+  parent?: string | null;
+  children?: string[];
   checkpoints?: Checkpoint[];
   policy?: { preset?: string | null; offline?: boolean };
   workspace?: { path?: string; git?: string | null };
@@ -32,6 +39,8 @@ export function AgentsPage({ notify }: { notify: Notify }) {
   const [git, setGit] = useState('');
   const [ttl, setTtl] = useState('3600');
   const [busy, setBusy] = useState('');
+  const [del, setDel] = useState<Session | null>(null);
+  const { may, why } = useMay();
   const rows = [...(list.data ?? [])].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
   const make = async () => {
     setBusy('create');
@@ -42,7 +51,7 @@ export function AgentsPage({ notify }: { notify: Notify }) {
       await list.refresh();
       navigate(`/agents/${s.id}`);
     } catch (e) {
-      notify((e as Error).message, 'bad');
+      notify(errText(e), 'bad');
     } finally {
       setBusy('');
     }
@@ -52,9 +61,10 @@ export function AgentsPage({ notify }: { notify: Notify }) {
     try {
       await api.del(`/v1/agents/sessions/${s.id}`);
       notify('Session deleted');
+      setDel(null);
       await list.refresh();
     } catch (e) {
-      notify((e as Error).message, 'bad');
+      notify(errText(e), 'bad');
     } finally {
       setBusy('');
     }
@@ -62,10 +72,11 @@ export function AgentsPage({ notify }: { notify: Notify }) {
   return (
     <>
       <Hero eyebrow="Agent sessions" title="Give agents a machine," accent="keep the keys." lede="Confined workspaces with approvals, checkpoints and a full activity ledger.">
-        <Button variant="primary" size="lg" onClick={() => setOpen(true)}><Plus size={18} />New session</Button>
+        <Button variant="primary" size="lg" disabled={!may} title={why} onClick={() => setOpen(true)}><Plus size={18} />New session</Button>
       </Hero>
+      <ReadOnlyNote />
       <Card>
-        {list.loading && !rows.length ? <Skeleton h={140} /> : rows.length === 0 ? <EmptyState title="No agent sessions" body="Start one to give an agent an isolated workspace with a policy." action={<Button variant="primary" onClick={() => setOpen(true)}>Start a session</Button>} /> : (
+        {list.loading && !rows.length ? <Skeleton h={140} /> : rows.length === 0 ? <EmptyState title="No agent sessions" body="Start one to give an agent an isolated workspace with a policy." action={<Button variant="primary" disabled={!may} title={why} onClick={() => setOpen(true)}>Start a session</Button>} /> : (
           <div className="fx-table-wrap"><table className="fx-table">
             <thead><tr><th>Agent</th><th>State</th><th>Policy</th><th>Started</th><th>Expires</th><th /></tr></thead>
             <tbody>{rows.map((s) => (
@@ -75,10 +86,20 @@ export function AgentsPage({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{s.policy?.preset ?? (s.policy?.offline ? 'offline' : 'custom')}</td>
                 <td className="fx-muted">{s.created_at ? ago(s.created_at) : '—'}</td>
                 <td className="fx-muted">{left(s.expires_at)}</td>
-                <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label="Delete session" busy={busy === s.id} onClick={() => remove(s)}><Trash2 size={14} /></Button></span></td>
+                <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label="Delete session" disabled={!may} title={why} busy={busy === s.id} onClick={() => setDel(s)}><Trash2 size={14} /></Button></span></td>
               </tr>))}</tbody></table></div>
         )}
       </Card>
+      <Confirm
+        open={!!del}
+        title="Delete this session?"
+        body={<>The session <b>{del?.agent}</b> ({del?.id.slice(0, 8)}) and its machine are removed, with its files, checkpoints, tokens and preview links. Its activity ledger goes with it. This cannot be undone.</>}
+        expect={del?.agent}
+        action="Delete session"
+        busy={busy === del?.id}
+        onConfirm={() => del && void remove(del)}
+        onClose={() => setDel(null)}
+      />
       <Sheet open={open} title="New agent session" onClose={() => setOpen(false)}>
         <Field label="Agent" hint="A label, e.g. claude-code.">{(i) => <input id={i} className="fx-input" autoFocus value={agent} onChange={(e) => setAgent(e.target.value)} />}</Field>
         <Field label="Policy">{() => <Segmented label="Policy preset" value={preset} onChange={setPreset} options={[{ value: 'offline', label: 'Offline' }, { value: 'developer-safe', label: 'Developer-safe' }, { value: 'open', label: 'Open' }]} />}</Field>
@@ -92,9 +113,15 @@ export function AgentsPage({ notify }: { notify: Notify }) {
 }
 
 /* ---------------------------------------------------------------- detail */
-type ATab = 'terminal' | 'activity' | 'approvals' | 'jobs' | 'files' | 'checkpoints';
+type ATab = 'terminal' | 'activity' | 'approvals' | 'jobs' | 'files' | 'workbench' | 'history' | 'checkpoints' | 'access';
+const ATABS: ATab[] = ['terminal', 'activity', 'approvals', 'jobs', 'files', 'workbench', 'history', 'checkpoints', 'access'];
 export function AgentDetail({ id, notify }: { id: string; notify: Notify }) {
-  const [tab, setTab] = useState<ATab>('terminal');
+  const route = useRoute();
+  const want = route.query.get('tab') as ATab | null;
+  const [tab, setTab] = useState<ATab>(want && ATABS.includes(want) ? want : 'terminal');
+  useEffect(() => { if (want && ATABS.includes(want)) setTab(want); }, [want]);
+  // Learn the role from one admin-only read, so the pages can disable what this sign-in cannot do.
+  useEffect(() => { void probeRole(`/v1/agents/sessions/${id}/tokens`); }, [id]);
   const s = usePoll(() => api.get<Session>(`/v1/agents/sessions/${id}`), 4000, [id]);
   const v = s.data;
   if (s.error && !v) return <><a className="fx-back" href="#/agents">‹ Agent sessions</a><Card><p className="fx-error">{s.error.message}</p></Card></>;
@@ -104,12 +131,15 @@ export function AgentDetail({ id, notify }: { id: string; notify: Notify }) {
     <>
       <a className="fx-back" href="#/agents">‹ Agent sessions</a>
       <div className="fx-detail-head"><h1>{v.agent} <Pill tone={stateTone(v.state)}>{v.state}</Pill></h1><span className="fx-muted fx-mono">{v.id}</span></div>
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'terminal', label: 'Terminal' }, { value: 'activity', label: 'Activity' }, { value: 'approvals', label: 'Approvals' }, { value: 'jobs', label: 'Jobs' }, { value: 'files', label: 'Files' }, { value: 'checkpoints', label: 'Checkpoints' }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'terminal', label: 'Terminal' }, { value: 'activity', label: 'Activity' }, { value: 'approvals', label: 'Approvals' }, { value: 'jobs', label: 'Jobs' }, { value: 'files', label: 'Files' }, { value: 'workbench', label: 'Workbench' }, { value: 'history', label: 'History' }, { value: 'checkpoints', label: 'Checkpoints' }, { value: 'access', label: 'Access' }]} />
       {tab === 'terminal' && <Card title="Terminal">{live ? <TerminalView connect={async (c, r) => `/console/pty/${(await api.post<{ ticket: string }>(`/v1/agents/sessions/${id}/pty-ticket`)).ticket}?cols=${c}&rows=${r}`} resize="nested" hint="A shell in the session's workspace." /> : <p className="fx-muted">The session is not running.</p>}</Card>}
       {tab === 'activity' && <Activity id={id} />}
-      {tab === 'approvals' && <Approvals id={id} notify={notify} />}
+      {tab === 'approvals' && <ApprovalsTab id={id} notify={notify} />}
       {tab === 'jobs' && <Jobs id={id} live={live} notify={notify} />}
-      {tab === 'files' && <Files id={id} live={live} notify={notify} />}
+      {tab === 'files' && <FilesTab id={id} live={live} notify={notify} />}
+      {tab === 'workbench' && <WorkbenchTab id={id} live={live} notify={notify} initial={route.query.get('section') ?? 'run'} />}
+      {tab === 'history' && <HistoryTab id={id} session={v} notify={notify} />}
+      {tab === 'access' && <AccessTab id={id} live={live} notify={notify} />}
       {tab === 'checkpoints' && <Checkpoints id={id} session={v} notify={notify} onChange={() => void s.refresh()} />}
     </>
   );
@@ -137,44 +167,9 @@ function Activity({ id }: { id: string }) {
   );
 }
 
-interface Approval { id: string; kind: string; summary: string; matched?: string; state: string; requested_at?: string; expires_at?: string }
-function Approvals({ id, notify }: { id: string; notify: Notify }) {
-  const list = usePoll(async () => (await api.get<{ items: Approval[] }>(`/v1/agents/sessions/${id}/approvals`)).items ?? [], 3000, [id]);
-  const [busy, setBusy] = useState('');
-  const decide = async (a: Approval, verb: 'approve' | 'deny') => {
-    setBusy(a.id + verb);
-    try {
-      await api.post(`/v1/agents/sessions/${id}/approvals/${a.id}/${verb}`, {});
-      notify(verb === 'approve' ? 'Approved' : 'Denied');
-      await list.refresh();
-    } catch (e) {
-      notify((e as Error).message, 'bad');
-    } finally {
-      setBusy('');
-    }
-  };
-  const rows = list.data ?? [];
-  const tone = (s: string) => (s === 'pending' ? 'warn' : s === 'approved' || s === 'consumed' ? 'ok' : s === 'denied' ? 'bad' : 'idle') as 'warn' | 'ok' | 'bad' | 'idle';
-  return (
-    <Card title="Approvals">
-      {rows.length === 0 ? <p className="fx-muted">No approvals requested. When the agent runs a command that matches an “ask” rule, it waits here for you.</p> : (
-        <div className="fx-table-wrap"><table className="fx-table">
-          <thead><tr><th>Request</th><th>Rule</th><th>State</th><th>Asked</th><th /></tr></thead>
-          <tbody>{rows.map((a) => (
-            <tr key={a.id}>
-              <td><span className="fx-mono">{a.summary}</span><div className="fx-muted" style={{ fontSize: 12 }}>{a.kind}</div></td>
-              <td className="fx-mono fx-muted">{a.matched ?? '—'}</td>
-              <td><Pill tone={tone(a.state)}>{a.state}</Pill></td>
-              <td className="fx-muted">{a.requested_at ? ago(a.requested_at) : '—'}</td>
-              <td>{a.state === 'pending' ? <span className="fx-row-actions"><Button size="sm" variant="primary" busy={busy === a.id + 'approve'} onClick={() => decide(a, 'approve')}>Approve</Button><Button size="sm" busy={busy === a.id + 'deny'} onClick={() => decide(a, 'deny')}>Deny</Button></span> : null}</td>
-            </tr>))}</tbody></table></div>
-      )}
-    </Card>
-  );
-}
-
 interface Job { job: string; command: string; state: string; exit_code?: number | null; started_at?: string }
 function Jobs({ id, live, notify }: { id: string; live: boolean; notify: Notify }) {
+  const { may, why } = useMay();
   const list = usePoll(async () => (await api.get<{ items: Job[] }>(`/v1/agents/sessions/${id}/jobs`)).items ?? [], 3000, [id]);
   const [cmd, setCmd] = useState('');
   const [sel, setSel] = useState<string | null>(null);
@@ -187,7 +182,7 @@ function Jobs({ id, live, notify }: { id: string; live: boolean; notify: Notify 
       setSel(r.job);
       await list.refresh();
     } catch (e) {
-      notify((e as Error).message, 'bad');
+      notify(errText(e), 'bad');
     } finally {
       setBusy('');
     }
@@ -198,7 +193,7 @@ function Jobs({ id, live, notify }: { id: string; live: boolean; notify: Notify 
       notify('Job signalled');
       await list.refresh();
     } catch (e) {
-      notify((e as Error).message, 'bad');
+      notify(errText(e), 'bad');
     }
   };
   const tone = (s: string) => (s === 'running' ? 'info' : s === 'exited' ? 'ok' : 'warn') as 'info' | 'ok' | 'warn';
@@ -206,8 +201,8 @@ function Jobs({ id, live, notify }: { id: string; live: boolean; notify: Notify 
     <div className="fx-grid">
       <Card title="Background jobs">
         <div className="fx-rule-form" style={{ gridTemplateColumns: '1fr auto' }}>
-          <input className="fx-input fx-mono" aria-label="Command" placeholder="npm run dev" disabled={!live} value={cmd} onChange={(e) => setCmd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && cmd.trim() && start()} />
-          <Button variant="primary" busy={busy === 'start'} disabled={!live || !cmd.trim()} onClick={start}>Start job</Button>
+          <input className="fx-input fx-mono" aria-label="Command" placeholder="npm run dev" disabled={!live || !may} title={why} value={cmd} onChange={(e) => setCmd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && cmd.trim() && start()} />
+          <Button variant="primary" busy={busy === 'start'} disabled={!live || !may || !cmd.trim()} title={why} onClick={start}>Start job</Button>
         </div>
         {(list.data ?? []).length === 0 ? <p className="fx-muted" style={{ marginTop: 12 }}>No jobs.</p> : (
           <div className="fx-table-wrap" style={{ marginTop: 12 }}><table className="fx-table">
@@ -255,40 +250,8 @@ function JobOutput({ id, job }: { id: string; job: string }) {
   return <Card title={`Output ${state ? `· ${state}` : ''}`}><pre className="fx-code" style={{ minHeight: 160 }}>{out || 'Waiting for output…'}</pre>{err ? <pre className="fx-code fx-code-err" style={{ marginTop: 10 }}>{err}</pre> : null}</Card>;
 }
 
-interface FEntry { name: string; type: string; size?: number; mtime?: number | null }
-function Files({ id, live, notify }: { id: string; live: boolean; notify: Notify }) {
-  const [path, setPath] = useState('/workspace');
-  const [text, setText] = useState('/workspace');
-  const list = usePoll(async () => api.get<{ entries?: FEntry[] }>(`/v1/agents/sessions/${id}/files?path=${encodeURIComponent(path)}`).catch((e: Error) => ({ entries: [] as FEntry[], error: e.message })), 8000, [id, path]);
-  const data = list.data as { entries?: FEntry[]; error?: string } | null;
-  const go = (p: string) => { setPath(p); setText(p); };
-  const join = (n: string) => (path === '/' ? '' : path.replace(/\/$/, '')) + '/' + n;
-  const up = () => go(path.replace(/\/[^/]+\/?$/, '') || '/');
-  const open = async (e: FEntry) => {
-    if (e.type === 'dir') return go(join(e.name));
-    try {
-      const r = await api.get<{ content_base64: string }>(`/v1/agents/sessions/${id}/files/content?path=${encodeURIComponent(join(e.name))}`);
-      download(baseName(e.name), fromBase64(r.content_base64));
-    } catch (x) {
-      notify((x as Error).message, 'bad');
-    }
-  };
-  if (!live) return <Card title="Files"><p className="fx-muted">The session is not running.</p></Card>;
-  return (
-    <Card title="Files" action={<Button size="sm" onClick={up}><ArrowUp size={14} />Up</Button>}>
-      <input className="fx-input fx-mono" aria-label="Path" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && isAbsPath(text) && go(text)} style={{ marginBottom: 12 }} />
-      {data?.error ? <p className="fx-muted">{data.error}</p> : (data?.entries ?? []).length === 0 ? <p className="fx-muted">Empty.</p> : (
-        <div className="fx-table-wrap"><table className="fx-table"><tbody>{(data?.entries ?? []).map((e) => (
-          <tr key={e.name} className="is-clickable" onClick={() => open(e)}>
-            <td>{e.type === 'dir' ? <Folder size={14} style={{ verticalAlign: -2, marginRight: 8 }} /> : <FileText size={14} style={{ verticalAlign: -2, marginRight: 8 }} />}{e.name}</td>
-            <td className="fx-muted">{e.type === 'dir' ? '' : e.size != null ? `${e.size.toLocaleString()} B` : ''}</td>
-          </tr>))}</tbody></table></div>
-      )}
-    </Card>
-  );
-}
-
 function Checkpoints({ id, session, notify, onChange }: { id: string; session: Session; notify: Notify; onChange: () => void }) {
+  const { may, why } = useMay();
   const [tag, setTag] = useState('');
   const [memory, setMemory] = useState(true);
   const [busy, setBusy] = useState('');
@@ -300,7 +263,7 @@ function Checkpoints({ id, session, notify, onChange }: { id: string; session: S
       onChange();
       return true;
     } catch (e) {
-      notify((e as Error).message, 'bad');
+      notify(errText(e), 'bad');
       return false;
     } finally {
       setBusy('');
@@ -313,18 +276,18 @@ function Checkpoints({ id, session, notify, onChange }: { id: string; session: S
         <p className="fx-muted">Save the whole session so you can return to it, or fork copies from it.</p>
         <Field label="Tag" hint="Optional; one is generated otherwise.">{(i) => <input id={i} className="fx-input" value={tag} onChange={(e) => setTag(e.target.value)} />}</Field>
         <label className="fx-check"><input type="checkbox" checked={memory} onChange={(e) => setMemory(e.target.checked)} /> Include memory (resume exactly where it was)</label>
-        <div style={{ marginTop: 14 }}><Button variant="primary" busy={busy === 'cp'} onClick={async () => (await act('cp', () => api.post(`/v1/agents/sessions/${id}/checkpoint`, { ...(tag.trim() ? { tag: tag.trim() } : {}), memory }), 'Checkpoint saved')) && setTag('')}>Checkpoint</Button></div>
+        <div style={{ marginTop: 14 }}><Button variant="primary" busy={busy === 'cp'} disabled={!may} title={why} onClick={async () => (await act('cp', () => api.post(`/v1/agents/sessions/${id}/checkpoint`, { ...(tag.trim() ? { tag: tag.trim() } : {}), memory }), 'Checkpoint saved')) && setTag('')}>Checkpoint</Button></div>
       </Card>
-      <Card title="Checkpoints" action={<Button size="sm" busy={busy === 'fork'} onClick={() => act('fork', () => api.post(`/v1/agents/sessions/${id}/fork`, { count: 1 }), 'Forked a copy')}>Fork session</Button>}>
+      <Card title="Checkpoints" action={<Button size="sm" busy={busy === 'fork'} disabled={!may} title={why} onClick={() => act('fork', () => api.post(`/v1/agents/sessions/${id}/fork`, { count: 1 }), 'Forked a copy')}>Fork session</Button>}>
         {cps.length === 0 ? <p className="fx-muted">No checkpoints yet.</p> : (
           <div className="fx-table-wrap"><table className="fx-table">
             <thead><tr><th>Tag</th><th>Memory</th><th>Taken</th><th /></tr></thead>
             <tbody>{cps.map((c) => (
               <tr key={c.tag}><td>{c.tag}</td><td className="fx-muted">{c.memory ? 'yes' : 'no'}</td><td className="fx-muted">{c.created_at ? ago(c.created_at) : '—'}</td>
-                <td><span className="fx-row-actions"><Button size="sm" busy={busy === c.tag} onClick={() => act(c.tag, () => api.post(`/v1/agents/sessions/${id}/restore`, { tag: c.tag }), `Restored ${c.tag}`)}>Restore</Button></span></td></tr>))}</tbody></table></div>
+                <td><span className="fx-row-actions"><Button size="sm" busy={busy === c.tag} disabled={!may} title={why} onClick={() => act(c.tag, () => api.post(`/v1/agents/sessions/${id}/restore`, { tag: c.tag }), `Restored ${c.tag}`)}>Restore</Button></span></td></tr>))}</tbody></table></div>
         )}
       </Card>
-      <Card title="Session"><KV rows={[['Workspace', session.workspace?.path], ['Repository', session.workspace?.git], ['Policy', session.policy?.preset ?? (session.policy?.offline ? 'offline' : 'custom')], ['Expires', left(session.expires_at)], ['Terminal', session.capabilities?.pty ? 'available' : 'unavailable'], ['Memory checkpoints', session.capabilities?.memory_checkpoint ? 'supported' : 'not supported']]} /></Card>
+      <Card title="Session"><KV rows={[['Workspace', session.workspace?.path], ['Repository', session.workspace?.git], ['Policy', session.policy?.preset ?? (session.policy?.offline ? 'offline' : 'custom')], ['Expires', left(session.expires_at)], ...(session.parent ? [['Forked from', <a key="p" className="fx-mono" href={`#/agents/${session.parent}`}>{session.parent.slice(0, 8)}</a>] as [string, ReactNode]] : []), ['Terminal', session.capabilities?.pty ? 'available' : 'unavailable'], ['Memory checkpoints', session.capabilities?.memory_checkpoint ? 'supported' : 'not supported']]} /></Card>
     </div>
   );
 }

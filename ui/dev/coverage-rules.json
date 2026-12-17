@@ -26,26 +26,6 @@
    "reason": "Raw stream, binary download or interactive transport; the CLI or the console page is the right tool"
   },
   {
-   "match": "^\\w+ /v1/agents/sessions/\\{[^}]*\\}/(files|git|uploads|screen|browser|probe|ssh|jobs|exec|preview|previews|input)",
-   "status": "not-yet-wired",
-   "reason": "Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent"
-  },
-  {
-   "match": "^\\w+ /v1/agents/sessions/\\{[^}]*\\}/(rewind|replay|trajectory|artifacts|promote)",
-   "status": "not-yet-wired",
-   "reason": "Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent"
-  },
-  {
-   "match": "^\\w+ /v1/agents/sessions/\\{[^}]*\\}/(grants|tokens|approvals)",
-   "status": "not-yet-wired",
-   "reason": "Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent"
-  },
-  {
-   "match": "^\\w+ /v1/agents/sessions",
-   "status": "not-yet-wired",
-   "reason": "Agent sessions: no Studio page yet; use fluxctl agent"
-  },
-  {
    "match": "^\\w+ /v1/network/services",
    "status": "cli-only",
    "reason": "Load-balancer datapath operations (conntrack handoff, policy reconcile, L7 export); operator tooling, use fluxctl network services"
@@ -96,9 +76,9 @@
    "reason": "Takes a whole hibernation manifest document exported from another host and answers whether this host can resume it; it is called by migration tooling with that file, and there is nothing to type or choose in a form"
   },
   {
-   "match": "^\\w+ /v1/(sandbox|sandboxes)",
-   "status": "not-yet-wired",
-   "reason": "Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page"
+   "match": "^POST /v1/sandboxes/\\{[^}]*\\}/snapshot$",
+   "status": "cli-only",
+   "reason": "Writes the sandbox's disk and state to a host file path the operator types (and pairs with snapshots/delete, which removes it); picking arbitrary host paths from a browser is not safe, so use fluxctl sandbox snapshot ID PATH"
   },
   {
    "match": "^\\w+ /v1/(images|templates|vm-templates|stack-templates|instancetypes|preferences|volumes|pools|branches|backups|snapshots|cbt|cbt-jobs|alerts|self-test|support-bundle|usage|audit|cheatsheet)",

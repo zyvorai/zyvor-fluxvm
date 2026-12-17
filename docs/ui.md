@@ -48,6 +48,27 @@ Many buttons have a "Copy as fluxctl" twin so the CLI form is one click away.
 - File names are fixed and the base is relative, with hash routing, so the UI works under any reverse-proxy prefix.
   Files are served with an ETag and `Cache-Control: no-cache`; a missing file with an extension is a real 404.
 
+## Agent sessions and sandboxes
+
+Studio's Agents area covers every session and sandbox route except the streams and the sandbox snapshot (a host file path, so
+`fluxctl sandbox snapshot ID PATH`). Open a session and pick a tab (the address keeps it as `?tab=`).
+
+- **Files**: browse, edit text and save, delete (type the name; folders go with everything in them). Big files are read in
+  slices, with an optional SHA-256 the guest computes.
+- **Workbench**: Run (a command the session's policy asks about answers 428; Studio shows the exact command and offers
+  approve-and-run or deny), Git, Uploads (4 MiB chunks, resumable, with a checksum), Previews (the URL is a credential:
+  shown once, listed masked), Environment (probe, ssh command, wait for the screen).
+- **History**: Rewind (settings, pin, go back by typing `undo`, branch several sessions, bisect a failing test), Timeline,
+  Replay (dry run first; typing `replay` to run) and Promote (a plan, then typing `promote`; conflicts need an explicit choice).
+- **Access**: tokens and secret grants. Secrets and token values are shown once, never the stored hash. Revoke-all needs typing.
+- **Sandboxes**: Run (with a dry run that is undone), Changes (changesets with their side effects, approve, apply, baseline),
+  Files, Access grants, Runtime (the unit of a native container), and on the list the warm pool and what the host can run.
+
+Roles: Studio has no role of its own. It learns read-only from the daemon's `admin role required` answer (or an admin-only
+read), then leaves everything readable and turns off the buttons that change something, with the reason as the tooltip.
+An unknown role is treated as allowed; the daemon decides. Tests: `ui/e2e/agents.cjs` (`./run.sh agents`, with the
+`Bearer viewer` token for the read-only case) and `ui/node/src/pages/agentPages.dom.test.tsx`.
+
 ## The redesign: navigation, dashboard, machines (Studio on a node)
 
 **Navigation.** The top bar menus open on click or tap (a second click closes), on the keyboard (Enter, Space, ArrowDown or
