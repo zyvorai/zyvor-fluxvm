@@ -9,6 +9,7 @@ import { useAct } from '../lib/act';
 import { GenericTable, flatten, rowsOf } from '../lib/generic';
 import { canChange, denied, useGate } from '../lib/gate';
 import { AppleTab, GpusTab, StorageTab } from './HostHw';
+import { HostDetailsPanel } from './HostDetails';
 
 type Tab = 'overview' | 'gpus' | 'storage' | 'apple' | 'pool';
 type Row = Record<string, unknown>;
@@ -66,6 +67,7 @@ export function HostPage({ notify, os }: { notify: Notify; os: 'linux' | 'macos'
   return (
     <>
       <Hero eyebrow="Node" title="The machine under" accent="your machines." lede="Memory, pressure and topology, where the disk goes, GPU passthrough on Linux and Virtualization.framework details on a Mac. Changes to the hardware ask you to type the device name first." />
+      <HostDetailsPanel notify={notify} />
       <Tabs<Tab> value={t} onChange={setTab} tabs={tabs} />
       <div className="fx-section">
         {t === 'overview' ? (

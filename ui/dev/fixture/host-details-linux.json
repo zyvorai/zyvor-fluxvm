@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "collected_at": 1000000,
+  "system": {
+    "hostname": "demo-host",
+    "os_name": "Ubuntu 26.04.1 LTS",
+    "os_version": "26.04",
+    "os_build": null,
+    "kernel": "7.0.0-48-generic",
+    "arch": "x86_64",
+    "model": "PowerEdge R250",
+    "uptime_secs": 518400,
+    "boot_time": 481600
+  },
+  "cpu": {
+    "model": "Intel(R) Xeon(R) E-2336 CPU @ 2.90GHz",
+    "sockets": 1,
+    "cores": 6,
+    "threads": 12,
+    "levels": [],
+    "virt_extension": "vt-x",
+    "vm_flags": [
+      "ept",
+      "avx2",
+      "avx512f"
+    ],
+    "numa_nodes": null
+  },
+  "memory": {
+    "total_bytes": 32768000000,
+    "available_bytes": 28672000000,
+    "swap_total_bytes": 0,
+    "swap_free_bytes": 0,
+    "hugepages_total": 0,
+    "hugepage_size_bytes": 2097152,
+    "pressure": null,
+    "pressure_pct": 0.0
+  },
+  "load": {
+    "one": 0.52,
+    "five": 0.4,
+    "fifteen": 0.35,
+    "psi_cpu_pct": 1.5,
+    "psi_io_pct": 0.3
+  },
+  "virtualization": {
+    "role": "bare-metal",
+    "product": "Dell Inc. PowerEdge R250",
+    "how": "firmware (DMI) names a hardware vendor and the CPU reports no hypervisor"
+  },
+  "storage": {
+    "devices": [
+      {
+        "name": "nvme0n1",
+        "size_bytes": 983040000000,
+        "kind": "nvme",
+        "removable": false,
+        "model": null
+      },
+      {
+        "name": "sda",
+        "size_bytes": 512000000,
+        "kind": "hdd",
+        "removable": false,
+        "model": null
+      }
+    ],
+    "volumes": [
+      {
+        "role": "state",
+        "total_bytes": 982473768960,
+        "free_bytes": 502511173632,
+        "path": "/var/lib/fluxvm"
+      }
+    ]
+  },
+  "network": [
+    {
+      "name": "cilium_host",
+      "kind": "virtual",
+      "state": "up",
+      "speed_mbps": null,
+      "public": false,
+      "addresses": [
+        "10.42.0.1"
+      ],
+      "mac": "aa:bb:cc:00:00:02"
+    },
+    {
+      "name": "eno8303",
+      "kind": "physical",
+      "state": "up",
+      "speed_mbps": 1000,
+      "public": true,
+      "addresses": [
+        "203.0.113.9",
+        "8.8.4.4"
+      ],
+      "mac": "aa:bb:cc:00:00:01"
+    },
+    {
+      "name": "lo",
+      "kind": "loopback",
+      "state": "unknown",
+      "speed_mbps": null,
+      "public": false,
+      "addresses": [],
+      "mac": null
+    },
+    {
+      "name": "virbr0",
+      "kind": "bridge",
+      "state": "down",
+      "speed_mbps": null,
+      "public": false,
+      "addresses": [],
+      "mac": "aa:bb:cc:00:00:03"
+    }
+  ],
+  "pci": [
+    {
+      "class": "gpu",
+      "name": "Matrox Electronics Systems Ltd. MGA G200e"
+    },
+    {
+      "class": "network",
+      "name": "Broadcom and subsidiaries NetXtreme BCM5720 Gigabit Ethernet PCIe"
+    },
+    {
+      "class": "network",
+      "name": "Broadcom and subsidiaries NetXtreme BCM5720 Gigabit Ethernet PCIe"
+    }
+  ],
+  "tools": [
+    {
+      "name": "qemu",
+      "state": "found",
+      "version": "10.2.1",
+      "required_by_config": true,
+      "path": "/usr/bin/qemu-system-x86_64"
+    },
+    {
+      "name": "cloud-hypervisor",
+      "state": "found",
+      "version": "v53.0",
+      "required_by_config": true,
+      "path": "/usr/local/bin/cloud-hypervisor"
+    },
+    {
+      "name": "firecracker",
+      "state": "missing",
+      "version": null,
+      "required_by_config": true,
+      "path": null
+    },
+    {
+      "name": "virtiofsd",
+      "state": "missing",
+      "version": null,
+      "required_by_config": true,
+      "path": null
+    },
+    {
+      "name": "podman",
+      "state": "found",
+      "version": "5.7.0",
+      "required_by_config": false,
+      "path": "/usr/bin/podman"
+    },
+    {
+      "name": "k3s",
+      "state": "found",
+      "version": "v1.36.6+k3s1",
+      "required_by_config": false,
+      "path": "/usr/local/bin/k3s-server"
+    }
+  ],
+  "power": null,
+  "readiness": {
+    "verdict": "ready-with-warnings",
+    "summary": "This host can run VMs, with 2 thing(s) worth fixing.",
+    "reasons": [
+      {
+        "severity": "info",
+        "code": "no-vfio",
+        "text": "IOMMU groups exist but the vfio-pci module is not loaded: passthrough needs `modprobe vfio-pci`."
+      },
+      {
+        "severity": "warning",
+        "code": "tool-missing",
+        "text": "firecracker is named in the config but not found on this host: that backend cannot start VMs."
+      },
+      {
+        "severity": "warning",
+        "code": "tool-missing",
+        "text": "virtiofsd is named in the config but not found on this host."
+      }
+    ]
+  },
+  "linux": {
+    "kvm_present": true,
+    "kvm_accessible": true,
+    "iommu_groups": 11,
+    "vfio_ready": false
+  },
+  "macos": null,
+  "unknown": []
+}

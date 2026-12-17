@@ -158,6 +158,21 @@ could not show the receivers it created after a reload, and the activation token
 host. Use `fluxctl migrate receiver`. Test: `ui/e2e/run.sh catalog` (mock: `ui/e2e/mock-catalog.mjs`) and the jsdom tests in
 `ui/node/src/pages/catalog.dom.test.tsx`.
 
+### Detected on this host and Host details
+
+Studio used to know only what FluxVM made. The Kubernetes, Docker and Home pages now show **Detected on this host**
+(`GET /v1/environment`): a Kubeza/k3s, RKE2, k0s, MicroK8s or kubeadm cluster, and Docker, Podman, containerd or CRI-O (on a
+Mac: Docker Desktop, Colima, OrbStack, Rancher Desktop, Lima, UTM, QEMU, and the docker and kubectl clients), each with
+version, state and how it was found, always labelled read-only and "not managed by FluxVM". The empty states of the Kubernetes
+and Docker pages say what exists and what to run (`fluxctl kube up`, `fluxctl docker up`). The Host page opens with
+**Host details** (`GET /v1/host/details`): the verdict "Ready to run VMs?" with exact reasons, and grouped cards for the
+machine, processor, memory, storage, virtualization (Linux: KVM, IOMMU/VFIO, PCI; Mac: chip, Hypervisor.framework,
+Virtualization.framework, Rosetta), network and the tools FluxVM uses, with inline bars, a plain sentence under each card and
+**Copy as text** for support. An older daemon (no route) shows "This daemon is older than Studio ... Upgrade". Code:
+`node/src/pages/Detected.tsx`, `HostDetails.tsx`, `lib/environment.ts`. The mock (`e2e/mock-detect.mjs`) serves the JSON that Rust
+tests write to `ui/dev/fixture/*.json` (`UPDATE_GOLDEN=1 cargo test -p fluxvm-core golden; UPDATE_GOLDEN=1 cargo test -p
+fluxvm-api environment_golden`), so a shape change in Rust fails the UI suites. `./run.sh detect` checks 360/390/414/1280 px, light and dark.
+
 ### Route coverage
 
 `docs/studio-coverage.md` lists every REST route the daemon registers and whether Studio uses it. It is generated

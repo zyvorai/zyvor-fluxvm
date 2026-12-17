@@ -7,6 +7,7 @@
 # ./run.sh nav checks the top-bar menus (click, hover, keyboard, Escape, navigation, 360 px burger).
 # ./run.sh catalog drives the sizes, device defaults, stack template and image build flows (mock-catalog.mjs).
 # ./run.sh platform drives the Host, Network (observe, capture, details) and Kubernetes (upgrade, backups) changes against the node mock, confirmations included.
+# ./run.sh detect checks Detected on this host and Host details (Linux and Mac shapes, light/dark, 360-1280 px).
 # ./run.sh selftest presses Run self-test in Studio and fails on any failed probe or console error.
 # ./run.sh studio checks Home (Self-test, cluster operations), Events, Audit, Usage, Mac, Apps and the Mac fleet against the node mock.
 # Needs node, npm and Google Chrome (playwright-core drives the installed Chrome; no browser download), or set PW_CHROME=/path/to/chrome.
@@ -18,6 +19,7 @@ if [[ "$APP" == vmtools ]]; then MOCK=fleet; SCRIPT=vmtools.cjs; ARGS=(); fi
 if [[ "$APP" == studio ]]; then MOCK=node; SCRIPT=studio.cjs; ARGS=(); fi
 if [[ "$APP" == nav ]]; then MOCK=node; SCRIPT=nav.cjs; ARGS=(); fi
 if [[ "$APP" == catalog ]]; then MOCK=node; SCRIPT=catalog.cjs; ARGS=(); fi
+if [[ "$APP" == detect ]]; then MOCK=node; SCRIPT=detect.cjs; ARGS=(); fi
 if [[ "$APP" == selftest ]]; then MOCK=node; SCRIPT=selftest.cjs; ARGS=(); fi
 if [[ "$APP" == platform ]]; then MOCK=node; SCRIPT=platform.cjs; ARGS=(); fi
 CACHE="${FLUXVM_E2E_CACHE:-${TMPDIR:-/tmp}/fluxvm-ui-e2e}"

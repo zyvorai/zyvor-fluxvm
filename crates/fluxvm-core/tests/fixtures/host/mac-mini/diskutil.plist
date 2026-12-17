@@ -1,0 +1,16 @@
+<plist><dict>
+	<key>APFSContainerSize</key>
+	<integer>494332366848</integer>
+	<key>FilesystemName</key>
+	<string>APFS</string>
+	<key>Internal</key>
+	<true/>
+	<key>Removable</key>
+	<false/>
+	<key>SolidState</key>
+	<true/>
+	<key>TotalSize</key>
+	<integer>494332366848</integer>
+	<key>VolumeName</key>
+	<string>Data</string>
+</dict></plist>

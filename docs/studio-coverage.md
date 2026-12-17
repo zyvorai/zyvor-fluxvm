@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**477 routes**: 262 wired in Studio, 45 CLI-only (reason given), 35 intentionally not in the UI (reason given), 135 not yet wired.
+**479 routes**: 264 wired in Studio, 45 CLI-only (reason given), 35 intentionally not in the UI (reason given), 135 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -128,6 +128,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/doctor` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/egress/check` | admin | wired | `lib/role.ts`, `pages/StudioTest.tsx` |
 | GET | `/v1/egress/nftables` | read-only | wired | `pages/NetworkMore.tsx` |
+| GET | `/v1/environment` | read-only | wired | `lib/studioTest.ts`, `pages/Detected.tsx` |
 | GET | `/v1/events` | read-only | wired | `lib/events.ts`, `lib/shared.ts`, `lib/studioTest.ts` +2 |
 | GET | `/v1/events/stream` | read-only | wired | `pages/MachineDetail.tsx`, `pages/Overview.tsx` |
 | GET | `/v1/host/apple` | read-only | wired | `pages/CreateMachine.tsx`, `pages/HostHw.tsx` |
@@ -135,6 +136,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/host/apple/ipsw` | read-only | wired | `pages/HostHw.tsx` |
 | POST | `/v1/host/apple/ipsw` | admin | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/confidential` | read-only | wired | `pages/Host.tsx` |
+| GET | `/v1/host/details` | read-only | wired | `lib/studioTest.ts`, `pages/HostDetails.tsx` |
 | GET | `/v1/host/gpus` | read-only | wired | `pages/HostHw.tsx` |
 | POST | `/v1/host/gpus/bind` | admin | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/gpus/health` | read-only | wired | `pages/HostHw.tsx` |

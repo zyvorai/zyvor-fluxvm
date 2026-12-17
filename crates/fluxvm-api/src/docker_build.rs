@@ -1055,7 +1055,7 @@ pub fn view(engine: Option<&BuildEngine>) -> Value {
         None => json!({
             "enabled": false,
             "available": false,
-            "reason": "The built-in Docker socket is off on this host, so `docker build` is not forwarded. Set `docker_sock` in the daemon config, or build with `fluxctl mac build -t NAME:TAG .`.",
+            "reason": "The built-in Docker socket is off on this host, so `docker build` is not forwarded. Set `docker_sock` in the daemon config, or build with `fluxctl mac build -t NAME:TAG .`. Builds made in FluxVM's Docker engine VM (`fluxctl docker up`) go straight to that engine and are not recorded here (its images are on the Docker page), and builds made by Podman or another tool on the host are not seen by FluxVM at all.",
             "builds": [],
             "try": try_cmd,
             "fluxctl": "fluxctl mac build -t NAME:TAG .",

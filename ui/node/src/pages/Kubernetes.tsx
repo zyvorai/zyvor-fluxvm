@@ -6,6 +6,7 @@ import { Ban, CircleCheck, Copy, ScrollText, SquareTerminal, Trash2 } from 'luci
 import type { Notify } from '../App';
 import { type KubeTarget, kubeAct } from '../lib/kubeAct';
 import { topCommand } from '../lib/kubeInventory';
+import { DetectedOnHost, NoKubernetes } from './Detected';
 import { KubeCheckpoints } from './KubeCheckpoints';
 import { KubeEvents } from './KubeEvents';
 import { KubeGraph } from './KubeGraph';
@@ -60,7 +61,7 @@ export function KubernetesPage({ notify }: { notify: Notify }) {
       {clusters.loading && !items.length ? (
         <Skeleton h={120} />
       ) : items.length === 0 ? (
-        <Card><EmptyState title="No Kubernetes clusters" body="Create one with fluxctl kube up. Its machines appear here and under Machines." /></Card>
+        <NoKubernetes />
       ) : (
         <>
           <Tabs
@@ -169,6 +170,7 @@ export function KubernetesPage({ notify }: { notify: Notify }) {
           <Button variant="danger" busy={!!confirm && busy === `pod/${confirm.namespace}/${confirm.name}`} onClick={() => confirm && void act(`pod/${confirm.namespace}/${confirm.name}`, { pod: { ns: confirm.namespace, name: confirm.name } }, confirm.name, 'deleted')}>Delete</Button>
         </div>
       </Sheet>
+      {items.length ? <DetectedOnHost scope="kube" /> : null}
       {open ? <PodWindow cluster={current} pod={open.pod} tab={open.tab} onClose={() => setOpen(null)} /> : null}
     </>
   );

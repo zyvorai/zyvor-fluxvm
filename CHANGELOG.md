@@ -13,6 +13,17 @@
   Upgrade and backups (preview, typed name, backup schedule, recent operations); Mac gets Disk. A read-only session sees changes
   disabled with the reason. Binding any PCI function and the hibernation check stay API/terminal only (reasons in
   docs/studio-coverage.md).
+- **FluxVM and Studio now notice the Kubernetes and container runtimes already on the host, and show real host details.**
+  New `GET /v1/environment` finds k3s/Kubeza (a unit named `zkube-server` is found by its description and process),
+  RKE2, k0s, MicroK8s, kubeadm, Docker, Podman, containerd (system and k3s-embedded) and CRI-O, and on macOS Docker Desktop,
+  Colima, OrbStack, Rancher Desktop, Lima, UTM, QEMU, vfkit, krunkit, docker and kubectl. Read-only and cached for 10 s: it stats
+  paths, reads unit descriptions and process names, and runs `--version` of a fixed list of binaries; it never reads a
+  kubeconfig, token or certificate unless listed under the new `[detect] extra_kubeconfigs`. `GET /v1/host/details` reports the
+  machine (OS, CPU, memory, disks, network, PCI, tools and versions) and a "ready to run VMs?" verdict with reasons, on Linux
+  and macOS. `GET /v1/kube` and `GET /v1/docker` gain a separate `detected` array (existing fields unchanged). Studio shows
+  "Detected on this host" on the Kubernetes, Docker and Home pages, honest empty states, and Host details on the Host page.
+  `/v1/docker/builds` says why builds made in the engine VM or by Podman are not listed.
+
 - **Studio wires the catalog routes: machine sizes and device defaults, image build, stack-template detail and a role-aware housekeeping layer.**
   A new **Sizes and defaults** page (Platform, Storage and images; `/instance-types`) lists, saves, versions and deletes
   `/v1/instancetypes` and `/v1/preferences` with the daemon's own validation (name rule, vCPUs, 128 MiB minimum, ceilings not

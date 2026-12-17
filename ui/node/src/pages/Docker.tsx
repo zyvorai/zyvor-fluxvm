@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react';
 import { Activity, Copy, Pause, Play, RotateCw, ScrollText, Skull, Square } from 'lucide-react';
 import type { Notify } from '../App';
+import { DetectedOnHost, NoDockerEngine } from './Detected';
 import { ContainerWindow } from './ContainerWindow';
 import { CopyCmd } from './Images';
 import { canChange, denied, useGate } from '../lib/gate';
@@ -87,7 +88,7 @@ export function DockerPage({ notify }: { notify: Notify }) {
       ) : view.error && !d ? (
         <Card><EmptyState title="The daemon could not read the engine" body={view.error.message} /></Card>
       ) : d && !d.engine.reachable ? (
-        <Card><EmptyState title={d.engine.vm ? `The engine is ${d.engine.vm.status}` : 'No Docker engine'} body={d.engine.reason ?? 'The engine did not answer.'} /></Card>
+        <NoDockerEngine title={d.engine.vm ? `The engine is ${d.engine.vm.status}` : 'No Docker engine'} body={d.engine.reason ?? 'The engine did not answer.'} />
       ) : d ? (
         <>
           <Card title="Engine">
@@ -158,6 +159,7 @@ export function DockerPage({ notify }: { notify: Notify }) {
           )}
         </>
       ) : null}
+      {d?.engine.reachable ? <DetectedOnHost scope="docker" /> : null}
       {open ? <ContainerWindow container={open} onClose={() => setOpen(null)} /> : null}
     </>
   );

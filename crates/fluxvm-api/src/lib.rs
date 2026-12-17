@@ -66,6 +66,7 @@ mod audit_api;
 mod cli_api;
 mod cluster_health;
 mod docker_view;
+mod environment_api;
 mod events_feed;
 mod events_k8s;
 mod guest_ops;
@@ -1094,7 +1095,7 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
             "/v1/docker/containers/{id}/{action}",
             post(docker_view::container_action),
         )
-        .route("/v1/kube", get(kube::list_clusters))
+        .route("/v1/kube", get(kube::list_clusters_with_detected))
         .route("/v1/kube/{name}", get(kube::get_cluster))
         .route("/v1/kube/{name}/flows", get(kube_flows::get_flows))
         .route(
@@ -1170,6 +1171,7 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
         .merge(alerts_api::routes())
         .merge(cluster_health::routes())
         .merge(k3s_backups::routes())
+        .merge(environment_api::routes())
         .merge(kube_ops_api::routes())
         .merge(self_test_api::routes())
         .merge(agents_api::routes())

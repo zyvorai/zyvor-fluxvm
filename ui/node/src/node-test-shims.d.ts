@@ -8,3 +8,8 @@ declare module 'node:fs' {
 declare module 'node:url' {
   export function fileURLToPath(url: URL): string;
 }
+declare module 'node:path' {
+  const path: { resolve(...parts: string[]): string };
+  export default path;
+}
+declare const process: { cwd(): string };

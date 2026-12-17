@@ -1,0 +1,22 @@
+hw.model: Mac18,5
+hw.memsize: 17179869184
+hw.ncpu: 12
+hw.physicalcpu: 12
+hw.logicalcpu: 12
+hw.perflevel0.name: Super
+hw.perflevel0.physicalcpu: 2
+hw.perflevel0.logicalcpu: 2
+hw.perflevel1.name: Performance
+hw.perflevel1.physicalcpu: 4
+hw.perflevel1.logicalcpu: 4
+machdep.cpu.brand_string: Apple M6
+kern.hv_support: 1
+kern.boottime: { sec = 1797487074, usec = 435882 } Thu Dec 17 11:27:54 2026
+kern.osrelease: 27.4.0
+kern.osversion: 26D5036g
+kern.hostname: Mac
+hw.pagesize: 16384
+hw.optional.arm64: 1
+kern.memorystatus_vm_pressure_level: 1
+vm.swapusage: total = 2048.00M  used = 614.56M  free = 1433.44M  (encrypted)
+kern.hv_vmm_present: 0
