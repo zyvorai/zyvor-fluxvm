@@ -7,7 +7,10 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Copy } from 'lucide-react';
 import { Button, Field, Sheet } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
-import { ADMIN_WHY, errText, mayChange, useRole } from '../lib/agentRole';
+import { DENIED as ADMIN_WHY, canChange, useGate } from '../lib/gate';
+
+/** The text of an error for a toast: the daemon's own words. */
+export const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Runs one action at a time per key: busy flag, the daemon's own error text on failure, a toast on success. */
 export function useBusy(notify: Notify) {
@@ -30,7 +33,7 @@ export function useBusy(notify: Notify) {
 
 /** Whether this sign-in may change things, and the sentence for a disabled control. */
 export function useMay(): { may: boolean; why: string | undefined } {
-  const may = mayChange(useRole());
+  const may = canChange(useGate());
   return { may, why: may ? undefined : ADMIN_WHY };
 }
 

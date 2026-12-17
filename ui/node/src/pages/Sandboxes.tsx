@@ -8,7 +8,7 @@ import type { Notify } from '../App';
 import { type ExecResult, execFailure, execTone, fmtUnix } from '../lib/exec';
 import { rowsOf } from '../lib/generic';
 import { changeWords } from '../lib/agentSession';
-import { errText, probeRole } from '../lib/agentRole';
+import { errText } from './agentUi';
 import { Confirm, ReadOnlyNote, useMay } from './agentUi';
 import { GrantsPanel } from './AgentAccess';
 import { BaselineCard, ChangesetSheet, DryRunCard, RuntimeTab, RuntimesCard, SandboxFiles, WarmCard } from './SandboxTools';
@@ -124,7 +124,6 @@ const STABS: STab[] = ['run', 'changes', 'files', 'grants', 'runtime', 'logs'];
 export function SandboxDetail({ id, notify }: { id: string; notify: Notify }) {
   const want = useRoute().query.get('tab') as STab | null;
   const [tab, setTab] = useState<STab>(want && STABS.includes(want) ? want : 'run');
-  useEffect(() => { void probeRole(`/v1/sandboxes/${id}/grants`); }, [id]);
   const vm = usePoll(async () => (await api.get<{ items: Vm[] }>('/v1/sandboxes')).items.find((v) => v.id === id) ?? null, 4000, [id]);
   const v = vm.data;
   if (vm.loading && !v) return <Skeleton h={160} />;

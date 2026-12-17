@@ -7,7 +7,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetRole, setRole } from '../lib/agentRole';
+import { resetRole } from '../lib/gate';
 import { ApprovalsTab, TokensPanel } from './AgentAccess';
 import { FilesTab } from './AgentFiles';
 import { Confirm, ShowOnce } from './agentUi';
@@ -17,6 +17,7 @@ import { Confirm, ShowOnce } from './agentUi';
 type Reply = { status?: number; body?: unknown };
 type Handler = (url: string, init: RequestInit) => Reply | undefined;
 let routes: Handler[] = [];
+let readOnly = false; // what POST /v1/egress/check (the admin-only role probe) answers
 let calls: { method: string; url: string; body: unknown }[] = [];
 const respond = (r: Reply) => {
   const status = r.status ?? 200;
@@ -25,8 +26,10 @@ const respond = (r: Reply) => {
 beforeEach(() => {
   routes = [];
   calls = [];
+  readOnly = false;
   resetRole();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (String(url).endsWith('/v1/egress/check')) return respond(readOnly ? { status: 403, body: { error: 'admin role required' } } : { body: { allowed: false } });
     calls.push({ method: init.method ?? 'GET', url: String(url), body: init.body ? JSON.parse(String(init.body)) : undefined });
     for (const h of routes) { const r = h(String(url), init); if (r) return respond(r); }
     return respond({ status: 404, body: { error: 'no such route in the test: ' + url } });
@@ -133,12 +136,12 @@ describe('TokensPanel', () => {
   });
 
   it('role-denied: a read-only sign-in sees the reason and cannot press the button', async () => {
-    setRole('read-only');
+    readOnly = true;
     routes = [list([tokenRow])];
     await mount(<TokensPanel id={ID} live notify={notify} />);
-    expect(text()).toContain('read-only role');
+    expect(text()).toContain('signed in as read-only');
     expect(button('Create token').disabled).toBe(true);
-    expect(button('Create token').title).toMatch(/needs an admin/);
+    expect(button('Create token').title).toMatch(/needs the admin role/);
     expect(button('Revoke').disabled).toBe(true);
   });
 
@@ -165,7 +168,7 @@ describe('ApprovalsTab', () => {
   });
   it('empty and role-denied', async () => {
     routes = [(u) => (u.endsWith('/approvals') ? { body: { items: [ap] } } : undefined)];
-    setRole('read-only');
+    readOnly = true;
     await mount(<ApprovalsTab id={ID} notify={notify} />);
     expect(button('Approve').disabled).toBe(true);
     expect(button('Deny').disabled).toBe(true);
@@ -202,16 +205,16 @@ describe('FilesTab', () => {
     expect(calls.find((c) => c.method === 'DELETE')!.url).toContain('recursive=true');
   });
   it('role-denied: delete and new file are off', async () => {
-    setRole('read-only');
+    readOnly = true;
     routes = [(u) => listing(u)];
     await mount(<FilesTab id={ID} live notify={notify} />);
     expect(button('Delete a.txt').disabled).toBe(true);
     expect(button('New file').disabled).toBe(true);
   });
   it('error: a folder that cannot be read says why', async () => {
-    routes = [(u) => (u.includes('/files?path=') ? { status: 404, body: { error: '/workspace: no such directory' } } : undefined)];
+    routes = [(u) => (u.includes('/files?path=') ? { status: 404, body: { error: '/workspace does not exist' } } : undefined)];
     await mount(<FilesTab id={ID} live notify={notify} />);
-    expect(text()).toContain('/workspace: no such directory');
+    expect(text()).toContain('/workspace does not exist');
   });
   it('a stopped session cannot be browsed', async () => {
     await mount(<FilesTab id={ID} live={false} notify={notify} />);

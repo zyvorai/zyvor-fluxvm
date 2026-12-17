@@ -69,7 +69,7 @@ export const PROBES: Probe[] = [
   { id: 'sandboxes', area: 'Agents', path: '/v1/sandboxes', shape: list() },
   { id: 'sessions', area: 'Agents', path: '/v1/agents/sessions', shape: list() },
   { id: 'sandbox-runtimes', area: 'Agents', path: '/v1/sandbox/runtimes', shape: { keys: { support: 'object', manager: 'string' } }, optional: true },
-  { id: 'sandbox-density', area: 'Agents', path: '/v1/sandboxes/density', shape: { keys: {} }, optional: true },
+  { id: 'sandbox-density', area: 'Agents', path: '/v1/sandboxes/density', shape: { keys: { active_sandboxes: 'number', warm_slots_ready: 'number' } }, optional: true },
   { id: 'audit', area: 'Govern', path: '/v1/audit', shape: list(), optional: true },
 ];
 

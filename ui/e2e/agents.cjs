@@ -69,7 +69,7 @@ let lastPage = null;
         if (token === 'viewer') {
           // Read-only: everything can be looked at, every changing control says why it is off.
           await go(`/agents/${S1}?tab=access`);
-          await ok(page.getByText('read-only role', { exact: false }), 'read-only banner on the access tab');
+          await ok(page.getByText('signed in as read-only', { exact: false }), 'read-only banner on the access tab');
           for (const n of ['Create token', 'New grant', 'Revoke all']) { steps++; const b = btn(n).first(); if (await b.isEnabled().catch(() => false)) bad(`"${n}" is enabled for a read-only sign-in`); }
           await audit('viewer access'); await shot('role-denied');
           await go(`/agents/${S1}?tab=files`);
@@ -78,7 +78,7 @@ let lastPage = null;
           await ok(page.getByRole('textbox', { name: 'Contents' }), 'file shown');
           steps++; if (await btn('Save').isEnabled()) bad('Save is enabled for a read-only sign-in');
           await go('/sandboxes/sb-1?tab=changes');
-          await ok(page.getByText('read-only role', { exact: false }), 'read-only banner on a sandbox');
+          await ok(page.getByText('signed in as read-only', { exact: false }), 'read-only banner on a sandbox');
           steps++; if (await btn('Speculate').isEnabled()) bad('Speculate is enabled for a read-only sign-in');
           await audit('viewer sandbox');
           await ctx.close();

@@ -28,7 +28,7 @@ const good = (path: string): unknown => {
   if (path === '/v1/k3s-ops') return { ops: [] };
   if (path === '/v1/mac/disk') return { disk: {} };
   if (path === "/v1/sandbox/runtimes") return { support: {}, manager: "systemd-system" };
-  if (path === "/v1/sandboxes/density") return { active_sandboxes: 0 };
+  if (path === "/v1/sandboxes/density") return { active_sandboxes: 0, warm_slots_ready: 0 };
   return { items: [] };
 };
 const http = (over: Partial<Http> = {}, calls: string[] = []): Http => ({

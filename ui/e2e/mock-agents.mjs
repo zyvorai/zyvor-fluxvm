@@ -35,7 +35,7 @@ const fresh = () => ({
 export const state = fresh();
 
 const session = (id) => {
-  const base = { id, agent: id === S2 ? 'build-bot' : id === S3 ? 'claude-code (fork)' : 'claude-code', sandbox_id: 'sb-' + id.slice(-1), backend: 'qemu', parent: id === S3 ? S1 : null, children: id === S1 ? [S3] : [], state: id === S2 ? 'expired' : 'running', created_at: ago(id === S2 ? 9e7 : 6e5), expires_at: id === S2 ? null : ahead(3e6), policy: { preset: id === S2 ? 'offline' : 'developer-safe' }, workspace: { path: '/workspace', git: 'https://github.com/zyvorai/demo', mode: 'rw', baseline: true }, capabilities: { pty: true, snapshot: true, fork: true, memory_checkpoint: false }, checkpoints: [{ tag: 'cp-1', memory: false, created_at: ago(3e5) }], revision: 4 };
+  const base = { id, agent: id === S2 ? 'build-bot' : id === S3 ? 'claude-code (fork)' : 'claude-code', sandbox_id: 'sb-' + id.slice(-1), backend: 'qemu', parent: id === S3 ? S1 : null, children: id === S1 ? [S3] : [], tenant: null, state: id === S2 ? 'deleted' : 'running', created_at: ago(id === S2 ? 9e7 : 6e5), expires_at: id === S2 ? null : ahead(3e6), policy: { preset: id === S2 ? 'offline' : 'developer-safe', offline: id === S2, allow_hosts: [], enforce_exec: true, unenforced: [], http_rules: [], http_unbound: false }, workspace: { path: '/workspace', git: 'https://github.com/zyvorai/demo', mode: 'rw', lower: null, cloned: true, baseline: true, note: null }, capabilities: { pty: true, snapshot: true, fork: true, memory_checkpoint: false }, checkpoints: [{ tag: 'cp-1', memory: false, created_at: ago(3e5) }], revision: 4 };
   return base;
 };
 
@@ -47,6 +47,7 @@ const ADMIN_GET = [/\/tokens$/, /\/grants$/, /\/ssh$/, /\/sandboxes\/[^/]+\/chan
 /** Returns true when it answered. `j(obj, status)` writes JSON. `viewer` is a read-only token. */
 export async function handleAgents(req, res, u, j, viewer = false) {
   const p = u.pathname;
+  if (viewer && p === '/v1/egress/check') { j({ error: 'admin role required', code: 'FORBIDDEN' }, 403); return true; }
   if (!/^\/v1\/(agents\/sessions|sandbox)/.test(p)) return false;
   const denied = () => j({ error: 'admin role required', code: 'FORBIDDEN' }, 403);
   if (viewer && (req.method !== 'GET' || ADMIN_GET.some((r) => r.test(p)))) { denied(); return true; }
@@ -80,13 +81,13 @@ export async function handleAgents(req, res, u, j, viewer = false) {
     // files
     if (rest === 'files' && req.method === 'GET') {
       const path = (u.searchParams.get('path') || '/workspace').replace(/\/$/, '');
-      if (path === '/workspace') { j({ entries: [{ name: 'src', type: 'dir' }, ...Object.keys(state.files).filter((f) => /^\/workspace\/[^/]+$/.test(f)).map((f) => ({ name: f.split('/').pop(), type: 'file', size: Buffer.byteLength(state.files[f]) })), { name: 'dump.log', type: 'file', size: 900000 }] }); return true; }
-      if (path === '/workspace/src') { j({ entries: Object.keys(state.files).filter((f) => f.startsWith('/workspace/src/')).map((f) => ({ name: f.split('/').pop(), type: 'file', size: Buffer.byteLength(state.files[f]) })) }); return true; }
-      j({ error: `${path}: no such directory` }, 404); return true;
+      if (path === '/workspace') { j({ path, kind: 'dir', entries: [{ name: 'src', type: 'dir', size: 4096, mtime: 1760000000, mode: 493 }, ...Object.keys(state.files).filter((f) => /^\/workspace\/[^/]+$/.test(f)).map((f) => ({ name: f.split('/').pop(), type: 'file', size: Buffer.byteLength(state.files[f]), mtime: 1760000000, mode: 420 })), { name: 'dump.log', type: 'file', size: 900000, mtime: 1760000000, mode: 420 }] }); return true; }
+      if (path === '/workspace/src') { j({ path, kind: 'dir', entries: Object.keys(state.files).filter((f) => f.startsWith('/workspace/src/')).map((f) => ({ name: f.split('/').pop(), type: 'file', size: Buffer.byteLength(state.files[f]), mtime: 1760000000, mode: 420 })) }); return true; }
+      j({ error: `${path} does not exist` }, 404); return true;
     }
     if (rest === 'files' && req.method === 'DELETE') { const path = u.searchParams.get('path'); for (const f of Object.keys(state.files)) if (f === path || f.startsWith(path + '/')) delete state.files[f]; none(); return true; }
     if (rest === 'files/content') {
-      if (req.method === 'GET') { const t = state.files[u.searchParams.get('path')]; if (t == null) { j({ error: 'no such file' }, 404); return true; } j({ content_base64: b64(t), mode: 420 }); return true; }
+      if (req.method === 'GET') { const t = state.files[u.searchParams.get('path')]; if (t == null) { j({ error: 'no such file' }, 404); return true; } j({ result: 'file-content', content_base64: b64(t), mode: 420 }); return true; }
       if (req.method === 'PUT') { const b = await jbody(req); state.files[b.path] = Buffer.from(b.content_base64, 'base64').toString('utf8'); j({ path: b.path, bytes: Buffer.byteLength(state.files[b.path]) }); return true; }
     }
     if (rest === 'files/range') {
@@ -156,7 +157,7 @@ export async function handleAgents(req, res, u, j, viewer = false) {
   }
   // ---- sandboxes ----
   if (p === '/v1/sandbox/runtimes') { j({ manager: 'systemd-system', support: { container: { available: true }, vm_image: { available: true }, vm_plain: { available: false, why: 'no plain VM image is configured' } }, defaults: { runtime: 'vm', trust: 'untrusted', allow_untrusted: false }, doctor: [{ level: 'ok', name: 'manager', detail: 'systemd system manager', fix: '' }, { level: 'warn', name: 'user namespaces', detail: 'unprivileged user namespaces are off', fix: 'sysctl kernel.unprivileged_userns_clone=1' }] }); return true; }
-  if (p === '/v1/sandboxes/density') { j({ active_sandboxes: 2, paused_sandboxes: 1, warm_slots_ready: state.warm, warm_slots_configured: 2, host_pressure_level: 'low' }); return true; }
+  if (p === '/v1/sandboxes/density') { j({ active_sandboxes: 2, paused_sandboxes: 1, warm_slots_ready: state.warm, warm_slots_configured: 2, host_pressure_level: 'normal' }); return true; }
   if (p === '/v1/sandboxes/warm') { const b = await jbody(req); state.warm = b.count; j({ target: b.count }, 202); return true; }
   if (!(m = p.match(/^\/v1\/sandboxes\/([^/]+)\/(.*)$/))) return false;
   const rest = m[2];

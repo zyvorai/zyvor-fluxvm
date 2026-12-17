@@ -27,6 +27,8 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/v1/vms') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ items: vms })); }
     const j = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     let m;
+    // Agent sessions and sandbox tools (ui/e2e/mock-agents.mjs); a `viewer` token is read-only (it also answers the admin-only role probe with 403).
+    if (await handleAgents(req, res, u, j, viewer)) return;
     // Sizes, device defaults, stack templates, image build and support bundle preview: e2e/mock-catalog.mjs (checked by e2e/catalog.cjs).
     if (detectMock(req, res, u, j, state)) return;
     if (catalogMock(req, res, u, j, state)) return;
@@ -34,8 +36,6 @@ http.createServer(async (req, res) => {
     state.platform ??= createState();
     const readBody = () => new Promise((ok) => { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => ok(b ? JSON.parse(b) : {})); });
     if (await platform(req, u, j, readBody, state.platform, res)) return;
-    // Agent sessions and sandbox tools (ui/e2e/mock-agents.mjs); a `viewer` token is read-only.
-    if (await handleAgents(req, res, u, j, viewer)) return;
     // The Studio pages checked by e2e/studio.cjs: events feed, audit, usage, Mac, Mac fleet, Apps, cluster operations and the Home cards.
     // Alerts (Studio bell and /alerts page): one error, one warning; snoozing hides an alert until the mock restarts.
     if (u.pathname === '/v1/alerts' && req.method === 'GET') { state.snoozed = state.snoozed || new Set(); const all = [{ key: 'mac.backup.failed:bk-7', level: 'error', source: 'backup', summary: 'Backup bk-7 did not finish.', next_step: 'Run `fluxctl mac backup ls` to see it.', explain: 'MAC_BACKUP_IO', target: 'bk-7', last_seen: new Date(Date.now() - 3.6e6).toISOString(), first_seen: new Date(Date.now() - 3.6e6).toISOString(), count: 1 }, { key: 'mac:unhealthy:mac-runner-1', level: 'warn', source: 'mac', summary: 'Mac instance mac-runner-1 is unhealthy.', next_step: 'Run `fluxctl mac logs mac-runner-1` to see why.', explain: 'MAC_UNHEALTHY', target: 'mac-runner-1', last_seen: new Date().toISOString(), first_seen: new Date().toISOString(), count: 1 }]; const live = all.filter(a => !state.snoozed.has(a.key)); return j({ since: u.searchParams.get('since') || '24h', items: u.searchParams.has('include_snoozed') ? all.map(a => state.snoozed.has(a.key) ? { ...a, snoozed_until: new Date(Date.now() + 8.64e7).toISOString() } : a) : live, errors: live.filter(a => a.level === 'error').length, warnings: live.filter(a => a.level === 'warn').length, snoozed: all.length - live.length }); }

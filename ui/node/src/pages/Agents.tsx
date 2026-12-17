@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Card, EmptyState, Field, Hero, KV, Pill, Segmented, Sheet, Skeleton, Tabs, ago, api, left, navigate, streamEvents, useRoute, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
-import { errText, probeRole } from '../lib/agentRole';
+import { errText } from './agentUi';
 import { TerminalView } from './TerminalView';
 import { Confirm, ReadOnlyNote, useMay } from './agentUi';
 import { FilesTab } from './AgentFiles';
@@ -120,8 +120,6 @@ export function AgentDetail({ id, notify }: { id: string; notify: Notify }) {
   const want = route.query.get('tab') as ATab | null;
   const [tab, setTab] = useState<ATab>(want && ATABS.includes(want) ? want : 'terminal');
   useEffect(() => { if (want && ATABS.includes(want)) setTab(want); }, [want]);
-  // Learn the role from one admin-only read, so the pages can disable what this sign-in cannot do.
-  useEffect(() => { void probeRole(`/v1/agents/sessions/${id}/tokens`); }, [id]);
   const s = usePoll(() => api.get<Session>(`/v1/agents/sessions/${id}`), 4000, [id]);
   const v = s.data;
   if (s.error && !v) return <><a className="fx-back" href="#/agents">‹ Agent sessions</a><Card><p className="fx-error">{s.error.message}</p></Card></>;
