@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix: Studio's self-test probes now match what the daemon really returns.** `/v1/host/memory` (`mem_total_mib`), `/v1/host/pressure`
+  (`cpu_some`, `memory_some`, ...) and `/v1/vms/{id}/disks` (`items`, with `size_bytes`) were probed for the mock's shapes and failed
+  against a real daemon. The mock servers return the real shapes now, the disk resize box pre-fills from `size_bytes`, and a new test
+  (`ui/node/src/probeShapes.test.ts`) checks every probe's declared fields against the Rust handler source.
 - **Studio wires the catalog routes: machine sizes and device defaults, image build, stack-template detail and a role-aware housekeeping layer.**
   A new **Sizes and defaults** page (Platform, Storage and images; `/instance-types`) lists, saves, versions and deletes
   `/v1/instancetypes` and `/v1/preferences` with the daemon's own validation (name rule, vCPUs, 128 MiB minimum, ceilings not

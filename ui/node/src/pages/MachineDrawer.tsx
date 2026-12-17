@@ -29,7 +29,7 @@ const noAddress = (n: ReturnType<typeof describeNetwork>, status: string): strin
 const createdOf = (vm: Vm): string | undefined => (vm as Vm & { created_at?: string }).created_at;
 
 function Disks({ id }: { id: string }) {
-  const disks = usePoll(async () => rowsOf(await api.get<unknown>(`/v1/vms/${id}/disks`), 'disks'), 15000, [id]);
+  const disks = usePoll(async () => rowsOf(await api.get<unknown>(`/v1/vms/${id}/disks`), 'items'), 15000, [id]);
   if (disks.loading && !disks.data) return <Skeleton h={48} />;
   const list = disks.data ?? [];
   if (!list.length) return <p className="fx-muted">{disks.error ? `Disks could not be read: ${disks.error.message}` : 'No disks reported for this machine.'}</p>;

@@ -7,10 +7,10 @@ import { PROBES, HttpError, SELFTEST_PREFIX, checkShape, cleanupLeftovers, delet
 const vmsReply = { items: [{ id: 'vm-1', name: 'web', status: 'running', request: { network: { mode: 'user', forwards: [] } } }] };
 const good = (path: string): unknown => {
   if (path.startsWith('/v1/vms') && !/\/(disks|snapshots)$/.test(path)) return vmsReply;
-  if (/disks$/.test(path)) return { disks: [] };
+  if (/disks$/.test(path)) return { items: [] };
   if (path === '/v1/stats') return { host: {}, vms: [] };
-  if (path === '/v1/host/memory') return { total_mib: 1 };
-  if (path === '/v1/host/pressure') return { cpu: {} };
+  if (path === '/v1/host/memory') return { mem_total_mib: 1, mem_available_mib: 1, psi_some_avg10: 0, psi_full_avg10: 0 };
+  if (path === '/v1/host/pressure') return { cpu_some: {}, memory_some: {}, memory_full: {}, io_some: {}, io_full: {} };
   if (path === '/v1/cluster/health') return { headline: 'ok', light: 'ok' };
   if (path === '/v1/alerts') return { items: [] };
   if (path === '/v1/network/egress/defaults') return { policy: {} };
