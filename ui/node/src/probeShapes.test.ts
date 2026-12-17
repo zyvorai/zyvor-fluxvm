@@ -25,6 +25,8 @@ const SOURCES: Record<string, { handler: string; struct?: [string, string] }> = 
   memory: { handler: 'host_memory', struct: ['fluxvm-core/src/pressure_admission.rs', 'HostPressure'] },
   pressure: { handler: 'host_pressure', struct: ['fluxvm-core/src/model.rs', 'VmPressure'] },
   health: { handler: 'cluster_health', struct: ['fluxvm-core/src/health.rs', 'ClusterHealth'] },
+  environment: { handler: 'get_environment', struct: ['fluxvm-api/src/environment_api.rs', 'EnvironmentResponse'] },
+  'host-details': { handler: 'get_host_details', struct: ['fluxvm-core/src/host_details.rs', 'HostDetails'] },
   events: { handler: 'list_events' },
   alerts: { handler: 'list', struct: ['fluxvm-scheduler/src/alerts.rs', 'Report'] },
   egress: { handler: 'get_qemu_egress_defaults' },
