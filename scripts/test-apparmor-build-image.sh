@@ -98,7 +98,12 @@ echo "=== build-image under enforced profile (spec under /tmp) ==="
 export FLUXVM_BIN=/usr/local/bin/fluxctl
 # Clear recent denials for this profile so a post-run scan is meaningful.
 dmesg -C 2>/dev/null || true
-"${SCRIPT_DIR}/test-image-customize.sh" --image "$IMAGE"
+if ! "${SCRIPT_DIR}/test-image-customize.sh" --image "$IMAGE"; then
+    # Show what the kernel refused, so a confinement regression is diagnosable from the CI log alone.
+    echo "=== build-image failed under the enforced profile; kernel AppArmor log ===" >&2
+    dmesg 2>/dev/null | grep -i apparmor | tail -n 80 >&2 || true
+    exit 1
+fi
 
 echo "=== checking kernel log for fluxctl AppArmor DENIED ==="
 if dmesg 2>/dev/null | grep -E 'apparmor="DENIED".*profile="fluxctl"' | tee /tmp/fluxvm-apparmor-denied.txt | grep -q .; then
