@@ -254,7 +254,7 @@ form { text-align: left; }
 .help-body { padding-top: 8px; }
 .help p, .setup p { margin: 8px 0; line-height: 1.45; }
 .card[data-step="pass"] .help { display: none; }
-.setup { text-align: left; font-size: 15px; color: var(--text-2); }
+.setup { margin-top: 18px; text-align: left; font-size: 15px; color: var(--text-2); }
 .setup h2 { margin: 0 0 8px; font-size: 20px; font-weight: 400; color: var(--text); letter-spacing: -0.01em; }
 .cmd { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--field); border: 1px solid var(--card-edge); }
 .cmd code { flex: 1; min-width: 0; font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--text); overflow-wrap: anywhere; user-select: all; }

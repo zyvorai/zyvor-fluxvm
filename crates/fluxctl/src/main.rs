@@ -8112,12 +8112,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     trusted_proxy = cfg.auth.trusted_proxy,
                     "Studio password login enabled"
                 );
-                tracing::info!(
-                    "Studio password login is on. Create users with: fluxctl user add <name>"
+                // eprintln, not tracing: the daemon's log filter only passes `fluxvm*` targets, and this is for the operator.
+                eprintln!(
+                    "Studio password login is on. Create users with: fluxctl user add <name> --role admin"
                 );
                 if cfg.auth.users.is_empty() {
-                    tracing::warn!(
-                        "no Studio users yet: create the first one with `fluxctl user add <name> --role admin`; Studio shows the same instructions"
+                    eprintln!(
+                        "No Studio users yet, and there is no default account: run the command above on this host. Studio shows the same instructions."
                     );
                 }
                 if cfg.auth.trusted_proxy && !fluxvm_core::config::is_loopback_listen(&cfg.listen) {
