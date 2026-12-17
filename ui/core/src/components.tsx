@@ -5,6 +5,7 @@ import { type ButtonHTMLAttributes, type ReactNode, useEffect, useRef, useState 
 import { Moon, Sun, X } from 'lucide-react';
 import { useCountUp, useReducedMotion } from './hooks';
 import { currentTheme, toggleTheme } from './theme';
+import { Art } from './Charts';
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'idle';
 
@@ -187,10 +188,10 @@ export function Hero({ icon, eyebrow, title, accent, lede, children }: { icon?: 
   );
 }
 
-export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+export function EmptyState({ title, body, action, art = 'generic' }: { title: string; body: string; action?: ReactNode; art?: 'machines' | 'chart' | 'network' | 'events' | 'generic' }) {
   return (
     <div className="fx-empty">
-      <div className="fx-empty-orb" aria-hidden />
+      <Art kind={art} />
       <h3>{title}</h3>
       <p>{body}</p>
       {action}

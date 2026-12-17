@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Command, Menu, Search, X } from 'lucide-react';
 import { ThemeToggle } from './components';
 import { CLOSED, menuReduce, moveIndex } from './navMenu';
@@ -11,6 +11,8 @@ export interface NavItem {
   label: string;
   desc?: string;
   icon?: ReactNode;
+  /** A heading to show above this item (and the ones after it, until the next heading). */
+  section?: string;
 }
 export interface NavGroup {
   label: string;
@@ -197,11 +199,13 @@ export function GlobalNav({
                   {g.label}
                   <ChevronDown size={12} className="fx-nav-caret" aria-hidden />
                 </button>
-                <div id={`nav-menu-${slug(g.label)}`} data-menu={slug(g.label)} role="menu" aria-label={g.label} className={`fx-mega ${menu.open === g.label ? 'is-open' : ''}`} onKeyDown={(e) => menuKeys(e, g)}>
+                <div id={`nav-menu-${slug(g.label)}`} data-menu={slug(g.label)} role="menu" aria-label={g.label} className={`fx-mega ${g.items.some((i) => i.section) ? 'has-sections' : ''} ${menu.open === g.label ? 'is-open' : ''}`} onKeyDown={(e) => menuKeys(e, g)}>
                   {g.items.map((it) => {
                     const on = active === it.to || active.startsWith(it.to + '/');
                     return (
-                      <a key={it.to} role="menuitem" tabIndex={-1} href={'#' + it.to} onClick={close} className={on ? 'is-active' : ''} aria-current={on ? 'page' : undefined}>
+                      <Fragment key={it.to}>
+                      {it.section ? <div role="presentation" className="fx-mega-section">{it.section}</div> : null}
+                      <a role="menuitem" tabIndex={-1} href={'#' + it.to} onClick={close} className={on ? 'is-active' : ''} aria-current={on ? 'page' : undefined}>
                         <span className="fx-mega-ico">{it.icon}</span>
                         <span>
                           <b>{it.label}</b>
@@ -209,6 +213,7 @@ export function GlobalNav({
                         </span>
                         <ChevronRight size={14} className="fx-mega-chev" />
                       </a>
+                      </Fragment>
                     );
                   })}
                 </div>

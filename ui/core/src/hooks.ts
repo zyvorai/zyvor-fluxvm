@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { nextDelay } from './poller';
 
 export function useReducedMotion(): boolean {
   const q = '(prefers-reduced-motion: reduce)';
@@ -42,27 +43,48 @@ export function useCountUp(target: number, ms = 700): number {
   return Math.round(v);
 }
 
-/** Polls `fn` (and once immediately). `refresh()` forces a reload. */
+/**
+ * Polls `fn` (and once immediately). `refresh()` forces a reload. While the tab is hidden it does not poll (it catches up when
+ * the tab shows again), and after errors it backs off (see `nextDelay`) instead of hammering a daemon that is down.
+ */
 export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const fails = useRef(0);
   const run = useCallback(async () => {
     try {
       setData(await fnRef.current());
       setError(null);
+      fails.current = 0;
     } catch (e) {
       setError(e as Error);
+      fails.current++;
     } finally {
       setLoading(false);
     }
   }, []);
   useEffect(() => {
-    run();
-    const id = setInterval(run, ms);
-    return () => clearInterval(id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let dead = false;
+    const hidden = () => document.visibilityState === 'hidden';
+    const loop = async () => {
+      clearTimeout(timer);
+      if (dead || hidden()) return;
+      await run();
+      if (!dead && !hidden()) timer = setTimeout(loop, nextDelay(ms, fails.current));
+    };
+    const onVis = () => (hidden() ? clearTimeout(timer) : void loop());
+    fails.current = 0;
+    void loop();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      dead = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ms, run, ...deps]);
   return { data, error, loading, refresh: run };

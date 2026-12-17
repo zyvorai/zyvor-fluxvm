@@ -216,7 +216,7 @@ export function appItems(cluster: string, apps: AppLike[]): Item[] {
 }
 
 export function pageItems(pages: { to: string; label: string; desc?: string }[]): Item[] {
-  return pages.map((p) => ({ id: `page:${p.to}`, kind: 'page', title: p.label, sub: p.desc ?? '', terms: ['go to', p.to.replace('/', '')], ports: [], to: p.to, cmd: '' }));
+  return pages.map((p) => ({ id: `page:${p.to}`, kind: 'page', title: p.label, sub: p.desc ?? '', terms: ['go to', 'open', p.to.replace('/', '')], ports: [], to: p.to, cmd: '' }));
 }
 
 /** Quote a word for a shell only when it needs it (names are usually plain). */
@@ -238,6 +238,10 @@ export const ACTIONS: ActionDef[] = [
   { id: 'doctor', label: 'Check this host is ready', cmd: 'fluxctl doctor', to: '/host' },
   { id: 'audit', label: 'See who changed what', cmd: 'fluxctl audit ls --since 24h', to: '/audit' },
   { id: 'usage', label: 'See usage and cost', cmd: 'fluxctl usage --by vm', to: '/usage' },
+  { id: 'top', label: 'Watch live CPU, memory and network per machine', cmd: 'fluxctl top', to: '/machines' },
+  { id: 'events-follow', label: 'Follow events as they happen', cmd: 'fluxctl events --follow', to: '/events' },
+  { id: 'fix', label: 'Show the safe fixes (dry run)', cmd: 'fluxctl fix --dry-run', to: '/' },
+  { id: 'shortcuts', label: 'Show keyboard shortcuts', cmd: '', studioOnly: true },
   { id: 'theme', label: 'Toggle light / dark theme', cmd: '', studioOnly: true },
   { id: 'signout', label: 'Sign out', cmd: '', studioOnly: true },
 ];

@@ -13,7 +13,7 @@ tab's session storage and is never put in a URL.
 
 ## What it covers
 
-**Node:** **Home** (the first page: is the cluster OK in plain English, the next best action and a copy button per fix; see
+**Node:** **Home** (the first page: is the cluster OK in plain English, a live dashboard, the next best action and a copy button per fix; see
 [cluster-home.md](cluster-home.md)), Overview (live events, at `#/overview`), Machines (create wizard, detail with Console, Connect (SSH commands and published ports), Display (a `vz` guest's screen
 with clicks and keys, or a QEMU machine's VNC console), Guest, Network and egress policy, Storage, Protect, Migration), Kubernetes (nodes and pods with CPU and memory, workloads, events, logs, a shell, traffic), Docker (the `fluxctl docker` engine: containers with start, stop and restart, images, container logs), Sandboxes, Agent sessions, Network (virtual networks, groups, network policies, services
 with apply, flows, inspect, node default egress policy, traffic), Images (catalog, templates, pools, OCI),
@@ -47,6 +47,66 @@ Many buttons have a "Copy as fluxctl" twin so the CLI form is one click away.
   bundle is stale. To change the UI: `cd ui && npm ci && npm run build`, commit the result.
 - File names are fixed and the base is relative, with hash routing, so the UI works under any reverse-proxy prefix.
   Files are served with an ETag and `Cache-Control: no-cache`; a missing file with an extension is a real 404.
+
+## The redesign: navigation, dashboard, machines (Studio on a node)
+
+**Navigation.** The top bar menus open on click or tap (a second click closes), on the keyboard (Enter, Space, ArrowDown or
+ArrowUp; arrows, Home and End move through the items and Left and Right move along the bar), and, for a mouse only, on hover with
+a short delay. They close on any navigation (a link, the palette or Back), a press outside, Escape (focus returns to the
+button) and when focus leaves. Buttons carry `aria-haspopup="menu"`, `aria-expanded` and `aria-controls`; at 360 px the bar
+collapses to a menu button. The Platform menu is grouped (Network, Run, Storage and images, Observe, Govern). A breadcrumb
+shows where you are, and a connection pill shows whether the daemon answers (Connected, Reconnecting, Token needed) and its
+version. Press **?** for the keyboard shortcuts: `/` search, `t` theme, `g` then `h`, `m`, `n`, `e`, `a`, `k` to go to a page.
+The command palette (Cmd/Ctrl-K) also lists actions with `>`; Cmd/Ctrl-Enter copies the selected command.
+
+**Home** is a dashboard above the existing cards: the **next best action** (how serious, why it matters, the exact command and a
+copy button), rings for CPU, memory, disk and VM capacity ("room for N more"), a fleet strip (running, stopped, paused,
+failed), memory and CPU charts, and recent events. Every figure is read from the daemon; where the daemon has no figure the
+card says what is missing and how to get it, never a made-up number.
+
+**Machines** is a table or a card grid (the choice is remembered), with a state chip, backend, size, address and ports, CPU,
+memory and network lines, quick actions (stop, restart and delete ask first) and a **detail drawer** (`#/machines?vm=ID`, so it
+can be linked): Overview (specs, disks, network interface, labels), Metrics, Network (how it is connected, forwarded ports, the
+ssh command, outbound policy and traffic), Logs and Events. "Console and more" opens the full machine page.
+
+A running machine with no IP is explained, not left as a dash: with user-mode (NAT) networking the guest has a private address
+the host cannot see, so Studio shows the forwarded ports (and the ssh command for a forwarded port 22); a bridged guest that
+has not reported an address, a macvtap guest, a Mac NAT guest and a machine with no network card each have their own
+sentence. FluxVM records when a machine was created, not when it last booted, so the table shows the age, not an uptime.
+
+**Network** opens with a flow diagram: machines, the node's outbound policy and the internet, with the datapath's counters on
+the arrows. Hover or focus the `i` marks for what egress policy and datapath mean.
+
+### Where the live numbers come from
+
+| Figure | Source | History |
+|---|---|---|
+| Host memory, per-machine CPU and memory | `GET /v1/stats` every 5 s, plus `GET /v1/host/history` once | the daemon's ring (last hour, in memory, lost on restart); the charts show up to 15 minutes |
+| Host CPU, network and disk rates | `GET /v1/stats` (cumulative counters; a rate needs two samples) | only since the page was opened, and labelled so |
+| Capacity, backups, next action | `GET /v1/cluster/health` every 10 s | none |
+| Events | `GET /v1/events` every 10 s | the daemon's feed |
+
+All of it goes through one shared poller per source (`ui/core/src/poller.ts`): it pauses while the tab is hidden, backs off
+(up to 60 s) when the daemon fails, and runs only while a component reads it. `usePoll` pauses and backs off the same way. An
+older daemon without `/v1/stats` gets an explanation and `fluxctl top`, not an empty chart. The charts are hand-rolled inline
+SVG (no chart library, no external request, nothing that the strict CSP would block). Each has a text alternative, shows values
+on hover and on keyboard focus (arrow keys, Home and End), and a "Show as table" fallback.
+
+### Look and feel
+
+`ui/core/src/redesign.css` adds the spacing, elevation and 150 to 250 ms motion tokens, corrects text colours to WCAG AA in both
+themes (`ui/e2e/shots.cjs` prints a contrast audit), and keeps the dark look with translucent cards. Dark or light follows
+`prefers-color-scheme` until you choose, and `prefers-reduced-motion` turns animation off. Skeletons stand in for spinners and
+are sized like what replaces them, so nothing shifts.
+
+### Previewing with data (fixture)
+
+`node ui/dev/fixture/server.mjs [--port 7799] [--scenario fleet|empty|one|old]` serves the built bundle with the daemon's CSP and
+**invented** data: 8 machines in different states and an hour of synthetic host history (`fleet`), a daemon with nothing yet
+(`empty`), one machine and no history (`one`), or an older daemon without `/v1/stats` (`old`). Every page carries a yellow
+"FIXTURE DATA" strip. It is for looking at the UI, not a model of a host. `ui/e2e/shots.cjs BASE OUT_DIR` takes screenshots
+(dark, light, 360 px) of Home, Machines, the drawer, Network, the open menu, the palette and the shortcuts. `ui/e2e/run.sh nav`
+(`npm run e2e:nav`) checks the menus in Chrome: click, hover, keyboard, Escape, navigation and the 360 px menu.
 
 ### Security model
 
