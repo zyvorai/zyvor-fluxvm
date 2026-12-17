@@ -69,6 +69,7 @@ pub struct P<'a> {
     token: Option<String>,
     pub vms_before: Option<u32>,
     pub changed: usize,
+    n: usize,
 }
 
 fn dashes(ip: &str) -> String {
@@ -102,7 +103,13 @@ impl<'a> P<'a> {
             token: None,
             vms_before: f.vms_running,
             changed: 0,
+            n: 0,
         })
+    }
+
+    fn step(&mut self, title: &str) {
+        self.n += 1;
+        self.ctx.say(&format!("{}. {title}", self.n));
     }
 
     fn line(&self, sym: &str, t: &str) {
@@ -347,7 +354,9 @@ impl<'a> P<'a> {
         // TLS.
         r.tls = match (&a.tls_secret, &a.cert_manager_issuer) {
             (Some(_), Some(_)) => {
-                return refuse("--tls-secret and --cert-manager-issuer are alternatives; give one.");
+                return refuse(
+                    "--tls-secret and --cert-manager-issuer are alternatives; give one.",
+                );
             }
             (Some(s), None) => TlsPlan::ExistingSecret(s.clone()),
             (None, Some(i)) => {
@@ -534,7 +543,9 @@ impl<'a> P<'a> {
                 "~",
                 &format!("{path}: mode {:04o} -> {mode:04o}", cur_mode.unwrap_or(0)),
             );
-            if !self.dry {
+            if self.dry {
+                self.changed += 1;
+            } else {
                 use std::os::unix::fs::PermissionsExt as _;
                 std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode))?;
                 self.record(Change::ModeChanged {
@@ -564,6 +575,7 @@ impl<'a> P<'a> {
             self.body(s);
         }
         if self.dry {
+            self.changed += 1;
             return Ok(true);
         }
         let change = if existing.is_some() {
@@ -654,55 +666,62 @@ impl<'a> P<'a> {
     // ------------------------------------------------------------------------------------------- steps
     pub fn run_steps(&mut self) -> Result<()> {
         let r = self.r().clone();
-        self.ctx.say(&format!("1. Credential file modes"));
+        self.step("Credential file modes");
         self.step_modes()?;
-        self.ctx.say("2. Service token for machine clients");
+        self.step("Service token for machine clients");
         self.step_token()?;
         if matches!(r.tls, TlsPlan::SelfSigned) {
-            self.ctx.say("3. TLS certificate (self-signed, 90 days)");
+            self.step("TLS certificate (self-signed, 90 days)");
             self.step_cert()?;
         } else {
-            self.ctx.say("3. TLS certificate");
+            self.step("TLS certificate");
             self.line(
                 "=",
-                &format!("{:?}: no certificate is generated here", r.tls),
+                &match &r.tls {
+                    TlsPlan::ExistingSecret(s) => {
+                        format!("using the existing Secret {s}; nothing is generated")
+                    }
+                    TlsPlan::CertManager { issuer, kind } => format!(
+                        "cert-manager issues it from {kind} {issuer}; nothing is generated here"
+                    ),
+                    TlsPlan::UserFiles { cert, .. } => {
+                        format!("using your certificate {cert}; nothing is generated")
+                    }
+                    _ => "Caddy obtains its own certificate; nothing is generated here".to_string(),
+                },
             );
         }
-        self.ctx
-            .say("4. Daemon configuration (sign-in, trusted proxy, service token)");
+        self.step("Daemon configuration (sign-in, trusted proxy, service token)");
         self.step_config()?;
-        self.ctx.say("5. First admin");
+        self.step("First admin");
         self.step_admin()?;
         if r.mode == Mode::Gateway {
-            self.ctx
-                .say("6. Kubernetes: namespace, service-token Secret, TLS Secret");
+            self.step("Kubernetes: namespace, service-token Secret, TLS Secret");
             self.step_kube_secrets()?;
         }
-        self.ctx.say(&format!(
-            "{}. Restart the daemon (only if needed) and check it",
-            7
-        ));
+        self.step("Restart the daemon (only if needed) and check it");
         self.step_restart()?;
         match r.mode {
             Mode::Gateway => {
-                self.ctx.say("8. Pod-network forwarder (systemd socket activation; the daemon stays on loopback)");
+                self.step("Pod-network forwarder (systemd socket activation; the daemon stays on loopback)");
                 self.step_forwarder()?;
             }
             Mode::Proxy => {
-                self.ctx.say("8. Reverse proxy on this host");
+                self.step("Reverse proxy on this host");
                 self.step_proxy()?;
             }
         }
-        self.ctx.say("9. Firewall");
+        self.step("Firewall");
         self.step_firewall()?;
         if r.mode == Mode::Gateway {
-            self.ctx.say("10. Gateway API objects");
+            self.step("Gateway API objects");
             self.step_gateway()?;
         }
         Ok(())
     }
 
     fn step_modes(&mut self) -> Result<()> {
+        let n0 = self.changed;
         let mut paths = vec![
             self.f.config_path.clone(),
             self.f.users_file.clone(),
@@ -732,6 +751,12 @@ impl<'a> P<'a> {
                     self.changed += 1;
                 }
             }
+        }
+        if self.changed == n0 {
+            self.line(
+                "=",
+                "every file holding credentials is 0600 (or does not exist yet)",
+            );
         }
         Ok(())
     }
@@ -1232,7 +1257,14 @@ impl<'a> P<'a> {
             return Ok(());
         }
         let vms = self.f.vms_running;
-        self.line("i", &format!("{} VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached.", vms.map(|v| v.to_string()).unwrap_or_else(|| "unknown number of".into())));
+        let n = vms
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "an unknown number of".into());
+        if self.systemd() {
+            self.line("i", &format!("{n} VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached."));
+        } else {
+            self.line("i", &format!("{n} VM(s) running. The launchd job is restarted (kickstart -k); check `fluxctl ps` afterwards."));
+        }
         if self.systemd() && vms.unwrap_or(0) > 0 {
             self.killmode_check(vms.unwrap_or(0))?;
         }
@@ -1617,7 +1649,22 @@ pub fn publish(ctx: &Ctx, a: &PublishArgs, config: &str) -> Result<i32> {
             "PLAN (dry-run: nothing is changed; add --apply to perform it)"
         }
     ));
-    ctx.say(&format!("platform: {:?} ({}), config {}, listen {}, auth already on: {}, users: {}, VMs running: {}", f.os, f.distro, f.config_path, f.listen, f.auth_on, f.users_count, f.vms_running.map(|v| v.to_string()).unwrap_or_else(|| "unknown".into())));
+    ctx.say(&format!(
+        "platform: {:?}{}, config {}, listen {}, auth already on: {}, users: {}, VMs running: {}",
+        f.os,
+        if f.os == Os::Macos {
+            String::new()
+        } else {
+            format!(" ({})", f.distro)
+        },
+        f.config_path,
+        f.listen,
+        f.auth_on,
+        f.users_count,
+        f.vms_running
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "unknown".into())
+    ));
     // Pass 1: the plan (always; with --apply it is what you confirm).
     let show_plan = !a.apply || (!a.yes);
     let mut plan = P::new(ctx, a, &f, true, true)?;

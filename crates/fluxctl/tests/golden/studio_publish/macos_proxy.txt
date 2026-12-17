@@ -1,5 +1,5 @@
 fluxctl studio publish: PLAN (dry-run: nothing is changed; add --apply to perform it)
-platform: Macos (ubuntu 26.04), config /etc/fluxvm.toml, listen 127.0.0.1:7788, auth already on: false, users: 0, VMs running: 3
+platform: Macos, config /etc/fluxvm.toml, listen 127.0.0.1:7788, auth already on: false, users: 0, VMs running: 3
 mode: Proxy   host: studio.example.org   url: https://studio.example.org/
 SECURITY: FluxVM Studio controls virtual machines (create, stop, delete, shells, data). A public sign-in page is a
 high-value target. Put it behind a VPN or an IP allow-list (--allow-cidr / your gateway's policy) and use a public
@@ -7,10 +7,11 @@ address only with that in place. There is no default account: the first admin is
 WARNING: no admin is created now (--skip-admin): Studio shows a setup panel until you run `sudo fluxctl user add NAME --role admin` on this host.
 WARNING: no --allow-cidr: the sign-in page is open to everyone who can reach the address. Prefer a VPN or an allow-list.
 1. Credential file modes
+  [=] every file holding credentials is 0600 (or does not exist yet)
 2. Service token for machine clients
   [+] create /etc/fluxvm/studio-service-token-kairon (0600): a random 256-bit token from /dev/urandom; never printed, never on a command line
 3. TLS certificate
-  [=] ProxyAutomatic: no certificate is generated here
+  [=] Caddy obtains its own certificate; nothing is generated here
 4. Daemon configuration (sign-in, trusted proxy, service token)
   [~] update (backup first) /etc/fluxvm.toml (0600)
         | set auth.users_file = "/etc/fluxvm-users.toml"
@@ -19,10 +20,10 @@ WARNING: no --allow-cidr: the sign-in page is open to everyone who can reach the
         | (comments and layout are kept; the file stays mode 0600)
 5. First admin
   [=] 0 user(s) already exist or none requested
-7. Restart the daemon (only if needed) and check it
-  [i] 3 VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached.
+6. Restart the daemon (only if needed) and check it
+  [i] 3 VM(s) running. The launchd job is restarted (kickstart -k); check `fluxctl ps` afterwards.
   [>] run: restart the daemon, wait for /healthz, compare the VM count; on failure restore the config and restart again
-8. Reverse proxy on this host
+7. Reverse proxy on this host
   [+] create /opt/homebrew/etc/fluxvm-studio.caddy (0644)
         | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
         | studio.example.org {
@@ -38,7 +39,7 @@ WARNING: no --allow-cidr: the sign-in page is open to everyone who can reach the
         | append: import fluxvm-studio.caddy
   [>] run: caddy validate --config /opt/homebrew/etc/Caddyfile --adapter caddyfile
   [>] run: caddy reload --config /opt/homebrew/etc/Caddyfile --adapter caddyfile
-9. Firewall
+8. Firewall
   [!] macOS: no firewall rule is applied. The daemon stays on loopback; if you must, add `block in proto tcp to any port 7788` to a pf anchor.
-Plan: 2 change(s). 
+Plan: 5 change(s). 
 Nothing was changed. Re-run with --apply (and --yes to skip the question) to perform this plan.

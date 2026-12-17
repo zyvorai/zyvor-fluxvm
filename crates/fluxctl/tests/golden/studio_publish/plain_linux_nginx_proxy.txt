@@ -6,6 +6,7 @@ high-value target. Put it behind a VPN or an IP allow-list (--allow-cidr / your 
 address only with that in place. There is no default account: the first admin is created at a hidden prompt.
 WARNING: no admin is created now (--skip-admin): Studio shows a setup panel until you run `sudo fluxctl user add NAME --role admin` on this host.
 1. Credential file modes
+  [=] every file holding credentials is 0600 (or does not exist yet)
 2. Service token for machine clients
   [+] create /etc/fluxvm/studio-service-token-kairon (0600): a random 256-bit token from /dev/urandom; never printed, never on a command line
 3. TLS certificate (self-signed, 90 days)
@@ -18,10 +19,10 @@ WARNING: no admin is created now (--skip-admin): Studio shows a setup panel unti
         | (comments and layout are kept; the file stays mode 0600)
 5. First admin
   [=] 0 user(s) already exist or none requested
-7. Restart the daemon (only if needed) and check it
+6. Restart the daemon (only if needed) and check it
   [i] 3 VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached.
   [>] run: restart the daemon, wait for /healthz, compare the VM count; on failure restore the config and restart again
-8. Reverse proxy on this host
+7. Reverse proxy on this host
   [+] create /etc/nginx/conf.d/fluxvm-studio.conf (0644)
         | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
         | map $http_upgrade $fluxvm_studio_upgrade { default upgrade; "" close; }
@@ -54,7 +55,7 @@ WARNING: no admin is created now (--skip-admin): Studio shows a setup panel unti
         | }
   [>] run: nginx -t
   [>] run: systemctl reload nginx
-9. Firewall
+8. Firewall
   [+] create /etc/fluxvm/studio-firewall.nft (0644)
         | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
         | table inet fluxvm_studio
@@ -82,5 +83,5 @@ WARNING: no admin is created now (--skip-admin): Studio shows a setup panel unti
         | WantedBy=multi-user.target
   [>] run: systemctl daemon-reload
   [>] run: systemctl enable --now fluxvm-studio-firewall.service
-Plan: 4 change(s). 
+Plan: 8 change(s). 
 Nothing was changed. Re-run with --apply (and --yes to skip the question) to perform this plan.
