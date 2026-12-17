@@ -1473,7 +1473,8 @@ mod tests {
 
     #[tokio::test]
     async fn authority_only_requests_like_http2_pass_the_same_origin_check() {
-        let r = rig();
+        // Many wrong passwords from one client: keep the lockout out of the way.
+        let r = rig_with(|c| c.auth.login_max_failures = Some(1000));
         // Same origin, no Host header: reaches the credential check (wrong password -> 401, not CSRF 403).
         let ok = login_abs(&r.app, H2_LOGIN, &[("origin", "https://192.168.1.19:9443")]).await;
         assert_eq!(ok.status, StatusCode::UNAUTHORIZED, "{:?}", ok.body);
