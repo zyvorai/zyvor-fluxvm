@@ -47,9 +47,12 @@ sudo fluxctl --config /etc/fluxvm.toml user add <name> --role admin     # asks f
 Pick the name yourself. The command prints where to sign in (`http://127.0.0.1:7788/console/` on loopback, otherwise your proxy's
 `https://` address). The running daemon re-reads the users file within a couple of seconds, so changing users needs no restart. The first time, though,
 `user add` also writes `auth.users_file` into the config, and the daemon reads its configuration (and so whether sign-in is on) only at
-start: restart it once after the first user (`sudo systemctl restart fluxvm`; macOS `launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm`).
-On a Mac there is no `/etc/fluxvm.toml`: pass `--config FILE` for the file the daemon runs with
-([studio-access.md](studio-access.md#macos)). If password login
+start: restart it once after the first user. `user add` says so and prints the exact command for the platform: `sudo systemctl restart fluxvm`
+on Linux; on a Mac `launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm` for the LaunchAgent from `fluxctl service install`, or
+`brew services restart zyvorai/tap/fluxvm` for a Homebrew install (it looks up which job is loaded rather than guessing). Until the restart a loopback
+caller may still be an anonymous admin; the restart is also when sign-in starts being required. A Mac has no `/etc/fluxvm.toml`: the default
+config there is `~/.config/fluxvm/config.toml`, which the daemon, `fluxctl config`, `user` and `studio` all use when you pass no
+`--config` ([studio-access.md](studio-access.md#macos)). If password login
 is set up (`auth.users_file` is named) but the file has no users yet, Studio's sign-in page (`/console/login.html`) shows a setup
 panel with that command instead of a form, `fluxctl serve` logs the same hint at start, and `fluxctl config check` reports it.
 On a non-loopback listen with no way in at all the daemon refuses to start and the message says what to run.
@@ -92,7 +95,10 @@ sudo fluxctl studio unpublish                                                 # 
 ```
 
 `--mode gateway` is for a node of a Kubernetes cluster with a Gateway API controller (k3s with Kubeza, Envoy Gateway, a Setura
-controller, ...). `--mode proxy` is for a plain Linux host (or a Mac) with Caddy or nginx. Everything is **idempotent** (run it again
+controller, ...). `--mode proxy` is for a plain Linux host with Caddy or nginx. **On a Mac only the plan works:** `--apply` is refused
+there (it was written for root-owned `/etc` and systemd, and a Mac daemon is a per-user launchd job, your own LaunchAgent or
+Homebrew's), and the plan names the restart command for the job that is actually loaded. On a Mac use the manual Caddy recipe in
+[studio-access.md](studio-access.md#d-reverse-proxy-by-hand-caddy-and-nginx). Everything is **idempotent** (run it again
 and it changes nothing), every file it edits is **backed up** first, and every change is listed in
 `/var/lib/fluxvm/studio-publish.json` so that `unpublish` can undo it. That file holds paths and hash prefixes, never a credential.
 
@@ -128,9 +134,13 @@ and it changes nothing), every file it edits is **backed up** first, and every c
    found on `cilium_host`, `cni0`, `flannel.1` or `docker0`, or given with `--node-address`.
    **Proxy mode:** a Caddy or nginx block (`--proxy caddy|nginx`, `--allow-cidr`, your certificate with `--tls-cert/--tls-key`),
    validated (`nginx -t`, `caddy validate`) before it is reloaded.
-8. **Firewall that survives a reboot.** A dedicated nftables table `inet fluxvm_studio` that drops the daemon port on the public
-   interface, loaded by a small oneshot unit `fluxvm-studio-firewall.service`. It does not edit `/etc/nftables.conf` and touches no
-   other table. Without `nft` it says "not applied" (and names the ufw command); macOS gets a pf note.
+8. **Firewall that survives a reboot.** A dedicated nftables table `inet fluxvm_studio` that drops the daemon port on the interfaces it
+   names: the default route's, plus any you give with `--public-interface` (repeatable). It does **not** cover other interfaces:
+   publish cannot tell a LAN interface from a pod network, and dropping on a pod interface would cut the gateway off from the
+   forwarder. The plan lists the interfaces that carry an address and are not covered; add `--public-interface NAME` for a LAN or
+   VPN one. The daemon itself stays on loopback, so this is a second layer. The table is loaded by a small oneshot unit
+   `fluxvm-studio-firewall.service`. It does not edit `/etc/nftables.conf` and touches no other table. Without `nft` it says "not
+   applied" (and names the ufw command); macOS gets a pf note.
 9. **TLS.** A self-signed certificate for the host name (SAN, 90 days, key 0600, never printed) in a `kubernetes.io/tls` Secret; or
    `--tls-secret NAME` to use a Secret you made; or `--cert-manager-issuer NAME` (needs cert-manager; `--cert-manager-issuer-kind`).
    Renewal: run `publish --apply` again (it renews inside 30 days); `studio status` warns at 30 days.

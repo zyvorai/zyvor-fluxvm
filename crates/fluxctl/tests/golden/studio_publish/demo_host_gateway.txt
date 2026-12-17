@@ -68,6 +68,8 @@ WARNING: --allow-cidr 203.0.113.0/24 CANNOT be enforced by this command in gatew
   [>] run: systemctl daemon-reload
   [>] run: systemctl enable --now fluxvm-studio-proxy.socket
 9. Firewall
+  [i] the daemon port is dropped on: eth0. Loopback and every interface not named here are untouched.
+  [i] left alone on purpose (pod or node network, the gateway reaches the forwarder through it): cilium_host.
   [+] create /etc/fluxvm/studio-firewall.nft (0644)
         | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
         | table inet fluxvm_studio

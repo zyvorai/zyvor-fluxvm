@@ -5,7 +5,7 @@ The sandbox API (`POST /v1/sandboxes`, `/process`, `/fs/read`, `/fs/write`, and 
 in and out, and the VM disappears when its TTL runs out or it is deleted.
 
 ```bash
-fluxctl serve &                                     # or: brew services start fluxvm
+fluxctl serve &                                     # or: `fluxctl service install` (an old Homebrew install: brew services start zyvorai/tap/fluxvm)
 curl -s -X POST localhost:7788/v1/sandboxes -d '{"ttl_seconds": 600}' -H 'Content-Type: application/json'
 # -> {"id": "…", "backend": "vz", "status": "running", …}   (returns once commands can run, about 8 s)
 curl -s -X POST localhost:7788/v1/sandboxes/$ID/process -d '{"command": "uname -a; exit 3"}' -H 'Content-Type: application/json'

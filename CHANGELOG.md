@@ -11,6 +11,32 @@
   (`fluxctl//version_probe`). Reload it with `apparmor_parser -r`. When a version still cannot be read the finding's `note` says
   why (binary could not be run, or no binary), a Kubeza cluster that asks for a login says the node count is unknown, and Studio
   shows `note` for any finding and prints node counts only as `ready/total nodes ready` or `N nodes`.
+- **Fix (macOS): the daemon and the CLI now agree on one default config file, `~/.config/fluxvm/config.toml`.** Before, a launchd or
+  Homebrew service ran `fluxctl serve` with no `--config`, so sign-in could not be enabled and `fluxctl user add` needed `--config`,
+  while `fluxctl config path|set` used a file the daemon never read. Now `serve`, `config check|path|set|...`, `user ...`,
+  `studio ...` and `service install` all use `--config`, else `FLUXVM_CONFIG`, else that file when it exists (no file, no change).
+  `serve` and `config check` print which file they use or that there is none; `service install` writes `--config FILE` into the
+  LaunchAgent when a config file exists. Existing plists, including Homebrew's, are not rewritten. **Behaviour change:** a Mac that
+  already has `~/.config/fluxvm/config.toml` (for example from `fluxctl config set`) now has the daemon load it at its next start.
+  Linux is unchanged (`/etc/fluxvm.toml` through the unit's `--config`).
+- **Fix: `fluxctl user add` no longer says "no restart is needed" for the first login.** The daemon decides at start whether sign-in
+  is on, so a restart is needed when `auth.users_file` was just added to the config, and after the very first user (until then a
+  loopback caller may still be an anonymous admin). `user add` now says so and prints the exact command: `sudo systemctl restart
+  fluxvm`, `launchctl kickstart -k gui/<console uid>/dev.zyvor.fluxvm`, or `brew services restart zyvorai/tap/fluxvm`, chosen by
+  asking launchd which job is loaded. The restart stays manual on purpose: a daemon that began requiring credentials by itself
+  would cut off token-less local programs. A new `user add` also creates a missing config folder and file (0600).
+  `docs/public-access.md`, `docs/ui.md` and `docs/studio-access.md` match.
+- **Fix: `fluxctl studio publish --apply` is refused on macOS.** It assumed root-owned `/etc` and `/var/lib/fluxvm` and restarted
+  `gui/<euid>/dev.zyvor.fluxvm` (`gui/0` under `sudo`), ignoring a Homebrew `sh.brew.fluxvm` job. The plan still prints, uses the
+  default config path and names the restart command for the launchd job that is loaded in the console user's domain; applying is
+  done by hand with the Caddy recipe in `docs/studio-access.md`.
+- **Studio publish firewall: says what it covers, and `--public-interface` is repeatable.** The nftables table drops the daemon port
+  on the interfaces it names (the default route's plus each `--public-interface`), as one `iifname { ... }` set. Other interfaces
+  that carry an address are listed in the plan as not covered (pod and node networks as left alone on purpose, since a rule there
+  would cut the gateway off from the forwarder). Not a behaviour change for a single public interface.
+- **Docs: Homebrew wording made consistent.** The formula (`zyvorai/tap/fluxvm`) and the macOS tarballs were withdrawn after 0.4.21
+  (the tap holds no `fluxvm` formula; no later release has a macOS package). `docs/install-macos.md` is now headed as a page for
+  existing Homebrew installs, and the signing, launchd, cloud and sandbox pages no longer present `brew install` as current.
 - **Docs: one page for reaching and signing in to Studio and the API on Linux and macOS (`docs/studio-access.md`).** A three-path
   quick start (local, ssh tunnel, published with a login), what runs where, local sign-in with no default account (`fluxctl user
   add|list|passwd|remove`, roles, lockout, sessions, CSRF), API tokens and the service-token pattern, every remote-access option with

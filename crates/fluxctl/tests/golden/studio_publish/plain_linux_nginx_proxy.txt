@@ -56,6 +56,7 @@ WARNING: no admin is created now (--skip-admin): Studio shows a setup panel unti
   [>] run: nginx -t
   [>] run: systemctl reload nginx
 8. Firewall
+  [i] the daemon port is dropped on: eth0. Loopback and every interface not named here are untouched.
   [+] create /etc/fluxvm/studio-firewall.nft (0644)
         | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
         | table inet fluxvm_studio
