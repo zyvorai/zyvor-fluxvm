@@ -11,8 +11,10 @@ const T = {
   nginx: { name: 'nginx', kind: 'k3s', title: 'nginx on k3s', summary: 'A web server on the k3s cluster.', after: 'Open the service address.', run: 'fluxctl templates run nginx', show: 'fluxctl templates show nginx', file: 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: nginx\n' },
 };
 
-export function catalogMock(req, res, u, j, state) {
+export function catalogMock(req, res, u, send, state) {
   const p = u.pathname;
+  // Every answer returns true, so the caller knows the request is handled.
+  const j = (o, c) => { send(o, c); return true; };
   state.it ??= { types: [builtin('small', 1, 1024), builtin('medium', 2, 4096), builtin('large', 4, 8192)], prefs: [{ name: 'secure-windows', description: 'Windows 11 defaults', spec: { secure_boot: true, tpm: true } }], tests: null };
   const body = (cb) => { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => { let o = {}; try { o = JSON.parse(b || '{}'); } catch { return j({ error: 'invalid JSON' }, 400); } cb(o); }); return true; };
   const err = (message, code = 400) => j({ error: message }, code);
