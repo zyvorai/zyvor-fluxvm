@@ -253,6 +253,21 @@ pub(crate) async fn list_clusters(
     Ok(Json(json!({"items": items})))
 }
 
+/// `GET /v1/kube`: the clusters FluxVM made (`items`, unchanged) and, separately, the Kubernetes found on the host
+/// (`detected`: read-only, FluxVM did not create it and cannot manage it).
+pub(crate) async fn list_clusters_with_detected(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<crate::Role>,
+    token_tenant: Option<Extension<TokenTenant>>,
+) -> ApiResult<Json<Value>> {
+    let tenant = token_tenant.is_some();
+    let Json(mut body) = list_clusters(State(m.clone()), token_tenant).await?;
+    let detected =
+        crate::environment_api::detected_kube(&m, role == crate::Role::Admin, tenant).await;
+    body["detected"] = serde_json::to_value(detected).unwrap_or_else(|_| json!([]));
+    Ok(Json(body))
+}
+
 fn kubeconfig_path(name: &str) -> Result<std::path::PathBuf, ApiError> {
     let home = std::env::var_os("HOME").ok_or_else(|| {
         err(

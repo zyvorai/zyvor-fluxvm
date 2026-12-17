@@ -1690,6 +1690,64 @@ mod tests {
         }
     }
 
+    /// The committed JSON the UI mock serves: it must be exactly what the Rust struct serialises
+    /// (regenerate: `UPDATE_GOLDEN=1 cargo test -p fluxvm-core golden`).
+    fn golden(name: &str, d: &HostDetails) {
+        let text = serde_json::to_string_pretty(d).unwrap() + "\n";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ui/dev/fixture")
+            .join(name);
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            std::fs::write(&path, &text).unwrap();
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap_or_default(),
+            text,
+            "{name} differs: UPDATE_GOLDEN=1"
+        );
+    }
+
+    #[test]
+    fn golden_linux() {
+        let t = tempfile::tempdir().unwrap();
+        let ctx = demo(t.path());
+        let mut d = collect_linux(t.path(), &ctx, &NoProbe, &[]);
+        d.system.arch = "x86_64".into();
+        d.storage.volumes = vec![Volume {
+            role: "state".into(),
+            total_bytes: 915 * GIB,
+            free_bytes: 468 * GIB,
+            path: Some("/var/lib/fluxvm".into()),
+        }];
+        d.readiness = verdict(d.readiness.reasons.clone());
+        for tl in &mut d.tools {
+            tl.path = tl.path.as_ref().map(|p| p.to_string());
+        }
+        golden("host-details-linux.json", &d);
+    }
+
+    #[test]
+    fn golden_macos() {
+        let ctx = Context {
+            now: 1797487074 + 8 * 3600,
+            ifnames: Map::from([
+                ("en0".into(), true),
+                ("lo0".into(), true),
+                ("utun3".into(), true),
+                ("bridge100".into(), false),
+            ]),
+            ifaddrs: vec![IfAddr {
+                name: "en0".into(),
+                addr: "192.168.1.5".parse().unwrap(),
+                up: true,
+            }],
+            ..Default::default()
+        };
+        let t = tempfile::tempdir().unwrap();
+        let d = collect_macos(&mini_inputs(), &ctx, &NoProbe, &[], t.path());
+        golden("host-details-macos.json", &d);
+    }
+
     #[test]
     fn demo_host_details() {
         let t = tempfile::tempdir().unwrap();

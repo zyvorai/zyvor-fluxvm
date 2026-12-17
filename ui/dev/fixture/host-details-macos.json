@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "platform": "macos",
+  "collected_at": 1797515874,
+  "system": {
+    "hostname": "Mac",
+    "os_name": "macOS",
+    "os_version": "27.4",
+    "os_build": "26D5036g",
+    "kernel": "27.4.0",
+    "arch": "arm64",
+    "model": "Mac18,5",
+    "uptime_secs": 28800,
+    "boot_time": 1797487074
+  },
+  "cpu": {
+    "model": "Apple M6",
+    "sockets": 1,
+    "cores": 12,
+    "threads": 12,
+    "levels": [
+      {
+        "name": "Super",
+        "physical": 2,
+        "logical": 2
+      },
+      {
+        "name": "Performance",
+        "physical": 4,
+        "logical": 4
+      }
+    ],
+    "virt_extension": "apple-hypervisor",
+    "vm_flags": [],
+    "numa_nodes": null
+  },
+  "memory": {
+    "total_bytes": 17179869184,
+    "available_bytes": 6693699584,
+    "swap_total_bytes": 2147483648,
+    "swap_free_bytes": 1503070781,
+    "hugepages_total": null,
+    "hugepage_size_bytes": null,
+    "pressure": "normal",
+    "pressure_pct": null
+  },
+  "load": {
+    "one": null,
+    "five": null,
+    "fifteen": null,
+    "psi_cpu_pct": null,
+    "psi_io_pct": null
+  },
+  "virtualization": {
+    "role": "bare-metal",
+    "product": "Mac18,5",
+    "how": "kern.hv_vmm_present"
+  },
+  "storage": {
+    "devices": [
+      {
+        "name": "Data",
+        "size_bytes": 494332366848,
+        "kind": "ssd",
+        "removable": false,
+        "model": "APFS"
+      }
+    ],
+    "volumes": [
+      {
+        "role": "data volume",
+        "total_bytes": 493921239040,
+        "free_bytes": 118111600640,
+        "path": null
+      }
+    ]
+  },
+  "network": [
+    {
+      "name": "bridge100",
+      "kind": "bridge",
+      "state": "down",
+      "speed_mbps": null,
+      "public": false,
+      "addresses": [],
+      "mac": null
+    },
+    {
+      "name": "en0",
+      "kind": "physical",
+      "state": "up",
+      "speed_mbps": null,
+      "public": false,
+      "addresses": [
+        "192.168.1.5"
+      ],
+      "mac": null
+    },
+    {
+      "name": "lo0",
+      "kind": "loopback",
+      "state": "up",
+      "speed_mbps": null,
+      "public": false,
+      "addresses": [],
+      "mac": null
+    },
+    {
+      "name": "utun3",
+      "kind": "tunnel",
+      "state": "up",
+      "speed_mbps": null,
+      "public": false,
+      "addresses": [],
+      "mac": null
+    }
+  ],
+  "pci": [],
+  "tools": [],
+  "power": {
+    "source": "ac",
+    "battery": false
+  },
+  "readiness": {
+    "verdict": "ready",
+    "summary": "This host is ready to run VMs.",
+    "reasons": [
+      {
+        "severity": "info",
+        "code": "no-rosetta",
+        "text": "Rosetta 2 is not installed: x86_64 Mac binaries will not run. Linux guests can still use Rosetta for Linux where present."
+      }
+    ]
+  },
+  "linux": null,
+  "macos": {
+    "chip": "Apple M6",
+    "hypervisor_framework": true,
+    "virtualization_framework": true,
+    "macos_guests": true,
+    "rosetta_installed": false,
+    "rosetta_for_linux_vms": true,
+    "nested_virtualization": "yes",
+    "thermal": "unknown"
+  },
+  "unknown": [
+    {
+      "section": "thermal",
+      "reason": "macOS does not expose thermal pressure without root or private APIs; not collected"
+    }
+  ]
+}

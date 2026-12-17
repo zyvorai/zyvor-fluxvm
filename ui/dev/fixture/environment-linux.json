@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "enabled": true,
+  "scanned_at": 0,
+  "kubernetes": [
+    {
+      "kind": "kubernetes",
+      "id": "k3s",
+      "name": "Kubeza (k3s)",
+      "flavor": "kubeza",
+      "version": "v1.36.6+k3s1",
+      "state": "running",
+      "detected_by": [
+        "systemd unit zkube-server.service, zkube-ui.service",
+        "running process",
+        "well-known config/data directory",
+        "binary on disk"
+      ],
+      "managed_by": "host",
+      "studio": "Read-only here: FluxVM did not create it. Use `fluxctl kube up` to create a cluster FluxVM manages.",
+      "api": "needs-login",
+      "note": "Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.",
+      "units": [
+        {
+          "name": "zkube-server.service",
+          "description": "Zyvor Kubeza server (upstream K3s v1.3x)",
+          "state": "running"
+        },
+        {
+          "name": "zkube-ui.service",
+          "description": "Zyvor Kubeza console",
+          "state": "running"
+        }
+      ],
+      "paths": [
+        {
+          "kind": "kubeconfig",
+          "path": "/etc/rancher/k3s/k3s.yaml",
+          "mode": null,
+          "owner_uid": null
+        },
+        {
+          "kind": "data-dir",
+          "path": "/etc/rancher/k3s",
+          "mode": null,
+          "owner_uid": null
+        },
+        {
+          "kind": "binary",
+          "path": "/usr/local/bin/k3s-server",
+          "mode": "0755",
+          "owner_uid": 501
+        }
+      ]
+    }
+  ],
+  "runtimes": [
+    {
+      "kind": "container-runtime",
+      "id": "podman",
+      "name": "Podman",
+      "version": "5.7.0",
+      "state": "available",
+      "detected_by": [
+        "systemd unit",
+        "socket present",
+        "binary on disk"
+      ],
+      "managed_by": "host",
+      "studio": "Read-only here. FluxVM does not manage Podman; `fluxctl docker up` creates an engine FluxVM manages.",
+      "units": [
+        {
+          "name": "podman.socket",
+          "description": "Podman API Socket",
+          "state": "inactive"
+        }
+      ],
+      "paths": [
+        {
+          "kind": "socket",
+          "path": "/run/podman/podman.sock",
+          "mode": "0755",
+          "owner_uid": 501
+        },
+        {
+          "kind": "binary",
+          "path": "/usr/bin/podman",
+          "mode": "0755",
+          "owner_uid": 501
+        }
+      ]
+    },
+    {
+      "kind": "container-runtime",
+      "id": "containerd",
+      "name": "containerd",
+      "version": null,
+      "state": "running",
+      "detected_by": [
+        "systemd unit"
+      ],
+      "managed_by": "host",
+      "studio": "Read-only here. A host runtime used by Kubernetes or Docker, not managed by FluxVM.",
+      "units": [
+        {
+          "name": "containerd.service",
+          "description": "containerd",
+          "state": "running"
+        }
+      ],
+      "paths": []
+    },
+    {
+      "kind": "container-runtime",
+      "id": "containerd-k3s",
+      "name": "containerd (embedded in k3s)",
+      "version": null,
+      "state": "running",
+      "detected_by": [
+        "socket present"
+      ],
+      "managed_by": "host",
+      "studio": "Read-only here. Part of the host's k3s/Kubeza service; it stops and starts with it.",
+      "units": [],
+      "paths": [
+        {
+          "kind": "socket",
+          "path": "/run/k3s/containerd/containerd.sock",
+          "mode": "0755",
+          "owner_uid": 501
+        }
+      ]
+    }
+  ],
+  "summary": [
+    "Kubeza (k3s) is running on this host (v1.36.6+k3s1). FluxVM did not create it, so it is shown read-only. Use `fluxctl kube up` to create a cluster FluxVM manages.",
+    "Podman, containerd, containerd (embedded in k3s) found on this host (not managed by FluxVM). FluxVM's own engine does not exist yet: `fluxctl docker up` creates it, then `docker build` runs on it and builds appear in Studio."
+  ]
+}

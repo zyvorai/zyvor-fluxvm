@@ -279,7 +279,11 @@ pub(crate) async fn get_docker(
         .map(
             |v| json!({"id": v.id, "name": v.name, "status": crate::kube::status_name(&v.status)}),
         );
-    Ok(Json(view(vm, &default_socket()).await?))
+    let mut body = view(vm, &default_socket()).await?;
+    // Runtimes found on the host, apart from FluxVM's own engine: read-only, never mixed into `containers`/`images`.
+    let detected = crate::environment_api::detected_runtimes(&m, true).await;
+    body["detected"] = serde_json::to_value(detected).unwrap_or_else(|_| json!([]));
+    Ok(Json(body))
 }
 
 /// `GET /v1/docker/context` (admin): whether the `fluxvm` Docker CLI context exists for the user the daemon runs as, is current,
