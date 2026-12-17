@@ -17,6 +17,7 @@
     "e2e": "bash e2e/run.sh node && bash e2e/run.sh fleet",
     "e2e:flows": "bash e2e/flows.sh",
     "e2e:vmtools": "bash e2e/run.sh vmtools",
-    "e2e:studio": "bash e2e/run.sh studio"
+    "e2e:studio": "bash e2e/run.sh studio",
+    "e2e:nav": "bash e2e/run.sh nav"
   }
 }
