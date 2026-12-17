@@ -90,7 +90,12 @@ export function uiRefs() {
         const call = before.match(/api\.(get|post|put|patch|del)\b(?:[^`'"\n]|<[^>]*>)*$/);
         const lit = m[2].split('?')[0].replace(/\$\{[^}]*\}/g, '{}').replace(/\$\{.*$/, '').replace(/\/$/, '');
         const fm = src.slice(m.index, m.index + m[0].length + 90).match(/method:\s*['"](GET|POST|PUT|PATCH|DELETE)['"]/);
-        refs.push({ method: call ? (call[1] === 'del' ? 'DELETE' : call[1].toUpperCase()) : fm ? fm[1] : 'GET', path: lit, file: rel });
+        const fileCalls = /\b(api\.(get|post|put|patch|del)|fetch|usePoll|openStream|apiBase)\s*[(<]/.test(src);
+        const head = m[2].split('${')[0];
+        const pure = /^[\/\w.\-?=&:%]+$/.test(head);
+        // A call site (api.X / fetch right before the literal), or a bare path constant/builder (a file that makes calls, or a node/src/lib path builder).
+        const viaCall = !!call || (pure && (fileCalls || rel.startsWith('node/src/lib/')) && /(?:[=:,(\[]|return)\s*`?\s*$/.test(before)) || /fetch\(\s*[^)]*$/.test(before) || /apiBase\(\)\}?`?\s*\+?\s*$/.test(before) || /\bapiBase\(\)\}$/.test(before);
+        refs.push({ called: viaCall, method: call ? (call[1] === 'del' ? 'DELETE' : call[1].toUpperCase()) : fm ? fm[1] : 'GET', path: lit, file: rel });
       }
     }
   }
@@ -105,7 +110,7 @@ export function refMatches(ref, route) {
   return a.every((x, i) => x === b[i] || (/^\{.*\}$/.test(b[i]) && (x === '{}' || /^\{.*\}$/.test(x))));
 }
 export function wiredBy(route, refs = uiRefs()) {
-  return [...new Set(refs.filter((r) => refMatches(r, route)).map((r) => r.file))];
+  return [...new Set(refs.filter((r) => r.called && refMatches(r, route)).map((r) => r.file))];
 }
 
 export const roleOf = (r) => (r.method === 'GET' ? 'read-only' : 'admin');

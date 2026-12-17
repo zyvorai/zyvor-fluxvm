@@ -3,7 +3,7 @@
   {
    "match": "^GET /(console|healthz|readyz|metrics)",
    "status": "not-in-ui",
-   "reason": "Serves the Studio bundle itself, a probe or Prometheus text; not data the UI renders"
+   "reason": "Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders"
   },
   {
    "match": "^(GET|POST) /mcp$",
@@ -13,37 +13,102 @@
   {
    "match": "^\\w+ /console/",
    "status": "not-in-ui",
-   "reason": "Terminal, pty and websocket transport endpoints used through tickets, streaming not a list/detail view"
+   "reason": "Terminal, pty and websocket transport; reached through the console page with a single-use ticket"
   },
   {
-   "match": "/(stream|screenshot|serial|console|input|pty|ws/|bundle|memory-dump|capture\\.pcap|text|ui)($|/)",
+   "match": "/(stream|screenshot|serial|console|input|pty|bundle|memory-dump|capture\\.pcap|stdin)$|/ws/|/network/hubble/(ui|flows/text)$",
    "status": "not-in-ui",
-   "reason": "Raw streaming, binary download or interactive transport; use the CLI or the console page"
+   "reason": "Raw stream, binary download or interactive transport; the CLI or the console page is the right tool"
+  },
+  {
+   "match": "^\\w+ /v1/agents/sessions/\\{[^}]*\\}/(files|git|uploads|screen|browser|probe|ssh|jobs|exec|preview|previews|input)",
+   "status": "not-yet-wired",
+   "reason": "Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent"
+  },
+  {
+   "match": "^\\w+ /v1/agents/sessions/\\{[^}]*\\}/(rewind|replay|trajectory|artifacts|promote)",
+   "status": "not-yet-wired",
+   "reason": "Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent"
+  },
+  {
+   "match": "^\\w+ /v1/agents/sessions/\\{[^}]*\\}/(grants|tokens|approvals)",
+   "status": "not-yet-wired",
+   "reason": "Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent"
   },
   {
    "match": "^\\w+ /v1/agents/sessions",
    "status": "not-yet-wired",
-   "reason": "Agent sessions area (files, git, grants, previews, rewind, uploads) has no Studio page yet; use fluxctl agent"
+   "reason": "Agent sessions: no Studio page yet; use fluxctl agent"
   },
   {
-   "match": "^\\w+ /v1/network/services|^\\w+ /v1/vms/\\{[^}]*\\}/network/(conntrack|migration|capture|pod-policy|edge|drop)",
+   "match": "^\\w+ /v1/network/services",
    "status": "cli-only",
-   "reason": "Datapath operator tooling (conntrack handoff, captures, pod policy); use fluxctl network"
+   "reason": "Load-balancer datapath operations (conntrack handoff, policy reconcile, L7 export); operator tooling, use fluxctl network services"
+  },
+  {
+   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/network/(conntrack|migration|capture|pod-policy|edge|drop|egress/suggest|learned-ip|status|stats|flows|effective|policy|services)",
+   "status": "cli-only",
+   "reason": "Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network"
+  },
+  {
+   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(qga|guest)",
+   "status": "not-yet-wired",
+   "reason": "Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks"
+  },
+  {
+   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(hotplug|balloon|resources|numa|cpuset|memory|pressure|instancetype|disks)",
+   "status": "not-yet-wired",
+   "reason": "Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation"
+  },
+  {
+   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(freeze|thaw|pause|resume|start|restart|kill|hibernat|import|fork|start-from|restore|cbt|migration|frozen|guard|attest|operations|tunnel|ports|secrets|signin|diagnostics|vz|usernet|cdroms)",
+   "status": "not-yet-wired",
+   "reason": "Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer"
+  },
+  {
+   "match": "^\\w+ /v1/vms/\\{[^}]*\\}$",
+   "status": "not-yet-wired",
+   "reason": "Edit a machine (PATCH): needs an edit form"
+  },
+  {
+   "match": "^\\w+ /v1/vms/",
+   "status": "not-yet-wired",
+   "reason": "Machine admin action: not yet in the drawer"
   },
   {
    "match": "^\\w+ /v1/(kube|k3s|k3s-ops)",
    "status": "not-yet-wired",
-   "reason": "Kubernetes and k3s actions beyond the existing Kubernetes pages"
+   "reason": "Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation"
   },
   {
-   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(qga|guest|signin|diagnostics|hotplug|balloon|cbt|migration|vz|usernet|cdroms|secrets)",
+   "match": "^\\w+ /v1/migration",
    "status": "not-yet-wired",
-   "reason": "Per-machine admin tools not yet in the drawer; use fluxctl vm"
+   "reason": "Migration receivers: needs a Migration page"
   },
   {
-   "match": "^\\w+ /v1/(host|egress|netobs|network|sandboxes?|sandbox|migration|images|instancetypes|preferences|stack-templates|templates|vm-templates|pools|volumes|backups|branches|snapshots|cbt|cbt-jobs|mac|docker|alerts|self-test|support-bundle|vms)",
+   "match": "^\\w+ /v1/(netobs|network/(observe|refresh-dns|hubble|ipcache|cnp|groups|vnets|egress))",
    "status": "not-yet-wired",
-   "reason": "Not yet wired into a Studio page"
+   "reason": "Network observability and policy detail/change: needs Network sub-pages with captures and policy forms"
+  },
+  {
+   "match": "^\\w+ /v1/egress",
+   "status": "not-yet-wired",
+   "reason": "Egress check and nftables view: needs an admin diagnostic card"
+  },
+  {
+   "match": "^\\w+ /v1/host/",
+   "status": "not-yet-wired",
+   "reason": "Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation"
+  },
+  {
+   "match": "^\\w+ /v1/(sandbox|sandboxes)",
+   "status": "not-yet-wired",
+   "reason": "Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page"
+  },
+  {
+   "match": "^\\w+ /v1/(images|oci|templates|vm-templates|stack-templates|instancetypes|preferences|volumes|pools|branches|backups|snapshots|cbt|cbt-jobs|mac|docker|alerts|self-test|support-bundle|usage|audit|cheatsheet)",
+   "status": "not-yet-wired",
+   "reason": "Catalog and housekeeping detail or change: needs create/edit forms with confirmation"
   }
  ]
 }
