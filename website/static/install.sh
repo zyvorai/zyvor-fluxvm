@@ -22,6 +22,13 @@
 #   --node-name NAME     this node's name in the fleet, for --agent
 #   --advertise-url URL  how central reaches this node's daemon (not a loopback address), for --agent
 #   --token-file FILE    the fleet or join token, copied to /etc/fluxvm/agent.token (mode 0600), for --agent
+#   --studio-expose M    Linux, with --service (as root): after the daemon is up, publish Studio with `fluxctl studio publish`:
+#                        M is `gateway` (Kubernetes Gateway API on this k3s node) or `proxy` (Caddy/nginx on this host). Env: STUDIO_EXPOSE
+#   --studio-host HOST   the public name of Studio (env STUDIO_HOST; default: fluxvm.<ip>.sslip.io when the node has a public IPv4)
+#   --studio-allow-cidr C   allow only this network at the proxy (repeatable; gateway mode: see docs/public-access.md)
+#   --studio-plan        only print the publish plan (env STUDIO_APPLY=0)
+#                        The first admin password is asked at your terminal (/dev/tty); with no terminal the admin is skipped
+#                        and the command to create it is printed. docs/public-access.md
 #   --detect             print what was found (distro family, package manager, init system, libc, missing prerequisites) and stop
 #   --no-deps            do not try to install the runtime library the package needs (macOS: hivex via Homebrew)
 #   --brew               macOS only: use Homebrew (`brew install zyvorai/tap/fluxvm`) instead of downloading
@@ -99,6 +106,10 @@ ENGINE_IMAGE_URL="${FLUXVM_ENGINE_IMAGE_URL:-}"
 MIRROR=""
 PUBKEY=""
 SKIP_DOWNLOAD=0
+STUDIO_EXPOSE="${STUDIO_EXPOSE:-}"
+STUDIO_HOST="${STUDIO_HOST:-}"
+STUDIO_ALLOW=""
+STUDIO_APPLY="${STUDIO_APPLY:-1}"
 
 usage() {
   cat <<'EOUSAGE'
@@ -109,6 +120,8 @@ Install FluxVM from a GitHub release (no sudo, no package manager).
   --service            macOS: install the LaunchAgent; Linux: set up systemd or OpenRC (as root; else print the sudo steps)
   --agent              Linux, with --service: also run the fleet node agent (needs --central, --node-name,
                        --advertise-url and --token-file)
+  --studio-expose M    Linux, with --service: publish Studio (gateway|proxy) with `fluxctl studio publish` (env STUDIO_EXPOSE);
+                       also --studio-host HOST (env STUDIO_HOST), --studio-allow-cidr C, --studio-plan
   --detect             print the distro family, package manager, init system, libc and missing prerequisites, and stop
   --server             a cluster server: install, run fleet central as a service, print the join command (alias: --central)
   --join URL           join the cluster whose central is at URL (token: --token-file, $FLUXVM_TOKEN or --token-stdin)
@@ -622,6 +635,10 @@ while [ $# -gt 0 ]; do
     --node-name) NODE_NAME="${2:-}"; [ -n "$NODE_NAME" ] || die "--node-name needs a name" 64; shift 2 ;;
     --advertise-url) ADVERTISE="${2:-}"; [ -n "$ADVERTISE" ] || die "--advertise-url needs a URL" 64; shift 2 ;;
     --token-file) TOKEN_FILE="${2:-}"; [ -n "$TOKEN_FILE" ] || die "--token-file needs a path" 64; shift 2 ;;
+    --studio-expose) STUDIO_EXPOSE="${2:-}"; [ -n "$STUDIO_EXPOSE" ] || die "--studio-expose needs gateway or proxy" 64; shift 2 ;;
+    --studio-host) STUDIO_HOST="${2:-}"; [ -n "$STUDIO_HOST" ] || die "--studio-host needs a name" 64; shift 2 ;;
+    --studio-allow-cidr) [ -n "${2:-}" ] || die "--studio-allow-cidr needs a network (203.0.113.0/24)" 64; STUDIO_ALLOW="$STUDIO_ALLOW $2"; shift 2 ;;
+    --studio-plan) STUDIO_APPLY=0; shift ;;
     --detect) DETECT=1; shift ;;
     --no-service) SERVICE=0; shift ;;
     --no-deps) DEPS=0; shift ;;
@@ -633,6 +650,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 VERSION="${VERSION#v}"
+case "$STUDIO_EXPOSE" in ""|gateway|proxy) ;; *) die "--studio-expose / STUDIO_EXPOSE must be gateway or proxy (got: $STUDIO_EXPOSE)" 64 ;; esac
+if [ -n "$STUDIO_EXPOSE" ] && [ "$SERVICE" != 1 ]; then die "--studio-expose needs --service: Studio is published for the daemon this script sets up." 64; fi
 
 if [ "$DETECT" = 1 ]; then print_detect; exit 0; fi
 if [ "$PRINT_DEPS" = 1 ]; then
@@ -894,6 +913,7 @@ if [ "$DRY" = 1 ]; then
     printf '    would set up the service for %s (%s)\n' "$(linux_init)" "$(linux_family)"
     if [ "$AGENT" = 1 ]; then printf '    would also set up the fleet node agent as %s\n' "$NODE_NAME"; fi
   elif [ "$SERVICE" = 1 ]; then printf '    would set up the service\n'; fi
+  if [ -n "$STUDIO_EXPOSE" ]; then printf '    would publish Studio (%s) with: fluxctl studio publish --mode %s%s%s\n' "$STUDIO_EXPOSE" "$STUDIO_EXPOSE" "${STUDIO_HOST:+ --host $STUDIO_HOST}" "$([ "$STUDIO_APPLY" = 1 ] && printf ' --apply --yes' || printf ' (plan only)')"; fi
   if [ -n "$CLIENT" ]; then printf '    would run: fluxctl mcp install %s --allow-write\n' "$CLIENT"; fi
   if [ "$SERVER" = 1 ]; then
     printf '    would run fluxvm-agent central as a service on port %s, make a join token (ttl %ss) and print the join command and dashboard URL\n' "$PORT" "$TOKEN_TTL"
@@ -1205,6 +1225,32 @@ if [ "$SERVICE" = 1 ]; then
       esac
     fi
   fi
+fi
+
+# Publish Studio (sign-in, TLS, gateway or proxy, firewall, service token) with the one command that does it all.
+studio_publish_step() {
+  local args c
+  args=(studio publish --mode "$STUDIO_EXPOSE")
+  if [ -n "$STUDIO_HOST" ]; then args+=(--host "$STUDIO_HOST"); fi
+  for c in $STUDIO_ALLOW; do args+=(--allow-cidr "$c"); done
+  if [ "$OS" = Linux ] && [ "$STUDIO_APPLY" = 1 ]; then args+=(--apply --yes); fi
+  say "Studio ($STUDIO_EXPOSE): $([ "$STUDIO_APPLY" = 1 ] && [ "$OS" = Linux ] && echo publishing || echo 'plan only')"
+  if [ "$OS" = Linux ] && [ "$STUDIO_APPLY" = 1 ]; then
+    # The first admin password is typed at the terminal, never passed by flag or environment.
+    if { : </dev/tty; } 2>/dev/null; then
+      svc "$ROOTFS/usr/local/bin/fluxctl" --config "$ROOTFS/etc/fluxvm.toml" "${args[@]}" </dev/tty
+    else
+      args+=(--skip-admin)
+      say "No terminal for the first admin password: it is skipped. Create it on this host: sudo fluxctl user add NAME --role admin"
+      svc "$ROOTFS/usr/local/bin/fluxctl" --config "$ROOTFS/etc/fluxvm.toml" "${args[@]}"
+    fi
+  else
+    "$FLUXCTL" "${args[@]}" || true
+  fi
+}
+if [ "$SERVICE" = 1 ] && [ -n "$STUDIO_EXPOSE" ]; then
+  if [ "$OS" = Linux ]; then require_daemon; fi
+  studio_publish_step
 fi
 
 if [ -n "$CLIENT" ]; then
