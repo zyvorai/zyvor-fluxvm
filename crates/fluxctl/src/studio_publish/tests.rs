@@ -47,6 +47,11 @@ struct H {
     public_port_open: bool,
     cert_days_left: i64,
     root: PathBuf,
+    /// macOS: launchd labels loaded for the console user, and who that user is.
+    launchd: HashSet<String>,
+    console_uid: u32,
+    /// Extra interfaces (name, address) the host has that are not named by `addrs` helpers: LAN, VPN.
+    extra_ifaces: Vec<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -181,6 +186,25 @@ impl Runner for FakeHost {
                 }
                 _ => Out::success(""),
             },
+            "stat" => Out::success(&format!("{}\n", h.console_uid)),
+            "ip" if a == ["-j", "addr", "show"] => {
+                let mut names: Vec<_> = h
+                    .addrs
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                names.extend(h.extra_ifaces.iter().cloned());
+                names.sort();
+                let mut all = vec![
+                    json!({"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1","scope":"host"}]}),
+                ];
+                for (n, ip) in names {
+                    all.push(json!({"ifname":n,"addr_info":[{"family":"inet","local":ip,"scope":"global"},{"family":"inet6","local":"fe80::1","scope":"link"}]}));
+                }
+                // A veth with only a link-local address is a pod's port, not a network.
+                all.push(json!({"ifname":"lxc123","addr_info":[{"family":"inet6","local":"fe80::2","scope":"link"}]}));
+                okj(json!(all))
+            }
             "ip" => {
                 let j = if a.contains(&"route") {
                     match &h.default_dev {
@@ -216,7 +240,21 @@ impl Runner for FakeHost {
                     Out::fail(1, "Certificate will expire")
                 }
             }
-            "nft" | "nginx" | "caddy" | "launchctl" => Out::success(""),
+            "launchctl" => match a {
+                ["print", t] => {
+                    let loaded = h
+                        .launchd
+                        .iter()
+                        .any(|l| *t == format!("gui/{}/{l}", h.console_uid));
+                    if loaded {
+                        Out::success("state = running\n")
+                    } else {
+                        Out::fail(113, "Could not find service")
+                    }
+                }
+                _ => Out::success(""),
+            },
+            "nft" | "nginx" | "caddy" => Out::success(""),
             "curl" => {
                 let url = a.last().unwrap().to_string();
                 let tok = stdin
@@ -456,6 +494,9 @@ fn base_host(root: &Path, uname: &str) -> H {
         public_port_open: false,
         cert_days_left: 89,
         root: root.to_path_buf(),
+        launchd: HashSet::new(),
+        console_uid: 502,
+        extra_ifaces: vec![],
     }
 }
 
@@ -506,7 +547,6 @@ fn ctx_for(
         run: Box::new(host),
         tty,
         is_root: true,
-        uid: 501,
         now: NOW,
         rng: RefCell::new(Box::new(|b: &mut [u8]| {
             for (i, x) in b.iter_mut().enumerate() {
@@ -625,6 +665,9 @@ impl Fx {
         h.addrs.insert("en0".into(), "192.168.1.20".into());
         h.default_dev = Some("en0".into());
         h.which = ["caddy"].iter().map(|s| s.to_string()).collect();
+        // The Homebrew job runs the daemon, as for a `brew services start` install; the console user is not the
+        // effective uid of the process (a sudo run), so nothing may assume gui/<euid>/dev.zyvor.fluxvm.
+        h.launchd = ["sh.brew.fluxvm".to_string()].into();
         let fx = mk(h, true);
         write(fx.dir.path(), "/opt/homebrew/etc/Caddyfile", "", 0o644);
         fx
@@ -755,11 +798,144 @@ fn golden_dry_run_macos_launchd_proxy_only() {
 }
 
 #[test]
+fn macos_plan_names_the_restart_of_the_job_that_is_loaded_not_a_guess() {
+    let fx = Fx::mac();
+    let a = args(|a| {
+        a.host = Some("studio.example.org".into());
+        a.skip_admin = true;
+    });
+    assert_eq!(fx.run(&a), 0);
+    let o = fx.output();
+    assert!(
+        o.contains("brew services restart zyvorai/tap/fluxvm")
+            && !o.contains("dev.zyvor.fluxvm")
+            && !o.contains("gui/0/")
+            && o.contains("`--apply` is refused"),
+        "{o}"
+    );
+    // Our own LaunchAgent, in the console user's domain (502), not the process's euid (501).
+    let fx = Fx::mac();
+    fx.host.h.borrow_mut().launchd = ["dev.zyvor.fluxvm".to_string()].into();
+    assert_eq!(fx.run(&a), 0);
+    assert!(
+        fx.output()
+            .contains("launchctl kickstart -k gui/502/dev.zyvor.fluxvm"),
+        "{}",
+        fx.output()
+    );
+    // No launchd job at all: the plan says so rather than inventing one.
+    let fx = Fx::mac();
+    fx.host.h.borrow_mut().launchd.clear();
+    assert_eq!(fx.run(&a), 0);
+    assert!(fx.output().contains("no FluxVM launchd job is loaded"));
+}
+
+#[test]
+fn macos_apply_is_refused_before_anything_is_written_or_restarted() {
+    let fx = Fx::mac();
+    let before = fx.tree();
+    fx.host.log.borrow_mut().clear();
+    let a = args(|a| {
+        a.host = Some("studio.example.org".into());
+        a.apply = true;
+        a.yes = true;
+        a.skip_admin = true;
+    });
+    assert_eq!(fx.run(&a), 2);
+    let o = fx.output();
+    assert!(
+        o.contains("REFUSED")
+            && o.contains("not supported on macOS")
+            && o.contains("docs/studio-access.md"),
+        "{o}"
+    );
+    assert_eq!(before, fx.tree(), "a refused apply wrote files");
+    assert_eq!(fx.mutating(), 0, "{:?}", fx.host.log.borrow());
+    assert!(
+        !fx.host.log.borrow().iter().any(|l| l.contains("kickstart")),
+        "{:?}",
+        fx.host.log.borrow()
+    );
+}
+
+#[test]
 fn macos_refuses_gateway_mode() {
     let fx = Fx::mac();
     let code = fx.run(&args(|a| a.mode = Some(Mode::Gateway)));
     assert_eq!(code, 2);
     assert!(fx.output().contains("macOS supports --mode proxy only"));
+}
+
+#[test]
+fn the_firewall_names_what_it_covers_and_what_it_leaves_alone() {
+    let fx = Fx::plain_linux("nginx");
+    {
+        let mut h = fx.host.h.borrow_mut();
+        h.addrs.insert("cni0".into(), "10.42.0.1".into());
+        h.extra_ifaces = vec![("wlan0".into(), "192.168.1.9".into())];
+    }
+    let a = args(|a| {
+        a.mode = Some(Mode::Proxy);
+        a.host = Some("studio.example.org".into());
+        a.skip_admin = true;
+    });
+    assert_eq!(fx.run(&a), 0);
+    let o = fx.output();
+    assert!(
+        o.contains("the daemon port is dropped on: eth0. Loopback and every interface not named here are untouched.")
+            && o.contains("left alone on purpose (pod or node network, the gateway reaches the forwarder through it): cni0.")
+            && o.contains("NOT covered (they carry an address and are not named): wlan0.")
+            && o.contains("--public-interface NAME")
+            && o.contains("iifname \"eth0\" tcp dport 7788")
+            // loopback and a pod's veth (link-local only) are never listed as uncovered
+            && !o.contains("lxc123")
+            && !o.contains("iifname \"lo\""),
+        "{o}"
+    );
+}
+
+#[test]
+fn every_named_public_interface_gets_the_drop_and_pods_keep_the_forwarder() {
+    let fx = Fx::plain_linux("nginx");
+    {
+        let mut h = fx.host.h.borrow_mut();
+        h.addrs.insert("cni0".into(), "10.42.0.1".into());
+        h.extra_ifaces = vec![("wlan0".into(), "192.168.1.9".into())];
+    }
+    let a = args(|a| {
+        a.mode = Some(Mode::Proxy);
+        a.host = Some("studio.example.org".into());
+        a.skip_admin = true;
+        a.public_interface = vec!["eth0".into(), "wlan0".into()];
+    });
+    assert_eq!(fx.run(&a), 0);
+    let o = fx.output();
+    assert!(
+        o.contains("iifname { \"eth0\", \"wlan0\" } tcp dport 7788 counter drop")
+            && o.contains("dropped on: eth0, wlan0.")
+            && o.contains("left alone on purpose (pod or node network, the gateway reaches the forwarder through it): cni0.")
+            && !o.contains("NOT covered"),
+        "{o}"
+    );
+    // The pod network interface is never in the drop set unless the operator names it.
+    assert!(!o.contains("iifname { \"eth0\", \"wlan0\", \"cni0\""));
+    let r = render::nft_rules(&["eth0".into(), "wlan0".into()], 7788, &[]);
+    assert!(r.contains("iifname { \"eth0\", \"wlan0\" } tcp dport 7788"));
+    assert_eq!(
+        render::nft_rules(&["eth0".into()], 7788, &[])
+            .matches("iifname \"eth0\"")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn ufw_note_names_each_interface() {
+    let n = render::ufw_note(&["eth0".into(), "wlan0".into()], 7788);
+    assert!(
+        n.contains("`ufw deny in on eth0 to any port 7788 proto tcp` and `ufw deny in on wlan0 to any port 7788 proto tcp`"),
+        "{n}"
+    );
 }
 
 #[test]
@@ -1575,7 +1751,7 @@ fn ss_output_names_the_processes() {
 
 #[test]
 fn nft_table_is_dedicated_and_never_blocks_loopback() {
-    let r = render::nft_rules("eth0", 7788, &["10.42.0.0/16".into()]);
+    let r = render::nft_rules(&["eth0".into()], 7788, &["10.42.0.0/16".into()]);
     assert!(
         r.contains("table inet fluxvm_studio")
             && r.contains("iifname != \"lo\"")

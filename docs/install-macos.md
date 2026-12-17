@@ -1,9 +1,10 @@
-> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21, so the `brew install` steps below no longer work for new installs. Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
+> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21 (the tap no longer carries a `fluxvm` formula, and no later release has a macOS package), so `brew install zyvorai/tap/fluxvm` fails and the `brew install` steps below no longer work for new installs. A Homebrew install made earlier keeps working: `brew services` still manages it. Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.0), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
 
-# Install FluxVM on a Mac with Homebrew
+# FluxVM on a Mac installed with Homebrew (existing installs only)
 
-The quickest way to a working FluxVM on Apple silicon: one `brew install`, the daemon as a background service, and
-an AI agent client wired to it over MCP. The latest release is **0.4.21**; `brew info zyvorai/tap/fluxvm` shows the version the tap serves (`fluxctl agent`, `host_gpu` /
+This page describes a FluxVM installed with `brew install` before the formula was withdrawn: one package, the daemon as a
+background service, and an AI agent client wired to it over MCP. The last Homebrew package is **0.4.21**; the steps below
+cannot be repeated by a new user (`fluxctl agent`, `host_gpu` /
 [host-inference.md](host-inference.md) need 0.4.8 and later). Install, service, upgrade and uninstall were originally verified on an
 Apple M4 mini (macOS 27.2) against earlier 0.4.x packages from the tap; notes below that name `0.4.4` / `0.4.5` are
 historical (for example `/readyz` and Homebrew `opt` paths). A local model path was verified with the
@@ -24,10 +25,10 @@ If the app started the daemon, stop it in the app, then quit and delete the app 
   auto-login user (see [Unattended hosts](agent-density.md#unattended-hosts)).
 - Disk for VM images: the first Debian image is a few GB under `~/Library/Application Support/FluxVM`.
 
-## 1. Install
+## 1. Install (no longer possible for new installs)
 
 ```bash
-brew install zyvorai/tap/fluxvm
+brew install zyvorai/tap/fluxvm       # withdrawn: fails today; shown for an existing install's `brew list`/`brew test`
 fluxctl --version                  # fluxctl 0.4.x (the version brew installed)
 brew test zyvorai/tap/fluxvm       # --version, the five binaries, and the runner's virtualization entitlement
 ```

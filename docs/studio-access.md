@@ -55,16 +55,17 @@ prefer a VPN or an allow-list over an open address. On a Mac use the manual Cadd
 | | Linux | macOS |
 |---|---|---|
 | Daemon runs as | a systemd service, `fluxvm.service`, as root | a launchd LaunchAgent of your own user |
-| Start it | `sudo systemctl enable --now fluxvm` | `fluxctl service install`, or `brew services start zyvorai/tap/fluxvm` if you have the Homebrew package |
-| Restart it | `sudo systemctl restart fluxvm` | `launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm`, or `brew services restart zyvorai/tap/fluxvm` |
-| Config file | `/etc/fluxvm.toml` (the unit passes `--config /etc/fluxvm.toml`) | none by default; you pass `--config FILE` (see [macOS](#macos)) |
+| Start it | `sudo systemctl enable --now fluxvm` | `fluxctl service install`, or `brew services start zyvorai/tap/fluxvm` if you have an older Homebrew install |
+| Restart it | `sudo systemctl restart fluxvm` | `launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm`, or `brew services restart zyvorai/tap/fluxvm` for an older Homebrew install (`fluxctl user add` prints the right one) |
+| Config file | `/etc/fluxvm.toml` (the unit passes `--config /etc/fluxvm.toml`) | `~/.config/fluxvm/config.toml`, read when it exists (see [macOS](#macos)) |
 | Users file | next to the config: `/etc/fluxvm-users.toml`, mode 0600 | next to the config you chose, mode 0600 |
 | State | `/var/lib/fluxvm` | `~/Library/Application Support/FluxVM` |
 | Log | `journalctl -u fluxvm` | `~/Library/Logs/fluxvm.log` (LaunchAgent), `/opt/homebrew/var/log/fluxvm.log` (Homebrew) |
 
 Only one of `fluxctl service install` and `brew services` should manage the daemon; `fluxctl service install` refuses when
-Homebrew already does (`--force` overrides). On a Mac the Homebrew formula in `packaging/homebrew/` is marked withdrawn after
-0.4.21 (see its README); if you built from source, use `fluxctl service install`.
+Homebrew already does (`--force` overrides). The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21
+(the tap has no `fluxvm` formula; see `packaging/homebrew/README.md`), so only a Homebrew install made earlier has a
+`sh.brew.fluxvm` job. If you built from source, use `fluxctl service install`.
 
 ## Local sign-in
 
@@ -84,8 +85,8 @@ daemon:
 ```bash
 # Linux
 sudo fluxctl --config /etc/fluxvm.toml user add alice --role admin
-# macOS (use the config file your daemon runs with)
-fluxctl --config ~/.config/fluxvm/config.toml user add alice --role admin
+# macOS (no --config needed: ~/.config/fluxvm/config.toml is the default and is created if missing)
+fluxctl user add alice --role admin
 ```
 
 It asks for the password twice at a hidden prompt (or reads the first line of stdin when stdin is not a terminal; never an
@@ -94,14 +95,19 @@ argument or an environment variable). The minimum is 12 characters, the maximum 
 confines a user to one tenant, like `tenant` on a token.
 
 **Restart once after the first user.** The first `user add` writes `auth.users_file` into the config and creates the users file.
-The daemon reads its configuration, and whether sign-in is on, when it starts, so restart it once (commands in the table above)
-before relying on sign-in; until then a loopback caller may still be anonymous. After that, adding, removing and changing users
-needs no restart: the daemon re-reads the users file within a couple of seconds. (The daemon loads `users_file` and decides whether credentials exist at start.)
+The daemon reads its configuration, and whether sign-in is on, when it starts, so restart it once before relying on sign-in;
+until then a loopback caller may still be an anonymous admin. `user add` detects this (the config just gained `auth.users_file`,
+or this is the first user in an already named file) and prints the exact command for your platform: `sudo systemctl restart
+fluxvm`, `launchctl kickstart -k gui/<console uid>/dev.zyvor.fluxvm` for the LaunchAgent, or `brew services restart
+zyvorai/tap/fluxvm` for an older Homebrew install (it asks launchd which job is loaded). After that, adding, removing and changing
+users needs no restart: the daemon re-reads the users file within a couple of seconds. This is deliberately not automatic: a
+running daemon that suddenly started requiring credentials would cut off every program that talks to it without a token, so the
+operator picks the moment (give those programs a token first, see [API tokens](#api-tokens)).
 
 Then open `http://127.0.0.1:7788/console/`. Studio sends a signed-out visitor to `/console/login.html`: user name first, then
 password.
 
-Managing users (all on the host, with `--config` as above; on Linux use `sudo`):
+Managing users (all on the host; on Linux pass `--config /etc/fluxvm.toml` and use `sudo`, on a Mac the default config is used):
 
 | Command | Does |
 |---|---|
@@ -256,7 +262,8 @@ sudo fluxctl studio unpublish [--dry-run] [--yes] [--force]                    #
   (gateway), `--port N`, `--node-address ADDR`, `--gateway-class NAME`, `--public-interface IF`, `--no-firewall`,
   `--no-kube`, `--skip-admin`, `--admin-name NAME`, `--admin-password-stdin`, `--yes`. `fluxctl studio publish --help` lists all.
 - Without `--host` (or `STUDIO_HOST`), a node with a public IPv4 address gets `fluxvm.<ip-with-dashes>.sslip.io`.
-- `--apply` needs root, because it writes `/etc`, `/var/lib/fluxvm` and unit files.
+- `--apply` needs root, because it writes `/etc`, `/var/lib/fluxvm` and unit files. **On macOS `--apply` is refused** (the plan
+  still prints, and names the restart command of the launchd job that is loaded); use the Caddy recipe below.
 
 **Port conflicts on a gateway node (Setura and others).** A gateway controller that maps each listener to a fixed port refuses a
 second Gateway on a port another one holds (`PortUnavailable: listen tcp 0.0.0.0:8443: address already in use`). Publish reads
@@ -380,8 +387,10 @@ The daemon port should be reachable from the proxy only, which on the same host 
 the proxy's 443, not 7788.
 
 - **Linux, nftables.** Publish loads its own table, `inet fluxvm_studio`, from `/etc/fluxvm/studio-firewall.nft` through
-  `fluxvm-studio-firewall.service`; it drops the daemon port on the public interface (the default route's, or
-  `--public-interface`) and touches no other table. By hand: `nft add rule inet filter input iifname "eth0" tcp dport 7788 drop`
+  `fluxvm-studio-firewall.service`; it drops the daemon port on the interfaces it names: the default route's, plus each
+  `--public-interface NAME` (repeatable). **Other interfaces are not covered**: publish cannot tell a LAN interface from a pod
+  network, and a rule on a pod interface would cut the gateway off from the forwarder, so the plan lists the interfaces that carry
+  an address and are not covered, and you add the LAN or VPN ones yourself. It touches no other table. By hand: `nft add rule inet filter input iifname "eth0" tcp dport 7788 drop`
   (adjust the table, chain and interface to yours).
 - **Linux, ufw.** `sudo ufw deny in on eth0 to any port 7788 proto tcp`, and `sudo ufw allow from 203.0.113.0/24 to any port 443
   proto tcp` for the proxy. Publish only prints the ufw command; it does not run it.
@@ -409,44 +418,50 @@ the proxy's 443, not 7788.
 
 - The daemon is `fluxctl serve` as your own user, so VMs, Keychain access and the unlocked login session are yours. A
   LaunchAgent starts at login; it needs a logged-in session ([install-macos.md](install-macos.md), [deploy/launchd-notes.md](../deploy/launchd-notes.md)).
-- **There is no config file unless you make one.** Without `--config` the daemon runs on defaults, and then there is nowhere for
-  users or tokens to live. Make one and run the daemon with it:
+- **The default config file is `~/.config/fluxvm/config.toml`.** One path, used by everything when you pass neither `--config`
+  nor `FLUXVM_CONFIG` (precedence: `--config`, then `FLUXVM_CONFIG`, then this file): `fluxctl serve`, `fluxctl config
+  check|path|ls|get|set|unset`, `fluxctl user ...`, `fluxctl studio ...` and `fluxctl service install`. The daemon reads it only
+  if it exists, so a Mac without the file runs on built-in defaults exactly as before. `fluxctl serve` and `fluxctl config check`
+  print which file they use (or that there is none) on stderr. To make one:
 
   ```bash
   mkdir -p ~/.config/fluxvm
   touch ~/.config/fluxvm/config.toml && chmod 600 ~/.config/fluxvm/config.toml   # or copy config.example.toml
-  fluxctl --config ~/.config/fluxvm/config.toml config check
-  fluxctl --config ~/.config/fluxvm/config.toml service install    # the agent gets --config
-  fluxctl --config ~/.config/fluxvm/config.toml user add alice --role admin
-  launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm              # once, after the first user
+  fluxctl config check
+  fluxctl user add alice --role admin                # creates the file if missing (0600) and the users file next to it
+  fluxctl service install                            # the LaunchAgent gets an explicit --config when the file exists
   ```
 
-  `~/.config/fluxvm/config.toml` is the path `fluxctl config path` and `fluxctl config set` use when you pass nothing, but the
-  daemon reads a file only through `--config` or `FLUXVM_CONFIG`, so `service install` with `--config` is what ties them
-  together. The Homebrew service entry in `packaging/homebrew/fluxvm.rb` runs `fluxctl serve` with no `--config`; if you use it
-  and want sign-in, install the LaunchAgent with `--config` instead (stop the Homebrew service first, or use `--force` knowing
-  both would fight over port 7788).
+  `fluxctl user add` tells you to restart the daemon once after the first user and prints the command for the job that runs it.
+  `fluxctl service install` writes `--config FILE` into the LaunchAgent when a config file exists (the default counts), so what
+  the agent runs with is visible in the plist. **Nothing rewrites an existing install:** a plist that Homebrew wrote
+  (`sh.brew.fluxvm`) or an older `fluxctl service install` agent keeps running `fluxctl serve` exactly as it was; the only change
+  is the daemon's own lookup, so those daemons now also read `~/.config/fluxvm/config.toml` when it exists. If you ran
+  `fluxctl config set` on a Mac before, that file exists and the daemon will now load it: run `fluxctl config check` first.
+  The Homebrew service entry (`run [opt_bin/"fluxctl", "serve"]`) needs no change for sign-in any more.
 - State is under `~/Library/Application Support/FluxVM`; the run directory is `/tmp/fluxvm-run-<uid>`. The users file sits next
   to the config, mode 0600.
 - **Signing:** the VM runner `fluxvm-vz-runner` carries the `com.apple.security.virtualization` entitlement. Do not strip or
   re-sign it, or the `vz` backend cannot start VMs ([macos-signing.md](macos-signing.md)). Sign-in and Studio do not depend on it.
 - `fluxctl dashboard` opens the URL in the default browser; `fluxctl dashboard --no-open` only prints it.
 - To reach Studio on a Mac mini from elsewhere use the ssh tunnel above. `fluxctl studio publish --mode proxy` has a macOS plan
-  (Caddy under `/opt/homebrew/etc`, nginx is only printed), but see [Known gaps](#known-gaps-on-macos) before applying it.
+  (Caddy under `/opt/homebrew/etc`, nginx is only printed) to read; `--apply` is refused there, see [Known gaps](#known-gaps-on-macos).
 
 #### Known gaps on macOS
 
-`fluxctl studio publish --apply` is written for a root-owned `/etc/fluxvm.toml`, `/var/lib/fluxvm` and `/etc/fluxvm` and for
-`sudo`. On a Mac it needs `--config FILE`, it checks for root, and its restart step targets the `dev.zyvor.fluxvm` LaunchAgent in
-the `gui/<uid>` domain of the user running it. The plan (without `--apply`) is safe to read. For a Mac, the dependable path is
-the manual Caddy recipe above; `--apply` has been tested only against a fake macOS host.
+`fluxctl studio publish --apply` is refused on macOS. It was written for a root-owned `/etc/fluxvm.toml`, `/var/lib/fluxvm` and
+`/etc/fluxvm`, for `sudo` and for systemd units, and a Mac daemon is a per-user launchd job (the LaunchAgent from `fluxctl
+service install`, or an older Homebrew `sh.brew.fluxvm`). The plan (without `--apply`) still prints, uses the default config path
+above and names the restart command of the launchd job that is actually loaded in your login session (found with `launchctl
+print gui/<console uid>/<label>`, so it is right under `sudo` too). The dependable path on a Mac is the manual Caddy recipe in
+[(d)](#d-reverse-proxy-by-hand-caddy-and-nginx); the firewall is not applied on a Mac at all.
 
 ## Troubleshooting
 
 | What you see | Cause and fix |
 |---|---|
 | `401 Unauthorized` on everything, from `fluxctl` or a script | a token, user or OIDC now exists, so every request needs a credential, loopback too. Send `Authorization: Bearer ...` (`--server-token` / `FLUXVM_TOKEN`), or give the program a token. |
-| Studio shows "Set up FluxVM Studio" | `auth.users_file` is named but empty. On the host: `fluxctl --config FILE user add NAME --role admin`. |
+| Studio shows "Set up FluxVM Studio" | `auth.users_file` is named but empty. On the host: `fluxctl user add NAME --role admin` (Linux: `sudo fluxctl --config /etc/fluxvm.toml user add ...`). |
 | You created a user but Studio still opens without asking | the daemon decides at start whether sign-in is on; restart it once after the first user. |
 | "Too many attempts. Try again in M:SS" | a lockout (5 min, doubling to 1 h), kept in memory. Wait, or restart the daemon, or use a bearer token. |
 | `refusing to start: listen = ... is not loopback and no authentication is configured` | add a token, a user or OIDC, or set `listen` back to `127.0.0.1:7788` and use a proxy or tunnel. |

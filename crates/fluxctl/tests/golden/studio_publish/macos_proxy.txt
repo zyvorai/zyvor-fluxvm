@@ -4,7 +4,8 @@ mode: Proxy   host: studio.example.org   url: https://studio.example.org/
 SECURITY: FluxVM Studio controls virtual machines (create, stop, delete, shells, data). A public sign-in page is a
 high-value target. Put it behind a VPN or an IP allow-list (--allow-cidr / your gateway's policy) and use a public
 address only with that in place. There is no default account: the first admin is created at a hidden prompt.
-WARNING: no admin is created now (--skip-admin): Studio shows a setup panel until you run `sudo fluxctl user add NAME --role admin` on this host.
+WARNING: macOS: this is a plan to read; `--apply` is refused here (docs/studio-access.md has the manual Caddy recipe). Daemon restart would be: brew services restart zyvorai/tap/fluxvm
+WARNING: no admin is created now (--skip-admin): Studio shows a setup panel until you run `fluxctl user add NAME --role admin` on this host.
 WARNING: no --allow-cidr: the sign-in page is open to everyone who can reach the address. Prefer a VPN or an allow-list.
 1. Credential file modes
   [=] every file holding credentials is 0600 (or does not exist yet)
@@ -21,7 +22,7 @@ WARNING: no --allow-cidr: the sign-in page is open to everyone who can reach the
 5. First admin
   [=] 0 user(s) already exist or none requested
 6. Restart the daemon (only if needed) and check it
-  [i] 3 VM(s) running. The launchd job is restarted (kickstart -k); check `fluxctl ps` afterwards.
+  [i] 3 VM(s) running. Restart the daemon with: brew services restart zyvorai/tap/fluxvm (then check `fluxctl ps`).
   [>] run: restart the daemon, wait for /healthz, compare the VM count; on failure restore the config and restart again
 7. Reverse proxy on this host
   [+] create /opt/homebrew/etc/fluxvm-studio.caddy (0644)

@@ -70,6 +70,14 @@ pub struct Facts {
     pub consumers: Vec<Consumer>,
     pub kube: Option<KubeFacts>,
     pub public_iface: Option<String>,
+    /// Every interface the firewall rule covers (`--public-interface`, else the default route's).
+    pub public_ifaces: Vec<String>,
+    /// Other interfaces that carry an address and are not covered, for the plan to name (pod networks included:
+    /// publish cannot tell them from a LAN).
+    pub uncovered_ifaces: Vec<String>,
+    /// macOS: the launchd jobs of [`crate::daemon_service::LABELS`] loaded in the console user's domain, and that user.
+    pub mac_labels: Vec<String>,
+    pub mac_uid: Option<u32>,
     pub public_ip: Option<String>,
     pub node_candidates: Vec<(String, String)>,
     pub socket_proxyd: Option<String>,
@@ -368,19 +376,22 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
     let users_count = file_users + inline_users;
     let auth_on = !tokens.is_empty() || users_count > 0 || require;
 
+    let mac_uid = (os == Os::Macos)
+        .then(|| crate::daemon_service::console_uid(&*ctx.run))
+        .flatten();
+    let mac_labels: Vec<String> = mac_uid
+        .map(|u| crate::daemon_service::loaded_labels(&*ctx.run, u))
+        .unwrap_or_default()
+        .into_iter()
+        .map(String::from)
+        .collect();
     let daemon_active = match os {
         Os::LinuxSystemd => ctx
             .run
             .run("systemctl", &["is-active", "--quiet", "fluxvm"], None)
             .ok(),
-        Os::Macos => ctx
-            .run
-            .run(
-                "launchctl",
-                &["print", &format!("gui/{}/dev.zyvor.fluxvm", ctx.uid)],
-                None,
-            )
-            .ok(),
+        // Whichever launchd job runs the daemon (our own agent or Homebrew's), looked up, not assumed.
+        Os::Macos => !mac_labels.is_empty(),
         _ => false,
     };
 
@@ -438,13 +449,37 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
     }
 
     let route = json(ctx, "ip", &["-j", "route", "show", "default"]);
-    let public_iface = args.public_interface.clone().or_else(|| {
+    let public_ifaces: Vec<String> = if args.public_interface.is_empty() {
         route
             .as_ref()
             .and_then(|r| r.get(0))
             .and_then(|r| r["dev"].as_str())
             .map(String::from)
-    });
+            .into_iter()
+            .collect()
+    } else {
+        let mut v = args.public_interface.clone();
+        v.dedup();
+        v
+    };
+    let public_iface = public_ifaces.first().cloned();
+    // Interfaces that carry a non-link-local address: what the plan can name as "not covered".
+    let uncovered_ifaces: Vec<String> = json(ctx, "ip", &["-j", "addr", "show"])
+        .and_then(|v| {
+            v.as_array().map(|a| {
+                a.iter()
+                    .filter(|i| {
+                        i["addr_info"]
+                            .as_array()
+                            .is_some_and(|ai| ai.iter().any(|x| x["scope"] != "link"))
+                    })
+                    .filter_map(|i| i["ifname"].as_str())
+                    .filter(|n| *n != "lo" && !public_ifaces.iter().any(|p| p == n))
+                    .map(String::from)
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
     let addr_of = |dev: &str| -> Option<String> {
         let v = json(ctx, "ip", &["-j", "-4", "addr", "show", "dev", dev])?;
         v.get(0)?["addr_info"]
@@ -511,6 +546,10 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
         consumers,
         kube,
         public_iface,
+        public_ifaces,
+        uncovered_ifaces,
+        mac_labels,
+        mac_uid,
         public_ip,
         node_candidates,
         socket_proxyd,

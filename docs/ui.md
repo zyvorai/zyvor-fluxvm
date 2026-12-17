@@ -308,7 +308,7 @@ prompt asks for the password). The sign-in page has a collapsed **Need an accoun
 buttons; the same text whether or not any user exists; it never lists users), and when password login is set up but the users file
 is still empty the page shows a **Set up FluxVM Studio** panel with the first-admin command instead of the form. A forgotten
 password is reset with `fluxctl user passwd <name>` on the host (restart the daemon once after the very first user, so it
-knows sign-in is on); recovering when every admin is locked out, and what an operator
+knows sign-in is on; `fluxctl user add` prints the exact restart command for your platform); recovering when every admin is locked out, and what an operator
 without host access can and cannot do, is in [public-access.md](public-access.md#first-sign-in). The session endpoint reports
 `setup_required` for the empty case.
 
