@@ -1,11 +1,17 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PROBES, HttpError, SELFTEST_PREFIX, checkShape, cleanupLeftovers, deleteSelftestVm, isSelftestName, redact, report, runProbes, runWrite, summary, type Http } from './studioTest';
 
 const vmsReply = { items: [{ id: 'vm-1', name: 'web', status: 'running', request: { network: { mode: 'user', forwards: [] } } }] };
+// The real shapes: the JSON the Rust tests write (ui/dev/fixture), not a hand-made mock.
+const fixture = (n: string): unknown => JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../dev/fixture', n), 'utf8'));
 const good = (path: string): unknown => {
+  if (path === '/v1/environment') return fixture('environment-linux.json');
+  if (path === '/v1/host/details') return fixture('host-details-linux.json');
   if (path.startsWith('/v1/vms') && !/\/(disks|snapshots)$/.test(path)) return vmsReply;
   if (/disks$/.test(path)) return { items: [] };
   if (path === '/v1/stats') return { host: {}, vms: [] };

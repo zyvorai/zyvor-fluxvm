@@ -6,6 +6,7 @@ import { Copy, Download, ListChecks, Rocket } from 'lucide-react';
 import { Button, Card, EmptyState, Hero, Pill, Reveal, Skeleton, ago, api, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
+import { HomeHostCards } from './HostDetails';
 import { MacHomeCard } from './Mac';
 import { HomeDashboard, NextBestAction } from './HomeDashboard';
 import { BackupsCard } from './Backups';
@@ -311,6 +312,7 @@ export function HomePage({ notify }: { notify: Notify }) {
       <div className="fx-grid cols-2 fx-section">
         {d.machines.map((m, n) => <Reveal key={m.name} delay={n * 60}><Machine m={m} notify={notify} /></Reveal>)}
       </div>
+      <HomeHostCards />
       <MacHomeCard notify={notify} />
       <BackupsCard notify={notify} />
       <KubeOpsCard notify={notify} />
