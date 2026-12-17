@@ -232,6 +232,7 @@ mod top_cmd;
 mod up;
 mod upgrade_cmd;
 mod usage_cmd;
+mod studio_publish;
 mod user_cmd;
 mod user_config;
 mod vm_env;
@@ -1326,6 +1327,14 @@ enum Command {
     User {
         #[command(subcommand)]
         command: user_cmd::UserCommand,
+    },
+    /// Make Studio reachable by other people in one idempotent, reversible command: sign-in, TLS, a Gateway API route or
+    /// a Caddy/nginx proxy, a persistent firewall table and a service token for machine clients. `publish` prints the
+    /// plan (dry-run) and `--apply` performs it; `status` checks it; `unpublish` reverses exactly what was recorded.
+    /// Read docs/public-access.md: Studio controls virtual machines.
+    Studio {
+        #[command(subcommand)]
+        command: studio_publish::StudioCommand,
     },
     /// Run `fluxvm-agent node` (the fleet heartbeat that registers this Mac with a central registry, or with Kairon) as its
     /// own launchd LaunchAgent, next to the daemon's.
@@ -6942,6 +6951,9 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     if let Command::User { command } = cli.command {
         return user_cmd::run(command, cli.config.as_deref());
     }
+    if let Command::Studio { command } = cli.command {
+        std::process::exit(studio_publish::run(command, cli.config.as_deref())?);
+    }
     if let Command::Service { command } = &cli.command {
         let out = match command {
             ServiceCommand::Expose { mode, args } => {
@@ -7661,6 +7673,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         | Command::ImportCompose { .. }
         | Command::Service { .. }
         | Command::User { .. }
+        | Command::Studio { .. }
         | Command::NodeAgent { .. }
         | Command::HelperAgent { .. }
         | Command::Agents { .. }
