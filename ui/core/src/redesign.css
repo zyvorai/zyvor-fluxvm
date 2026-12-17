@@ -243,6 +243,8 @@ body { background-image: radial-gradient(1200px 520px at 12% -10%, color-mix(in 
   .fx-seg { max-width: 100%; }
 }
 .vm-err { color: var(--fx-text-bad); }
+:root:not([data-theme='dark']) .vm-err { color: #a3201a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .vm-err { color: var(--fx-text-bad); } }
 
 /* A table scroller must also clip the visually-hidden spans inside it: an absolutely positioned child escapes the clip of
    an ancestor that is not positioned, and widened the whole page (the /machines overflow at 390 and 414 px). */

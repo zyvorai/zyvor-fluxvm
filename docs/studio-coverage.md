@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**474 routes**: 193 wired in Studio, 41 CLI-only (reason given), 32 intentionally not in the UI (reason given), 208 not yet wired.
+**477 routes**: 196 wired in Studio, 41 CLI-only (reason given), 32 intentionally not in the UI (reason given), 208 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -99,6 +99,9 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/alerts/snooze` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
 | POST | `/v1/alerts/unsnooze` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
 | GET | `/v1/audit` | read-only | wired | `lib/audit.ts`, `lib/studioTest.ts` |
+| POST | `/v1/auth/login` | admin | wired | `login.html` (the sign-in page; Studio itself only redirects to it) |
+| POST | `/v1/auth/logout` | admin | wired | `core/src/api.ts` |
+| GET | `/v1/auth/session` | read-only | wired | `core/src/api.ts` |
 | GET | `/v1/backups` | read-only | wired | `lib/studioTest.ts`, `pages/NodePages.tsx`, `pages/tabs.tsx` |
 | DELETE | `/v1/backups/{name}` | admin | wired | `pages/NodePages.tsx` |
 | GET | `/v1/backups/{name}/root` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |

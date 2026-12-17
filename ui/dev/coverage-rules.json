@@ -1,6 +1,11 @@
 {
  "rules": [
   {
+   "match": "^POST /v1/auth/login$",
+   "status": "wired",
+   "where": "`login.html` (the sign-in page; Studio itself only redirects to it)"
+  },
+  {
    "match": "^GET /(console|healthz|readyz|metrics)",
    "status": "not-in-ui",
    "reason": "Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders"

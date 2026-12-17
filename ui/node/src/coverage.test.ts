@@ -21,6 +21,9 @@ describe('studio coverage', () => {
       expect(wiredBy(route, refs).length, `${p.path} is not called by the UI`).toBeGreaterThan(0);
     }
   });
+  it('the self-test never probes the auth routes', () => {
+    expect(PROBES.filter((p) => p.path.startsWith('/v1/auth'))).toEqual([]);
+  });
   it('finds the router', () => expect(routes.node.length).toBeGreaterThan(300));
   it('classifies every route', () => {
     const rules = loadRules();
