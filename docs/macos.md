@@ -4,6 +4,9 @@ FluxVM's control plane (daemon, REST API, `fluxctl`, scheduler) builds and runs 
 **`vz` backend** that runs VMs on Apple's Virtualization.framework. It is a separate, smaller feature set than the
 Linux backends: no KVM, TAP, eBPF, cgroups or network namespaces.
 
+To open Studio, sign in, reach it from another machine (ssh tunnel, Caddy) and handle tokens on a Mac, see
+[studio-access.md](studio-access.md#macos).
+
 For how the pieces fit together (runner per VM, control socket, vsock, warm pool, networking), see [macos-architecture.md](macos-architecture.md).
 To run several Mac minis and Mac Studios as one VM API, see [mac-cloud.md](mac-cloud.md).
 

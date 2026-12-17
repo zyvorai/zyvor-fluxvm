@@ -6,6 +6,8 @@ install page to open.
 
 [Back to the docs index](index.md)
 
+Cannot sign in to Studio, 401 from the API, a lockout or a certificate warning: [studio-access.md](studio-access.md#troubleshooting).
+
 ## Installing
 
 | You see | Cause and fix |

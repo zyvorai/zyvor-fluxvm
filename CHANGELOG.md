@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Docs: one page for reaching and signing in to Studio and the API on Linux and macOS (`docs/studio-access.md`).** A three-path
+  quick start (local, ssh tunnel, published with a login), what runs where, local sign-in with no default account (`fluxctl user
+  add|list|passwd|remove`, roles, lockout, sessions, CSRF), API tokens and the service-token pattern, every remote-access option with
+  exact commands (tunnel, `studio publish`, Caddy and nginx by hand, direct TLS), firewall notes, Linux and macOS specifics and a
+  troubleshooting table. README, `docs/ui.md`, `docs/macos.md`, the install pages and `docs/public-access.md` link to it.
+  `public-access.md` now says to restart the daemon once after the first user is created.
 - **`fluxctl studio publish | status | unpublish`: publishing Studio is one idempotent, reversible command.** It prints a plan
   (`--dry-run`, the default) and with `--apply` does what used to be done by hand over ssh: a service token for machine clients
   (random, 0600, never printed; written to a Kubernetes Secret, with a refusal to turn auth on while an anonymous consumer such as

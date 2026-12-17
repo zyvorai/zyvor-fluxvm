@@ -64,6 +64,10 @@ both ways: `fluxctl service install` writes `~/Library/LaunchAgents/dev.zyvor.fl
 (before writing anything) when it runs from a Homebrew install, when a `brew services` plist exists, or when something
 already listens on the configured address, and points you at `brew services start`. `--force` overrides it.
 
+Open Studio with `fluxctl dashboard` (`http://127.0.0.1:7788/console/`). With nothing configured it needs no sign-in on this Mac;
+to add a login, create API tokens or reach it from another machine, read [studio-access.md](studio-access.md) (on a Mac the daemon has
+no config file until you make one and start it with `--config`).
+
 A second daemon (a separate FluxVM for another purpose) needs its own address and its own state directory; both are
 flags (or `FLUXVM_LISTEN` and `FLUXVM_STATE_DIR`) and `service install` writes them into the LaunchAgent:
 

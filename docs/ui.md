@@ -8,7 +8,10 @@ FluxVM ships a web UI in the binary. It needs no install, no Node at runtime and
 | Fleet central (`fluxvm-agent central`) | `https://<central>/console/` | the operator token, a tenant token or key, or SSO |
 | A Kairon node | `https://<node>:<console-port>/studio/console/` | the relay token (see Kairon's `docs/guides/fluxvm-studio.md`) |
 
-`fluxctl dashboard` prints (and, on a Mac, opens) the node URL. The token is typed into the sign-in card; it stays in the
+How to reach it from another machine, how to sign in, tokens, and what to do when it does not work, on Linux and macOS:
+[studio-access.md](studio-access.md).
+
+`fluxctl dashboard` prints (and, on a Mac, opens) the node URL. On Linux it opens a browser only when `DISPLAY` or `WAYLAND_DISPLAY` is set; `--no-open` only prints. The token is typed into the sign-in card; it stays in the
 tab's session storage and is never put in a URL.
 
 ## What it covers
@@ -282,7 +285,8 @@ There is no default user or password. The first account is made on the host: `fl
 prompt asks for the password). The sign-in page has a collapsed **Need an account?** under the form (both commands with copy
 buttons; the same text whether or not any user exists; it never lists users), and when password login is set up but the users file
 is still empty the page shows a **Set up FluxVM Studio** panel with the first-admin command instead of the form. A forgotten
-password is reset with `fluxctl user passwd <name>` on the host; recovering when every admin is locked out, and what an operator
+password is reset with `fluxctl user passwd <name>` on the host (restart the daemon once after the very first user, so it
+knows sign-in is on); recovering when every admin is locked out, and what an operator
 without host access can and cannot do, is in [public-access.md](public-access.md#first-sign-in). The session endpoint reports
 `setup_required` for the empty case.
 

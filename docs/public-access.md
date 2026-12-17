@@ -3,6 +3,13 @@
 FluxVM Studio (`/console/`, served by `fluxctl serve`) can create, stop and delete virtual machines, open shells in them and
 read their data. **A reachable sign-in page is a high-value target.** Treat this page as the minimum, not the goal.
 
+> **Start with [studio-access.md](studio-access.md)**: one page for Linux and macOS covering local sign-in, API tokens, the ssh
+> tunnel, publishing, firewalls and troubleshooting, with a three-path quick start. This page goes deeper on publishing.
+>
+> Quick start, same three paths: local only (`fluxctl dashboard`); ssh tunnel (`ssh -N -L 7788:127.0.0.1:7788 -o ExitOnForwardFailure=yes
+> USER@HOST`, then open `http://127.0.0.1:7788/console/`); published with a login (`fluxctl studio publish --mode proxy|gateway --host NAME`,
+> read the plan, then add `--apply`).
+
 > Status: `fluxctl studio publish` is tested against a fake host (recorded systemctl, kubectl, curl, ip, nft, openssl and ss over fixture
 > trees): plans, idempotency, rollback, unpublish, secret handling and port conflicts. It has not been run against a real cluster, gateway
 > controller or daemon yet. Read the plan, run it on a test host first, and expect to adjust.
@@ -38,7 +45,11 @@ sudo fluxctl --config /etc/fluxvm.toml user add <name> --role admin     # asks f
 ```
 
 Pick the name yourself. The command prints where to sign in (`http://127.0.0.1:7788/console/` on loopback, otherwise your proxy's
-`https://` address). The running daemon re-reads the users file within a couple of seconds, so no restart is needed. If password login
+`https://` address). The running daemon re-reads the users file within a couple of seconds, so changing users needs no restart. The first time, though,
+`user add` also writes `auth.users_file` into the config, and the daemon reads its configuration (and so whether sign-in is on) only at
+start: restart it once after the first user (`sudo systemctl restart fluxvm`; macOS `launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm`).
+On a Mac there is no `/etc/fluxvm.toml`: pass `--config FILE` for the file the daemon runs with
+([studio-access.md](studio-access.md#macos)). If password login
 is set up (`auth.users_file` is named) but the file has no users yet, Studio's sign-in page (`/console/login.html`) shows a setup
 panel with that command instead of a form, `fluxctl serve` logs the same hint at start, and `fluxctl config check` reports it.
 On a non-loopback listen with no way in at all the daemon refuses to start and the message says what to run.
