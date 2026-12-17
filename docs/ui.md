@@ -108,6 +108,36 @@ are sized like what replaces them, so nothing shifts.
 (dark, light, 360 px) of Home, Machines, the drawer, Network, the open menu, the palette and the shortcuts. `ui/e2e/run.sh nav`
 (`npm run e2e:nav`) checks the menus in Chrome: click, hover, keyboard, Escape, navigation and the 360 px menu.
 
+### Self-test (Platform, Govern, Self-test; palette: "Run the Studio self-test")
+
+`#/studio-test` checks that Studio works against the daemon it is talking to. **Run self-test** sends read-only requests for
+the routes Studio uses (the manifest `PROBES` in `ui/node/src/lib/studioTest.ts`; the coverage test checks each is a real GET
+route that the UI calls). Areas run side by side (two at a time), each area one request at a time, and **Stop** halts it. For
+each route it shows pass, warn, fail or skipped with the time, and, for a fail, the exact field that is wrong ("expected
+`headline` to be string, got number"). It also runs the page's own pure adapter on the reply, so "the API changed and the page
+would break" is a fail. A skipped row says why: the token's role may not read it (403), or there is no machine yet to read a
+detail of. An older daemon's missing route (404) is a warning. **Copy report** and **Download JSON** give the same report with
+tokens, cookies and `Authorization` values redacted.
+
+Studio also runs this once, quietly and read-only, the first time it sees a new daemon version, and shows a toast only if
+something fails.
+
+The **write phase** is off by default and shown only to an admin token (found by one harmless admin-only check). It shows its
+plan, needs a tick box, creates one machine named `nc-selftest-<random>` from the first catalog image, stops, starts, pauses,
+resumes, restarts and snapshots it where the backend allows, and then **always deletes it** (also after a failure and after
+**Abort**). The delete helper refuses any name that does not start with `nc-selftest-`, and **Clean up leftovers** deletes only
+listed `nc-selftest-*` machines. It does not run in CI because it needs a daemon that creates machines.
+
+Headless: `npm run e2e:selftest` (`ui/e2e/selftest.cjs`) opens Studio against the mock API in Chrome, presses Run self-test, and
+fails on a failed probe or console error; a second run serves a wrong-shaped reply and expects a fail that names the field. There
+is no `fluxctl studio selftest`: the repo has no subcommand of that kind to follow.
+
+### Route coverage
+
+`docs/studio-coverage.md` lists every REST route the daemon registers and whether Studio uses it. It is generated
+(`node ui/dev/routes.mjs --write`) from the router code; a route counts as wired only when the UI source calls it (an `api.*`
+or `fetch` call, or a path built in `node/src/lib`). `ui/node/src/coverage.test.ts` fails on an unclassified route or a stale file.
+
 ### Security model
 
 - The files are served without auth for GET/HEAD; they hold no data. Every API call carries the bearer, or the session cookie
