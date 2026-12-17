@@ -237,6 +237,11 @@ impl<'a> P<'a> {
             if a.skip_admin {
                 warnings.push("no admin is created now (--skip-admin): Studio shows a setup panel until you run `sudo fluxctl user add NAME --role admin` on this host.".into());
             } else if a.admin_password_stdin {
+                if a.apply && !a.yes {
+                    return refuse(
+                        "--admin-password-stdin needs --yes: stdin carries the password, so it cannot also answer the confirmation question.",
+                    );
+                }
                 match &a.admin_name {
                     Some(n) => create_admin = Some(n.clone()),
                     None => return refuse("--admin-password-stdin needs --admin-name NAME."),

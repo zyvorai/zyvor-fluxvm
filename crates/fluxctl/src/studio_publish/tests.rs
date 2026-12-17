@@ -1046,6 +1046,26 @@ fn first_admin_needs_a_terminal_or_an_explicit_flag() {
 }
 
 #[test]
+fn a_password_on_stdin_needs_an_explicit_name_and_yes_and_works_without_a_terminal() {
+    let fx = Fx::demo(true);
+    let mut a = apply_args();
+    a.admin_password_stdin = true;
+    a.admin_name = Some("ops".into());
+    a.yes = false;
+    assert_eq!(publish(&fx.ctx_notty(), &a, "/etc/fluxvm.toml").unwrap(), 2);
+    assert!(fx.output().contains("needs --yes"));
+    a.yes = true;
+    assert_eq!(
+        publish(&fx.ctx_notty(), &a, "/etc/fluxvm.toml").unwrap(),
+        0,
+        "{}",
+        fx.output()
+    );
+    assert!(fx.read("/etc/fluxvm-users.toml").contains("name = \"ops\""));
+    assert!(!fx.output().contains(PASSWORD));
+}
+
+#[test]
 fn the_first_admin_is_created_with_a_hash_only() {
     let fx = Fx::demo(true);
     assert_eq!(fx.run(&apply_args()), 0);

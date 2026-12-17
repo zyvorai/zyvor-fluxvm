@@ -13081,6 +13081,8 @@ mod help_secrets {
 
     /// Environment variables whose value `--help` may print: none of them can hold a secret.
     const PUBLIC_ENV: &[&str] = &[
+        "STUDIO_EXPOSE",
+        "STUDIO_HOST",
         "CENTRAL_URL",
         "FLUXCTL_CONTEXT",
         "FLUXCTL_OUTPUT",
