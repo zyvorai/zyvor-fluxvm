@@ -94,6 +94,8 @@ export const setDefaultHeaders = (h: Record<string, string>): void => {
 
 export interface ReqOpts {
   body?: unknown;
+  /** A body sent as it is (a file chunk), not as JSON. */
+  raw?: BodyInit;
   text?: boolean;
   signal?: AbortSignal;
   headers?: Record<string, string>;
@@ -105,7 +107,10 @@ export async function request<T = unknown>(method: string, path: string, opts: R
   if (token) headers.Authorization = `Bearer ${token}`;
   else if (csrfToken && method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = csrfToken;
   let body: BodyInit | undefined;
-  if (opts.body !== undefined) {
+  if (opts.raw !== undefined) {
+    headers['Content-Type'] = 'application/octet-stream';
+    body = opts.raw;
+  } else if (opts.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(opts.body);
   }

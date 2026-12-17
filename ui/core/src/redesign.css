@@ -249,3 +249,6 @@ body { background-image: radial-gradient(1200px 520px at 12% -10%, color-mix(in 
 /* A table scroller must also clip the visually-hidden spans inside it: an absolutely positioned child escapes the clip of
    an ancestor that is not positioned, and widened the whole page (the /machines overflow at 390 and 414 px). */
 .fx-table-wrap { position: relative; }
+
+/* Cards in a grid may shrink below their content, so a wide table scrolls inside its card instead of widening the page. */
+.fx-grid > * { min-width: 0; }

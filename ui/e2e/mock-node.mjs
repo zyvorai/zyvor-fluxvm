@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { catalogMock } from './mock-catalog.mjs';
 import { createState, platform } from './mock-platform.mjs';
 import { detectMock } from './mock-detect.mjs';
+import { handleAgents } from './mock-agents.mjs';
 const dist = fileURLToPath(new URL('../node/dist', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const vms = [
@@ -21,10 +22,13 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/v1/auth/session') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"login_enabled":false,"authenticated":false,"version":"0.4.41"}'); }
   if (u.pathname.startsWith('/v1/')) {
-    if (req.headers.authorization !== 'Bearer demo') { res.writeHead(401, { 'content-type': 'application/json' }); return res.end('{"error":"nope","code":"UNAUTHORIZED"}'); }
+    const viewer = req.headers.authorization === 'Bearer viewer';
+    if (req.headers.authorization !== 'Bearer demo' && !viewer) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end('{"error":"nope","code":"UNAUTHORIZED"}'); }
     if (u.pathname === '/v1/vms') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ items: vms })); }
     const j = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     let m;
+    // Agent sessions and sandbox tools (ui/e2e/mock-agents.mjs); a `viewer` token is read-only (it also answers the admin-only role probe with 403).
+    if (await handleAgents(req, res, u, j, viewer)) return;
     // Sizes, device defaults, stack templates, image build and support bundle preview: e2e/mock-catalog.mjs (checked by e2e/catalog.cjs).
     if (detectMock(req, res, u, j, state)) return;
     if (catalogMock(req, res, u, j, state)) return;

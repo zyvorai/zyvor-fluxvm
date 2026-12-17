@@ -50,10 +50,12 @@ const SOURCES: Record<string, { handler: string; struct?: [string, string] }> = 
   backups: { handler: 'list_backups' },
   sandboxes: { handler: 'list_sandboxes' },
   sessions: { handler: 'list_sessions' },
+  'sandbox-runtimes': { handler: 'sandbox_runtimes' },
+  'sandbox-density': { handler: 'sandbox_density', struct: ['fluxvm-core/src/agent_density.rs', 'DensityReport'] },
   audit: { handler: 'list', struct: ['fluxvm-scheduler/src/audit.rs', 'Page'] },
 };
 /** Handlers whose body only calls a helper that builds the JSON: the helper's fn (file under crates/, name) is read instead. */
-const HELPERS: Record<string, [string, string]> = { 'stack-templates': ['fluxvm-core/src/stack_templates.rs', 'gallery_json'], 'mac-disk': ['fluxvm-api/src/mac_disk_api.rs', 'report'], 'netobs-flows': ['fluxvm-api/src/netobs_api.rs', 'flows'], 'netobs-history': ['fluxvm-api/src/netobs_api.rs', 'history'], 'netobs-capture': ['fluxvm-api/src/netobs_api.rs', 'capture_status'] };
+const HELPERS: Record<string, [string, string]> = { 'sandbox-runtimes': ['fluxvm-scheduler/src/container_sandbox.rs', 'runtime_report'], 'stack-templates': ['fluxvm-core/src/stack_templates.rs', 'gallery_json'], 'mac-disk': ['fluxvm-api/src/mac_disk_api.rs', 'report'], 'netobs-flows': ['fluxvm-api/src/netobs_api.rs', 'flows'], 'netobs-history': ['fluxvm-api/src/netobs_api.rs', 'history'], 'netobs-capture': ['fluxvm-api/src/netobs_api.rs', 'capture_status'] };
 
 /** The text between the braces that open the item `head` (a regex source), balanced. */
 function block(src: string, head: string): string | null {

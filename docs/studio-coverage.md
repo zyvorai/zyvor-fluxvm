@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**479 routes**: 264 wired in Studio, 45 CLI-only (reason given), 35 intentionally not in the UI (reason given), 135 not yet wired.
+**479 routes**: 315 wired in Studio, 46 CLI-only (reason given), 35 intentionally not in the UI (reason given), 83 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -28,35 +28,35 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/readyz` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
 | GET | `/v1/agents` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/agents/repair` | admin | wired | `pages/Home.tsx` |
-| GET | `/v1/agents/sessions` | read-only | wired | `lib/studioTest.ts`, `pages/Agents.tsx` |
+| GET | `/v1/agents/sessions` | read-only | wired | `lib/studioTest.ts`, `pages/AgentHistory.tsx`, `pages/Agents.tsx` |
 | POST | `/v1/agents/sessions` | admin | wired | `pages/Agents.tsx` |
 | GET | `/v1/agents/sessions/{id}` | read-only | wired | `pages/Agents.tsx` |
 | DELETE | `/v1/agents/sessions/{id}` | admin | wired | `pages/Agents.tsx` |
-| GET | `/v1/agents/sessions/{id}/approvals` | read-only | wired | `pages/Agents.tsx` |
-| POST | `/v1/agents/sessions/{id}/approvals/{approval}/approve` | admin | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/approvals/{approval}/deny` | admin | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/artifacts` | read-only | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/browser` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
+| GET | `/v1/agents/sessions/{id}/approvals` | read-only | wired | `pages/AgentAccess.tsx` |
+| POST | `/v1/agents/sessions/{id}/approvals/{approval}/approve` | admin | wired | `pages/AgentAccess.tsx`, `pages/AgentRun.tsx` |
+| POST | `/v1/agents/sessions/{id}/approvals/{approval}/deny` | admin | wired | `pages/AgentAccess.tsx`, `pages/AgentRun.tsx` |
+| GET | `/v1/agents/sessions/{id}/artifacts` | read-only | wired | `pages/AgentHistory.tsx` |
+| POST | `/v1/agents/sessions/{id}/browser` | admin | wired | `pages/AgentExpose.tsx` |
 | POST | `/v1/agents/sessions/{id}/checkpoint` | admin | wired | `pages/Agents.tsx` |
 | GET | `/v1/agents/sessions/{id}/events` | read-only | wired | `pages/Agents.tsx` |
 | GET | `/v1/agents/sessions/{id}/events/stream` | read-only | wired | `pages/Agents.tsx` |
-| POST | `/v1/agents/sessions/{id}/exec` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
+| POST | `/v1/agents/sessions/{id}/exec` | admin | wired | `pages/AgentRun.tsx` |
 | POST | `/v1/agents/sessions/{id}/exec/stream` | admin | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| GET | `/v1/agents/sessions/{id}/files` | read-only | wired | `pages/Agents.tsx` |
-| DELETE | `/v1/agents/sessions/{id}/files` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/files/content` | read-only | wired | `pages/Agents.tsx` |
-| PUT | `/v1/agents/sessions/{id}/files/content` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/files/range` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
+| GET | `/v1/agents/sessions/{id}/files` | read-only | wired | `pages/AgentFiles.tsx` |
+| DELETE | `/v1/agents/sessions/{id}/files` | admin | wired | `pages/AgentFiles.tsx` |
+| GET | `/v1/agents/sessions/{id}/files/content` | read-only | wired | `pages/AgentFiles.tsx` |
+| PUT | `/v1/agents/sessions/{id}/files/content` | admin | wired | `pages/AgentFiles.tsx` |
+| GET | `/v1/agents/sessions/{id}/files/range` | read-only | wired | `pages/AgentFiles.tsx` |
 | POST | `/v1/agents/sessions/{id}/fork` | admin | wired | `pages/Agents.tsx` |
-| POST | `/v1/agents/sessions/{id}/git/branch` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/git/commit` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/git/diff` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/git/log` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/git/status` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/grants` | read-only | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/grants` | admin | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| DELETE | `/v1/agents/sessions/{id}/grants` | admin | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| DELETE | `/v1/agents/sessions/{id}/grants/{grant}` | admin | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
+| POST | `/v1/agents/sessions/{id}/git/branch` | admin | wired | `pages/AgentGit.tsx` |
+| POST | `/v1/agents/sessions/{id}/git/commit` | admin | wired | `pages/AgentGit.tsx` |
+| GET | `/v1/agents/sessions/{id}/git/diff` | read-only | wired | `pages/AgentGit.tsx` |
+| GET | `/v1/agents/sessions/{id}/git/log` | read-only | wired | `pages/AgentGit.tsx` |
+| GET | `/v1/agents/sessions/{id}/git/status` | read-only | wired | `pages/AgentGit.tsx` |
+| GET | `/v1/agents/sessions/{id}/grants` | read-only | wired | `pages/AgentAccess.tsx` |
+| POST | `/v1/agents/sessions/{id}/grants` | admin | wired | `pages/AgentAccess.tsx` |
+| DELETE | `/v1/agents/sessions/{id}/grants` | admin | wired | `pages/AgentAccess.tsx` |
+| DELETE | `/v1/agents/sessions/{id}/grants/{grant}` | admin | wired | `pages/AgentAccess.tsx` |
 | POST | `/v1/agents/sessions/{id}/input` | admin | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | GET | `/v1/agents/sessions/{id}/jobs` | read-only | wired | `pages/Agents.tsx` |
 | POST | `/v1/agents/sessions/{id}/jobs` | admin | wired | `pages/Agents.tsx` |
@@ -64,35 +64,35 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | DELETE | `/v1/agents/sessions/{id}/jobs/{job}` | admin | wired | `pages/Agents.tsx` |
 | POST | `/v1/agents/sessions/{id}/jobs/{job}/stdin` | admin | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | GET | `/v1/agents/sessions/{id}/jobs/{job}/stream` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| POST | `/v1/agents/sessions/{id}/preview` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| DELETE | `/v1/agents/sessions/{id}/preview/{token}` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/previews` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/probe` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/promote` | admin | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
+| POST | `/v1/agents/sessions/{id}/preview` | admin | wired | `pages/AgentExpose.tsx` |
+| DELETE | `/v1/agents/sessions/{id}/preview/{token}` | admin | wired | `pages/AgentExpose.tsx` |
+| GET | `/v1/agents/sessions/{id}/previews` | read-only | wired | `pages/AgentExpose.tsx` |
+| GET | `/v1/agents/sessions/{id}/probe` | read-only | wired | `pages/AgentExpose.tsx` |
+| POST | `/v1/agents/sessions/{id}/promote` | admin | wired | `pages/AgentHistory.tsx` |
 | GET | `/v1/agents/sessions/{id}/pty` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | POST | `/v1/agents/sessions/{id}/pty-ticket` | admin | wired | `pages/Agents.tsx` |
-| POST | `/v1/agents/sessions/{id}/replay` | admin | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
+| POST | `/v1/agents/sessions/{id}/replay` | admin | wired | `pages/AgentHistory.tsx` |
 | POST | `/v1/agents/sessions/{id}/restore` | admin | wired | `pages/Agents.tsx` |
-| GET | `/v1/agents/sessions/{id}/rewind` | read-only | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/rewind/bisect` | admin | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/rewind/branch` | admin | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/rewind/config` | admin | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/rewind/pin` | admin | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/rewind/undo` | admin | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
+| GET | `/v1/agents/sessions/{id}/rewind` | read-only | wired | `pages/AgentHistory.tsx` |
+| POST | `/v1/agents/sessions/{id}/rewind/bisect` | admin | wired | `pages/AgentHistory.tsx` |
+| POST | `/v1/agents/sessions/{id}/rewind/branch` | admin | wired | `pages/AgentHistory.tsx` |
+| POST | `/v1/agents/sessions/{id}/rewind/config` | admin | wired | `pages/AgentHistory.tsx` |
+| POST | `/v1/agents/sessions/{id}/rewind/pin` | admin | wired | `pages/AgentHistory.tsx` |
+| POST | `/v1/agents/sessions/{id}/rewind/undo` | admin | wired | `pages/AgentHistory.tsx` |
 | GET | `/v1/agents/sessions/{id}/rewind/{tag}/screenshot` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| POST | `/v1/agents/sessions/{id}/screen/wait` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
+| POST | `/v1/agents/sessions/{id}/screen/wait` | admin | wired | `pages/AgentExpose.tsx` |
 | GET | `/v1/agents/sessions/{id}/screenshot` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| GET | `/v1/agents/sessions/{id}/ssh` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/tokens` | read-only | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/tokens` | admin | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| DELETE | `/v1/agents/sessions/{id}/tokens/{token}` | admin | not-yet-wired | Agent session access (grants, tokens, approvals): needs show-once token handling; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/trajectory` | read-only | not-yet-wired | Agent session history (rewind, replay, trajectory, promote): needs a timeline page; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/uploads` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/uploads` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| GET | `/v1/agents/sessions/{id}/uploads/{upload}` | read-only | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| PUT | `/v1/agents/sessions/{id}/uploads/{upload}` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| DELETE | `/v1/agents/sessions/{id}/uploads/{upload}` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
-| POST | `/v1/agents/sessions/{id}/uploads/{upload}/complete` | admin | not-yet-wired | Agent session workbench (files, git, uploads, exec, previews): needs a session page with an editor; use fluxctl agent |
+| GET | `/v1/agents/sessions/{id}/ssh` | read-only | wired | `pages/AgentExpose.tsx` |
+| GET | `/v1/agents/sessions/{id}/tokens` | read-only | wired | `pages/AgentAccess.tsx` |
+| POST | `/v1/agents/sessions/{id}/tokens` | admin | wired | `pages/AgentAccess.tsx` |
+| DELETE | `/v1/agents/sessions/{id}/tokens/{token}` | admin | wired | `pages/AgentAccess.tsx` |
+| GET | `/v1/agents/sessions/{id}/trajectory` | read-only | wired | `pages/AgentHistory.tsx` |
+| GET | `/v1/agents/sessions/{id}/uploads` | read-only | wired | `pages/AgentUploads.tsx` |
+| POST | `/v1/agents/sessions/{id}/uploads` | admin | wired | `pages/AgentUploads.tsx` |
+| GET | `/v1/agents/sessions/{id}/uploads/{upload}` | read-only | wired | `pages/AgentUploads.tsx` |
+| PUT | `/v1/agents/sessions/{id}/uploads/{upload}` | admin | wired | `pages/AgentUploads.tsx` |
+| DELETE | `/v1/agents/sessions/{id}/uploads/{upload}` | admin | wired | `pages/AgentUploads.tsx` |
+| POST | `/v1/agents/sessions/{id}/uploads/{upload}/complete` | admin | wired | `pages/AgentUploads.tsx` |
 | GET | `/v1/agents/{label}/log` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/agents/{label}/restart` | admin | wired | `pages/Home.tsx` |
 | GET | `/v1/alerts` | read-only | wired | `lib/alerts.ts`, `lib/studioTest.ts` |
@@ -300,29 +300,29 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | DELETE | `/v1/preferences/{name}` | admin | wired | `pages/InstanceTypes.tsx` |
 | GET | `/v1/quotas/me` | read-only | wired | `pages/Access.tsx` |
 | GET | `/v1/runtime/capabilities` | read-only | wired | `pages/Access.tsx` |
-| GET | `/v1/sandbox/runtimes` | read-only | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
+| GET | `/v1/sandbox/runtimes` | read-only | wired | `lib/studioTest.ts`, `pages/SandboxTools.tsx` |
 | GET | `/v1/sandboxes` | read-only | wired | `lib/studioTest.ts`, `pages/Sandboxes.tsx` |
 | POST | `/v1/sandboxes` | admin | wired | `pages/Sandboxes.tsx` |
-| GET | `/v1/sandboxes/density` | read-only | wired | `pages/Overview.tsx`, `pages/Sandboxes.tsx` |
-| POST | `/v1/sandboxes/warm` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
-| POST | `/v1/sandboxes/{id}/baseline` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
-| POST | `/v1/sandboxes/{id}/changes` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
+| GET | `/v1/sandboxes/density` | read-only | wired | `lib/studioTest.ts`, `pages/Overview.tsx`, `pages/Sandboxes.tsx` |
+| POST | `/v1/sandboxes/warm` | admin | wired | `pages/SandboxTools.tsx` |
+| POST | `/v1/sandboxes/{id}/baseline` | admin | wired | `pages/SandboxTools.tsx` |
+| POST | `/v1/sandboxes/{id}/changes` | admin | wired | `pages/SandboxTools.tsx` |
 | GET | `/v1/sandboxes/{id}/changesets` | read-only | wired | `pages/Sandboxes.tsx` |
-| GET | `/v1/sandboxes/{id}/changesets/{cs}` | read-only | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
+| GET | `/v1/sandboxes/{id}/changesets/{cs}` | read-only | wired | `pages/SandboxTools.tsx` |
 | POST | `/v1/sandboxes/{id}/changesets/{cs}/apply` | admin | wired | `pages/Sandboxes.tsx` |
 | POST | `/v1/sandboxes/{id}/changesets/{cs}/approve` | admin | wired | `pages/Sandboxes.tsx` |
 | POST | `/v1/sandboxes/{id}/changesets/{cs}/reject` | admin | wired | `pages/Sandboxes.tsx` |
-| POST | `/v1/sandboxes/{id}/dry-run` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
-| POST | `/v1/sandboxes/{id}/fs/read` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
-| POST | `/v1/sandboxes/{id}/fs/write` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
+| POST | `/v1/sandboxes/{id}/dry-run` | admin | wired | `pages/SandboxTools.tsx` |
+| POST | `/v1/sandboxes/{id}/fs/read` | admin | wired | `pages/SandboxTools.tsx` |
+| POST | `/v1/sandboxes/{id}/fs/write` | admin | wired | `pages/SandboxTools.tsx` |
 | GET | `/v1/sandboxes/{id}/grants` | read-only | wired | `pages/Sandboxes.tsx` |
 | POST | `/v1/sandboxes/{id}/grants` | admin | wired | `pages/Sandboxes.tsx` |
-| DELETE | `/v1/sandboxes/{id}/grants` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
+| DELETE | `/v1/sandboxes/{id}/grants` | admin | wired | `pages/Sandboxes.tsx` |
 | DELETE | `/v1/sandboxes/{id}/grants/{grant_id}` | admin | wired | `pages/Sandboxes.tsx` |
-| GET | `/v1/sandboxes/{id}/inspect` | read-only | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
+| GET | `/v1/sandboxes/{id}/inspect` | read-only | wired | `pages/SandboxTools.tsx` |
 | GET | `/v1/sandboxes/{id}/logs` | read-only | wired | `pages/Sandboxes.tsx` |
 | POST | `/v1/sandboxes/{id}/process` | admin | wired | `pages/Sandboxes.tsx` |
-| POST | `/v1/sandboxes/{id}/snapshot` | admin | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
+| POST | `/v1/sandboxes/{id}/snapshot` | admin | cli-only | Writes the sandbox's disk and state to a host file path the operator types (and pairs with snapshots/delete, which removes it); picking arbitrary host paths from a browser is not safe, so use fluxctl sandbox snapshot ID PATH |
 | POST | `/v1/sandboxes/{id}/speculate` | admin | wired | `pages/Sandboxes.tsx` |
 | GET | `/v1/sandboxes/{id}/ws/{port}/{*path}` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | GET | `/v1/security/capabilities` | read-only | wired | `pages/Access.tsx` |
