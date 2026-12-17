@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catalogMock } from './mock-catalog.mjs';
 import { createState, platform } from './mock-platform.mjs';
+import { detectMock } from './mock-detect.mjs';
 const dist = fileURLToPath(new URL('../node/dist', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const vms = [
@@ -25,6 +26,7 @@ http.createServer(async (req, res) => {
     const j = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     let m;
     // Sizes, device defaults, stack templates, image build and support bundle preview: e2e/mock-catalog.mjs (checked by e2e/catalog.cjs).
+    if (detectMock(req, res, u, j, state)) return;
     if (catalogMock(req, res, u, j, state)) return;
     // Platform, Network and Host routes live in mock-platform.mjs; it answers its own and returns false for the rest.
     state.platform ??= createState();

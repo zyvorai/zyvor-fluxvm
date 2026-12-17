@@ -160,6 +160,7 @@ export function NetworkCard({ d }: { d: HostDetails }) {
 }
 
 export function ToolsCard({ d }: { d: HostDetails }) {
+  if (!d.tools.length) return null;
   return (
     <Card title="Tools FluxVM uses">
       <table className="hd-table"><tbody>

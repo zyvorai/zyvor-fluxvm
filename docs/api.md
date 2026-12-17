@@ -19,6 +19,8 @@ GET    /healthz
 GET    /readyz
 GET    /metrics
 GET    /v1/openapi.json                  # OpenAPI 3.1, VM surface (no auth)
+GET    /v1/environment                   # what already exists on the host: Kubernetes (k3s/Kubeza/RKE2/k0s/MicroK8s/kubeadm) and container runtimes (Docker/Podman/containerd/CRI-O; on a Mac Docker Desktop/Colima/OrbStack/Lima/QEMU...). Any role; paths only for admin. See "Detected on this host" below
+GET    /v1/host/details                  # the machine itself: OS, CPU, memory, disks, network, PCI, tools and versions, "ready to run VMs?" verdict. Any role; addresses, MACs and paths only for admin
 POST   /v1/vms                           # ?ready=exec adds first_command_ms + phases; Idempotency-Key honored
 GET    /v1/vms
 GET    /v1/vms?name=<name>
@@ -307,6 +309,44 @@ Highlights:
 - `GET /v1/events/stream` emits `event: <name>` / `data: <json>` frames;
   tenant-scoped tokens only see their tenant's VMs.
 - `GET /v1/openapi.json` is exempt from auth, like `/healthz` and `/readyz`.
+
+## Detected on this host
+
+`GET /v1/environment` and the `detected` array of `GET /v1/kube` and `GET /v1/docker` report what is installed on the
+machine but was not made by FluxVM. They are read-only: FluxVM never starts, stops or configures what it finds, and the
+`detected` arrays are never mixed into `items` / `containers` / `images`.
+
+```json
+{ "schema": 1, "platform": "linux", "enabled": true, "scanned_at": 1800000000,
+  "kubernetes": [ { "kind": "kubernetes", "id": "k3s", "name": "Kubeza (k3s)", "flavor": "kubeza", "version": "v1.36.6+k3s1",
+                    "state": "running", "detected_by": ["systemd unit zkube-server.service"], "managed_by": "host",
+                    "studio": "Read-only here: ...", "api": "needs-login", "note": "Running, version unknown: ...",
+                    "nodes": 1, "ready_nodes": 1, "units": [], "paths": [] } ],
+  "runtimes": [ { "kind": "container-runtime", "id": "podman", "name": "Podman", "state": "available", "managed_by": "host" } ],
+  "summary": ["Kubeza (k3s) is running on this host (v1.36.6+k3s1). FluxVM did not create it, so it is shown read-only. ..."] }
+```
+
+* `managed_by` is `"fluxvm"` (clusters from `fluxctl kube up`, the Docker engine VM) or `"host"`. `kind` is `kubernetes`,
+  `container-runtime` or (macOS) `tool`. `state` is `running`, `available` (socket present, service idle: socket activation),
+  `stopped` or `installed`. `api` (Kubernetes) is `healthy`, `unhealthy`, `unreachable`, `needs-login` or `not-checked`.
+* **How it is found** (Linux): unit files under `/run|/etc|/usr/lib|/lib/systemd/system` (name and `Description=`), the unit's
+  cgroup `cgroup.procs` (is it running), `/proc/<pid>/comm`, socket files (stat only), well-known data directories and
+  kubeconfig paths (existence only), a fixed list of binary directories, `<binary> --version` for a fixed list of binary
+  names (cleared environment, no stdin, 2 s, 4 KiB), and for a running API server one unauthenticated `GET /version` on
+  loopback (`6443`, `16443`). macOS: `/Applications/*.app`, Homebrew and system binary directories, `~/.docker/run`, `~/.colima`,
+  `~/.orbstack`, `~/.rd`, `~/.lima`, podman machine dirs. Colima, Docker Desktop and OrbStack are reported, never run.
+* **Never read or returned**: kubeconfig contents, tokens, certificates, `/proc/<pid>/cmdline` and `environ`, anything under a
+  data directory, serial numbers, UUIDs. A kubeconfig is read only if the administrator lists it under `[detect]
+  extra_kubeconfigs` (loopback server only), and only to `GET /version` and `GET /api/v1/nodes`; the token is never logged or returned.
+* **Roles**: any authenticated role may read names, versions and states. `paths` (sockets, kubeconfig, data dirs, binaries) is
+  empty unless the caller is an admin. A tenant-scoped token gets no host findings. `GET /v1/docker` stays admin only.
+* Cached for 10 s. `[detect] enabled = false` turns it off (`enabled: false`, empty lists).
+
+`GET /v1/host/details` has the same shape on Linux and macOS (`platform` says which; `linux` or `macos` holds the facts
+that exist on one only: KVM/IOMMU/VFIO, or Hypervisor.framework/Virtualization.framework/Rosetta). Sections that cannot be
+read appear in `unknown` with the reason. `readiness.verdict` is `ready`, `ready-with-warnings` or `not-ready`, with each
+reason (`blocker`, `warning`, `info`). A read-only caller gets no interface addresses, MACs, directory paths or binary paths.
+An older daemon answers 404 for both routes; Studio then says the daemon is older instead of showing an error.
 
 ## Auth / RBAC
 
