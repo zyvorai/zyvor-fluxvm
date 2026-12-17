@@ -324,7 +324,7 @@ A session ends after `session_idle_minutes` (30) idle or `session_max_hours` (12
 removed or their password changes (the users file is re-read when it changes). Sessions live in memory and the signing key is generated
 at start, so a restart signs everyone out. Audit entries: `auth.login_success`, `auth.login_failed`, `auth.login_locked`, `auth.logout`
 (user name, client address; never the password). The rate limiter and MFA rules apply to a session by its actor name `user:NAME`.
-Bearer tokens, OIDC and mTLS are unchanged. Exposure and TLS: [public-access.md](public-access.md).
+`GET /v1/auth/session` also returns `setup_required: true` (and `login_enabled: false`) when `auth.users_file` is set but holds no users yet. Bearer tokens, OIDC and mTLS are unchanged. Exposure and TLS: [public-access.md](public-access.md).
 
 `[[auth.tokens]]` entries in the config (see `config.example.toml`) enable bearer-token auth on every
 route except `GET /healthz`, `GET /readyz` (liveness vs readiness), `GET /v1/openapi.json`, the Studio pages under `GET /console/`,

@@ -68,11 +68,12 @@ fn config_path(given: Option<&Path>) -> Result<PathBuf> {
     )
 }
 
-struct Target {
+pub struct Target {
     config: PathBuf,
     users_file: PathBuf,
     configured: bool,
     inline: Vec<AuthUser>,
+    listen: String,
 }
 
 fn target(given: Option<&Path>) -> Result<Target> {
@@ -108,11 +109,17 @@ fn target(given: Option<&Path>) -> Result<Target> {
         Some(v) => v.clone().try_into().context("reading [[auth.users]]")?,
         None => Vec::new(),
     };
+    let listen = doc
+        .get("listen")
+        .and_then(|v| v.as_str())
+        .unwrap_or("127.0.0.1:7788")
+        .to_string();
     Ok(Target {
         config,
         users_file,
         configured,
         inline,
+        listen,
     })
 }
 
@@ -162,6 +169,24 @@ fn check_password(pw: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// What to tell the operator after `user add`: nothing about the password, and where to sign in.
+pub fn next_steps(name: &str, role: Role, t: &Target) -> String {
+    let url = if fluxvm_core::config::is_loopback_listen(&t.listen) {
+        format!("http://{}/console/", t.listen)
+    } else {
+        "https://<your-host>/console/".to_string()
+    };
+    format!(
+        "Created {} user {name}. The daemon re-reads {} when it changes, so no restart is needed. Sign in at {url}",
+        if matches!(role, Role::Admin) {
+            "admin"
+        } else {
+            "read-only"
+        },
+        t.users_file.display(),
+    )
 }
 
 pub fn run(cmd: UserCommand, config: Option<&Path>) -> Result<()> {
@@ -243,15 +268,7 @@ pub fn run_with(
                     t.users_file.display()
                 );
             }
-            println!(
-                "added {name} ({}); users file {}",
-                if matches!(Role::from(role), Role::Admin) {
-                    "admin"
-                } else {
-                    "read-only"
-                },
-                t.users_file.display()
-            );
+            println!("{}", next_steps(&name, role.into(), &t));
         }
         UserCommand::Remove { name } => {
             let before = file_users.len();
@@ -374,6 +391,29 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn next_steps_say_where_to_sign_in_and_never_mention_a_password() {
+        let t = |listen: &str| Target {
+            config: "/etc/fluxvm.toml".into(),
+            users_file: "/etc/fluxvm-users.toml".into(),
+            configured: true,
+            inline: vec![],
+            listen: listen.into(),
+        };
+        let a = next_steps("alice", Role::Admin, &t("127.0.0.1:7788"));
+        assert_eq!(
+            a,
+            "Created admin user alice. The daemon re-reads /etc/fluxvm-users.toml when it changes, so no restart is needed. Sign in at http://127.0.0.1:7788/console/"
+        );
+        let b = next_steps("bob", Role::ReadOnly, &t("10.0.0.5:7788"));
+        assert!(
+            b.starts_with("Created read-only user bob.")
+                && b.ends_with("https://<your-host>/console/"),
+            "{b}"
+        );
+        assert!(!a.to_lowercase().contains("password"));
     }
 
     #[test]

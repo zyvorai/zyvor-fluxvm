@@ -1226,6 +1226,11 @@ impl AuthConfig {
         !self.users.is_empty()
     }
 
+    /// True when password login is set up, even if nobody has been added yet (`users_file` is named).
+    pub fn login_configured(&self) -> bool {
+        self.login_enabled() || self.users_file.is_some()
+    }
+
     /// Whether session cookies must carry `Secure`: the daemon terminates TLS itself, or a trusted proxy does.
     pub fn secure_cookies(&self, tls: &TlsConfig) -> bool {
         tls.enabled() || self.trusted_proxy
@@ -1235,14 +1240,19 @@ impl AuthConfig {
     pub fn exposure_check(&self, listen: &str, tls: &TlsConfig) -> Result<(), String> {
         let loopback = is_loopback_listen(listen);
         if !loopback && !self.has_credentials() {
+            let none_yet = if self.users_file.is_some() {
+                " (auth.users_file is set but holds no users yet: run `fluxctl user add NAME --role admin` on this host)"
+            } else {
+                ""
+            };
             return Err(format!(
-                "refusing to start: listen = {listen} is not loopback and no authentication is configured. Add an \
+                "refusing to start: listen = {listen} is not loopback and no authentication is configured{none_yet}. Add an \
                  [[auth.tokens]] entry (API/CLI) and/or a Studio user (`fluxctl user add NAME`), set \
                  auth.oidc_issuer + oidc_audience, or listen on 127.0.0.1 and put a reverse proxy in front \
                  (docs/public-access.md)"
             ));
         }
-        if self.login_enabled() && !loopback && !tls.enabled() && !self.trusted_proxy {
+        if self.login_configured() && !loopback && !tls.enabled() && !self.trusted_proxy {
             return Err(format!(
                 "refusing to enable password login: listen = {listen} is not loopback and the connection would be \
                  plain HTTP, so passwords and session cookies would cross the network in the clear. Either set \
@@ -1890,6 +1900,20 @@ mod auth_exposure_tests {
             dup.exposure_check("127.0.0.1:7788", &TlsConfig::default())
                 .unwrap_err()
                 .contains("more than once")
+        );
+    }
+
+    #[test]
+    fn a_named_but_empty_users_file_explains_itself_beyond_loopback() {
+        let a = auth("[auth]\nusers_file = \"/etc/fluxvm-users.toml\"\n");
+        assert!(a.login_configured() && !a.login_enabled());
+        let e = a
+            .exposure_check("0.0.0.0:7788", &TlsConfig::default())
+            .unwrap_err();
+        assert!(e.contains("fluxctl user add NAME --role admin"), "{e}");
+        assert!(
+            a.exposure_check("127.0.0.1:7788", &TlsConfig::default())
+                .is_ok()
         );
     }
 

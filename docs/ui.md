@@ -92,6 +92,16 @@ when one is stored in the tab, is used instead and needs no CSRF token.
 accessibility attributes and the no-external-request rule. `ui/e2e/login-shots.cjs` drives the real page in Chrome against a
 daemon that has a user and saves screenshots (username, password, error, lockout, light, dark, 320 px).
 
+#### First sign-in
+
+There is no default user or password. The first account is made on the host: `fluxctl user add <name> --role admin` (a hidden
+prompt asks for the password). The sign-in page has a collapsed **Need an account?** under the form (both commands with copy
+buttons; the same text whether or not any user exists; it never lists users), and when password login is set up but the users file
+is still empty the page shows a **Set up FluxVM Studio** panel with the first-admin command instead of the form. A forgotten
+password is reset with `fluxctl user passwd <name>` on the host; recovering when every admin is locked out, and what an operator
+without host access can and cannot do, is in [public-access.md](public-access.md#first-sign-in). The session endpoint reports
+`setup_required` for the empty case.
+
 ### Development
 
     cd ui && npm ci

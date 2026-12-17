@@ -52,7 +52,26 @@
           <p class="msg" id="msg" role="alert" aria-live="assertive"><span id="msg-text"></span> <span id="count" aria-hidden="true"></span></p>
         </form>
 
+        <section class="setup" id="setup" hidden aria-labelledby="setup-title">
+          <h2 id="setup-title">Create the first account</h2>
+          <p>Studio has no users yet, and there is no default account. On the machine that runs FluxVM, run:</p>
+          <div class="cmd"><code>fluxctl user add &lt;name&gt; --role admin</code><button type="button" class="copy" data-copy="fluxctl user add &lt;name&gt; --role admin" aria-label="Copy command: create the first administrator">Copy</button></div>
+          <p>It asks you to choose a password. Then reload this page.</p>
+        </section>
+
         <p class="notice" id="notice" role="status" hidden></p>
+
+        <details class="help" id="help" hidden>
+          <summary>Need an account?</summary>
+          <div class="help-body">
+            <p>There is no default account. An administrator creates yours on the machine that runs FluxVM:</p>
+            <div class="cmd"><code>fluxctl user add &lt;name&gt; --role &lt;role&gt;</code><button type="button" class="copy" data-copy="fluxctl user add &lt;name&gt; --role &lt;role&gt;" aria-label="Copy command: create an account">Copy</button></div>
+            <p>It asks for a password; there is no default one. Forgot your password? An administrator runs:</p>
+            <div class="cmd"><code>fluxctl user passwd &lt;name&gt;</code><button type="button" class="copy" data-copy="fluxctl user passwd &lt;name&gt;" aria-label="Copy command: reset a password">Copy</button></div>
+            <p>Prefer a token? Use &ldquo;Use an API token instead&rdquo; below.</p>
+          </div>
+        </details>
+        <p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
         <p class="alt" id="alt" hidden><a href="./#/token">Use an API token instead</a></p>
       </section>
     </main>

@@ -55,6 +55,7 @@ export const setCsrf = (t: string): void => {
 export interface AuthSession {
   login_enabled: boolean;
   login_blocked_reason?: string;
+  setup_required?: boolean;
   authenticated: boolean;
   user?: string;
   role?: string;

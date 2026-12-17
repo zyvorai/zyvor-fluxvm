@@ -172,6 +172,84 @@ describe('sign-in page', () => {
   });
 });
 
+describe('first sign-in guidance', () => {
+  const clip = () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true });
+    return writeText;
+  };
+
+  it('offers a collapsed "Need an account?" with the two commands, and says there is no default account', async () => {
+    await boot();
+    const help = el<HTMLDetailsElement>('help');
+    expect(help.hidden).toBe(false);
+    expect(help.open).toBe(false);
+    expect(help.querySelector('summary')!.textContent).toBe('Need an account?');
+    const text = help.textContent!;
+    expect(text).toContain('There is no default account');
+    expect(text).toContain('fluxctl user add <name> --role <role>');
+    expect(text).toContain('fluxctl user passwd <name>');
+    expect(text).toContain('there is no default one');
+    expect(text).toContain('Use an API token instead');
+    expect(help.querySelectorAll('[data-copy]').length).toBe(2);
+    // keyboard: a <summary> is a native, focusable toggle (Enter and Space), and nothing removes it from the tab order
+    expect(help.querySelector('summary')!.hasAttribute('tabindex')).toBe(false);
+    help.querySelector('summary')!.click();
+    expect(help.open).toBe(true);
+  });
+
+  it('shows the same help whether or not the typed user exists, and never writes to it', async () => {
+    const run = async (name: string) => {
+      await boot(session, async () => json(401, { code: 'INVALID_CREDENTIALS', error: 'x' }));
+      const before = el('help').textContent;
+      type('username', name);
+      el('next').click();
+      type('password', 'some wrong password');
+      submit();
+      await tick();
+      expect(el('help').textContent).toBe(before);
+      return before;
+    };
+    expect(await run('alice')).toBe(await run('nobody-here'));
+  });
+
+  it('copy buttons put each command on the clipboard and say so', async () => {
+    const writeText = clip();
+    await boot();
+    const [add, pw] = Array.from(document.querySelectorAll<HTMLButtonElement>('#help [data-copy]'));
+    expect(add.getAttribute('aria-label')).toContain('Copy command');
+    add.click();
+    await tick(1);
+    expect(writeText).toHaveBeenLastCalledWith('fluxctl user add <name> --role <role>');
+    expect(add.textContent).toBe('Copied');
+    expect(el('copy-status').textContent).toBe('Command copied');
+    pw.click();
+    await tick(1);
+    expect(writeText).toHaveBeenLastCalledWith('fluxctl user passwd <name>');
+    await tick(1600);
+    expect(add.textContent).toBe('Copy');
+    expect(el('copy-status').textContent).toBe('');
+  });
+
+  it('with password login set up but no users, shows only the setup panel with the first-admin command', async () => {
+    const writeText = clip();
+    await boot({ login_enabled: false, setup_required: true, authenticated: false });
+    expect(el('form').hidden).toBe(true);
+    expect(el('help').hidden).toBe(true);
+    expect(el('notice').hidden).toBe(true);
+    expect(el('setup').hidden).toBe(false);
+    expect(el('title').textContent).toBe('Set up FluxVM Studio');
+    expect(el('sub').hidden).toBe(true);
+    const t = el('setup').textContent!;
+    expect(t).toContain('no default account');
+    expect(t).toContain('fluxctl user add <name> --role admin');
+    expect(go).not.toHaveBeenCalled();
+    el('setup').querySelector<HTMLButtonElement>('[data-copy]')!.click();
+    await tick(1);
+    expect(writeText).toHaveBeenCalledWith('fluxctl user add <name> --role admin');
+  });
+});
+
 describe('accessibility and hygiene of the static files', () => {
   beforeEach(() => { document.documentElement.innerHTML = html.replace(/^[\s\S]*?<html[^>]*>/, '').replace(/<\/html>[\s\S]*$/, ''); });
 
