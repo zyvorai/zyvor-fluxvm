@@ -155,7 +155,7 @@ pub fn read_password(confirm: bool) -> Result<String> {
     Ok(pw)
 }
 
-fn check_password(pw: &str) -> Result<()> {
+pub(crate) fn check_password(pw: &str) -> Result<()> {
     if pw.chars().count() < passwd::MIN_PASSWORD_LEN {
         bail!(
             "the password must be at least {} characters",

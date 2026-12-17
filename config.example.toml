@@ -270,6 +270,13 @@ reaper_interval_secs = 5
 # password_hash = "$argon2id$v=19$m=19456,t=2,p=1$...$..."   # from `fluxctl user add`, never typed by hand
 # tenant = "acme"             # optional, like a token's tenant
 
+# Publishing Studio to other people (sign-in, TLS, gateway or proxy, firewall and a service token for machine clients such as
+# Kairon) is one command that edits these keys for you, with backups: `sudo fluxctl studio publish --mode gateway|proxy --host NAME`
+# (plan first, `--apply` to do it, `fluxctl studio unpublish` to undo). It keeps `listen` on loopback and adds users_file,
+# trusted_proxy = true and an [[auth.tokens]] entry named "kairon" (role admin). docs/public-access.md.
+# WARNING: any user or token turns authentication ON for every request, loopback included: clients that talk to the daemon
+# without a token (kairon-node, scripts) get 401 until they are given one.
+
 # Step-up MFA (TOTP, RFC 6238: SHA-1, 6 digits, 30 s) for a named static token.
 # The caller sends the current code as `X-Fluxvm-Totp` (`fluxctl --totp CODE`
 # or FLUXVM_TOTP). Each code works once; 5 wrong codes lock the token for 60 s.

@@ -62,6 +62,17 @@ out="$(inst --version 9.9.9 --prefix "$P" --dry-run 2>&1)"
 check "dry-run names the asset" grep -q "fluxvm-9.9.9-$PLAT.tar.gz" <<<"$out"
 check "dry-run installs nothing" test ! -e "$P"
 
+# --- publishing Studio is explicit: a flag or STUDIO_EXPOSE, never a default
+out="$(inst --version 9.9.9 --prefix "$P" --service --studio-expose gateway --studio-host studio.example.com --dry-run 2>&1)"
+check "studio flag shows the publish command" grep -q "fluxctl studio publish --mode gateway --host studio.example.com --apply --yes" <<<"$out"
+out="$(STUDIO_EXPOSE=proxy inst --version 9.9.9 --prefix "$P" --service --studio-plan --dry-run 2>&1)"
+check "STUDIO_EXPOSE env and --studio-plan: plan only" grep -q "fluxctl studio publish --mode proxy (plan only)" <<<"$out"
+out="$(inst --version 9.9.9 --prefix "$P" --service --dry-run 2>&1)"
+check "without the flag nothing is published" bash -c '! grep -q "studio publish" <<<"$0"' "$out"
+check "a bad studio mode is refused" bash -c '! "$@" >/dev/null 2>&1' bash "$INSTALL" --studio-expose nope --service --dry-run
+check "studio needs --service" bash -c '! "$@" >/dev/null 2>&1' bash "$INSTALL" --studio-expose gateway --dry-run
+check "dry-run publishes nothing" test ! -e "$P"
+
 # --- install
 inst --version 9.9.9 --prefix "$P" >/dev/null 2>&1
 check "bin/fluxctl is linked" test -L "$P/bin/fluxctl"

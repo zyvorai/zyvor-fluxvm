@@ -1,0 +1,87 @@
+fluxctl studio publish: PLAN (dry-run: nothing is changed; add --apply to perform it)
+platform: LinuxSystemd (ubuntu 26.04), config /etc/fluxvm.toml, listen 127.0.0.1:7788, auth already on: false, users: 0, VMs running: 3
+mode: Proxy   host: studio.example.org   url: https://studio.example.org/
+SECURITY: FluxVM Studio controls virtual machines (create, stop, delete, shells, data). A public sign-in page is a
+high-value target. Put it behind a VPN or an IP allow-list (--allow-cidr / your gateway's policy) and use a public
+address only with that in place. There is no default account: the first admin is created at a hidden prompt.
+WARNING: no admin is created now (--skip-admin): Studio shows a setup panel until you run `sudo fluxctl user add NAME --role admin` on this host.
+1. Credential file modes
+  [=] every file holding credentials is 0600 (or does not exist yet)
+2. Service token for machine clients
+  [+] create /etc/fluxvm/studio-service-token-kairon (0600): a random 256-bit token from /dev/urandom; never printed, never on a command line
+3. TLS certificate (self-signed, 90 days)
+  [+] create /etc/fluxvm/studio-tls/tls.crt (0644) and /etc/fluxvm/studio-tls/tls.key (0600): self-signed, SAN studio.example.org, 90 days; the key is never printed
+4. Daemon configuration (sign-in, trusted proxy, service token)
+  [~] update (backup first) /etc/fluxvm.toml (0600)
+        | set auth.users_file = "/etc/fluxvm-users.toml"
+        | set auth.trusted_proxy = true
+        | ensure [[auth.tokens]] name = "kairon" role = "admin" token = <from /etc/fluxvm/studio-service-token-kairon>
+        | (comments and layout are kept; the file stays mode 0600)
+5. First admin
+  [=] 0 user(s) already exist or none requested
+6. Restart the daemon (only if needed) and check it
+  [i] 3 VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached.
+  [>] run: restart the daemon, wait for /healthz, compare the VM count; on failure restore the config and restart again
+7. Reverse proxy on this host
+  [+] create /etc/nginx/conf.d/fluxvm-studio.conf (0644)
+        | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
+        | map $http_upgrade $fluxvm_studio_upgrade { default upgrade; "" close; }
+        | server {
+        |     listen 80;
+        |     server_name studio.example.org;
+        |     return 301 https://$host$request_uri;
+        | }
+        | server {
+        |     listen 443 ssl;
+        |     http2 on;
+        |     server_name studio.example.org;
+        |     ssl_certificate     /etc/fluxvm/studio-tls/tls.crt;
+        |     ssl_certificate_key /etc/fluxvm/studio-tls/tls.key;
+        |     ssl_protocols TLSv1.2 TLSv1.3;
+        |     add_header Strict-Transport-Security "max-age=31536000" always;
+        |     allow 203.0.113.0/24;
+        |     deny all;
+        |     location / {
+        |         proxy_pass http://127.0.0.1:7788;
+        |         proxy_http_version 1.1;
+        |         proxy_set_header Host $host;
+        |         proxy_set_header X-Forwarded-For $remote_addr;
+        |         proxy_set_header X-Forwarded-Proto https;
+        |         proxy_set_header Upgrade $http_upgrade;
+        |         proxy_set_header Connection $fluxvm_studio_upgrade;
+        |         proxy_buffering off;
+        |         proxy_read_timeout 3600s;
+        |     }
+        | }
+  [>] run: nginx -t
+  [>] run: systemctl reload nginx
+8. Firewall
+  [+] create /etc/fluxvm/studio-firewall.nft (0644)
+        | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
+        | table inet fluxvm_studio
+        | delete table inet fluxvm_studio
+        | table inet fluxvm_studio {
+        |   chain input {
+        |     type filter hook input priority 0; policy accept;
+        |     iifname "eth0" tcp dport 7788 counter drop comment "FluxVM daemon port is not for the public interface"
+        |   }
+        | }
+  [+] create /etc/systemd/system/fluxvm-studio-firewall.service (0644)
+        | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
+        | [Unit]
+        | Description=FluxVM Studio firewall (nftables table inet fluxvm_studio)
+        | Before=network-pre.target
+        | Wants=network-pre.target
+        | 
+        | [Service]
+        | Type=oneshot
+        | RemainAfterExit=yes
+        | ExecStart=/usr/sbin/nft -f /etc/fluxvm/studio-firewall.nft
+        | ExecStop=-/usr/sbin/nft delete table inet fluxvm_studio
+        | 
+        | [Install]
+        | WantedBy=multi-user.target
+  [>] run: systemctl daemon-reload
+  [>] run: systemctl enable --now fluxvm-studio-firewall.service
+Plan: 8 change(s). 
+Nothing was changed. Re-run with --apply (and --yes to skip the question) to perform this plan.
