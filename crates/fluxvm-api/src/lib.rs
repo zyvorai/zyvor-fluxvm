@@ -80,6 +80,7 @@ mod kube_metrics;
 mod kube_ops_api;
 mod kube_pod;
 mod kube_workloads;
+pub mod login;
 mod mac_backups_api;
 mod mac_disk_api;
 mod mac_fleet_api;
@@ -101,6 +102,7 @@ mod vz_api;
 struct AuthState {
     manager: Arc<VmManager>,
     oidc: Option<Arc<oidc::OidcValidator>>,
+    login: Arc<login::LoginService>,
 }
 
 #[derive(Debug)]
@@ -259,6 +261,10 @@ async fn auth_middleware(State(auth): State<AuthState>, mut req: Request, next: 
         || path == "/readyz"
         || path == "/v1/openapi.json"
         || path.starts_with("/preview/")
+        // Studio sign-in: the handlers do their own checks (credentials, or session cookie + CSRF token).
+        || path == "/v1/auth/login"
+        || path == "/v1/auth/session"
+        || path == "/v1/auth/logout"
         || ((method == Method::GET || method == Method::HEAD)
             && (path == "/console" || path.starts_with("/console/")))
         // A browser WebSocket cannot send `Authorization`: the single-use ticket in the path is the
@@ -274,6 +280,31 @@ async fn auth_middleware(State(auth): State<AuthState>, mut req: Request, next: 
         .and_then(|v| v.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "))
         .map(str::to_string);
+
+    // A Studio session cookie, used only when no bearer token was presented. Changing requests need the CSRF token.
+    let mut cookie_session: Option<login::SessionView> = None;
+    if presented.is_none() {
+        match auth.login.authenticate(&req) {
+            login::CookieAuth::Ok(sv) => cookie_session = Some(sv),
+            login::CookieAuth::CsrfFailed(sv) => {
+                fluxvm_core::metrics::inc_auth_deny();
+                audit_log(
+                    &format!("user:{}", sv.user),
+                    sv.role,
+                    &method,
+                    &path,
+                    403,
+                    mfa::Outcome::NotRequired,
+                );
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({"error": "missing or wrong X-CSRF-Token for a cookie session", "code": "CSRF"})),
+                )
+                    .into_response();
+            }
+            login::CookieAuth::None => {}
+        }
+    }
 
     // Set only for an `fxst_` session token: confines the request to one session's routes.
     let mut session_scope: Option<agent_session_auth::SessionScope> = None;
@@ -318,6 +349,12 @@ async fn auth_middleware(State(auth): State<AuthState>, mut req: Request, next: 
         } else {
             (None, None, None)
         }
+    } else if let Some(ref sv) = cookie_session {
+        (
+            Some(sv.role),
+            Some(format!("user:{}", sv.user)),
+            sv.tenant.clone(),
+        )
     } else if let Some(mtls::PeerCert(peer)) = req.extensions().get::<mtls::PeerCert>() {
         // This process terminated mTLS: the identity is the verified client certificate
         // (see `mtls.rs`). The X-Client-Cert-* headers are ignored on this path.
@@ -590,7 +627,11 @@ pub fn router(manager: Arc<VmManager>) -> Router {
     agent_sessions::start_sweeper(&manager);
     k3s_backups::start_scheduler();
     let oidc = build_oidc(&manager.cfg.auth);
+    let login_service = login::LoginService::new(&manager.cfg);
     let mut router = Router::new()
+        .route("/v1/auth/session", get(login::session_info))
+        .route("/v1/auth/login", post(login::login))
+        .route("/v1/auth/logout", post(login::logout))
         .route("/healthz", get(|| async { Json(json!({"ok": true})) }))
         .route("/readyz", get(readyz))
         .route("/v1/openapi.json", get(|| async { Json(openapi::spec()) }))
@@ -1156,10 +1197,12 @@ pub fn router(manager: Arc<VmManager>) -> Router {
             AuthState {
                 manager: manager.clone(),
                 oidc: oidc.clone(),
+                login: login_service.clone(),
             },
             auth_middleware,
         ))
         .layer(TraceLayer::new_for_http())
+        .layer(axum::Extension(login_service))
         .with_state(manager)
 }
 

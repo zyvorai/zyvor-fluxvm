@@ -1110,6 +1110,53 @@ pub struct AuthConfig {
     /// token entries keep their shape. Empty (the default) = no MFA.
     #[serde(default)]
     pub mfa: Vec<MfaRule>,
+    /// Username/password logins for Studio (`[[auth.users]]`): a name, a role and an argon2id hash. Never a
+    /// plaintext password. Managed with `fluxctl user add|list|remove|passwd`.
+    #[serde(default)]
+    pub users: Vec<AuthUser>,
+    /// A separate file holding more `[[users]]` entries (mode 0600; `fluxctl user` writes here, and the daemon
+    /// notices changes without a restart). Merged with `[[auth.users]]`.
+    #[serde(default)]
+    pub users_file: Option<PathBuf>,
+    /// Set when a reverse proxy or gateway in front terminates TLS and is the only way to reach the daemon. Session
+    /// cookies then carry `Secure`, `X-Forwarded-For` (last entry) names the client and `X-Forwarded-Proto: https`
+    /// is required to log in. Without it, password login needs the daemon's own TLS or a loopback listener.
+    #[serde(default, alias = "behind_tls_proxy")]
+    pub trusted_proxy: bool,
+    /// A Studio session ends after this many minutes without a request (default 30).
+    #[serde(default)]
+    pub session_idle_minutes: Option<u64>,
+    /// A Studio session ends this many hours after sign-in whatever its activity (default 12).
+    #[serde(default)]
+    pub session_max_hours: Option<u64>,
+    /// Failed sign-ins for one user name (or four times as many from one client address) before a lockout
+    /// (default 5).
+    #[serde(default)]
+    pub login_max_failures: Option<u32>,
+    /// First lockout length in seconds; it doubles on each repeat, up to one hour (default 300).
+    #[serde(default)]
+    pub login_lockout_seconds: Option<u64>,
+}
+
+/// One Studio login. `password_hash` is an argon2id PHC string.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AuthUser {
+    pub name: String,
+    pub role: Role,
+    pub password_hash: String,
+    /// Like `[[auth.tokens]]` `tenant`: VMs this user creates inherit it, and the user only sees that tenant's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
+}
+
+impl std::fmt::Debug for AuthUser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthUser")
+            .field("name", &self.name)
+            .field("role", &self.role)
+            .field("tenant", &self.tenant)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Step-up second factor for one named static API token.
@@ -1163,15 +1210,66 @@ impl AuthConfig {
         if self.require || self.oidc_enabled() {
             return true;
         }
-        if self.tokens.is_empty() && !is_loopback_listen(listen) {
+        if !self.has_credentials() && !is_loopback_listen(listen) {
             return true;
         }
-        !self.tokens.is_empty()
+        self.has_credentials()
     }
 
-    /// True when some credential path is configured (static tokens and/or OIDC).
+    /// True when some credential path is configured (static tokens, Studio users and/or OIDC).
     pub fn has_credentials(&self) -> bool {
-        !self.tokens.is_empty() || self.oidc_enabled()
+        !self.tokens.is_empty() || !self.users.is_empty() || self.oidc_enabled()
+    }
+
+    /// True when Studio username/password login is on.
+    pub fn login_enabled(&self) -> bool {
+        !self.users.is_empty()
+    }
+
+    /// Whether session cookies must carry `Secure`: the daemon terminates TLS itself, or a trusted proxy does.
+    pub fn secure_cookies(&self, tls: &TlsConfig) -> bool {
+        tls.enabled() || self.trusted_proxy
+    }
+
+    /// Refusals that apply to how the daemon is exposed. `Err` carries the message `fluxctl serve` prints.
+    pub fn exposure_check(&self, listen: &str, tls: &TlsConfig) -> Result<(), String> {
+        let loopback = is_loopback_listen(listen);
+        if !loopback && !self.has_credentials() {
+            return Err(format!(
+                "refusing to start: listen = {listen} is not loopback and no authentication is configured. Add an \
+                 [[auth.tokens]] entry (API/CLI) and/or a Studio user (`fluxctl user add NAME`), set \
+                 auth.oidc_issuer + oidc_audience, or listen on 127.0.0.1 and put a reverse proxy in front \
+                 (docs/public-access.md)"
+            ));
+        }
+        if self.login_enabled() && !loopback && !tls.enabled() && !self.trusted_proxy {
+            return Err(format!(
+                "refusing to enable password login: listen = {listen} is not loopback and the connection would be \
+                 plain HTTP, so passwords and session cookies would cross the network in the clear. Either set \
+                 [tls] cert and key so this daemon terminates TLS, or put a TLS-terminating proxy or gateway in \
+                 front and set auth.trusted_proxy = true (docs/public-access.md), or remove the [[auth.users]] \
+                 and use bearer tokens only"
+            ));
+        }
+        for u in &self.users {
+            if u.name.trim().is_empty() {
+                return Err("an [[auth.users]] entry has an empty name".into());
+            }
+            if let Err(e) = crate::passwd::check_hash_format(&u.password_hash) {
+                return Err(format!(
+                    "auth.users {:?}: password_hash is not usable ({e}). Make it with `fluxctl user add` or \
+                     `fluxctl user passwd`; a plaintext password is never accepted",
+                    u.name
+                ));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for u in &self.users {
+            if !seen.insert(u.name.to_lowercase()) {
+                return Err(format!("auth.users has {:?} more than once", u.name));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1381,6 +1479,19 @@ impl Config {
                     .with_context(|| format!("parsing config {}", path.display()))?
             }
         };
+        if let Some(f) = cfg.auth.users_file.clone() {
+            let f = match path.and_then(Path::parent) {
+                Some(dir) if f.is_relative() => dir.join(f),
+                _ => f,
+            };
+            cfg.auth.users_file = Some(f.clone());
+            for u in crate::users::load(&f)? {
+                cfg.auth
+                    .users
+                    .retain(|e| !e.name.eq_ignore_ascii_case(&u.name));
+                cfg.auth.users.push(u);
+            }
+        }
         // A release package carries its eBPF objects in `lib/bpf` beside `bin`.
         if let Some(packaged) = std::env::current_exe()
             .ok()
