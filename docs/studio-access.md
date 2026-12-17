@@ -468,6 +468,7 @@ print gui/<console uid>/<label>`, so it is right under `sudo` too). The dependab
 | `refusing to enable password login: ... plain HTTP` | `listen` is not loopback and neither `[tls]` nor `auth.trusted_proxy = true` is set. Fix one of them. |
 | Sign-in page says password sign-in is off | the daemon would send passwords over plain HTTP. Same fix, or use the tunnel. |
 | Sign-in returns `400 HTTPS_REQUIRED` | `trusted_proxy` is on and the request had no `X-Forwarded-Proto: https`. Open the `https://` address; make the proxy set the header. |
+| Direct HTTPS (`[tls]`, no proxy): sign-in returns 403 `CSRF` "cross-site sign-in request refused" although the `Origin` is the address you opened, on versions before this fix | browsers speak HTTP/2 over TLS, which has no `Host` header, and older daemons only compared `Origin` with `Host`. Upgrade; until then put a proxy in front (it speaks HTTP/1.1 to the daemon) or use the ssh tunnel. `curl --http1.1` works either way, which is how to recognise it. |
 | Cookie not set or sign-in loops over plain `http://` on a LAN address | by design: beyond loopback a cookie is only set with TLS (`[tls]` or `trusted_proxy` behind HTTPS). Use the HTTPS address or the tunnel. |
 | Signed out after a while | idle timeout 30 min, total 12 h, or the daemon restarted (sessions are in memory). Raise `auth.session_idle_minutes` / `session_max_hours` if needed. |
 | Browser certificate warning | a self-signed certificate. [Trust it](#c-fluxctl-studio-publish) after comparing the fingerprint, or use a real certificate. |

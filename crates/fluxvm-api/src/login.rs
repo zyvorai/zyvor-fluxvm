@@ -21,7 +21,7 @@ use axum::{
     Extension, Json,
     body::Bytes,
     extract::{ConnectInfo, Request},
-    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
 use fluxvm_core::config::{AuthConfig, AuthUser, Config, Role};
@@ -357,15 +357,21 @@ impl LoginService {
 
     /// CSRF rules for a request authenticated by cookie: reads pass; anything else needs the session's token in
     /// `X-CSRF-Token`, and an `Origin` (when present) equal to the host the request was sent to.
-    pub fn csrf_ok(&self, method: &Method, headers: &HeaderMap, s: &SessionView) -> bool {
+    pub fn csrf_ok(
+        &self,
+        method: &Method,
+        uri: &Uri,
+        headers: &HeaderMap,
+        s: &SessionView,
+    ) -> bool {
         if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
             return true;
         }
         let tok = headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok());
-        tok.is_some_and(|t| ct_eq(t, &s.csrf)) && self.origin_ok(headers)
+        tok.is_some_and(|t| ct_eq(t, &s.csrf)) && self.origin_ok(uri, headers)
     }
 
-    fn origin_ok(&self, headers: &HeaderMap) -> bool {
+    fn origin_ok(&self, uri: &Uri, headers: &HeaderMap) -> bool {
         if headers
             .get("sec-fetch-site")
             .and_then(|v| v.to_str().ok())
@@ -376,22 +382,32 @@ impl LoginService {
         let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
             return true;
         };
-        let host = self.request_host(headers);
+        let host = self.request_host(uri, headers);
         let Some(host) = host else { return false };
         origin
             .split_once("://")
             .is_some_and(|(_, o)| o.eq_ignore_ascii_case(&host))
     }
 
-    fn request_host(&self, headers: &HeaderMap) -> Option<String> {
+    /// The host (and port) the request was sent to: with `trusted_proxy` the proxy's `X-Forwarded-Host`, else the
+    /// `Host` header, else the URI authority. HTTP/2 has no `Host` header: the authority travels as the
+    /// `:authority` pseudo-header, which hyper puts in the request URI.
+    fn request_host(&self, uri: &Uri, headers: &HeaderMap) -> Option<String> {
         let fwd = if self.trusted_proxy {
             headers.get("x-forwarded-host")
         } else {
             None
         };
-        fwd.or_else(|| headers.get(header::HOST))
-            .and_then(|v| v.to_str().ok())
-            .map(|h| h.split(',').next().unwrap_or("").trim().to_string())
+        match fwd.or_else(|| headers.get(header::HOST)) {
+            Some(v) => v
+                .to_str()
+                .ok()
+                .map(|h| h.split(',').next().unwrap_or("").trim().to_string()),
+            // Never compare userinfo.
+            None => uri
+                .authority()
+                .map(|a| a.as_str().rsplit('@').next().unwrap_or("").to_string()),
+        }
     }
 
     /// Client address for rate limiting: the socket peer, or with `trusted_proxy` the last `X-Forwarded-For`
@@ -636,7 +652,7 @@ pub async fn login(Extension(svc): Extension<Arc<LoginService>>, req: Request) -
             "Sign-in is only available over HTTPS. Open the https:// address of this site.",
         );
     }
-    if !svc.origin_ok(headers) {
+    if !svc.origin_ok(&parts.uri, headers) {
         return err(
             StatusCode::FORBIDDEN,
             "CSRF",
@@ -757,7 +773,7 @@ pub async fn logout(Extension(svc): Extension<Arc<LoginService>>, req: Request) 
             .append(header::SET_COOKIE, svc.clear_cookie());
         return no_store(r);
     };
-    if !svc.csrf_ok(req.method(), req.headers(), &s) {
+    if !svc.csrf_ok(req.method(), req.uri(), req.headers(), &s) {
         return err(
             StatusCode::FORBIDDEN,
             "CSRF",
@@ -785,7 +801,9 @@ impl LoginService {
     pub fn authenticate(&self, req: &Request) -> CookieAuth {
         match self.session(req.headers()) {
             None => CookieAuth::None,
-            Some(s) if self.csrf_ok(req.method(), req.headers(), &s) => CookieAuth::Ok(s),
+            Some(s) if self.csrf_ok(req.method(), req.uri(), req.headers(), &s) => {
+                CookieAuth::Ok(s)
+            }
             Some(s) => CookieAuth::CsrfFailed(s),
         }
     }
@@ -1425,6 +1443,185 @@ mod tests {
                 .body["setup_required"],
             false
         );
+    }
+
+    /// A login as HTTP/2 delivers it: absolute-form URI (`:scheme` + `:authority`), no `Host` header.
+    async fn login_abs(app: &Router, uri: &str, extra: &[(&str, &str)]) -> Reply {
+        let mut b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json");
+        for (k, v) in extra {
+            b = b.header(*k, *v);
+        }
+        let body = json!({"username": "alice", "password": "wrong password"}).to_string();
+        let resp = app
+            .clone()
+            .oneshot(b.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let (parts, body) = resp.into_parts();
+        let bytes = axum::body::to_bytes(body, 1 << 20).await.unwrap();
+        Reply {
+            status: parts.status,
+            headers: parts.headers,
+            body: serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        }
+    }
+
+    const H2_LOGIN: &str = "https://192.168.1.19:9443/v1/auth/login";
+
+    #[tokio::test]
+    async fn authority_only_requests_like_http2_pass_the_same_origin_check() {
+        // Many wrong passwords from one client: keep the lockout out of the way.
+        let r = rig_with(|c| c.auth.login_max_failures = Some(1000));
+        // Same origin, no Host header: reaches the credential check (wrong password -> 401, not CSRF 403).
+        let ok = login_abs(&r.app, H2_LOGIN, &[("origin", "https://192.168.1.19:9443")]).await;
+        assert_eq!(ok.status, StatusCode::UNAUTHORIZED, "{:?}", ok.body);
+        assert_eq!(ok.body["code"], "INVALID_CREDENTIALS");
+        // Case-insensitive.
+        let ci = login_abs(
+            &r.app,
+            "https://Studio.Test/v1/auth/login",
+            &[("origin", "https://STUDIO.test")],
+        )
+        .await;
+        assert_eq!(ci.status, StatusCode::UNAUTHORIZED, "{:?}", ci.body);
+        // No Origin stays allowed.
+        let none = login_abs(&r.app, H2_LOGIN, &[]).await;
+        assert_eq!(none.status, StatusCode::UNAUTHORIZED);
+        // A different host or port is still refused.
+        for o in [
+            "https://192.168.1.20:9443",
+            "https://192.168.1.19:9444",
+            "https://192.168.1.19",
+            "https://evil.example",
+        ] {
+            let bad = login_abs(&r.app, H2_LOGIN, &[("origin", o)]).await;
+            assert_eq!(bad.status, StatusCode::FORBIDDEN, "{o}");
+            assert_eq!(bad.body["code"], "CSRF", "{o}");
+        }
+        // sec-fetch-site: cross-site is refused even when the origin matches.
+        let cross = login_abs(
+            &r.app,
+            H2_LOGIN,
+            &[
+                ("origin", "https://192.168.1.19:9443"),
+                ("sec-fetch-site", "cross-site"),
+            ],
+        )
+        .await;
+        assert_eq!(cross.status, StatusCode::FORBIDDEN);
+        // Userinfo in the authority is never part of the comparison.
+        let ui = login_abs(
+            &r.app,
+            "https://evil.example@192.168.1.19:9443/v1/auth/login",
+            &[("origin", "https://evil.example")],
+        )
+        .await;
+        assert_eq!(ui.status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn host_header_wins_over_the_uri_authority() {
+        let r = rig();
+        let h = |o: &str| {
+            [("host", "studio.test"), ("origin", o)].map(|(k, v)| (k.to_string(), v.to_string()))
+        };
+        for (o, want) in [
+            ("http://studio.test", StatusCode::UNAUTHORIZED),
+            ("https://192.168.1.19:9443", StatusCode::FORBIDDEN),
+        ] {
+            let hv = h(o);
+            let refs: Vec<(&str, &str)> =
+                hv.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let x = login_abs(&r.app, H2_LOGIN, &refs).await;
+            assert_eq!(x.status, want, "{o}");
+        }
+        // The plain HTTP/1.1 path (origin-form + Host) is unchanged.
+        let ok = login(&r.app, "alice", "nope", &[("origin", "http://studio.test")]).await;
+        assert_eq!(ok.status, StatusCode::UNAUTHORIZED);
+        let bad = login(
+            &r.app,
+            "alice",
+            "nope",
+            &[("origin", "http://studio.test:81")],
+        )
+        .await;
+        assert_eq!(bad.status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn forwarded_host_is_used_only_behind_a_trusted_proxy() {
+        let proxied = rig_with(|c| c.auth.trusted_proxy = true);
+        let fwd = [
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-host", "studio.example.com"),
+        ];
+        let mut good = fwd.to_vec();
+        good.push(("origin", "https://studio.example.com"));
+        assert_eq!(
+            login(&proxied.app, "alice", "nope", &good).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+        // Even when the hop to the daemon is authority-only (no Host), X-Forwarded-Host still decides.
+        let abs = login_abs(&proxied.app, H2_LOGIN, &good).await;
+        assert_eq!(abs.status, StatusCode::UNAUTHORIZED, "{:?}", abs.body);
+        let mut bad = fwd.to_vec();
+        bad.push(("origin", "https://studio.test"));
+        assert_eq!(
+            login(&proxied.app, "alice", "nope", &bad).await.status,
+            StatusCode::FORBIDDEN
+        );
+        // Without trusted_proxy the header is ignored: the Host (or authority) is what counts.
+        let direct = rig();
+        let spoof = [
+            ("x-forwarded-host", "evil.example"),
+            ("origin", "https://evil.example"),
+        ];
+        assert_eq!(
+            login(&direct.app, "alice", "nope", &spoof).await.status,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            login_abs(&direct.app, H2_LOGIN, &spoof).await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    /// A real HTTP/2 connection (prior knowledge, in memory): the `:authority` pseudo-header is the only host.
+    #[tokio::test]
+    async fn sign_in_works_over_a_real_http2_connection() {
+        use hyper_util::rt::{TokioExecutor, TokioIo};
+        use hyper_util::service::TowerToHyperService;
+        let r = rig();
+        let (c, s) = tokio::io::duplex(1 << 16);
+        tokio::spawn(async move {
+            let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+                .serve_connection(TokioIo::new(s), TowerToHyperService::new(r.app))
+                .await;
+        });
+        let (mut tx, conn) =
+            hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(c))
+                .await
+                .unwrap();
+        tokio::spawn(conn);
+        for (origin, want) in [
+            ("https://192.168.1.19:9443", StatusCode::UNAUTHORIZED),
+            ("https://192.168.1.19:9444", StatusCode::FORBIDDEN),
+        ] {
+            let req = Request::builder()
+                .method("POST")
+                .uri(H2_LOGIN)
+                .header("origin", origin)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"username": "alice", "password": "wrong"}).to_string(),
+                ))
+                .unwrap();
+            let resp = tx.send_request(req).await.unwrap();
+            assert_eq!(resp.status(), want, "origin {origin}");
+        }
     }
 
     #[test]

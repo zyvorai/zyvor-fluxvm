@@ -67,5 +67,6 @@ rcgen = "0.14"
 axum-server = { version = "0.9", features = ["tls-rustls"] }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3"
+hyper = { version = "1", features = ["client", "server", "http1", "http2"] }
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
