@@ -12,10 +12,10 @@ const PAGES = {
   fleet: ['/', '/hosts', '/vms', '/networks', '/volumes', '/pools', '/tunnels', '/images', '/enrollment', '/operations', '/tenants', '/billing', '/activity'],
 }[app];
 if (!PAGES || !base) {
-  console.error('usage: smoke.cjs node|fleet http://127.0.0.1:PORT [--widths 390,1280]');
+  console.error('usage: smoke.cjs node|fleet http://127.0.0.1:PORT [--widths 360,390,414,1280]');
   process.exit(2);
 }
-const widths = (rest.includes('--widths') ? rest[rest.indexOf('--widths') + 1] : '390,1280').split(',').map(Number);
+const widths = (rest.includes('--widths') ? rest[rest.indexOf('--widths') + 1] : '360,390,414,1280').split(',').map(Number);
 
 (async () => {
   const browser = await chromium.launch({ ...(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME } : { channel: 'chrome' }), headless: true });

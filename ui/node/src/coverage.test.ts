@@ -1,5 +1,6 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+// @ts-nocheck (reads files with node:fs; the UI tsconfig has no node types)
 
 // Fails when a daemon route is in neither the wired set (the UI source calls it) nor a coverage rule, or when
 // docs/studio-coverage.md is stale. Reads the router code, so a new `.route(...)` must be wired or explained.
