@@ -351,7 +351,7 @@ reaper_interval_secs = 5
 # timeout_secs = 10
 
 # Detection of what is already on this host (GET /v1/environment, the "Detected on this host" cards in Studio).
-# Read-only: it stats well-known paths, reads unit descriptions and process names, and runs 
+# Read-only: it stats well-known paths, reads unit descriptions and process names, and runs "<binary> --version"
 # for a fixed list of binary names. It never reads a kubeconfig, token or certificate unless you list the kubeconfig below.
 [detect]
 enabled = true
