@@ -19,7 +19,7 @@ const macEnvironment = () => {
 export const environmentFor = (platform, variant) => {
   const e = platform === 'macos' ? macEnvironment() : fx('environment-linux.json');
   if (variant === 'none') return { ...e, kubernetes: [], runtimes: [], summary: [] };
-  if (variant === 'partial') return { ...e, kubernetes: e.kubernetes.map((k) => ({ ...k, version: null, api: 'needs-login' })), runtimes: e.runtimes.slice(0, 1) };
+  if (variant === 'partial') return { ...e, kubernetes: e.kubernetes.map((k) => ({ ...k, version: null, api: 'needs-login', note: 'Running, version unknown: the API server asks for a login.' })), runtimes: e.runtimes.slice(0, 1) };
   if (variant === 'off') return { ...e, enabled: false, kubernetes: [], runtimes: [], summary: [] };
   return e;
 };

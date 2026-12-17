@@ -155,7 +155,11 @@ async fn probe_api(f: &mut Finding) {
             }
             Ok(r) if r.status().as_u16() == 401 || r.status().as_u16() == 403 => {
                 verdict = "needs-login";
-                f.note = Some("Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.".into());
+                f.note = Some(if f.version.is_some() {
+                    "Running. The API server asks for a login, so the node count is unknown: name its kubeconfig under [detect] extra_kubeconfigs to read it.".into()
+                } else {
+                    "Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.".into()
+                });
                 break;
             }
             Ok(_) => verdict = "unhealthy",
@@ -712,16 +716,23 @@ mod tests {
         }
         let env = detect::scan(r, None, Os::Linux, &DetectConfig::default(), &P, 0);
         let mut kubernetes = env.kubernetes.clone();
+        // The fixture files belong to whoever runs the test (501 on a Mac, 1001 on CI): pin the owner.
+        let mut runtimes = env.runtimes.clone();
+        for f in kubernetes.iter_mut().chain(runtimes.iter_mut()) {
+            for p in f.paths.iter_mut().filter(|p| p.owner_uid.is_some()) {
+                p.owner_uid = Some(1000);
+            }
+        }
         kubernetes[0].api = Some("needs-login".into());
-        kubernetes[0].note = Some("Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.".into());
-        let sum = summary("linux", &kubernetes, &env.runtimes);
+        kubernetes[0].note = Some("Running. The API server asks for a login, so the node count is unknown: name its kubeconfig under [detect] extra_kubeconfigs to read it.".into());
+        let sum = summary("linux", &kubernetes, &runtimes);
         let resp = EnvironmentResponse {
             schema: detect::SCHEMA,
             platform: "linux".into(),
             enabled: true,
             scanned_at: 0,
             kubernetes,
-            runtimes: env.runtimes,
+            runtimes,
             summary: sum,
         };
         let text = serde_json::to_string_pretty(&resp).unwrap() + "\n";

@@ -23,9 +23,9 @@ function Row({ f, children }: { f: Finding; children?: ReactNode }) {
         <b>{f.name}</b>
         {f.version ? <span className="fx-mono dt-ver">{f.version}</span> : null}
         <Pill tone={stateTone(f.state)}>{stateWord(f)}</Pill>
-        {f.nodes != null ? <span className="fx-muted">{f.ready_nodes != null ? `${f.ready_nodes}/${f.nodes}` : f.nodes} node{f.nodes === 1 ? '' : 's'} ready</span> : null}
+        {f.nodes != null ? <span className="fx-muted">{f.ready_nodes != null ? `${f.ready_nodes}/${f.nodes} nodes ready` : `${f.nodes} node${f.nodes === 1 ? '' : 's'}`}</span> : null}
       </div>
-      {f.state === 'running' && f.kind === 'kubernetes' && !f.version ? <p className="fx-muted dt-note">{f.note ?? 'Running, version unknown.'}</p> : null}
+      {f.note ? <p className="fx-muted dt-note">{f.note}</p> : f.state === 'running' && f.kind === 'kubernetes' && !f.version ? <p className="fx-muted dt-note">Running, version unknown.</p> : null}
       <p className="fx-muted dt-how">Found by: {f.detected_by.join('; ') || 'unknown'}. Not managed by FluxVM.</p>
       {children}
     </li>

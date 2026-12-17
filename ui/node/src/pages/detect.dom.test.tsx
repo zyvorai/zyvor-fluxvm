@@ -56,9 +56,27 @@ describe('Detected on this host: Kubernetes', () => {
   });
   it('partial: running with an unknown version says why', async () => {
     const e = golden('environment-linux.json');
-    serve({ [E]: { status: 200, body: { ...e, kubernetes: [{ ...e.kubernetes[0], version: null }] } } });
+    const note = 'Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.';
+    serve({ [E]: { status: 200, body: { ...e, kubernetes: [{ ...e.kubernetes[0], version: null, note }] } } });
     await mount((m) => () => (m.DetectedOnHost as never as (x: unknown) => unknown)({ scope: 'kube' }));
     await waitText(/Running, version unknown: the API server asks for a login/i);
+    expect(text()).not.toMatch(/null|undefined|NaN/);
+  });
+  it('version known, node count unknown (needs a login): says so and never prints null or undefined', async () => {
+    const e = golden('environment-linux.json');
+    serve({ [E]: { status: 200, body: e } });
+    await mount((m) => () => (m.DetectedOnHost as never as (x: unknown) => unknown)({ scope: 'kube' }));
+    await waitText(/the node count is unknown/i);
+    expect(text()).toContain('v1.36.6+k3s1');
+    expect(text()).not.toMatch(/null|undefined|NaN|nodes ready/);
+  });
+  it('a runtime with no version shows the daemon\'s reason', async () => {
+    const e = golden('environment-linux.json');
+    const note = 'Version unknown: `/usr/bin/podman` could not be run for `--version` by the daemon (a confining profile such as AppArmor).';
+    serve({ [E]: { status: 200, body: { ...e, runtimes: [{ ...e.runtimes[0], version: null, note }] } } });
+    await mount((m) => () => (m.DetectedOnHost as never as (x: unknown) => unknown)({ scope: 'docker' }));
+    await waitText(/could not be run for `--version`/);
+    expect(text()).not.toMatch(/null|undefined/);
   });
   it('none detected', async () => {
     const e = golden('environment-linux.json');
