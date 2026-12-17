@@ -9,12 +9,19 @@ import { useAct } from '../lib/act';
 import { type Branch, type ForkPlan, type PruneDraft, type PruneReport, type StartDraft, isKept, nameById, planSummary, pruneBody, pruneProblem, startBody, startProblem } from '../lib/branches';
 import { flatten, rowsOf } from '../lib/generic';
 import { fmtBytes } from '../lib/egress';
+import { useIsAdmin } from './ToolKit';
+import { DENIED } from '../lib/gate';
+import { BranchDetailSheet, ExportBranchSheet, ImportBranchSheet } from './MachineBranches';
 
 const enc = encodeURIComponent;
 
 export function BranchesPage({ notify }: { notify: Notify }) {
   const list = usePoll(async () => rowsOf(await api.get<unknown>('/v1/branches')) as unknown as Branch[], 8000);
   const { busy, run } = useAct(notify);
+  const admin = useIsAdmin();
+  const [detail, setDetail] = useState<string | null>(null);
+  const [exp, setExp] = useState<Branch | null>(null);
+  const [imp, setImp] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [diff, setDiff] = useState<Record<string, unknown> | null>(null);
   const [start, setStart] = useState<{ branch: Branch; draft: StartDraft; plan: ForkPlan | null } | null>(null);
@@ -35,6 +42,7 @@ export function BranchesPage({ notify }: { notify: Notify }) {
   return (
     <>
       <Hero eyebrow="Branches" title="Saved machines to" accent="start again, many times." lede="A branch is a machine's memory and disk at one moment. Start copies of it, compare two, and prune the old ones.">
+        <Button size="lg" onClick={() => setImp(true)}>Import a bundle…</Button>
         <Button size="lg" onClick={() => setPrune({ draft: { keepLast: '10', olderDays: '', prefix: '' }, report: null })}>Prune…</Button>
       </Hero>
       <Card action={<Button size="sm" disabled={picked.length !== 2} busy={busy === 'diff'} onClick={compare}>Compare selected</Button>}>
@@ -48,6 +56,8 @@ export function BranchesPage({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{fmtBytes(r.state_bytes)}</td>
                 <td className="fx-muted">{ago(r.created_at)}</td>
                 <td><span className="fx-row-actions">
+                  <Button size="sm" variant="ghost" onClick={() => setDetail(r.id)}>Details</Button>
+                  <Button size="sm" variant="ghost" disabled={admin === false} title={admin === false ? DENIED : undefined} onClick={() => setExp(r)}>Export</Button>
                   <Button size="sm" variant="ghost" onClick={() => setStart({ branch: r, draft: { count: '1', prefix: '' }, plan: null })}>Start</Button>
                   <Button size="sm" variant="ghost" aria-label={`Delete ${r.name}`} onClick={() => setDel(r)}><Trash2 size={14} /></Button>
                 </span></td>
@@ -56,6 +66,9 @@ export function BranchesPage({ notify }: { notify: Notify }) {
           </tbody></table></div>
         )}
       </Card>
+      <BranchDetailSheet id={detail} onClose={() => setDetail(null)} />
+      <ExportBranchSheet branch={exp} notify={notify} admin={admin} onClose={() => setExp(null)} />
+      <ImportBranchSheet open={imp} notify={notify} admin={admin} onClose={() => setImp(false)} onDone={() => void list.refresh()} />
       <Sheet open={!!diff} title="Branch comparison" onClose={() => setDiff(null)}>
         <KV rows={flatten(diff)} />
       </Sheet>

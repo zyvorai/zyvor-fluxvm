@@ -10,6 +10,7 @@ import { catalogMock } from './mock-catalog.mjs';
 import { createState, platform } from './mock-platform.mjs';
 import { detectMock } from './mock-detect.mjs';
 import { handleAgents } from './mock-agents.mjs';
+import { createMachinesMock } from './mock-machines.mjs';
 const dist = fileURLToPath(new URL('../node/dist', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const vms = [
@@ -17,6 +18,7 @@ const vms = [
   ['edge-demo', 'stopped', 'qemu', '', 1, 1024], ['build-mac', 'paused', 'vz', '192.168.64.4', 6, 12288],
   ['lab-ebpf', 'failed', 'qemu', '', 2, 4096, '', 'cgroup attach failed: permission denied'], ['agent-7', 'running', 'qemu', '10.0.2.20', 2, 2048],
 ].map(([name, status, backend, ip, vcpus, mem, stack, error], i) => ({ id: `vm-${i}`, name, status, backend, guest_ip: ip || null, labels: stack ? { 'fluxvm.stack': stack } : {}, error: error || null, request: { vcpus, memory_mib: mem } }));
+const machinesMock = createMachinesMock(vms);
 let tick = 0; const state = {};
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
@@ -36,6 +38,7 @@ http.createServer(async (req, res) => {
     state.platform ??= createState();
     const readBody = () => new Promise((ok) => { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => ok(b ? JSON.parse(b) : {})); });
     if (await platform(req, u, j, readBody, state.platform, res)) return;
+    if (machinesMock(req, res, u, j)) return;
     // The Studio pages checked by e2e/studio.cjs: events feed, audit, usage, Mac, Mac fleet, Apps, cluster operations and the Home cards.
     // Alerts (Studio bell and /alerts page): one error, one warning; snoozing hides an alert until the mock restarts.
     if (u.pathname === '/v1/alerts' && req.method === 'GET') { state.snoozed = state.snoozed || new Set(); const all = [{ key: 'mac.backup.failed:bk-7', level: 'error', source: 'backup', summary: 'Backup bk-7 did not finish.', next_step: 'Run `fluxctl mac backup ls` to see it.', explain: 'MAC_BACKUP_IO', target: 'bk-7', last_seen: new Date(Date.now() - 3.6e6).toISOString(), first_seen: new Date(Date.now() - 3.6e6).toISOString(), count: 1 }, { key: 'mac:unhealthy:mac-runner-1', level: 'warn', source: 'mac', summary: 'Mac instance mac-runner-1 is unhealthy.', next_step: 'Run `fluxctl mac logs mac-runner-1` to see why.', explain: 'MAC_UNHEALTHY', target: 'mac-runner-1', last_seen: new Date().toISOString(), first_seen: new Date().toISOString(), count: 1 }]; const live = all.filter(a => !state.snoozed.has(a.key)); return j({ since: u.searchParams.get('since') || '24h', items: u.searchParams.has('include_snoozed') ? all.map(a => state.snoozed.has(a.key) ? { ...a, snoozed_until: new Date(Date.now() + 8.64e7).toISOString() } : a) : live, errors: live.filter(a => a.level === 'error').length, warnings: live.filter(a => a.level === 'warn').length, snoozed: all.length - live.length }); }

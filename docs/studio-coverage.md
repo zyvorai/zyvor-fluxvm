@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**479 routes**: 315 wired in Studio, 46 CLI-only (reason given), 35 intentionally not in the UI (reason given), 83 not yet wired.
+**479 routes**: 395 wired in Studio, 46 CLI-only (reason given), 37 intentionally not in the UI (reason given), 1 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -102,21 +102,21 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/auth/login` | admin | wired | `login.html` (the sign-in page; Studio itself only redirects to it) |
 | POST | `/v1/auth/logout` | admin | wired | `core/src/api.ts` |
 | GET | `/v1/auth/session` | read-only | wired | `core/src/api.ts` |
-| GET | `/v1/backups` | read-only | wired | `lib/studioTest.ts`, `pages/NodePages.tsx`, `pages/tabs.tsx` |
+| GET | `/v1/backups` | read-only | wired | `lib/studioTest.ts`, `pages/MachineProtect.tsx`, `pages/NodePages.tsx` +1 |
 | DELETE | `/v1/backups/{name}` | admin | wired | `pages/NodePages.tsx` |
-| GET | `/v1/backups/{name}/root` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/backups/{name}/root` | read-only | not-in-ui | Streams the backup's whole root disk image (many GiB) as a binary download; fetch it with curl or copy the file on the host |
 | GET | `/v1/branches` | read-only | wired | `lib/studioTest.ts`, `pages/Branches.tsx` |
-| POST | `/v1/branches/import` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/branches/import` | admin | wired | `pages/MachineBranches.tsx` |
 | POST | `/v1/branches/prune` | admin | wired | `pages/Branches.tsx` |
 | GET | `/v1/branches/{a}/diff/{b}` | read-only | wired | `pages/Branches.tsx` |
-| GET | `/v1/branches/{id}` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/branches/{id}` | read-only | wired | `pages/MachineBranches.tsx` |
 | DELETE | `/v1/branches/{id}` | admin | wired | `pages/Branches.tsx` |
-| POST | `/v1/branches/{id}/export` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/branches/{id}/export` | admin | wired | `pages/MachineBranches.tsx` |
 | POST | `/v1/branches/{id}/start` | admin | wired | `pages/Branches.tsx` |
 | POST | `/v1/branches/{id}/start/plan` | admin | wired | `pages/Branches.tsx` |
-| GET | `/v1/cbt-jobs/{id}` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| POST | `/v1/cbt/delete` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| POST | `/v1/cbt/synthesize` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/cbt-jobs/{id}` | read-only | wired | `pages/MachineCbt.tsx` |
+| POST | `/v1/cbt/delete` | admin | wired | `pages/MachineCbt.tsx` |
+| POST | `/v1/cbt/synthesize` | admin | wired | `pages/MachineCbt.tsx` |
 | GET | `/v1/cheatsheet` | read-only | wired | `lib/templates.ts` |
 | GET | `/v1/cluster/health` | read-only | wired | `lib/shared.ts`, `lib/studioTest.ts`, `pages/Home.tsx` +1 |
 | GET | `/v1/docker` | read-only | wired | `pages/Docker.tsx` |
@@ -288,9 +288,9 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/oci/prune` | admin | wired | `pages/Images.tsx` |
 | GET | `/v1/oci/security` | read-only | wired | `pages/ImageSecurity.tsx` |
 | GET | `/v1/openapi.json` | read-only | wired | `pages/Access.tsx` |
-| GET | `/v1/pools` | read-only | wired | `pages/Images.tsx` |
+| GET | `/v1/pools` | read-only | wired | `lib/studioTest.ts`, `pages/Images.tsx` |
 | POST | `/v1/pools` | admin | wired | `pages/Images.tsx` |
-| GET | `/v1/pools/{name}` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/pools/{name}` | read-only | wired | `pages/CatalogDetails.tsx` |
 | DELETE | `/v1/pools/{name}` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/pools/{name}/claim` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/pools/{name}/resize` | admin | wired | `pages/Images.tsx` |
@@ -328,85 +328,85 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/security/capabilities` | read-only | wired | `pages/Access.tsx` |
 | GET | `/v1/self-test` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/self-test` | admin | wired | `pages/Home.tsx` |
-| POST | `/v1/snapshots/delete` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/snapshots/delete` | admin | not-yet-wired | Deletes a sandbox snapshot directory by its filesystem path, which only the sandbox snapshot call returns; it belongs on the sandbox workbench page next to taking a snapshot, not on a machine page |
 | GET | `/v1/stack-templates` | read-only | wired | `lib/studioTest.ts`, `lib/templates.ts` |
 | GET | `/v1/stack-templates/{name}` | read-only | wired | `pages/Templates.tsx` |
 | POST | `/v1/stack-templates/{name}/run` | admin | wired | `pages/Templates.tsx` |
 | GET | `/v1/stats` | read-only | wired | `lib/studioTest.ts`, `core/src/telemetry.ts` |
 | POST | `/v1/support-bundle` | admin | wired | `lib/bundle.ts` |
 | GET | `/v1/support-bundle/preview` | read-only | wired | `lib/bundle.ts` |
-| GET | `/v1/templates` | read-only | wired | `pages/Sandboxes.tsx` |
-| POST | `/v1/templates` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/templates` | read-only | wired | `lib/studioTest.ts`, `pages/CatalogDetails.tsx`, `pages/Sandboxes.tsx` |
+| POST | `/v1/templates` | admin | wired | `pages/CatalogDetails.tsx` |
 | GET | `/v1/up/plan` | read-only | wired | `pages/Home.tsx` |
 | GET | `/v1/upgrade/check` | read-only | wired | `pages/Home.tsx` |
 | GET | `/v1/usage` | read-only | wired | `lib/studioTest.ts`, `lib/usage.ts` |
-| GET | `/v1/vm-templates` | read-only | wired | `pages/Images.tsx` |
-| POST | `/v1/vm-templates` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/vm-templates` | read-only | wired | `lib/studioTest.ts`, `pages/Images.tsx` |
+| POST | `/v1/vm-templates` | admin | wired | `pages/MachinePower.tsx` |
 | GET | `/v1/vm-templates/{name}` | read-only | wired | `pages/Images.tsx` |
 | DELETE | `/v1/vm-templates/{name}` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/vm-templates/{name}/instantiate` | admin | wired | `pages/Images.tsx` |
 | GET | `/v1/vms` | read-only | wired | `lib/shared.ts`, `lib/studioTest.ts`, `pages/KubeCheckpoints.tsx` +3 |
 | POST | `/v1/vms` | admin | wired | `pages/CreateMachine.tsx` |
-| POST | `/v1/vms/import-hibernated` | admin | not-yet-wired | Machine admin action: not yet in the drawer |
+| POST | `/v1/vms/import-hibernated` | admin | wired | `pages/MachineImport.tsx` |
 | GET | `/v1/vms/{id}` | read-only | wired | `lib/studioTest.ts`, `pages/Mac.tsx`, `pages/MachineDetail.tsx` |
-| PATCH | `/v1/vms/{id}` | admin | not-yet-wired | Edit a machine (PATCH): needs an edit form |
+| PATCH | `/v1/vms/{id}` | admin | wired | `pages/MachinePower.tsx` |
 | DELETE | `/v1/vms/{id}` | admin | wired | `pages/MachineDetail.tsx`, `pages/Machines.tsx`, `pages/Sandboxes.tsx` |
 | POST | `/v1/vms/{id}/agent` | admin | wired | `pages/GuestTab.tsx` |
 | POST | `/v1/vms/{id}/agent/get-file` | admin | wired | `pages/GuestTab.tsx` |
 | POST | `/v1/vms/{id}/agent/ping` | admin | wired | `pages/GuestTab.tsx` |
 | POST | `/v1/vms/{id}/agent/put-file` | admin | wired | `pages/GuestTab.tsx` |
-| GET | `/v1/vms/{id}/attest` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| GET | `/v1/vms/{id}/attest` | read-only | wired | `pages/MachineSecurity.tsx` |
 | POST | `/v1/vms/{id}/backup` | admin | wired | `pages/tabs.tsx` |
-| GET | `/v1/vms/{id}/balloon` | read-only | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/balloon` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| GET | `/v1/vms/{id}/branches` | read-only | wired | `pages/tabs.tsx` |
+| GET | `/v1/vms/{id}/balloon` | read-only | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/balloon` | admin | wired | `pages/MachineResources.tsx` |
+| GET | `/v1/vms/{id}/branches` | read-only | wired | `pages/MachineProtect.tsx`, `pages/tabs.tsx` |
 | POST | `/v1/vms/{id}/branches` | admin | wired | `pages/tabs.tsx` |
-| POST | `/v1/vms/{id}/cbt-backup` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/cbt-restore` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/cdroms/{name}/eject` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| POST | `/v1/vms/{id}/cbt-backup` | admin | wired | `pages/MachineCbt.tsx` |
+| POST | `/v1/vms/{id}/cbt-restore` | admin | wired | `pages/MachineCbt.tsx` |
+| POST | `/v1/vms/{id}/cdroms/{name}/eject` | admin | wired | `pages/MachineResources.tsx` |
 | POST | `/v1/vms/{id}/clone` | admin | wired | `pages/MachineDetail.tsx` |
 | GET | `/v1/vms/{id}/console` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| GET | `/v1/vms/{id}/cpuset` | read-only | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| GET | `/v1/vms/{id}/diagnostics` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/diagnostics` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/diagnostics/{token}` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| DELETE | `/v1/vms/{id}/diagnostics/{token}` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/diagnostics/{token}/bundle` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
+| GET | `/v1/vms/{id}/cpuset` | read-only | wired | `pages/MachineResources.tsx` |
+| GET | `/v1/vms/{id}/diagnostics` | read-only | wired | `pages/MachineAdvanced.tsx` |
+| POST | `/v1/vms/{id}/diagnostics` | admin | wired | `pages/MachineAdvanced.tsx` |
+| GET | `/v1/vms/{id}/diagnostics/{token}` | read-only | wired | `pages/MachineAdvanced.tsx` |
+| DELETE | `/v1/vms/{id}/diagnostics/{token}` | admin | wired | `pages/MachineAdvanced.tsx` |
+| GET | `/v1/vms/{id}/diagnostics/{token}/bundle` | read-only | wired | `pages/MachineAdvanced.tsx` |
 | GET | `/v1/vms/{id}/diagnostics/{token}/memory-dump` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| GET | `/v1/vms/{id}/disks` | read-only | wired | `pages/MachineDrawer.tsx`, `pages/tabs.tsx` |
+| GET | `/v1/vms/{id}/disks` | read-only | wired | `pages/MachineDrawer.tsx`, `pages/MachineResources.tsx`, `pages/tabs.tsx` |
 | POST | `/v1/vms/{id}/disks` | admin | wired | `pages/tabs.tsx` |
 | PATCH | `/v1/vms/{id}/disks/{name}` | admin | wired | `pages/tabs.tsx` |
 | DELETE | `/v1/vms/{id}/disks/{name}` | admin | wired | `pages/tabs.tsx` |
-| PUT | `/v1/vms/{id}/disks/{name}/throttle` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/fork` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/fork/plan` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/freeze` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/frozen` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/guard` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/guest/info` | read-only | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/guest/password` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
+| PUT | `/v1/vms/{id}/disks/{name}/throttle` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/fork` | admin | wired | `pages/MachinePower.tsx` |
+| POST | `/v1/vms/{id}/fork/plan` | admin | wired | `pages/MachinePower.tsx` |
+| POST | `/v1/vms/{id}/freeze` | admin | wired | `lib/machineApi.ts`, `pages/MachinePower.tsx` |
+| GET | `/v1/vms/{id}/frozen` | read-only | wired | `pages/MachinePower.tsx` |
+| GET | `/v1/vms/{id}/guard` | read-only | wired | `pages/MachineSecurity.tsx` |
+| GET | `/v1/vms/{id}/guest/info` | read-only | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/guest/password` | admin | wired | `pages/MachineGuest.tsx` |
 | GET | `/v1/vms/{id}/guest/ssh-keys` | read-only | wired | `pages/SshKeysCard.tsx` |
-| POST | `/v1/vms/{id}/guest/ssh-keys` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/guest/ssh-keys/remove` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/guest/time-sync` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/hibernate` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| DELETE | `/v1/vms/{id}/hibernation` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/hotplug/cpu` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/hotplug/memory` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/hotplug/nic` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/hotplug/nic/unplug` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/hotplug/share` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
+| POST | `/v1/vms/{id}/guest/ssh-keys` | admin | wired | `pages/SshKeysCard.tsx` |
+| POST | `/v1/vms/{id}/guest/ssh-keys/remove` | admin | wired | `pages/SshKeysCard.tsx` |
+| POST | `/v1/vms/{id}/guest/time-sync` | admin | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/hibernate` | admin | wired | `lib/machineApi.ts`, `pages/MachinePower.tsx` |
+| DELETE | `/v1/vms/{id}/hibernation` | admin | wired | `pages/MachinePower.tsx` |
+| POST | `/v1/vms/{id}/hotplug/cpu` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/hotplug/memory` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/hotplug/nic` | admin | wired | `pages/MachineNetDevices.tsx` |
+| POST | `/v1/vms/{id}/hotplug/nic/unplug` | admin | wired | `pages/MachineNetDevices.tsx` |
+| POST | `/v1/vms/{id}/hotplug/share` | admin | wired | `pages/MachineNetDevices.tsx` |
 | POST | `/v1/vms/{id}/input` | admin | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| GET | `/v1/vms/{id}/instancetype` | read-only | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/kill` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| GET | `/v1/vms/{id}/instancetype` | read-only | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/kill` | admin | wired | `lib/machineApi.ts`, `pages/MachinePower.tsx` |
 | GET | `/v1/vms/{id}/logs` | read-only | wired | `pages/Mac.tsx`, `pages/MachineDetail.tsx`, `pages/MachineDrawer.tsx` |
-| GET | `/v1/vms/{id}/memory` | read-only | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
+| GET | `/v1/vms/{id}/memory` | read-only | wired | `pages/MachineResources.tsx` |
 | POST | `/v1/vms/{id}/migration/cancel` | admin | wired | `pages/tabs.tsx` |
-| POST | `/v1/vms/{id}/migration/finish` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| POST | `/v1/vms/{id}/migration/finish` | admin | wired | `pages/MachineAdvanced.tsx` |
 | POST | `/v1/vms/{id}/migration/postcopy` | admin | wired | `pages/tabs.tsx` |
 | POST | `/v1/vms/{id}/migration/start` | admin | wired | `pages/tabs.tsx` |
-| GET | `/v1/vms/{id}/migration/status` | read-only | wired | `pages/tabs.tsx` |
-| POST | `/v1/vms/{id}/migration/tune` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| GET | `/v1/vms/{id}/migration/status` | read-only | wired | `pages/MachineAdvanced.tsx`, `pages/tabs.tsx` |
+| POST | `/v1/vms/{id}/migration/tune` | admin | wired | `pages/MachineAdvanced.tsx` |
 | GET | `/v1/vms/{id}/network/capture` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | POST | `/v1/vms/{id}/network/capture` | admin | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/capture/{token}` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
@@ -416,13 +416,13 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/vms/{id}/network/drops` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | POST | `/v1/vms/{id}/network/edge` | admin | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/effective` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
-| GET | `/v1/vms/{id}/network/egress` | read-only | not-yet-wired | Machine admin action: not yet in the drawer |
+| GET | `/v1/vms/{id}/network/egress` | read-only | wired | `pages/EgressEditor.tsx` |
 | PUT | `/v1/vms/{id}/network/egress` | admin | wired | `pages/EgressEditor.tsx` |
-| DELETE | `/v1/vms/{id}/network/egress` | admin | not-yet-wired | Machine admin action: not yet in the drawer |
+| DELETE | `/v1/vms/{id}/network/egress` | admin | wired | `pages/EgressEditor.tsx` |
 | GET | `/v1/vms/{id}/network/egress/observed` | read-only | wired | `pages/EgressEditor.tsx` |
 | POST | `/v1/vms/{id}/network/egress/suggest` | admin | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/flows` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
-| PUT | `/v1/vms/{id}/network/forwards` | admin | not-yet-wired | Machine admin action: not yet in the drawer |
+| PUT | `/v1/vms/{id}/network/forwards` | admin | wired | `pages/MachineNetDevices.tsx` |
 | GET | `/v1/vms/{id}/network/learned-ip` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/migration/export` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | POST | `/v1/vms/{id}/network/migration/quiesce` | admin | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
@@ -437,43 +437,43 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/vms/{id}/network/services/stats` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/stats` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/status` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
-| GET | `/v1/vms/{id}/numa` | read-only | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| GET | `/v1/vms/{id}/operations` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/pause` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/ports/{name}` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/pressure` | read-only | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/qga/exec` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/qga/firewall/close` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/qga/firewall/open` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/qga/fsfreeze` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| GET | `/v1/vms/{id}/qga/fsfreeze-status` | read-only | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/qga/fsthaw` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| GET | `/v1/vms/{id}/qga/network-interfaces` | read-only | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/qga/ping` | admin | not-yet-wired | Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks |
-| POST | `/v1/vms/{id}/resources` | admin | not-yet-wired | Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation |
-| POST | `/v1/vms/{id}/restart` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| GET | `/v1/vms/{id}/numa` | read-only | wired | `pages/MachineResources.tsx` |
+| GET | `/v1/vms/{id}/operations` | read-only | wired | `pages/MachinePower.tsx` |
+| POST | `/v1/vms/{id}/pause` | admin | wired | `lib/machineApi.ts` |
+| GET | `/v1/vms/{id}/ports/{name}` | read-only | not-in-ui | WebSocket relay to a guest TCP port or a named serial port; a browser page cannot use it as a form or a list (the console page opens terminals with a single-use ticket instead) |
+| GET | `/v1/vms/{id}/pressure` | read-only | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/qga/exec` | admin | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/qga/firewall/close` | admin | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/qga/firewall/open` | admin | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/qga/fsfreeze` | admin | wired | `pages/MachineGuest.tsx` |
+| GET | `/v1/vms/{id}/qga/fsfreeze-status` | read-only | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/qga/fsthaw` | admin | wired | `pages/MachineGuest.tsx` |
+| GET | `/v1/vms/{id}/qga/network-interfaces` | read-only | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/qga/ping` | admin | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/resources` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/restart` | admin | wired | `lib/machineApi.ts` |
 | POST | `/v1/vms/{id}/restore` | admin | wired | `pages/KubeCheckpoints.tsx`, `pages/tabs.tsx` |
-| POST | `/v1/vms/{id}/restore-backup` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/resume` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| POST | `/v1/vms/{id}/restore-backup` | admin | wired | `pages/MachineProtect.tsx` |
+| POST | `/v1/vms/{id}/resume` | admin | wired | `lib/machineApi.ts` |
 | GET | `/v1/vms/{id}/screenshot` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| POST | `/v1/vms/{id}/secrets/release` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| POST | `/v1/vms/{id}/secrets/release` | admin | wired | `pages/MachineSecurity.tsx` |
 | GET | `/v1/vms/{id}/serial` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| GET | `/v1/vms/{id}/signin` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/signin` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| PUT | `/v1/vms/{id}/signin` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| DELETE | `/v1/vms/{id}/signin` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| GET | `/v1/vms/{id}/signin` | read-only | wired | `pages/MachineSecurity.tsx` |
+| POST | `/v1/vms/{id}/signin` | admin | wired | `pages/MachineSecurity.tsx` |
+| PUT | `/v1/vms/{id}/signin` | admin | wired | `pages/MachineSecurity.tsx` |
+| DELETE | `/v1/vms/{id}/signin` | admin | wired | `pages/MachineSecurity.tsx` |
 | POST | `/v1/vms/{id}/snapshot` | admin | wired | `pages/KubeCheckpoints.tsx`, `pages/tabs.tsx` |
-| GET | `/v1/vms/{id}/snapshots` | read-only | wired | `pages/KubeCheckpoints.tsx`, `pages/tabs.tsx` |
+| GET | `/v1/vms/{id}/snapshots` | read-only | wired | `pages/KubeCheckpoints.tsx`, `pages/MachinePower.tsx`, `pages/tabs.tsx` |
 | DELETE | `/v1/vms/{id}/snapshots/{tag}` | admin | wired | `pages/KubeCheckpoints.tsx`, `pages/tabs.tsx` |
-| POST | `/v1/vms/{id}/start` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/start-from-snapshot` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| POST | `/v1/vms/{id}/start` | admin | wired | `lib/machineApi.ts` |
+| POST | `/v1/vms/{id}/start-from-snapshot` | admin | wired | `pages/MachinePower.tsx` |
 | GET | `/v1/vms/{id}/stats` | read-only | wired | `pages/MachineDetail.tsx` |
-| POST | `/v1/vms/{id}/stop` | admin | wired | `pages/KubeCheckpoints.tsx` |
-| POST | `/v1/vms/{id}/thaw` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/tunnel` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/usernet/policy` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| PUT | `/v1/vms/{id}/usernet/policy` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/vz/attestation` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| POST | `/v1/vms/{id}/stop` | admin | wired | `lib/machineApi.ts`, `pages/KubeCheckpoints.tsx` |
+| POST | `/v1/vms/{id}/thaw` | admin | wired | `lib/machineApi.ts`, `pages/MachinePower.tsx` |
+| GET | `/v1/vms/{id}/tunnel` | read-only | not-in-ui | WebSocket relay to a guest TCP port or a named serial port; a browser page cannot use it as a form or a list (the console page opens terminals with a single-use ticket instead) |
+| GET | `/v1/vms/{id}/usernet/policy` | read-only | wired | `pages/MachineSecurity.tsx` |
+| PUT | `/v1/vms/{id}/usernet/policy` | admin | wired | `pages/MachineSecurity.tsx` |
+| GET | `/v1/vms/{id}/vz/attestation` | read-only | wired | `pages/MachineSecurity.tsx` |
 | GET | `/v1/vms/{id}/vz/custom-virtio` | read-only | wired | `pages/MacCards.tsx` |
 | POST | `/v1/vms/{id}/vz/custom-virtio/reset` | admin | wired | `pages/MacCards.tsx` |
 | POST | `/v1/vms/{id}/vz/display` | admin | wired | `pages/MacCards.tsx` |
@@ -481,13 +481,13 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/vms/{id}/vz/network` | admin | wired | `pages/MacCards.tsx` |
 | POST | `/v1/vms/{id}/vz/recovery` | admin | wired | `pages/MacCards.tsx` |
 | GET | `/v1/vms/{id}/vz/secure-boot` | read-only | wired | `pages/MacCards.tsx` |
-| GET | `/v1/vms/{id}/vz/usb` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| GET | `/v1/vms/{id}/vz/usb/physical` | read-only | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
-| POST | `/v1/vms/{id}/vz/usb/physical` | admin | not-yet-wired | Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer |
+| GET | `/v1/vms/{id}/vz/usb` | read-only | wired | `pages/MachineSecurity.tsx` |
+| GET | `/v1/vms/{id}/vz/usb/physical` | read-only | wired | `pages/MachineSecurity.tsx` |
+| POST | `/v1/vms/{id}/vz/usb/physical` | admin | wired | `pages/MachineSecurity.tsx` |
 | POST | `/v1/vms/{id}/ws-ticket` | admin | wired | `pages/ConsoleTab.tsx` |
 | GET | `/v1/volumes` | read-only | wired | `lib/studioTest.ts`, `pages/GlobalSearch.tsx`, `pages/Volumes.tsx` |
 | POST | `/v1/volumes` | admin | wired | `pages/Volumes.tsx` |
-| GET | `/v1/volumes/{name}` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/volumes/{name}` | read-only | wired | `pages/CatalogDetails.tsx` |
 | DELETE | `/v1/volumes/{name}` | admin | wired | `pages/Volumes.tsx` |
 | POST | `/v1/volumes/{name}/resize` | admin | wired | `pages/Volumes.tsx` |
 | GET | `/v1/vznets` | read-only | wired | `pages/Host.tsx` |

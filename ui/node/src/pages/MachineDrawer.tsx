@@ -3,7 +3,7 @@
 
 import { type ReactElement, useEffect, useState } from 'react';
 import { ExternalLink, Pause, Play, RotateCw, Square, Terminal, Trash2 } from 'lucide-react';
-import { Button, Card, Drawer, EmptyState, Hint, KV, LineChart, Pill, Skeleton, Tabs, ago, api, fmtBytes, fmtMiB, fmtRate, statusTone, useShared, usePoll, useTelemetry, type Vm } from '@fluxvm/ui-core';
+import { Breadcrumb, Button, Card, Drawer, EmptyState, Hint, KV, LineChart, Pill, Skeleton, Tabs, ago, api, fmtBytes, fmtMiB, fmtRate, navigate, statusTone, useRoute, useShared, usePoll, useTelemetry, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { rowsOf } from '../lib/generic';
 import { eventTone } from '../lib/dash';
@@ -13,15 +13,19 @@ import { vmLive } from '../lib/vmMetrics';
 import { NetworkTab } from './tabs';
 import { CmdBlock } from './HomeDashboard';
 import { actionsFor } from './Machines';
+import { useIsAdmin } from './ToolKit';
+import { type DrawerTab, TAB_HELP, TAB_LABEL, TAB_ORDER, isTab } from '../lib/machineTools';
+import { useVms } from '../lib/shared';
+import { PowerTab } from './MachinePower';
+import { ResourcesTab } from './MachineResources';
+import { NetDevices } from './MachineNetDevices';
+import { ProtectDrawerTab } from './MachineProtect';
+import { GuestToolsTab } from './MachineGuest';
+import { SecurityTab } from './MachineSecurity';
+import { AdvancedTab } from './MachineAdvanced';
 
-type Tab = 'overview' | 'metrics' | 'network' | 'logs' | 'events';
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'metrics', label: 'Metrics' },
-  { value: 'network', label: 'Network' },
-  { value: 'logs', label: 'Logs' },
-  { value: 'events', label: 'Events' },
-];
+type Tab = DrawerTab;
+const TABS: { value: Tab; label: string }[] = TAB_ORDER.map((value) => ({ value, label: TAB_LABEL[value] }));
 type Op = 'start' | 'stop' | 'restart' | 'pause' | 'resume';
 const ICON: Record<Op, ReactElement> = { start: <Play size={14} />, stop: <Square size={14} />, restart: <RotateCw size={14} />, pause: <Pause size={14} />, resume: <Play size={14} /> };
 
@@ -84,7 +88,7 @@ function Metrics({ vm }: { vm: Vm }) {
   );
 }
 
-function NetworkPane({ vm, notify }: { vm: Vm; notify: Notify }) {
+function NetworkPane({ vm, notify, admin, refresh }: { vm: Vm; notify: Notify; admin: boolean | null; refresh: () => unknown }) {
   const n = describeNetwork(vm);
   return (
     <div className="fx-grid">
@@ -102,6 +106,7 @@ function NetworkPane({ vm, notify }: { vm: Vm; notify: Notify }) {
         {n.ssh ? <><p className="fx-muted" style={{ marginBottom: 0 }}>Open a shell through the forwarded ssh port from the host:</p><CmdBlock cmd={n.ssh} notify={notify} /></> : null}
       </Card>
       <NetworkTab vm={vm} notify={notify} />
+      <NetDevices vm={vm} notify={notify} admin={admin} refresh={refresh} />
     </div>
   );
 }
@@ -138,8 +143,15 @@ function Events({ vm }: { vm: Vm }) {
 
 /** A machine's details beside the list: overview, live metrics, network, logs and events. */
 export function MachineDrawer({ vm, requested, loading, notify, onClose, onAction, busy }: { vm: Vm | null; requested: string; loading: boolean; notify: Notify; onClose: () => void; onAction: (vm: Vm, op: Op | 'delete') => void; busy: string }) {
-  const [tab, setTab] = useState<Tab>('overview');
-  useEffect(() => setTab('overview'), [requested]);
+  const route = useRoute();
+  const wanted = route.query.get('tab');
+  const [tab, setTabState] = useState<Tab>(isTab(wanted) ? wanted : 'overview');
+  // The tab is part of the link (#/machines?vm=ID&tab=guest), so a tool can be shared and the palette can open it.
+  useEffect(() => setTabState(isTab(wanted) ? wanted : 'overview'), [requested, wanted]);
+  const setTab = (t: Tab) => { setTabState(t); navigate(`/machines?vm=${encodeURIComponent(requested)}${t === 'overview' ? '' : `&tab=${t}`}`); };
+  const admin = useIsAdmin();
+  const vms = useVms();
+  const refresh = () => vms.refresh();
   if (!requested) return null;
   if (!vm) {
     return (
@@ -166,8 +178,14 @@ export function MachineDrawer({ vm, requested, loading, notify, onClose, onActio
         </>
       }
     >
+      <Breadcrumb items={[{ label: 'Machines', to: '/machines' }, { label: vm.name, to: `/machines?vm=${vm.id}` }, ...(tab === 'overview' ? [] : [{ label: TAB_LABEL[tab] }])]} />
       <Tabs value={tab} tabs={TABS} onChange={setTab} />
-      {tab === 'overview' ? <Overview vm={vm} /> : tab === 'metrics' ? <Metrics vm={vm} /> : tab === 'network' ? <NetworkPane vm={vm} notify={notify} /> : tab === 'logs' ? <Logs vm={vm} /> : <Events vm={vm} />}
+      {TAB_HELP[tab] ? <p className="fx-muted" style={{ marginTop: 0 }}>{TAB_HELP[tab]}.</p> : null}
+      {tab === 'overview' ? <Overview vm={vm} /> : tab === 'metrics' ? <Metrics vm={vm} /> : tab === 'network' ? <NetworkPane vm={vm} notify={notify} admin={admin} refresh={refresh} />
+        : tab === 'resources' ? <ResourcesTab key={vm.id} vm={vm} notify={notify} admin={admin} refresh={refresh} /> : tab === 'guest' ? <GuestToolsTab key={vm.id} vm={vm} notify={notify} admin={admin} refresh={refresh} />
+        : tab === 'protect' ? <ProtectDrawerTab key={vm.id} vm={vm} notify={notify} admin={admin} refresh={refresh} /> : tab === 'power' ? <PowerTab key={vm.id} vm={vm} notify={notify} admin={admin} refresh={refresh} />
+        : tab === 'security' ? <SecurityTab key={vm.id} vm={vm} notify={notify} admin={admin} refresh={refresh} /> : tab === 'advanced' ? <AdvancedTab key={vm.id} vm={vm} notify={notify} admin={admin} refresh={refresh} />
+        : tab === 'logs' ? <Logs vm={vm} /> : <Events vm={vm} />}
     </Drawer>
   );
 }

@@ -9,6 +9,7 @@ import { useAct } from '../lib/act';
 import { type DaemonVolume, volumeGrowProblem, volumeNameProblem } from '../lib/branches';
 import { fmtBytes } from '../lib/egress';
 import { rowsOf } from '../lib/generic';
+import { VolumeDetailSheet } from './CatalogDetails';
 
 const enc = encodeURIComponent;
 
@@ -22,6 +23,7 @@ export function VolumesPage({ notify }: { notify: Notify }) {
   const [grow, setGrow] = useState<DaemonVolume | null>(null);
   const [next, setNext] = useState('');
   const [del, setDel] = useState<DaemonVolume | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
   const rows = list.data ?? [];
   const problem = volumeNameProblem(name, size);
   const growErr = grow ? volumeGrowProblem(grow.size_gib, next, grow.attached_to.length > 0) : '';
@@ -40,6 +42,7 @@ export function VolumesPage({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{fmtBytes(v.allocated_bytes)}</td>
                 <td>{v.attached_to.length ? v.attached_to.map((a) => <Pill key={a} tone="info">{a}</Pill>) : <Pill tone="idle">unused</Pill>}</td>
                 <td><span className="fx-row-actions">
+                  <Button size="sm" variant="ghost" onClick={() => setDetail(v.name)}>Details</Button>
                   <Button size="sm" variant="ghost" onClick={() => (setGrow(v), setNext(String(v.size_gib + 10)))}>Grow</Button>
                   <Button size="sm" variant="ghost" aria-label={`Delete ${v.name}`} onClick={() => setDel(v)}><Trash2 size={14} /></Button>
                 </span></td>
@@ -48,6 +51,7 @@ export function VolumesPage({ notify }: { notify: Notify }) {
           </tbody></table></div>
         )}
       </Card>
+      <VolumeDetailSheet name={detail} onClose={() => setDetail(null)} />
       <Sheet open={create} title="Create a volume" onClose={() => setCreate(false)}>
         <Field label="Name">{(id) => <input id={id} className="fx-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="build-cache" autoComplete="off" />}</Field>
         <Field label="Size (GiB)" hint="Sparse: it only uses disk as you write to it.">{(id) => <input id={id} className="fx-input" inputMode="numeric" value={size} onChange={(e) => setSize(e.target.value)} />}</Field>

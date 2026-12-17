@@ -94,7 +94,7 @@ export function GuestTab({ id, running, qga, notify }: { id: string; running: bo
         <Button busy={busy === 'get'} onClick={get}><Download size={14} />Download</Button>
         <h3 className="fx-subhead">Upload to the guest</h3>
         <Field label="Destination" hint="End with / to keep the file's name.">{(i) => <input id={i} className="fx-input fx-mono" value={dest} onChange={(e) => setDest(e.target.value)} />}</Field>
-        <input ref={pick} type="file" hidden onChange={(e) => e.target.files?.[0] && put(e.target.files[0])} />
+        <input ref={pick} type="file" hidden aria-label="Choose a file to upload" onChange={(e) => e.target.files?.[0] && put(e.target.files[0])} />
         <Button busy={busy === 'put'} onClick={() => pick.current?.click()}><Upload size={14} />Choose a file…</Button>
       </Card>
       {qga ? <SshKeysCard id={id} notify={notify} /> : null}

@@ -57,6 +57,10 @@
   changes, file read/write, access grants, runtime inspect, the warm pool and the host runtimes. A read-only sign-in sees
   everything with the changing buttons off and the reason shown. New command palette entries and two read-only self-test
   probes. Sandbox snapshot stays CLI-only.
+- **Studio: per-machine admin tools in the Machine drawer.** New tabs (Resources, Guest tools, Snapshots and backups, Power and lifecycle,
+  Security and access, Advanced), Import hibernated on Machines, volume and pool details, sandbox template build and branch export and
+  import, all validated, role-aware and reachable from the command palette. About 100 more daemon routes are now used by the UI; the rest
+  are classified with a reason in `docs/studio-coverage.md`.
 - **Studio sign-in with a username and password, so other people can use it safely.** Add users with
   `fluxctl user add NAME --role admin|read-only` (also `list`, `remove`, `passwd`). The password comes from a hidden
   prompt or from stdin, never from an argument or the environment, and only its argon2id hash is stored (in

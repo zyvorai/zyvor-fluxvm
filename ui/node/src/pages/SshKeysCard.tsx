@@ -32,7 +32,7 @@ export function SshKeysCard({ id, notify }: { id: string; notify: Notify }) {
     const problem = userProblem(user) || keysProblem(text);
     if (problem) return setErr(problem);
     setErr('');
-    if (await run('add', () => api.post(base, { username: user, keys: parseKeys(text) }), `Key added for ${user}`)) {
+    if (await run('add', () => api.post(`/v1/vms/${id}/guest/ssh-keys`, { username: user, keys: parseKeys(text) }), `Key added for ${user}`)) {
       setText('');
       await load();
     }
@@ -47,7 +47,7 @@ export function SshKeysCard({ id, notify }: { id: string; notify: Notify }) {
             {keys.list.map((k) => (
               <li key={k}>
                 <span className="fx-mono" title={k}>{k.length > 60 ? `${k.slice(0, 24)}…${k.slice(-28)}` : k}</span>
-                <Button size="sm" variant="ghost" aria-label="Remove key" title="Remove this key" busy={busy === k} onClick={async () => { if (await run(k, () => api.post(`${base}/remove`, { username: keys.user, keys: [k] }), 'Key removed')) await load(keys.user); }}><Trash2 size={14} /></Button>
+                <Button size="sm" variant="ghost" aria-label="Remove key" title="Remove this key" busy={busy === k} onClick={async () => { if (await run(k, () => api.post(`/v1/vms/${id}/guest/ssh-keys/remove`, { username: keys.user, keys: [k] }), 'Key removed')) await load(keys.user); }}><Trash2 size={14} /></Button>
               </li>
             ))}
           </ul>
