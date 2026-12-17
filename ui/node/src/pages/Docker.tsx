@@ -6,7 +6,7 @@ import { Activity, Copy, Pause, Play, RotateCw, ScrollText, Skull, Square } from
 import type { Notify } from '../App';
 import { ContainerWindow } from './ContainerWindow';
 import { CopyCmd } from './Images';
-import { canChange, denied, useRole } from '../lib/role';
+import { canChange, denied, useGate } from '../lib/gate';
 import { Button, Card, EmptyState, Hero, Pill, Skeleton, Tabs, api, usePoll } from '@fluxvm/ui-core';
 import { type DockerAction, type DockerContainer, type DockerContext, type DockerStats, type DockerView, actionDone, actionLabel, actionsFor, builtinNote, FULL_ENGINE_COMMAND, statsText, contextCommand, contextLabel, contextTone, ageSince, containerTone, filterContainers, fmtSize, portsText, summarize } from '../lib/docker';
 
@@ -38,7 +38,7 @@ const ACTION_ICON: Record<DockerAction, typeof Play> = { start: Play, stop: Squa
 
 /** The Docker engine `fluxctl docker` runs in its own VM: containers and images, a container's log, and start, stop and restart. */
 export function DockerPage({ notify }: { notify: Notify }) {
-  const role = useRole();
+  const role = useGate();
   const off = !canChange(role);
   const view = usePoll(async () => await api.get<DockerView>('/v1/docker'), 5000);
   const d = view.data;

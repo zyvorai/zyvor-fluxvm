@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { Minus, Plus, RotateCw } from 'lucide-react';
 import type { Notify } from '../App';
-import { canChange, denied, useRole } from '../lib/role';
+import { canChange, denied, useGate } from '../lib/gate';
 import { Button, Card, EmptyState, Pill, Skeleton, api, usePoll } from '@fluxvm/ui-core';
 import { kubeAct } from '../lib/kubeAct';
 import { type KubeService, type Replicated, type WorkloadKind, type Workloads, ageOf, canScale, clampReplicas, inNamespace, kubeProblem, namespacesOfAll, portText, readyTone, serviceUrls, shortImage } from '../lib/kube';
@@ -51,7 +51,7 @@ export function KubeWorkloads({ cluster, notify }: { cluster: string; notify: No
 type Act = (w: Replicated, kind: WorkloadKind, action: 'scale' | 'restart', replicas?: number) => Promise<void>;
 
 function ReplicatedTable({ title, kind, rows, now, busy, act }: { title: string; kind: WorkloadKind; rows: Replicated[]; now: number; busy: string; act: Act }) {
-  const role = useRole();
+  const role = useGate();
   const off = !canChange(role);
   if (!rows.length) return null;
   return (
