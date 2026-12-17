@@ -11,6 +11,12 @@
   (`fluxctl//version_probe`). Reload it with `apparmor_parser -r`. When a version still cannot be read the finding's `note` says
   why (binary could not be run, or no binary), a Kubeza cluster that asks for a login says the node count is unknown, and Studio
   shows `note` for any finding and prints node counts only as `ready/total nodes ready` or `N nodes`.
+- **Fix: password sign-in over direct HTTPS (`[tls]`, no proxy) failed with 403 `cross-site sign-in request refused`.** Browsers negotiate
+  HTTP/2 on TLS, where the host is the `:authority` pseudo-header and there is no `Host` header; the same-origin check read only
+  `Host`, found nothing and refused every sign-in (HTTP/1.1 and proxied sign-in were fine). The check, and so the CSRF check on
+  logout and cookie-authenticated changes, now falls back to the request authority; `X-Forwarded-Host` is still used only with
+  `auth.trusted_proxy`, and a different host or port is still refused. The same fallback is used for the DevTools preview URLs
+  and the Stripe return URL. New tests include a real HTTP/2 round trip.
 - **Docs: one page for reaching and signing in to Studio and the API on Linux and macOS (`docs/studio-access.md`).** A three-path
   quick start (local, ssh tunnel, published with a login), what runs where, local sign-in with no default account (`fluxctl user
   add|list|passwd|remove`, roles, lockout, sessions, CSRF), API tokens and the service-token pattern, every remote-access option with

@@ -940,13 +940,19 @@ async fn put_tenant_billing(
 // ---- tenant: payment method ---------------------------------------------------------------------------------------
 
 /// The console's base URL for Checkout's return links: `--public-url`, else this request's host.
-fn console_base(cfg: &StripeConfig, headers: &HeaderMap) -> Result<String, AppError> {
+fn console_base(
+    cfg: &StripeConfig,
+    uri: &axum::http::Uri,
+    headers: &HeaderMap,
+) -> Result<String, AppError> {
     if let Some(u) = &cfg.public_url {
         return Ok(u.trim_end_matches('/').to_owned());
     }
     let host = headers
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
+        // HTTP/2 has no Host header; the authority is in the URI.
+        .or_else(|| uri.authority().map(|a| a.as_str()))
         .filter(|h| {
             !h.is_empty()
                 && h.len() <= 255
@@ -970,6 +976,7 @@ fn console_base(cfg: &StripeConfig, headers: &HeaderMap) -> Result<String, AppEr
 async fn payment_method(
     State(fleet): State<Fleet>,
     Extension(caller): Extension<Caller>,
+    uri: axum::http::Uri,
     headers: HeaderMap,
 ) -> Result<Json<Value>, AppError> {
     let Caller::Tenant(id) = &caller else {
@@ -979,7 +986,7 @@ async fn payment_method(
         ));
     };
     let cfg = stripe_cfg(&fleet)?;
-    let base = console_base(cfg, &headers)?;
+    let base = console_base(cfg, &uri, &headers)?;
     let customer = ensure_customer(&fleet, id).await?;
     let currency = fleet
         .tenancy

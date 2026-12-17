@@ -5308,7 +5308,9 @@ async fn preview_serve(
         .headers()
         .get(axum::http::header::HOST)
         .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+        .map(str::to_string)
+        // HTTP/2 has no Host header; the authority is in the URI.
+        .or_else(|| req.uri().authority().map(|a| a.as_str().to_string()));
     let secure = req
         .headers()
         .get("x-forwarded-proto")
