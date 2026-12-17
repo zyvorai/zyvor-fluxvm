@@ -18,6 +18,7 @@
     "e2e:flows": "bash e2e/flows.sh",
     "e2e:vmtools": "bash e2e/run.sh vmtools",
     "e2e:studio": "bash e2e/run.sh studio",
-    "e2e:nav": "bash e2e/run.sh nav"
+    "e2e:nav": "bash e2e/run.sh nav",
+    "e2e:selftest": "bash e2e/run.sh selftest"
   }
 }

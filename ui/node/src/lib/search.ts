@@ -241,6 +241,7 @@ export const ACTIONS: ActionDef[] = [
   { id: 'top', label: 'Watch live CPU, memory and network per machine', cmd: 'fluxctl top', to: '/machines' },
   { id: 'events-follow', label: 'Follow events as they happen', cmd: 'fluxctl events --follow', to: '/events' },
   { id: 'fix', label: 'Show the safe fixes (dry run)', cmd: 'fluxctl fix --dry-run', to: '/' },
+  { id: 'selftest', label: 'Run the Studio self-test', cmd: '', to: '/studio-test?run=1', studioOnly: true },
   { id: 'shortcuts', label: 'Show keyboard shortcuts', cmd: '', studioOnly: true },
   { id: 'theme', label: 'Toggle light / dark theme', cmd: '', studioOnly: true },
   { id: 'signout', label: 'Sign out', cmd: '', studioOnly: true },

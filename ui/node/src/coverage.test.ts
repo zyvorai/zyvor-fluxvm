@@ -7,10 +7,20 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script shared with the docs generator
-import { extractRoutes, loadRules, markdown, status } from '../../dev/routes.mjs';
+import { PROBES } from './lib/studioTest';
+import { extractRoutes, loadRules, markdown, refMatches, status, uiRefs, wiredBy } from '../../dev/routes.mjs';
 
 const routes = extractRoutes();
 describe('studio coverage', () => {
+  it('every self-test probe is a real GET route that Studio calls', () => {
+    const refs = uiRefs();
+    for (const p of PROBES) {
+      const path = p.path.split('?')[0].replace('{vm}', '{id}');
+      const route = routes.node.find((r: { method: string; path: string }) => r.method === 'GET' && refMatches({ method: 'GET', path: path.replace('{id}', '{}') }, r));
+      expect(route, `${p.path} is not a GET route`).toBeTruthy();
+      expect(wiredBy(route, refs).length, `${p.path} is not called by the UI`).toBeGreaterThan(0);
+    }
+  });
   it('finds the router', () => expect(routes.node.length).toBeGreaterThan(300));
   it('classifies every route', () => {
     const rules = loadRules();

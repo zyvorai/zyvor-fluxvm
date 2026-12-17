@@ -31,6 +31,7 @@ import { KubernetesPage } from './pages/Kubernetes';
 import { TemplatesPage } from './pages/Templates';
 import { UsagePage } from './pages/Usage';
 import { CheatsheetPage } from './pages/Cheatsheet';
+import { QuietSelfTest, StudioTestPage } from './pages/StudioTest';
 import { GlobalSearch, useFocusFromRoute } from './pages/GlobalSearch';
 import { ConnectionPill, Crumbs, Shortcuts } from './shell';
 
@@ -107,7 +108,7 @@ export function App() {
 
   const detailId = route.segs[0] === 'machines' && route.segs[1] ? route.segs[1] : '';
   const subId = route.segs[1] ?? '';
-  const page = detailId ? <MachineDetail id={detailId} notify={notify} /> : route.segs[0] === 'sandboxes' && subId ? <SandboxDetail id={subId} notify={notify} /> : route.segs[0] === 'agents' && subId ? <AgentDetail id={subId} notify={notify} /> : route.path === '/sandboxes' ? <SandboxesPage notify={notify} /> : route.path === '/agents' ? <AgentsPage notify={notify} /> : route.path === '/' ? <HomePage notify={notify} /> : route.path === '/overview' ? <Overview vms={vms} setVms={setVms} /> : route.path === '/network' ? <NetworkPage notify={notify} /> : route.path === '/backups' ? <BackupsPage notify={notify} /> : route.path === '/branches' ? <BranchesPage notify={notify} /> : route.path === '/volumes' ? <VolumesPage notify={notify} /> : route.path === '/kubernetes' ? <KubernetesPage notify={notify} /> : route.path === '/apps' ? <AppsPage notify={notify} /> : route.path === '/docker' ? <DockerPage notify={notify} /> : route.path === '/templates' ? <TemplatesPage notify={notify} /> : route.path === '/cheatsheet' ? <CheatsheetPage notify={notify} /> : route.path === '/usage' ? <UsagePage notify={notify} /> : route.path === '/mac' ? <MacPage notify={notify} /> : route.path === '/mac-fleet' ? <MacFleetPage notify={notify} /> : route.path === '/images' ? <ImagesPage notify={notify} macos={caps.os === 'macos'} /> : route.path === '/host' ? <HostPage notify={notify} os={caps.os} /> : route.path === '/access' ? <AccessPage notify={notify} /> : route.path === '/audit' ? <AuditPage notify={notify} /> : route.path === '/events' ? <EventsPage notify={notify} /> : route.path === '/alerts' ? <AlertsPage notify={notify} /> : route.path.startsWith('/machines') ? <Machines vms={vms} setVms={setVms} notify={notify} q={route.query.get('q') ?? ''} /> : <HomePage notify={notify} />;
+  const page = detailId ? <MachineDetail id={detailId} notify={notify} /> : route.segs[0] === 'sandboxes' && subId ? <SandboxDetail id={subId} notify={notify} /> : route.segs[0] === 'agents' && subId ? <AgentDetail id={subId} notify={notify} /> : route.path === '/sandboxes' ? <SandboxesPage notify={notify} /> : route.path === '/agents' ? <AgentsPage notify={notify} /> : route.path === '/' ? <HomePage notify={notify} /> : route.path === '/overview' ? <Overview vms={vms} setVms={setVms} /> : route.path === '/network' ? <NetworkPage notify={notify} /> : route.path === '/backups' ? <BackupsPage notify={notify} /> : route.path === '/branches' ? <BranchesPage notify={notify} /> : route.path === '/volumes' ? <VolumesPage notify={notify} /> : route.path === '/kubernetes' ? <KubernetesPage notify={notify} /> : route.path === '/apps' ? <AppsPage notify={notify} /> : route.path === '/docker' ? <DockerPage notify={notify} /> : route.path === '/templates' ? <TemplatesPage notify={notify} /> : route.path === '/cheatsheet' ? <CheatsheetPage notify={notify} /> : route.path === '/studio-test' ? <StudioTestPage notify={notify} /> : route.path === '/usage' ? <UsagePage notify={notify} /> : route.path === '/mac' ? <MacPage notify={notify} /> : route.path === '/mac-fleet' ? <MacFleetPage notify={notify} /> : route.path === '/images' ? <ImagesPage notify={notify} macos={caps.os === 'macos'} /> : route.path === '/host' ? <HostPage notify={notify} os={caps.os} /> : route.path === '/access' ? <AccessPage notify={notify} /> : route.path === '/audit' ? <AuditPage notify={notify} /> : route.path === '/events' ? <EventsPage notify={notify} /> : route.path === '/alerts' ? <AlertsPage notify={notify} /> : route.path.startsWith('/machines') ? <Machines vms={vms} setVms={setVms} notify={notify} q={route.query.get('q') ?? ''} /> : <HomePage notify={notify} />;
   return (
     <>
       <GlobalNav
@@ -115,7 +116,7 @@ export function App() {
         groups={groups}
         active={route.path}
         onPalette={() => setPalette(true)}
-        right={<><ConnectionPill /><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></>}
+        right={<><ConnectionPill /><QuietSelfTest notify={notify} /><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></>}
       />
       <main className="fx-page"><Crumbs path={route.path} groups={groups} />{page}</main>
       <Shortcuts help={help} setHelp={setHelp} onSearch={() => setPalette(true)} />
