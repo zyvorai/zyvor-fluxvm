@@ -136,6 +136,12 @@ const RUNNABLE: &[&str] = &[
     "containerd",
     "crio",
     "cri-o",
+    "qemu-system-x86_64",
+    "qemu-system-aarch64",
+    "qemu-img",
+    "cloud-hypervisor",
+    "firecracker",
+    "virtiofsd",
 ];
 const BIN_DIRS: &[&str] = &[
     "/usr/local/bin",
@@ -162,7 +168,10 @@ impl Probes for ExecProbes {
         }
         let md = std::fs::metadata(bin).ok()?;
         // A regular, executable file nobody but its owner can write.
-        if !md.is_file() || md.permissions().mode() & 0o111 == 0 || md.permissions().mode() & 0o022 != 0 {
+        if !md.is_file()
+            || md.permissions().mode() & 0o111 == 0
+            || md.permissions().mode() & 0o022 != 0
+        {
             return None;
         }
         let mut child = Command::new(bin)
@@ -207,7 +216,8 @@ pub fn parse_version(text: &str) -> Option<String> {
             if chars.next().is_some_and(|c| c.is_ascii_digit())
                 && digits.contains('.')
                 && w.len() <= 40
-                && w.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+                && w.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
             {
                 return Some(w.to_owned());
             }
@@ -375,7 +385,9 @@ fn unit_files(root: &Root) -> Vec<(String, Option<String>, Option<PathBuf>)> {
         };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if !(name.ends_with(".service") || name.ends_with(".socket")) || !seen.insert(name.clone()) {
+            if !(name.ends_with(".service") || name.ends_with(".socket"))
+                || !seen.insert(name.clone())
+            {
                 continue;
             }
             let (mut desc, mut exec) = (None, None);
@@ -392,7 +404,10 @@ fn unit_files(root: &Root) -> Vec<(String, Option<String>, Option<PathBuf>)> {
                     if exec.is_none()
                         && let Some(x) = l.strip_prefix("ExecStart=")
                     {
-                        let first = x.trim_start_matches(['@', '-', ':', '+', '!']).split_whitespace().next();
+                        let first = x
+                            .trim_start_matches(['@', '-', ':', '+', '!'])
+                            .split_whitespace()
+                            .next();
                         exec = first.filter(|p| p.starts_with('/')).map(PathBuf::from);
                     }
                 }
@@ -406,10 +421,19 @@ fn unit_files(root: &Root) -> Vec<(String, Option<String>, Option<PathBuf>)> {
 
 /// Does the unit have processes right now? Uses the cgroup tree (no systemd call).
 fn unit_state(root: &Root, name: &str) -> String {
-    for base in ["/sys/fs/cgroup/system.slice", "/sys/fs/cgroup/systemd/system.slice", "/sys/fs/cgroup"] {
+    for base in [
+        "/sys/fs/cgroup/system.slice",
+        "/sys/fs/cgroup/systemd/system.slice",
+        "/sys/fs/cgroup",
+    ] {
         let procs = root.p(&format!("{base}/{name}/cgroup.procs"));
         if let Ok(t) = std::fs::read_to_string(&procs) {
-            return if t.trim().is_empty() { "inactive" } else { "running" }.into();
+            return if t.trim().is_empty() {
+                "inactive"
+            } else {
+                "running"
+            }
+            .into();
         }
         let dir = root.p(&format!("{base}/{name}"));
         if dir.is_dir() {
@@ -425,7 +449,11 @@ fn unit_state(root: &Root, name: &str) -> String {
 
 fn find_bin(root: &Root, names: &[&str], exec_hints: &[PathBuf]) -> Option<PathBuf> {
     for h in exec_hints {
-        if h.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n)) && root.p(&h.to_string_lossy()).is_file() {
+        if h.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| names.contains(&n))
+            && root.p(&h.to_string_lossy()).is_file()
+        {
             return Some(h.clone());
         }
     }
@@ -452,7 +480,9 @@ fn path_info(root: &Root, kind: &str, abs: &str) -> Option<PathInfo> {
 }
 
 fn is_socket(root: &Root, abs: &str) -> bool {
-    root.p(abs).metadata().is_ok_and(|m| m.file_type().is_socket())
+    root.p(abs)
+        .metadata()
+        .is_ok_and(|m| m.file_type().is_socket())
 }
 
 /// The platform to scan for; the scan itself is the same code, only the tables differ.
@@ -493,11 +523,24 @@ struct MacItem {
     kind: &'static str,
 }
 
-const MAC_BIN_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/opt/local/bin"];
+const MAC_BIN_DIRS: &[&str] = &[
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/opt/local/bin",
+];
 
 macro_rules! mac {
     ($id:expr, $name:expr, $kind:expr, apps $a:expr, bins $b:expr, socks $s:expr, dirs $d:expr) => {
-        MacItem { id: $id, name: $name, apps: &$a, bins: &$b, sockets: &$s, dirs: &$d, kind: $kind }
+        MacItem {
+            id: $id,
+            name: $name,
+            apps: &$a,
+            bins: &$b,
+            sockets: &$s,
+            dirs: &$d,
+            kind: $kind,
+        }
     };
 }
 
@@ -528,7 +571,12 @@ fn scan_macos(root: &Root, home: Option<&Path>, probes: &dyn Probes, env: &mut E
             let abs = format!("/Applications/{a}");
             if root.p(&abs).is_dir() {
                 detected.push("application bundle".to_owned());
-                paths.push(PathInfo { kind: "app".into(), path: abs, mode: None, owner_uid: None });
+                paths.push(PathInfo {
+                    kind: "app".into(),
+                    path: abs,
+                    mode: None,
+                    owner_uid: None,
+                });
             }
         }
         let mut bin = None;
@@ -565,7 +613,12 @@ fn scan_macos(root: &Root, home: Option<&Path>, probes: &dyn Probes, env: &mut E
             for d in it.dirs {
                 if h.join(d).is_dir() {
                     dir = true;
-                    paths.push(PathInfo { kind: "data-dir".into(), path: format!("~/{d}"), mode: None, owner_uid: None });
+                    paths.push(PathInfo {
+                        kind: "data-dir".into(),
+                        path: format!("~/{d}"),
+                        mode: None,
+                        owner_uid: None,
+                    });
                 }
             }
         }
@@ -605,7 +658,14 @@ fn scan_macos(root: &Root, home: Option<&Path>, probes: &dyn Probes, env: &mut E
 }
 
 /// Scans the host under `root` (`/` for real) and, on a Mac, the user's `home`. The API layer adds what FluxVM itself made.
-pub fn scan(root: &Path, home: Option<&Path>, os: Os, cfg: &DetectConfig, probes: &dyn Probes, now: u64) -> Environment {
+pub fn scan(
+    root: &Path,
+    home: Option<&Path>,
+    os: Os,
+    cfg: &DetectConfig,
+    probes: &dyn Probes,
+    now: u64,
+) -> Environment {
     let mut env = Environment {
         schema: SCHEMA,
         enabled: cfg.enabled,
@@ -631,9 +691,25 @@ pub fn scan(root: &Path, home: Option<&Path>, os: Os, cfg: &DetectConfig, probes
             .filter(|u| u.0.ends_with(".service") && d.unit_hints.iter().any(|h| u.0.contains(h)))
             .collect();
         let proc_hit = d.comms.iter().any(|c| comms.contains(*c));
-        let dirs: Vec<PathInfo> = d.data_dirs.iter().filter_map(|p| path_info(&root, "data-dir", p)).collect();
-        let kcs: Vec<PathInfo> = d.kubeconfigs.iter().filter_map(|p| path_info(&root, "kubeconfig", p)).collect();
-        let bin = find_bin(&root, d.bins, &exec_hints.iter().filter(|h| mine.iter().any(|u| u.2.as_ref() == Some(*h))).cloned().collect::<Vec<_>>());
+        let dirs: Vec<PathInfo> = d
+            .data_dirs
+            .iter()
+            .filter_map(|p| path_info(&root, "data-dir", p))
+            .collect();
+        let kcs: Vec<PathInfo> = d
+            .kubeconfigs
+            .iter()
+            .filter_map(|p| path_info(&root, "kubeconfig", p))
+            .collect();
+        let bin = find_bin(
+            &root,
+            d.bins,
+            &exec_hints
+                .iter()
+                .filter(|h| mine.iter().any(|u| u.2.as_ref() == Some(*h)))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
         if mine.is_empty() && !proc_hit && dirs.is_empty() && kcs.is_empty() && bin.is_none() {
             continue;
         }
@@ -648,7 +724,14 @@ pub fn scan(root: &Path, home: Option<&Path>, os: Os, cfg: &DetectConfig, probes
             })
             .collect();
         if !unit_infos.is_empty() {
-            detected.push(format!("systemd unit {}", unit_infos.iter().map(|u| u.name.as_str()).collect::<Vec<_>>().join(", ")));
+            detected.push(format!(
+                "systemd unit {}",
+                unit_infos
+                    .iter()
+                    .map(|u| u.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
         }
         if proc_hit {
             detected.push("running process".into());
@@ -675,7 +758,9 @@ pub fn scan(root: &Path, home: Option<&Path>, os: Os, cfg: &DetectConfig, probes
             && unit_infos.iter().any(|u| {
                 u.name.contains("zkube")
                     || u.name.contains("kubeza")
-                    || u.description.as_deref().is_some_and(|x| x.to_lowercase().contains("kubeza"))
+                    || u.description
+                        .as_deref()
+                        .is_some_and(|x| x.to_lowercase().contains("kubeza"))
             });
         let version = if state == "running" || state == "stopped" || state == "installed" {
             bin.as_ref().and_then(|b| probes.version_of(b))
@@ -689,7 +774,11 @@ pub fn scan(root: &Path, home: Option<&Path>, os: Os, cfg: &DetectConfig, probes
         {
             paths.push(pi);
         }
-        let name = if kubeza { "Kubeza (k3s)".to_owned() } else { d.name.to_owned() };
+        let name = if kubeza {
+            "Kubeza (k3s)".to_owned()
+        } else {
+            d.name.to_owned()
+        };
         env.kubernetes.push(Finding {
             kind: "kubernetes".into(),
             id: d.id.into(),
@@ -733,11 +822,17 @@ pub fn scan(root: &Path, home: Option<&Path>, os: Os, cfg: &DetectConfig, probes
         if unit_infos.is_empty() && socks.is_empty() && !proc_hit && bin.is_none() {
             continue;
         }
-        let svc_running = unit_infos.iter().any(|u| u.name.ends_with(".service") && u.state == "running");
+        let svc_running = unit_infos
+            .iter()
+            .any(|u| u.name.ends_with(".service") && u.state == "running");
         let state = if svc_running || (proc_hit && r.id != "podman") {
             "running"
         } else if !socks.is_empty() {
-            if r.id == "containerd-k3s" { "running" } else { "available" }
+            if r.id == "containerd-k3s" {
+                "running"
+            } else {
+                "available"
+            }
         } else if !unit_infos.is_empty() {
             "stopped"
         } else {
@@ -818,20 +913,48 @@ mod tests {
         put(root, &format!("proc/{pid}/cmdline"), "--token=SECRET");
     }
     fn running(root: &Path, unit: &str, pid: u32) {
-        put(root, &format!("sys/fs/cgroup/system.slice/{unit}/cgroup.procs"), &format!("{pid}\n"));
+        put(
+            root,
+            &format!("sys/fs/cgroup/system.slice/{unit}/cgroup.procs"),
+            &format!("{pid}\n"),
+        );
     }
     fn idle(root: &Path, unit: &str) {
-        put(root, &format!("sys/fs/cgroup/system.slice/{unit}/cgroup.procs"), "");
+        put(
+            root,
+            &format!("sys/fs/cgroup/system.slice/{unit}/cgroup.procs"),
+            "",
+        );
     }
 
     /// The real demo host: Kubeza unit named zkube-server (process k3s-server), k3s-embedded containerd, system
     /// containerd, podman socket-activated, no docker.
     fn demo_host(root: &Path) -> (UnixListener, UnixListener, UnixListener) {
-        put(root, "etc/systemd/system/zkube-server.service", "[Unit]\nDescription=Zyvor Kubeza server (upstream K3s v1.3x)\n[Service]\nExecStart=/usr/local/bin/k3s-server server\n");
-        put(root, "etc/systemd/system/zkube-ui.service", "[Unit]\nDescription=Zyvor Kubeza console\n[Service]\nExecStart=/usr/local/bin/zkube-ui\n");
-        put(root, "lib/systemd/system/containerd.service", "[Unit]\nDescription=containerd container runtime\n");
-        put(root, "lib/systemd/system/podman.socket", "[Unit]\nDescription=Podman API Socket\n");
-        put(root, "lib/systemd/system/podman.service", "[Unit]\nDescription=Podman API Service\n");
+        put(
+            root,
+            "etc/systemd/system/zkube-server.service",
+            "[Unit]\nDescription=Zyvor Kubeza server (upstream K3s v1.3x)\n[Service]\nExecStart=/usr/local/bin/k3s-server server\n",
+        );
+        put(
+            root,
+            "etc/systemd/system/zkube-ui.service",
+            "[Unit]\nDescription=Zyvor Kubeza console\n[Service]\nExecStart=/usr/local/bin/zkube-ui\n",
+        );
+        put(
+            root,
+            "lib/systemd/system/containerd.service",
+            "[Unit]\nDescription=containerd container runtime\n",
+        );
+        put(
+            root,
+            "lib/systemd/system/podman.socket",
+            "[Unit]\nDescription=Podman API Socket\n",
+        );
+        put(
+            root,
+            "lib/systemd/system/podman.service",
+            "[Unit]\nDescription=Podman API Service\n",
+        );
         exe(root, "usr/local/bin/k3s-server");
         exe(root, "usr/bin/podman");
         exe(root, "usr/bin/containerd");
@@ -852,9 +975,15 @@ mod tests {
 
     fn probes() -> Table {
         Table(BTreeMap::from([
-            ("/usr/local/bin/k3s-server", "k3s version v1.36.6+k3s1 (abcdef)\ngo version go1.25"),
+            (
+                "/usr/local/bin/k3s-server",
+                "k3s version v1.36.6+k3s1 (abcdef)\ngo version go1.25",
+            ),
             ("/usr/bin/podman", "podman version 5.7.0"),
-            ("/usr/bin/containerd", "containerd github.com/containerd/containerd v1.7.28 hash"),
+            (
+                "/usr/bin/containerd",
+                "containerd github.com/containerd/containerd v1.7.28 hash",
+            ),
         ]))
     }
 
@@ -862,15 +991,33 @@ mod tests {
     fn demo_host_layout() {
         let t = tempfile::tempdir().unwrap();
         let _socks = demo_host(t.path());
-        let env = scan(t.path(), None, Os::Linux, &DetectConfig::default(), &probes(), 5);
+        let env = scan(
+            t.path(),
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &probes(),
+            5,
+        );
         assert_eq!(env.kubernetes.len(), 1);
         let k = &env.kubernetes[0];
-        assert_eq!((k.id.as_str(), k.name.as_str(), k.state.as_str()), ("k3s", "Kubeza (k3s)", "running"));
+        assert_eq!(
+            (k.id.as_str(), k.name.as_str(), k.state.as_str()),
+            ("k3s", "Kubeza (k3s)", "running")
+        );
         assert_eq!(k.flavor.as_deref(), Some("kubeza"));
         assert_eq!(k.version.as_deref(), Some("v1.36.6+k3s1"));
         assert_eq!(k.managed_by, "host");
-        assert!(k.detected_by.iter().any(|d| d.contains("zkube-server.service")));
-        assert!(k.paths.iter().any(|p| p.kind == "kubeconfig" && p.path == "/etc/rancher/k3s/k3s.yaml"));
+        assert!(
+            k.detected_by
+                .iter()
+                .any(|d| d.contains("zkube-server.service"))
+        );
+        assert!(
+            k.paths
+                .iter()
+                .any(|p| p.kind == "kubeconfig" && p.path == "/etc/rancher/k3s/k3s.yaml")
+        );
         let ids: Vec<&str> = env.runtimes.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["podman", "containerd", "containerd-k3s"]);
         assert!(!ids.contains(&"docker"));
@@ -880,7 +1027,11 @@ mod tests {
         assert_eq!(by("containerd").state, "running");
         assert_eq!(by("containerd").version.as_deref(), Some("v1.7.28"));
         assert_eq!(by("containerd-k3s").state, "running");
-        let sock = by("podman").paths.iter().find(|p| p.kind == "socket").unwrap();
+        let sock = by("podman")
+            .paths
+            .iter()
+            .find(|p| p.kind == "socket")
+            .unwrap();
         assert_eq!(sock.path, "/run/podman/podman.sock");
         assert!(sock.mode.is_some());
     }
@@ -889,7 +1040,14 @@ mod tests {
     fn nothing_secret_is_returned() {
         let t = tempfile::tempdir().unwrap();
         let _s = demo_host(t.path());
-        let env = scan(t.path(), None, Os::Linux, &DetectConfig::default(), &probes(), 5);
+        let env = scan(
+            t.path(),
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &probes(),
+            5,
+        );
         let json = serde_json::to_string(&env).unwrap();
         assert!(!json.contains("SECRET"));
         let mut k = env.kubernetes[0].clone();
@@ -902,11 +1060,21 @@ mod tests {
     fn disabled_and_empty_host() {
         let t = tempfile::tempdir().unwrap();
         let _s = demo_host(t.path());
-        let off = DetectConfig { enabled: false, ..Default::default() };
+        let off = DetectConfig {
+            enabled: false,
+            ..Default::default()
+        };
         let env = scan(t.path(), None, Os::Linux, &off, &probes(), 1);
         assert!(env.kubernetes.is_empty() && env.runtimes.is_empty() && !env.enabled);
         let empty = tempfile::tempdir().unwrap();
-        let env = scan(empty.path(), None, Os::Linux, &DetectConfig::default(), &probes(), 1);
+        let env = scan(
+            empty.path(),
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &probes(),
+            1,
+        );
         assert!(env.kubernetes.is_empty() && env.runtimes.is_empty() && env.enabled);
     }
 
@@ -914,17 +1082,35 @@ mod tests {
     fn stopped_unit_and_docker_socket() {
         let t = tempfile::tempdir().unwrap();
         let r = t.path();
-        put(r, "lib/systemd/system/k3s.service", "[Unit]\nDescription=Lightweight Kubernetes\n");
+        put(
+            r,
+            "lib/systemd/system/k3s.service",
+            "[Unit]\nDescription=Lightweight Kubernetes\n",
+        );
         idle(r, "k3s.service");
-        put(r, "lib/systemd/system/docker.service", "[Unit]\nDescription=Docker\n");
+        put(
+            r,
+            "lib/systemd/system/docker.service",
+            "[Unit]\nDescription=Docker\n",
+        );
         running(r, "docker.service", 7);
         let _d = sock(r, "var/run/docker.sock");
-        let env = scan(r, None, Os::Linux, &DetectConfig::default(), &Table(BTreeMap::new()), 1);
+        let env = scan(
+            r,
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &Table(BTreeMap::new()),
+            1,
+        );
         assert_eq!(env.kubernetes[0].state, "stopped");
         assert_eq!(env.kubernetes[0].flavor, None);
         assert_eq!(env.kubernetes[0].name, "k3s");
         let d = &env.runtimes[0];
-        assert_eq!((d.id.as_str(), d.state.as_str(), d.version.clone()), ("docker", "running", None));
+        assert_eq!(
+            (d.id.as_str(), d.state.as_str(), d.version.clone()),
+            ("docker", "running", None)
+        );
     }
 
     #[test]
@@ -934,9 +1120,27 @@ mod tests {
         exe(r, "usr/local/bin/rke2");
         put(r, "var/lib/k0s/x", "");
         proc(r, 5, "kubelet");
-        let env = scan(r, None, Os::Linux, &DetectConfig::default(), &Table(BTreeMap::new()), 1);
-        let st: Vec<(&str, &str)> = env.kubernetes.iter().map(|k| (k.id.as_str(), k.state.as_str())).collect();
-        assert_eq!(st, [("rke2", "installed"), ("k0s", "installed"), ("kubeadm", "running")]);
+        let env = scan(
+            r,
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &Table(BTreeMap::new()),
+            1,
+        );
+        let st: Vec<(&str, &str)> = env
+            .kubernetes
+            .iter()
+            .map(|k| (k.id.as_str(), k.state.as_str()))
+            .collect();
+        assert_eq!(
+            st,
+            [
+                ("rke2", "installed"),
+                ("k0s", "installed"),
+                ("kubeadm", "running")
+            ]
+        );
     }
 
     /// The real Mac mini: docker CLI + qemu + kubectl from Homebrew, no Docker Desktop, no Colima.
@@ -944,16 +1148,41 @@ mod tests {
     fn mac_mini_layout() {
         let t = tempfile::tempdir().unwrap();
         let r = t.path();
-        for b in ["opt/homebrew/bin/docker", "opt/homebrew/bin/qemu-system-aarch64", "opt/homebrew/bin/kubectl"] {
+        for b in [
+            "opt/homebrew/bin/docker",
+            "opt/homebrew/bin/qemu-system-aarch64",
+            "opt/homebrew/bin/kubectl",
+        ] {
             exe(r, b);
         }
         let home = r.join("Users/mini");
         std::fs::create_dir_all(&home).unwrap();
-        let table = Table(BTreeMap::from([("/opt/homebrew/bin/docker", "Docker version 29.0.1, build x")]));
-        let env = scan(r, Some(&home), Os::Macos, &DetectConfig::default(), &table, 1);
+        let table = Table(BTreeMap::from([(
+            "/opt/homebrew/bin/docker",
+            "Docker version 29.0.1, build x",
+        )]));
+        let env = scan(
+            r,
+            Some(&home),
+            Os::Macos,
+            &DetectConfig::default(),
+            &table,
+            1,
+        );
         assert!(env.kubernetes.is_empty());
-        let ids: Vec<(&str, &str, &str)> = env.runtimes.iter().map(|x| (x.id.as_str(), x.kind.as_str(), x.state.as_str())).collect();
-        assert_eq!(ids, [("qemu", "container-runtime", "installed"), ("docker-cli", "tool", "installed"), ("kubectl", "tool", "installed")]);
+        let ids: Vec<(&str, &str, &str)> = env
+            .runtimes
+            .iter()
+            .map(|x| (x.id.as_str(), x.kind.as_str(), x.state.as_str()))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("qemu", "container-runtime", "installed"),
+                ("docker-cli", "tool", "installed"),
+                ("kubectl", "tool", "installed")
+            ]
+        );
         assert_eq!(env.runtimes[1].version.as_deref(), Some("29.0.1"));
     }
 
@@ -965,20 +1194,39 @@ mod tests {
         std::fs::create_dir_all(r.join("Applications/Docker.app")).unwrap();
         let home = r.join("h");
         let _s = sock(&home, ".orbstack/run/docker.sock");
-        let env = scan(r, Some(&home), Os::Macos, &DetectConfig::default(), &Table(BTreeMap::new()), 1);
+        let env = scan(
+            r,
+            Some(&home),
+            Os::Macos,
+            &DetectConfig::default(),
+            &Table(BTreeMap::new()),
+            1,
+        );
         let by = |id: &str| env.runtimes.iter().find(|x| x.id == id).unwrap();
         assert_eq!(by("colima").state, "installed");
         assert_eq!(by("docker-desktop").state, "installed");
         assert_eq!(by("orbstack").state, "available");
         // colima's name is not on the run list: even a real probe would not execute it.
-        assert_eq!(ExecProbes.version_of(&r.join("opt/homebrew/bin/colima")), None);
+        assert_eq!(
+            ExecProbes.version_of(&r.join("opt/homebrew/bin/colima")),
+            None
+        );
     }
 
     #[test]
     fn version_parsing() {
-        assert_eq!(parse_version("Docker version 27.1.1, build 6312585").as_deref(), Some("27.1.1"));
-        assert_eq!(parse_version("k3s version v1.36.6+k3s1 (a)").as_deref(), Some("v1.36.6+k3s1"));
-        assert_eq!(parse_version("crio version 1.31.0").as_deref(), Some("1.31.0"));
+        assert_eq!(
+            parse_version("Docker version 27.1.1, build 6312585").as_deref(),
+            Some("27.1.1")
+        );
+        assert_eq!(
+            parse_version("k3s version v1.36.6+k3s1 (a)").as_deref(),
+            Some("v1.36.6+k3s1")
+        );
+        assert_eq!(
+            parse_version("crio version 1.31.0").as_deref(),
+            Some("1.31.0")
+        );
         assert_eq!(parse_version("no numbers here"), None);
         assert_eq!(parse_version("x 1.2.3;rm -rf"), None);
     }
@@ -988,7 +1236,11 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         exe(t.path(), "bin/evil");
         assert_eq!(ExecProbes.version_of(&t.path().join("bin/evil")), None);
-        put(t.path(), "bin/podman", "#!/bin/sh\necho podman version 9.9.9\n");
+        put(
+            t.path(),
+            "bin/podman",
+            "#!/bin/sh\necho podman version 9.9.9\n",
+        );
         let p = t.path().join("bin/podman");
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o777)).unwrap();
         assert_eq!(ExecProbes.version_of(&p), None, "group/world writable");
