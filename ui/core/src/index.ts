@@ -3,6 +3,7 @@
 
 import './tokens.css';
 import './studio.css';
+import './redesign.css';
 export * from './api';
 export * from './sse';
 export * from './capabilities';
@@ -20,3 +21,10 @@ export * from './VmDisplay';
 export * from './VncScreen';
 export * from './ws';
 export * from './MachineIcon';
+export * from './chartMath';
+export * from './Charts';
+export * from './poller';
+export * from './telemetry';
+export * from './shortcuts';
+export * from './shell';
+export * from './navMenu';

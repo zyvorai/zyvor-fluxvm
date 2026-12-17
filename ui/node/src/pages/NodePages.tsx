@@ -3,10 +3,11 @@
 
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { Button, Card, EmptyState, Hero, Sheet, Skeleton, Stat, Tabs, ago, api, fmtMiB, navigate, useRoute, usePoll } from '@fluxvm/ui-core';
+import { Button, Card, EmptyState, Hero, Sheet, Skeleton, Stat, Tabs, ago, api, fmtMiB, navigate, useRoute, usePoll, useShared } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { EgressEditor } from './EgressEditor';
 import { rowsOf } from '../lib/generic';
+import { NetworkFlow } from './NetworkFlow';
 import { FlowsTab, GroupsTab, InspectTab, PoliciesTab, ServicesTab, VnetsTab } from './NetworkTabs';
 
 type NetTab = 'outbound' | 'vnets' | 'groups' | 'policies' | 'services' | 'flows' | 'inspect';
@@ -31,14 +32,15 @@ export function NetworkPage({ notify }: { notify: Notify }) {
   const asked = route.query.get('tab');
   const tab: NetTab = NET_TABS.find((t) => t.value === asked)?.value ?? 'outbound';
   const setTab = (t: NetTab) => navigate(t === 'outbound' ? '/network' : `/network?tab=${t}`);
-  const summary = usePoll(() => api.get<Record<string, unknown>>('/v1/netobs/summary').catch(() => null), 8000);
+  const summary = useShared('netobs', () => api.get<Record<string, unknown>>('/v1/netobs/summary').catch(() => null), 8000);
   const s = summary.data;
   const num = (k: string): number | null => (s && typeof s[k] === 'number' ? (s[k] as number) : null);
   const stats = ['flows', 'dns_queries', 'drops', 'bytes'].map((k) => [k, num(k)] as const).filter(([, v]) => v != null);
   return (
     <>
       <Hero eyebrow="Network" title="Decide what" accent="can reach out." lede="Outbound policy, virtual networks, security groups and load-balanced services, with a live view of what the datapath sees." />
-      <div className="fx-grid cols-4">
+      <NetworkFlow />
+      <div className="fx-grid cols-4 fx-section">
         {summary.loading && !s ? [0, 1, 2, 3].map((i) => <Skeleton key={i} h={104} />) : stats.map(([k, v]) => <Stat key={k} label={k.replace(/_/g, ' ')} value={k === 'bytes' ? fmtBytes(v as number) : (v as number)} tone="info" />)}
       </div>
       <Tabs value={tab} tabs={NET_TABS} onChange={setTab} />

@@ -61,7 +61,7 @@ export function AlertsBell() {
     <div ref={ref} style={{ position: 'relative' }}>
       <button className="fx-icon-btn" aria-label={b.label} aria-expanded={open} data-testid="alerts-bell" onClick={() => setOpen((o) => !o)} style={{ position: 'relative' }}>
         <Bell size={16} />
-        {b.count > 0 ? <span data-testid="alerts-badge" style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, padding: '0 4px', fontSize: 11, lineHeight: '16px', textAlign: 'center', color: b.tone === 'bad' ? '#fff' : '#1d1d1f', background: b.tone === 'bad' ? 'var(--danger)' : 'var(--accent-amber)' }}>{b.count > 99 ? '99+' : b.count}</span> : null}
+        {b.count > 0 ? <span data-testid="alerts-badge" style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, padding: '0 4px', fontSize: 11, lineHeight: '16px', textAlign: 'center', color: b.tone === 'bad' ? '#fff' : '#1d1d1f', background: b.tone === 'bad' ? '#c4271c' : 'var(--accent-amber)' }}>{b.count > 99 ? '99+' : b.count}</span> : null}
       </button>
       {open ? (
         <div role="dialog" aria-label="Alerts" style={{ position: 'absolute', right: 0, top: '120%', width: 360, maxWidth: '90vw', zIndex: 50, padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', textAlign: 'left', boxShadow: '0 8px 24px #0004' }}>

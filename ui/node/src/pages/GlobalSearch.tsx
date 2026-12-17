@@ -44,7 +44,7 @@ function useSearchData(open: boolean): Loaded {
 }
 
 /** Cmd/Ctrl-K: find a machine, image, app or volume by name, label, image reference or port; `>` lists actions. */
-export function GlobalSearch({ open, onClose, vms, groups, onTheme, onSignOut }: { open: boolean; onClose: () => void; vms: Vm[]; groups: NavGroup[]; onTheme: () => void; onSignOut: () => void }) {
+export function GlobalSearch({ open, onClose, vms, groups, onTheme, onSignOut, onShortcuts, onCopy }: { open: boolean; onClose: () => void; vms: Vm[]; groups: NavGroup[]; onTheme: () => void; onSignOut: () => void; onShortcuts?: () => void; onCopy?: (cmd: string) => void }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const [recent, setRecent] = useState<string[]>(() => loadRecent());
@@ -78,6 +78,7 @@ export function GlobalSearch({ open, onClose, vms, groups, onTheme, onSignOut }:
     if (it.kind === 'action') {
       if (it.id === 'action:theme') return onTheme();
       if (it.id === 'action:signout') return onSignOut();
+      if (it.id === 'action:shortcuts') return onShortcuts?.();
     } else {
       const next = pushRecent(recent, it.id);
       setRecent(next);
@@ -101,6 +102,7 @@ export function GlobalSearch({ open, onClose, vms, groups, onTheme, onSignOut }:
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') (e.preventDefault(), setSel((s) => moveSel(s, 1, list.length)));
             else if (e.key === 'ArrowUp') (e.preventDefault(), setSel((s) => moveSel(s, -1, list.length)));
+            else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && list[sel]?.item.cmd && onCopy) (e.preventDefault(), onClose(), onCopy(list[sel].item.cmd));
             else if (e.key === 'Enter') pick(list[sel]);
             else if (e.key === 'Escape') onClose();
           }}
@@ -118,7 +120,8 @@ export function GlobalSearch({ open, onClose, vms, groups, onTheme, onSignOut }:
           ))}
         </ul>
         <div className="fx-search-foot">
-          {cur?.cmd ? <><Terminal size={13} /> <code>{cur.cmd}</code></> : cur?.kind === 'action' ? <>Studio only: there is no fluxctl command for this.</> : <><Boxes size={13} /> Enter opens it. Up and down move, Esc closes.</>}
+          {cur?.cmd ? <><Terminal size={13} /> <code>{cur.cmd}</code></> : cur?.kind === 'action' ? <>Studio only: there is no fluxctl command for this.</> : <><Boxes size={13} /> Enter opens it. Up and down move, Esc closes. Press ? outside search for shortcuts.</>}
+          {cur?.cmd && onCopy ? <button className="fx-link-btn" style={{ marginLeft: 'auto' }} onClick={() => (onClose(), onCopy(cur.cmd))}>Copy command <kbd className="fx-kbd">⌘↵</kbd></button> : null}
         </div>
       </div>
     </div>

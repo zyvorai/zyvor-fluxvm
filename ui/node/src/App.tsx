@@ -31,16 +31,21 @@ import { KubernetesPage } from './pages/Kubernetes';
 import { TemplatesPage } from './pages/Templates';
 import { UsagePage } from './pages/Usage';
 import { CheatsheetPage } from './pages/Cheatsheet';
+import { QuietSelfTest, StudioTestPage } from './pages/StudioTest';
 import { GlobalSearch, useFocusFromRoute } from './pages/GlobalSearch';
+import { ConnectionPill, Crumbs, Shortcuts } from './shell';
 
 export type Notify = (text: string, tone?: 'ok' | 'bad') => void;
 
 const icons: Record<string, ReactNode> = { '/': <Home size={16} />, '/overview': <LayoutDashboard size={16} />, '/machines': <MachineIcon size={18} />, '/network': <Network size={16} />, '/backups': <Archive size={16} />, '/branches': <GitBranch size={16} />, '/volumes': <HardDrive size={16} />, '/kubernetes': <Container size={16} />, '/apps': <Rocket size={16} />, '/docker': <Package size={16} />, '/mac': <Laptop size={16} />, '/mac-fleet': <Laptop size={16} />, '/sandboxes': <Boxes size={16} />, '/agents': <Bot size={16} />, '/images': <Disc3 size={16} />, '/host': <Cpu size={16} />, '/access': <ScrollText size={16} />, '/audit': <ScrollText size={16} />, '/events': <ScrollText size={16} />, '/alerts': <Bell size={16} />, '/templates': <Layers size={16} />, '/cheatsheet': <BookOpen size={16} />, '/usage': <BarChart3 size={16} /> };
 
+const groupIcons: Record<string, ReactNode> = { Home: <Home size={14} />, Machines: <Laptop size={14} />, Agents: <Bot size={14} />, Platform: <Layers size={14} /> };
+
 export function App() {
   const route = useRoute();
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking');
   const [palette, setPalette] = useState(false);
+  const [help, setHelp] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [vms, setVms] = useState<Vm[]>([]);
   const [loginOffered, setLoginOffered] = useState(false);
@@ -87,7 +92,7 @@ export function App() {
     return () => window.removeEventListener('keydown', f);
   }, []);
 
-  const groups: NavGroup[] = useMemo(() => NAV.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, icon: icons[i.to] })) })), []);
+  const groups: NavGroup[] = useMemo(() => NAV.map((g) => ({ ...g, icon: groupIcons[g.label], items: g.items.map((i) => ({ ...i, icon: icons[i.to] })) })), []);
   if (auth === 'checking') return null;
   if (auth === 'out')
     return (
@@ -103,7 +108,7 @@ export function App() {
 
   const detailId = route.segs[0] === 'machines' && route.segs[1] ? route.segs[1] : '';
   const subId = route.segs[1] ?? '';
-  const page = detailId ? <MachineDetail id={detailId} notify={notify} /> : route.segs[0] === 'sandboxes' && subId ? <SandboxDetail id={subId} notify={notify} /> : route.segs[0] === 'agents' && subId ? <AgentDetail id={subId} notify={notify} /> : route.path === '/sandboxes' ? <SandboxesPage notify={notify} /> : route.path === '/agents' ? <AgentsPage notify={notify} /> : route.path === '/' ? <HomePage notify={notify} /> : route.path === '/overview' ? <Overview vms={vms} setVms={setVms} /> : route.path === '/network' ? <NetworkPage notify={notify} /> : route.path === '/backups' ? <BackupsPage notify={notify} /> : route.path === '/branches' ? <BranchesPage notify={notify} /> : route.path === '/volumes' ? <VolumesPage notify={notify} /> : route.path === '/kubernetes' ? <KubernetesPage notify={notify} /> : route.path === '/apps' ? <AppsPage notify={notify} /> : route.path === '/docker' ? <DockerPage notify={notify} /> : route.path === '/templates' ? <TemplatesPage notify={notify} /> : route.path === '/cheatsheet' ? <CheatsheetPage notify={notify} /> : route.path === '/usage' ? <UsagePage notify={notify} /> : route.path === '/mac' ? <MacPage notify={notify} /> : route.path === '/mac-fleet' ? <MacFleetPage notify={notify} /> : route.path === '/images' ? <ImagesPage notify={notify} macos={caps.os === 'macos'} /> : route.path === '/host' ? <HostPage notify={notify} os={caps.os} /> : route.path === '/access' ? <AccessPage notify={notify} /> : route.path === '/audit' ? <AuditPage notify={notify} /> : route.path === '/events' ? <EventsPage notify={notify} /> : route.path === '/alerts' ? <AlertsPage notify={notify} /> : route.path.startsWith('/machines') ? <Machines vms={vms} setVms={setVms} notify={notify} q={route.query.get('q') ?? ''} /> : <HomePage notify={notify} />;
+  const page = detailId ? <MachineDetail id={detailId} notify={notify} /> : route.segs[0] === 'sandboxes' && subId ? <SandboxDetail id={subId} notify={notify} /> : route.segs[0] === 'agents' && subId ? <AgentDetail id={subId} notify={notify} /> : route.path === '/sandboxes' ? <SandboxesPage notify={notify} /> : route.path === '/agents' ? <AgentsPage notify={notify} /> : route.path === '/' ? <HomePage notify={notify} /> : route.path === '/overview' ? <Overview vms={vms} setVms={setVms} /> : route.path === '/network' ? <NetworkPage notify={notify} /> : route.path === '/backups' ? <BackupsPage notify={notify} /> : route.path === '/branches' ? <BranchesPage notify={notify} /> : route.path === '/volumes' ? <VolumesPage notify={notify} /> : route.path === '/kubernetes' ? <KubernetesPage notify={notify} /> : route.path === '/apps' ? <AppsPage notify={notify} /> : route.path === '/docker' ? <DockerPage notify={notify} /> : route.path === '/templates' ? <TemplatesPage notify={notify} /> : route.path === '/cheatsheet' ? <CheatsheetPage notify={notify} /> : route.path === '/studio-test' ? <StudioTestPage notify={notify} /> : route.path === '/usage' ? <UsagePage notify={notify} /> : route.path === '/mac' ? <MacPage notify={notify} /> : route.path === '/mac-fleet' ? <MacFleetPage notify={notify} /> : route.path === '/images' ? <ImagesPage notify={notify} macos={caps.os === 'macos'} /> : route.path === '/host' ? <HostPage notify={notify} os={caps.os} /> : route.path === '/access' ? <AccessPage notify={notify} /> : route.path === '/audit' ? <AuditPage notify={notify} /> : route.path === '/events' ? <EventsPage notify={notify} /> : route.path === '/alerts' ? <AlertsPage notify={notify} /> : route.path.startsWith('/machines') ? <Machines vms={vms} setVms={setVms} notify={notify} q={route.query.get('q') ?? ''} /> : <HomePage notify={notify} />;
   return (
     <>
       <GlobalNav
@@ -111,10 +116,11 @@ export function App() {
         groups={groups}
         active={route.path}
         onPalette={() => setPalette(true)}
-        right={<><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></>}
+        right={<><ConnectionPill /><QuietSelfTest notify={notify} /><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></>}
       />
-      <main className="fx-page">{page}</main>
-      <GlobalSearch open={palette} onClose={() => setPalette(false)} vms={vms} groups={groups} onTheme={() => void toggleTheme()} onSignOut={signOut} />
+      <main className="fx-page"><Crumbs path={route.path} groups={groups} />{page}</main>
+      <Shortcuts help={help} setHelp={setHelp} onSearch={() => setPalette(true)} />
+      <GlobalSearch open={palette} onClose={() => setPalette(false)} vms={vms} groups={groups} onTheme={() => void toggleTheme()} onShortcuts={() => setHelp(true)} onCopy={(cmd) => navigator.clipboard.writeText(cmd).then(() => notify('Copied: ' + cmd), () => notify('Copy blocked by the browser', 'bad'))} onSignOut={signOut} />
       <Toasts items={toasts} />
     </>
   );

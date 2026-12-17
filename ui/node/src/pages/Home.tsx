@@ -7,6 +7,7 @@ import { Button, Card, EmptyState, Hero, Pill, Reveal, Skeleton, api, usePoll } 
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
 import { MacHomeCard } from './Mac';
+import { HomeDashboard, NextBestAction } from './HomeDashboard';
 import { BackupsCard } from './Backups';
 import { KubeOpsCard } from './KubeOps';
 import { useAct } from '../lib/act';
@@ -286,7 +287,6 @@ export function HomePage({ notify }: { notify: Notify }) {
     );
   }
   const d = h.data;
-  const next = d.next_action;
   return (
     <>
       <Hero eyebrow="Home" title={d.headline} lede={d.capacity.summary}>
@@ -296,11 +296,9 @@ export function HomePage({ notify }: { notify: Notify }) {
       </Hero>
       {start ? <Reveal><GetStarted notify={notify} /></Reveal> : null}
       <Reveal>
-        <Card title="Next best action" action={next.safe ? <Button size="sm" onClick={() => void copy('fluxctl fix')}><Copy size={14} /> Copy: fluxctl fix</Button> : next.command ? <CopyCmd notify={notify} cmd={next.command} /> : undefined}>
-          <p>{next.text}</p>
-          <p className="fx-muted">Studio only shows and explains. Run the copied command in a terminal on the machine named; <code className="fx-mono">fluxctl fix --dry-run</code> shows what it would do first.</p>
-        </Card>
+        <NextBestAction d={d} notify={notify} />
       </Reveal>
+      <HomeDashboard d={d} notify={notify} />
       {d.items.length ? <div className="fx-section"><Card title="Across the cluster"><ul className="fx-feed">{d.items.map((i) => <ItemRow key={i.id} i={i} notify={notify} />)}</ul></Card></div> : null}
       <div className="fx-grid cols-2 fx-section">
         {d.machines.map((m, n) => <Reveal key={m.name} delay={n * 60}><Machine m={m} notify={notify} /></Reveal>)}

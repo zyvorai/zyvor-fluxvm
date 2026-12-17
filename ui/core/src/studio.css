@@ -305,3 +305,12 @@ textarea.fx-input { min-height: 84px; resize: vertical; font-family: var(--font-
 .fx-login-help summary { cursor: pointer; color: var(--apple-blue); }
 .fx-login-help-body p { margin: 8px 0; }
 .fx-login-help-body pre { margin: 6px 0; padding: 8px 10px; border-radius: var(--radius-md); background: var(--bg-elevated-2); overflow-x: auto; font-size: 12px; }
+
+/* Nav menus: no hover gap between the button and its panel, a caret that turns, visible keyboard focus */
+.fx-nav-links > a, .fx-nav-group > button { display: inline-flex; align-items: center; gap: 6px; }
+.fx-nav-caret { opacity: 0.55; transition: transform 0.2s var(--ease-apple); }
+.fx-nav-group.is-open .fx-nav-caret { transform: rotate(180deg); }
+.fx-mega::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
+.fx-nav-links > a:focus-visible, .fx-nav-group > button:focus-visible, .fx-mega a:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.fx-mega a:focus-visible { background: var(--hover-fill); }
+@media (max-width: 860px) { .fx-mega::before { display: none; } .fx-nav-caret { margin-left: auto; } .fx-nav-links > a, .fx-nav-group > button { padding: 10px 12px; } }
