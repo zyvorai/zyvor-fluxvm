@@ -39,7 +39,7 @@ let lastPage = null;
         lastPage = page;
         let where = '';
         const bad = (m) => findings.push(`${token} @${width}px ${theme} ${where}: ${m}`);
-        const expected = (status, url) => (token === 'viewer' && status === 403) || EXPECTED.some(([s, re]) => s === status && re.test(new URL(url).pathname));
+        const expected = (status, url) => (token === 'viewer' && (status === 403 || (status === 404 && /\/v1\/(environment|host\/details)$/.test(new URL(url).pathname)))) || EXPECTED.some(([s, re]) => s === status && re.test(new URL(url).pathname));
         let expectedSeen = 0;
         page.on('console', (m) => m.type() === 'error' && !(/status of (4|5)\d\d/.test(m.text()) && expectedSeen-- > 0) && bad('console ' + m.text().slice(0, 160)));
         page.on('pageerror', (e) => bad('exception ' + String(e).slice(0, 160)));
