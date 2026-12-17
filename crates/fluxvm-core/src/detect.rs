@@ -292,7 +292,9 @@ const DISTROS: &[Distro] = &[
         name: "Kubernetes (kubeadm/kubelet)",
         unit_hints: &["kubelet"],
         comms: &["kubelet"],
-        data_dirs: &["/var/lib/kubelet", "/etc/kubernetes"],
+        // Never `/var/lib/kubelet`: k3s/Kubeza set their embedded kubelet's data dir there, and fluxvm.service itself
+        // creates it (ExecStartPre mkdir), so its existence says nothing. Only files kubeadm writes count.
+        data_dirs: &["/etc/kubernetes/kubelet.conf", "/etc/kubernetes/manifests"],
         kubeconfigs: &["/etc/kubernetes/admin.conf"],
         bins: &["kubelet"],
         ports: &[6443],
@@ -657,6 +659,23 @@ fn scan_macos(root: &Root, home: Option<&Path>, probes: &dyn Probes, env: &mut E
     }
 }
 
+/// Why a finding has no version, in words for Studio. A binary was found but could not be asked (refused by a
+/// confining profile such as AppArmor, writable by others, too slow); or there is no binary to ask.
+fn no_version_note(bin: Option<&Path>, missing: bool) -> Option<String> {
+    if !missing {
+        return None;
+    }
+    Some(match bin {
+        Some(b) => format!(
+            "Version unknown: `{}` could not be run for `--version` by the daemon (a confining profile such as AppArmor, a file others can write, or no answer within 2 s).",
+            b.display()
+        ),
+        None => {
+            "Version unknown: no binary to ask was found in the standard directories.".to_owned()
+        }
+    })
+}
+
 /// Scans the host under `root` (`/` for real) and, on a Mac, the user's `home`. The API layer adds what FluxVM itself made.
 pub fn scan(
     root: &Path,
@@ -710,10 +729,17 @@ pub fn scan(
                 .cloned()
                 .collect::<Vec<_>>(),
         );
+        // A kubelet process or binary is not kubeadm evidence when another distribution is on the host: rke2 and
+        // k0s start a kubelet of their own and k3s/Kubeza embed one. Then only a kubelet systemd unit or the files
+        // kubeadm writes under /etc/kubernetes show a separate kubeadm/kubelet install.
+        let (proc_hit, bin) = if d.id == "kubeadm" && !env.kubernetes.is_empty() {
+            (false, None)
+        } else {
+            (proc_hit, bin)
+        };
         if mine.is_empty() && !proc_hit && dirs.is_empty() && kcs.is_empty() && bin.is_none() {
             continue;
         }
-        // kubelet alone is a worker/kubeadm node; k3s's own kubelet is inside its process, so no clash.
         let mut detected = vec![];
         let unit_infos: Vec<UnitInfo> = mine
             .iter()
@@ -779,6 +805,7 @@ pub fn scan(
         } else {
             d.name.to_owned()
         };
+        let vnote = no_version_note(bin.as_deref(), version.is_none());
         env.kubernetes.push(Finding {
             kind: "kubernetes".into(),
             id: d.id.into(),
@@ -792,7 +819,7 @@ pub fn scan(
             api: (state == "running").then(|| "not-checked".to_owned()),
             nodes: None,
             ready_nodes: None,
-            note: None,
+            note: vnote,
             units: unit_infos,
             paths,
             api_ports: if state == "running" { d.ports.to_vec() } else { vec![] },
@@ -858,6 +885,14 @@ pub fn scan(
         {
             paths.push(pi);
         }
+        let vnote = if r.id == "containerd-k3s" {
+            Some(
+                "Embedded in k3s: no separate binary, so its version is the one k3s reports."
+                    .to_owned(),
+            )
+        } else {
+            no_version_note(bin.as_deref(), version.is_none())
+        };
         env.runtimes.push(Finding {
             kind: "container-runtime".into(),
             id: r.id.into(),
@@ -871,7 +906,7 @@ pub fn scan(
             api: None,
             nodes: None,
             ready_nodes: None,
-            note: None,
+            note: vnote,
             units: unit_infos,
             paths,
             api_ports: vec![],
@@ -1133,14 +1168,187 @@ mod tests {
             .iter()
             .map(|k| (k.id.as_str(), k.state.as_str()))
             .collect();
-        assert_eq!(
-            st,
-            [
-                ("rke2", "installed"),
-                ("k0s", "installed"),
-                ("kubeadm", "running")
-            ]
+        // rke2/k0s run a kubelet of their own: a `kubelet` process is theirs, not a kubeadm install.
+        assert_eq!(st, [("rke2", "installed"), ("k0s", "installed")]);
+    }
+
+    /// The demo host as the real `/v1/environment` saw it: binary `k3s` (not `k3s-server`), ExecStart `k3s server`,
+    /// process comm `k3s-server`, no kubelet/kubeadm binary, no /etc/kubernetes, but /var/lib/kubelet (Kubeza's
+    /// kubelet data dir, also made by fluxvm.service). Exactly one Kubernetes finding, with a version.
+    fn real_demo_host(root: &Path) -> Vec<UnixListener> {
+        put(
+            root,
+            "etc/systemd/system/zkube-server.service",
+            "[Unit]\nDescription=Zyvor Kubeza server\n[Service]\nExecStartPre=-/sbin/modprobe overlay\nExecStart=/usr/local/bin/k3s server\n",
         );
+        exe(root, "usr/local/bin/k3s");
+        exe(root, "usr/bin/podman");
+        put(root, "var/lib/kubelet/pods/x/volumes", "");
+        put(root, "etc/rancher/k3s/k3s.yaml", "token: SECRET");
+        running(root, "zkube-server.service", 100);
+        proc(root, 100, "k3s-server");
+        vec![
+            sock(root, "run/k3s/containerd/containerd.sock"),
+            sock(root, "run/containerd/containerd.sock"),
+        ]
+    }
+
+    #[test]
+    fn var_lib_kubelet_is_not_a_kubeadm_install() {
+        let t = tempfile::tempdir().unwrap();
+        let _s = real_demo_host(t.path());
+        let probes = Table(BTreeMap::from([
+            (
+                "/usr/local/bin/k3s",
+                "k3s version v1.36.6+k3s1 (fa45d6a5)\ngo version go1.26",
+            ),
+            ("/usr/bin/podman", "podman version 5.7.0"),
+        ]));
+        let env = scan(
+            t.path(),
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &probes,
+            1,
+        );
+        let ids: Vec<(&str, &str)> = env
+            .kubernetes
+            .iter()
+            .map(|k| (k.id.as_str(), k.name.as_str()))
+            .collect();
+        assert_eq!(ids, [("k3s", "Kubeza (k3s)")]);
+        assert_eq!(env.kubernetes[0].version.as_deref(), Some("v1.36.6+k3s1"));
+        assert_eq!(env.kubernetes[0].note, None);
+        // /var/lib/kubelet alone (no other distribution) is not evidence either.
+        let t2 = tempfile::tempdir().unwrap();
+        put(t2.path(), "var/lib/kubelet/pods/x", "");
+        let env = scan(
+            t2.path(),
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &probes,
+            1,
+        );
+        assert!(env.kubernetes.is_empty());
+    }
+
+    #[test]
+    fn a_real_kubeadm_node_is_still_detected() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        put(
+            r,
+            "lib/systemd/system/kubelet.service",
+            "[Unit]\nDescription=kubelet: The Kubernetes Node Agent\n[Service]\nExecStart=/usr/bin/kubelet\n",
+        );
+        exe(r, "usr/bin/kubelet");
+        put(r, "etc/kubernetes/kubelet.conf", "x");
+        put(r, "etc/kubernetes/admin.conf", "x");
+        put(r, "etc/kubernetes/manifests/kube-apiserver.yaml", "x");
+        put(r, "var/lib/kubelet/config.yaml", "x");
+        running(r, "kubelet.service", 7);
+        proc(r, 7, "kubelet");
+        let env = scan(
+            r,
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &Table(BTreeMap::new()),
+            1,
+        );
+        assert_eq!(env.kubernetes.len(), 1);
+        let k = &env.kubernetes[0];
+        assert_eq!((k.id.as_str(), k.state.as_str()), ("kubeadm", "running"));
+        assert!(
+            k.paths
+                .iter()
+                .any(|p| p.path == "/etc/kubernetes/admin.conf")
+        );
+        // ... also next to another distribution, when its own unit/files show it.
+        put(r, "etc/rancher/k3s/k3s.yaml", "x");
+        let env = scan(
+            r,
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &Table(BTreeMap::new()),
+            1,
+        );
+        let ids: Vec<&str> = env.kubernetes.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(ids, ["k3s", "kubeadm"]);
+    }
+
+    #[test]
+    fn unreadable_version_says_why() {
+        let t = tempfile::tempdir().unwrap();
+        let _s = real_demo_host(t.path());
+        // The daemon could not run any binary (what AppArmor did on the demo host).
+        let env = scan(
+            t.path(),
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &Table(BTreeMap::new()),
+            1,
+        );
+        let k = &env.kubernetes[0];
+        assert_eq!(k.version, None);
+        let n = k.note.as_deref().unwrap();
+        assert!(
+            n.contains("/usr/local/bin/k3s") && n.contains("AppArmor"),
+            "{n}"
+        );
+        let by = |id: &str| env.runtimes.iter().find(|r| r.id == id).unwrap();
+        assert!(
+            by("podman")
+                .note
+                .as_deref()
+                .unwrap()
+                .contains("/usr/bin/podman")
+        );
+        assert!(
+            by("containerd")
+                .note
+                .as_deref()
+                .unwrap()
+                .contains("no binary")
+        );
+        assert!(
+            by("containerd-k3s")
+                .note
+                .as_deref()
+                .unwrap()
+                .contains("Embedded in k3s")
+        );
+        // With a version there is no note.
+        let probes = Table(BTreeMap::from([(
+            "/usr/bin/podman",
+            "podman version 5.7.0",
+        )]));
+        let env = scan(
+            t.path(),
+            None,
+            Os::Linux,
+            &DetectConfig::default(),
+            &probes,
+            1,
+        );
+        assert_eq!(
+            env.runtimes.iter().find(|r| r.id == "podman").unwrap().note,
+            None
+        );
+    }
+
+    /// The real probe on a real (script) binary: allow-listed name, mode 0755, output parsed.
+    #[test]
+    fn exec_probe_reads_a_real_binary() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("k3s");
+        std::fs::write(&p, "#!/bin/sh\necho 'k3s version v1.36.6+k3s1 (abc)'\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(ExecProbes.version_of(&p).as_deref(), Some("v1.36.6+k3s1"));
     }
 
     /// The real Mac mini: docker CLI + qemu + kubectl from Homebrew, no Docker Desktop, no Colima.

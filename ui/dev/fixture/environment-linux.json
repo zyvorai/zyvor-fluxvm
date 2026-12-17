@@ -20,7 +20,7 @@
       "managed_by": "host",
       "studio": "Read-only here: FluxVM did not create it. Use `fluxctl kube up` to create a cluster FluxVM manages.",
       "api": "needs-login",
-      "note": "Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.",
+      "note": "Running. The API server asks for a login, so the node count is unknown: name its kubeconfig under [detect] extra_kubeconfigs to read it.",
       "units": [
         {
           "name": "zkube-server.service",
@@ -50,7 +50,7 @@
           "kind": "binary",
           "path": "/usr/local/bin/k3s-server",
           "mode": "0755",
-          "owner_uid": 501
+          "owner_uid": 1000
         }
       ]
     }
@@ -81,13 +81,13 @@
           "kind": "socket",
           "path": "/run/podman/podman.sock",
           "mode": "0755",
-          "owner_uid": 501
+          "owner_uid": 1000
         },
         {
           "kind": "binary",
           "path": "/usr/bin/podman",
           "mode": "0755",
-          "owner_uid": 501
+          "owner_uid": 1000
         }
       ]
     },
@@ -102,6 +102,7 @@
       ],
       "managed_by": "host",
       "studio": "Read-only here. A host runtime used by Kubernetes or Docker, not managed by FluxVM.",
+      "note": "Version unknown: no binary to ask was found in the standard directories.",
       "units": [
         {
           "name": "containerd.service",
@@ -122,13 +123,14 @@
       ],
       "managed_by": "host",
       "studio": "Read-only here. Part of the host's k3s/Kubeza service; it stops and starts with it.",
+      "note": "Embedded in k3s: no separate binary, so its version is the one k3s reports.",
       "units": [],
       "paths": [
         {
           "kind": "socket",
           "path": "/run/k3s/containerd/containerd.sock",
           "mode": "0755",
-          "owner_uid": 501
+          "owner_uid": 1000
         }
       ]
     }

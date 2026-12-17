@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fix host detection on a real Kubeza host: no phantom kubeadm finding, and versions are read again.** (1) `/var/lib/kubelet` no
+  longer counts as kubeadm evidence (k3s/Kubeza put their embedded kubelet data there, and `fluxvm.service` itself creates it);
+  kubeadm/kubelet is reported only for a kubelet unit or `/etc/kubernetes/{kubelet.conf,admin.conf,manifests}`, and a `kubelet`
+  process or binary is ignored when another distribution (k3s, rke2, k0s) is on the host. (2) Every finding had `version: null`
+  because the shipped AppArmor profile `fluxctl` denied the `--version` exec (`apparmor="DENIED" operation="exec"
+  name="/usr/local/bin/k3s"`); `deploy/apparmor/fluxvm` now runs the fixed list of probe binaries in a read-only child profile
+  (`fluxctl//version_probe`). Reload it with `apparmor_parser -r`. When a version still cannot be read the finding's `note` says
+  why (binary could not be run, or no binary), a Kubeza cluster that asks for a login says the node count is unknown, and Studio
+  shows `note` for any finding and prints node counts only as `ready/total nodes ready` or `N nodes`.
 - **Docs: one page for reaching and signing in to Studio and the API on Linux and macOS (`docs/studio-access.md`).** A three-path
   quick start (local, ssh tunnel, published with a login), what runs where, local sign-in with no default account (`fluxctl user
   add|list|passwd|remove`, roles, lockout, sessions, CSRF), API tokens and the service-token pattern, every remote-access option with
