@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**477 routes**: 215 wired in Studio, 45 CLI-only (reason given), 32 intentionally not in the UI (reason given), 185 not yet wired.
+**477 routes**: 262 wired in Studio, 45 CLI-only (reason given), 35 intentionally not in the UI (reason given), 135 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -121,39 +121,39 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/cluster/health` | read-only | wired | `lib/shared.ts`, `lib/studioTest.ts`, `pages/Home.tsx` +1 |
 | GET | `/v1/docker` | read-only | wired | `pages/Docker.tsx` |
 | GET | `/v1/docker/builds` | read-only | wired | `pages/DockerBuilds.tsx` |
-| GET | `/v1/docker/containers/{id}/logs` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/docker/containers/{id}/logs` | read-only | wired | `pages/ContainerWindow.tsx` |
 | GET | `/v1/docker/containers/{id}/stats` | read-only | wired | `pages/Docker.tsx` |
 | POST | `/v1/docker/containers/{id}/{action}` | admin | wired | `pages/Docker.tsx` |
 | GET | `/v1/docker/context` | read-only | wired | `pages/Docker.tsx` |
 | GET | `/v1/doctor` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/egress/check` | admin | wired | `lib/role.ts`, `pages/StudioTest.tsx` |
-| GET | `/v1/egress/nftables` | read-only | not-yet-wired | Egress check and nftables view: needs an admin diagnostic card |
+| GET | `/v1/egress/nftables` | read-only | wired | `pages/NetworkMore.tsx` |
 | GET | `/v1/events` | read-only | wired | `lib/events.ts`, `lib/shared.ts`, `lib/studioTest.ts` +2 |
 | GET | `/v1/events/stream` | read-only | wired | `pages/MachineDetail.tsx`, `pages/Overview.tsx` |
-| GET | `/v1/host/apple` | read-only | wired | `pages/CreateMachine.tsx` |
-| GET | `/v1/host/apple/capabilities` | read-only | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
-| GET | `/v1/host/apple/ipsw` | read-only | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
-| POST | `/v1/host/apple/ipsw` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
+| GET | `/v1/host/apple` | read-only | wired | `pages/CreateMachine.tsx`, `pages/HostHw.tsx` |
+| GET | `/v1/host/apple/capabilities` | read-only | wired | `pages/HostHw.tsx` |
+| GET | `/v1/host/apple/ipsw` | read-only | wired | `pages/HostHw.tsx` |
+| POST | `/v1/host/apple/ipsw` | admin | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/confidential` | read-only | wired | `pages/Host.tsx` |
-| GET | `/v1/host/gpus` | read-only | wired | `pages/Host.tsx` |
-| POST | `/v1/host/gpus/bind` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
-| GET | `/v1/host/gpus/health` | read-only | wired | `pages/Host.tsx` |
-| GET | `/v1/host/gpus/preflight` | read-only | wired | `pages/Host.tsx` |
-| POST | `/v1/host/gpus/release` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
+| GET | `/v1/host/gpus` | read-only | wired | `pages/HostHw.tsx` |
+| POST | `/v1/host/gpus/bind` | admin | wired | `pages/HostHw.tsx` |
+| GET | `/v1/host/gpus/health` | read-only | wired | `pages/HostHw.tsx` |
+| GET | `/v1/host/gpus/preflight` | read-only | wired | `pages/HostHw.tsx` |
+| POST | `/v1/host/gpus/release` | admin | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/hibernation` | read-only | wired | `pages/Host.tsx` |
-| POST | `/v1/host/hibernation/check` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
+| POST | `/v1/host/hibernation/check` | admin | not-in-ui | Takes a whole hibernation manifest document exported from another host and answers whether this host can resume it; it is called by migration tooling with that file, and there is nothing to type or choose in a form |
 | GET | `/v1/host/history` | read-only | wired | `lib/studioTest.ts`, `core/src/telemetry.ts` |
 | GET | `/v1/host/images` | read-only | wired | `pages/CreateMachine.tsx` |
 | GET | `/v1/host/infer` | read-only | wired | `pages/Host.tsx` |
-| GET | `/v1/host/mdev` | read-only | wired | `pages/Host.tsx` |
-| POST | `/v1/host/mdev` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
-| DELETE | `/v1/host/mdev/{uuid}` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
+| GET | `/v1/host/mdev` | read-only | wired | `lib/hostHw.ts`, `pages/HostHw.tsx` |
+| POST | `/v1/host/mdev` | admin | wired | `pages/HostHw.tsx` |
+| DELETE | `/v1/host/mdev/{uuid}` | admin | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/memory` | read-only | wired | `lib/studioTest.ts`, `pages/Host.tsx` |
-| GET | `/v1/host/overview` | read-only | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
-| POST | `/v1/host/pci/bind` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
-| POST | `/v1/host/pci/release` | admin | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
+| GET | `/v1/host/overview` | read-only | wired | `lib/hostHw.ts`, `pages/HostHw.tsx` |
+| POST | `/v1/host/pci/bind` | admin | not-in-ui | Binds or releases any PCI function (a NIC, an NVMe drive, a VF) to vfio-pci, and the daemon has no PCI inventory to say whether the address is the host's own network card or boot disk, so a form could take the host off the network; GPUs have the guarded bind and release flow on the Node page, anything else is a deliberate API call |
+| POST | `/v1/host/pci/release` | admin | not-in-ui | Binds or releases any PCI function (a NIC, an NVMe drive, a VF) to vfio-pci, and the daemon has no PCI inventory to say whether the address is the host's own network card or boot disk, so a form could take the host off the network; GPUs have the guarded bind and release flow on the Node page, anything else is a deliberate API call |
 | GET | `/v1/host/pressure` | read-only | wired | `lib/studioTest.ts`, `pages/Host.tsx` |
-| GET | `/v1/host/storage` | read-only | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
+| GET | `/v1/host/storage` | read-only | wired | `lib/studioTest.ts`, `pages/HostHw.tsx` |
 | GET | `/v1/host/topology` | read-only | wired | `pages/Host.tsx` |
 | POST | `/v1/images/build` | admin | wired | `pages/ImageBuild.tsx` |
 | GET | `/v1/images/catalog` | read-only | wired | `lib/studioTest.ts`, `pages/CreateMachine.tsx`, `pages/GlobalSearch.tsx` +1 |
@@ -169,34 +169,34 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/instancetypes` | admin | wired | `pages/InstanceTypes.tsx` |
 | GET | `/v1/instancetypes/{name}` | read-only | wired | `pages/InstanceTypes.tsx` |
 | DELETE | `/v1/instancetypes/{name}` | admin | wired | `pages/InstanceTypes.tsx` |
-| GET | `/v1/k3s-ops` | read-only | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| GET | `/v1/k3s-ops/{id}` | read-only | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
+| GET | `/v1/k3s-ops` | read-only | wired | `lib/studioTest.ts`, `pages/KubeOps.tsx` |
+| GET | `/v1/k3s-ops/{id}` | read-only | wired | `pages/KubeOps.tsx` |
 | GET | `/v1/k3s/backups` | read-only | wired | `pages/Backups.tsx`, `pages/KubeOps.tsx` |
-| POST | `/v1/k3s/{cluster}/backups` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/k3s/{cluster}/backups/schedule` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/k3s/{cluster}/backups/{name}/restore` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/k3s/{cluster}/backups/{name}/verify` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/k3s/{cluster}/nodes/add` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/k3s/{cluster}/nodes/{node}/remove` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/k3s/{cluster}/upgrade` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| GET | `/v1/k3s/{cluster}/upgrade/plan` | read-only | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
+| POST | `/v1/k3s/{cluster}/backups` | admin | wired | `pages/Backups.tsx` |
+| POST | `/v1/k3s/{cluster}/backups/schedule` | admin | wired | `pages/Backups.tsx` |
+| POST | `/v1/k3s/{cluster}/backups/{name}/restore` | admin | wired | `pages/Backups.tsx` |
+| POST | `/v1/k3s/{cluster}/backups/{name}/verify` | admin | wired | `pages/Backups.tsx` |
+| POST | `/v1/k3s/{cluster}/nodes/add` | admin | wired | `pages/KubeOps.tsx` |
+| POST | `/v1/k3s/{cluster}/nodes/{node}/remove` | admin | wired | `pages/KubeOps.tsx` |
+| POST | `/v1/k3s/{cluster}/upgrade` | admin | wired | `pages/KubeOps.tsx` |
+| GET | `/v1/k3s/{cluster}/upgrade/plan` | read-only | wired | `pages/KubeOps.tsx` |
 | GET | `/v1/kube` | read-only | wired | `pages/Apps.tsx`, `pages/GlobalSearch.tsx`, `pages/Kubernetes.tsx` |
 | GET | `/v1/kube/{name}` | read-only | wired | `lib/kube.ts`, `pages/Kubernetes.tsx` |
 | GET | `/v1/kube/{name}/apps` | read-only | wired | `pages/GlobalSearch.tsx` |
-| POST | `/v1/kube/{name}/apps` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/kube/{name}/apps/{ns}/{app}/delete` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
+| POST | `/v1/kube/{name}/apps` | admin | wired | `pages/Apps.tsx` |
+| POST | `/v1/kube/{name}/apps/{ns}/{app}/delete` | admin | wired | `pages/Apps.tsx` |
 | GET | `/v1/kube/{name}/certs` | read-only | wired | `pages/KubeCerts.tsx` |
 | GET | `/v1/kube/{name}/events` | read-only | wired | `pages/KubeEvents.tsx` |
 | GET | `/v1/kube/{name}/flows` | read-only | wired | `pages/KubeGraph.tsx` |
 | GET | `/v1/kube/{name}/gateways` | read-only | wired | `pages/KubeGateways.tsx` |
-| POST | `/v1/kube/{name}/nodes/{node}/{what}` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/kube/{name}/pods/{ns}/{pod}/delete` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/kube/{name}/pods/{ns}/{pod}/exec-ticket` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| GET | `/v1/kube/{name}/pods/{ns}/{pod}/log` | read-only | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
+| POST | `/v1/kube/{name}/nodes/{node}/{what}` | admin | wired | `lib/kubeAct.ts` |
+| POST | `/v1/kube/{name}/pods/{ns}/{pod}/delete` | admin | wired | `lib/kubeAct.ts` |
+| POST | `/v1/kube/{name}/pods/{ns}/{pod}/exec-ticket` | admin | wired | `pages/PodWindow.tsx` |
+| GET | `/v1/kube/{name}/pods/{ns}/{pod}/log` | read-only | wired | `pages/PodWindow.tsx` |
 | GET | `/v1/kube/{name}/secrets` | read-only | wired | `pages/KubeSecrets.tsx` |
 | GET | `/v1/kube/{name}/workloads` | read-only | wired | `pages/KubeWorkloads.tsx` |
-| POST | `/v1/kube/{name}/workloads/{ns}/{kind}/{wname}/restart` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
-| POST | `/v1/kube/{name}/workloads/{ns}/{kind}/{wname}/scale` | admin | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
+| POST | `/v1/kube/{name}/workloads/{ns}/{kind}/{wname}/restart` | admin | wired | `lib/kubeAct.ts` |
+| POST | `/v1/kube/{name}/workloads/{ns}/{kind}/{wname}/scale` | admin | wired | `lib/kubeAct.ts` |
 | GET | `/v1/mac` | read-only | wired | `pages/Mac.tsx` |
 | GET | `/v1/mac-fleet` | read-only | wired | `pages/MacFleet.tsx` |
 | POST | `/v1/mac/backup-schedules` | admin | wired | `pages/MacBackups.tsx` |
@@ -204,13 +204,13 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/mac/backups` | admin | wired | `pages/MacBackups.tsx` |
 | DELETE | `/v1/mac/backups/{id}` | admin | wired | `pages/MacBackups.tsx` |
 | POST | `/v1/mac/backups/{id}/verify` | admin | wired | `pages/MacBackups.tsx` |
-| GET | `/v1/mac/disk` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/mac/disk` | read-only | wired | `lib/studioTest.ts`, `pages/MacDisk.tsx` |
 | PATCH | `/v1/mac/instances/{id}` | admin | wired | `pages/Mac.tsx` |
 | POST | `/v1/mac/instances/{id}/{action}` | admin | wired | `pages/Mac.tsx` |
 | GET | `/v1/mac/schedules` | read-only | wired | `pages/MacSchedules.tsx` |
 | POST | `/v1/mac/schedules` | admin | wired | `pages/MacSchedules.tsx` |
 | DELETE | `/v1/mac/schedules/{name}` | admin | wired | `pages/MacSchedules.tsx` |
-| POST | `/v1/mac/schedules/{name}/{action}` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/mac/schedules/{name}/{action}` | admin | wired | `pages/MacSchedules.tsx` |
 | GET | `/v1/macos-pool` | read-only | wired | `pages/Host.tsx` |
 | POST | `/v1/macos-pool/checkout` | admin | wired | `pages/Host.tsx` |
 | GET | `/v1/macos-pool/status` | read-only | wired | `pages/Host.tsx` |
@@ -220,37 +220,37 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | DELETE | `/v1/migration/receivers/{id}` | admin | cli-only | Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload |
 | POST | `/v1/migration/receivers/{id}/activate` | admin | cli-only | Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload |
 | POST | `/v1/migration/receivers/{id}/adopt` | admin | cli-only | Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload |
-| GET | `/v1/netobs/capture` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
-| POST | `/v1/netobs/capture` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
-| DELETE | `/v1/netobs/capture` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| GET | `/v1/netobs/capture` | read-only | wired | `lib/netobs.ts`, `lib/studioTest.ts`, `pages/NetworkObserve.tsx` |
+| POST | `/v1/netobs/capture` | admin | wired | `pages/NetworkObserve.tsx` |
+| DELETE | `/v1/netobs/capture` | admin | wired | `pages/NetworkObserve.tsx` |
 | GET | `/v1/netobs/capture.pcap` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | GET | `/v1/netobs/dns` | read-only | wired | `pages/NetworkTabs.tsx` |
-| GET | `/v1/netobs/flows` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| GET | `/v1/netobs/flows` | read-only | wired | `lib/studioTest.ts`, `pages/NetworkObserve.tsx` |
 | GET | `/v1/netobs/flows/stream` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
-| GET | `/v1/netobs/history` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
-| GET | `/v1/netobs/summary` | read-only | wired | `lib/studioTest.ts`, `pages/NetworkFlow.tsx`, `pages/NodePages.tsx` |
+| GET | `/v1/netobs/history` | read-only | wired | `lib/netobs.ts`, `lib/studioTest.ts`, `pages/NetworkObserve.tsx` |
+| GET | `/v1/netobs/summary` | read-only | wired | `lib/studioTest.ts`, `pages/NetworkFlow.tsx`, `pages/NetworkObserve.tsx` +1 |
 | GET | `/v1/network/cnp` | read-only | wired | `pages/NetworkTabs.tsx` |
 | POST | `/v1/network/cnp` | admin | wired | `pages/NetworkTabs.tsx` |
-| GET | `/v1/network/cnp/{name}` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| GET | `/v1/network/cnp/{name}` | read-only | wired | `pages/NetworkMore.tsx` |
 | DELETE | `/v1/network/cnp/{name}` | admin | wired | `pages/NetworkTabs.tsx` |
 | GET | `/v1/network/egress/defaults` | read-only | wired | `lib/studioTest.ts`, `pages/EgressEditor.tsx`, `pages/NetworkFlow.tsx` |
-| PUT | `/v1/network/egress/defaults` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| PUT | `/v1/network/egress/defaults` | admin | wired | `pages/EgressEditor.tsx` |
 | GET | `/v1/network/endpoints` | read-only | wired | `pages/NetworkTabs.tsx` |
 | GET | `/v1/network/groups` | read-only | wired | `lib/studioTest.ts`, `pages/NetworkTabs.tsx` |
 | POST | `/v1/network/groups` | admin | wired | `pages/NetworkTabs.tsx` |
-| GET | `/v1/network/groups/{name}` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| GET | `/v1/network/groups/{name}` | read-only | wired | `pages/NetworkMore.tsx` |
 | DELETE | `/v1/network/groups/{name}` | admin | wired | `pages/NetworkTabs.tsx` |
 | GET | `/v1/network/health` | read-only | wired | `pages/NetworkTabs.tsx` |
-| GET | `/v1/network/hubble/flows` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| GET | `/v1/network/hubble/flows` | read-only | wired | `lib/netobs.ts`, `pages/NetworkObserve.tsx` |
 | GET | `/v1/network/hubble/flows/text` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | GET | `/v1/network/hubble/ui` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | GET | `/v1/network/identities` | read-only | wired | `pages/NetworkTabs.tsx` |
 | GET | `/v1/network/ipam` | read-only | wired | `pages/NetworkTabs.tsx` |
 | GET | `/v1/network/ipcache` | read-only | wired | `pages/NetworkTabs.tsx` |
-| POST | `/v1/network/ipcache/remote` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
-| DELETE | `/v1/network/ipcache/remote/{identity}` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
-| GET | `/v1/network/observe` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
-| POST | `/v1/network/refresh-dns` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| POST | `/v1/network/ipcache/remote` | admin | wired | `pages/NetworkMore.tsx` |
+| DELETE | `/v1/network/ipcache/remote/{identity}` | admin | wired | `pages/NetworkMore.tsx` |
+| GET | `/v1/network/observe` | read-only | wired | `pages/NetworkObserve.tsx` |
+| POST | `/v1/network/refresh-dns` | admin | wired | `pages/NetworkMore.tsx` |
 | GET | `/v1/network/services` | read-only | wired | `lib/studioTest.ts`, `pages/NetworkTabs.tsx` |
 | POST | `/v1/network/services` | admin | wired | `pages/NetworkTabs.tsx` |
 | GET | `/v1/network/services/advertisements` | read-only | cli-only | Load-balancer datapath operations (conntrack handoff, policy reconcile, L7 export); operator tooling, use fluxctl network services |
@@ -276,13 +276,13 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/network/services/{name}/policy` | read-only | cli-only | Load-balancer datapath operations (conntrack handoff, policy reconcile, L7 export); operator tooling, use fluxctl network services |
 | DELETE | `/v1/network/services/{name}/policy` | admin | cli-only | Load-balancer datapath operations (conntrack handoff, policy reconcile, L7 export); operator tooling, use fluxctl network services |
 | GET | `/v1/network/vnets` | read-only | wired | `lib/studioTest.ts`, `pages/NetworkTabs.tsx` |
-| GET | `/v1/network/vnets/{vni}` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
+| GET | `/v1/network/vnets/{vni}` | read-only | wired | `pages/NetworkMore.tsx` |
 | PUT | `/v1/network/vnets/{vni}` | admin | wired | `pages/NetworkTabs.tsx` |
 | DELETE | `/v1/network/vnets/{vni}` | admin | wired | `pages/NetworkTabs.tsx` |
 | GET | `/v1/oci/images` | read-only | wired | `pages/GlobalSearch.tsx`, `pages/Images.tsx` |
 | POST | `/v1/oci/images` | admin | wired | `pages/Images.tsx` |
 | DELETE | `/v1/oci/images/{what}` | admin | wired | `pages/Images.tsx` |
-| GET | `/v1/oci/images/{what}/sbom` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/oci/images/{what}/sbom` | read-only | wired | `pages/ImageSecurity.tsx` |
 | POST | `/v1/oci/prune` | admin | wired | `pages/Images.tsx` |
 | GET | `/v1/oci/security` | read-only | wired | `pages/ImageSecurity.tsx` |
 | GET | `/v1/openapi.json` | read-only | wired | `pages/Access.tsx` |
@@ -343,7 +343,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/vm-templates/{name}` | read-only | wired | `pages/Images.tsx` |
 | DELETE | `/v1/vm-templates/{name}` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/vm-templates/{name}/instantiate` | admin | wired | `pages/Images.tsx` |
-| GET | `/v1/vms` | read-only | wired | `lib/shared.ts`, `lib/studioTest.ts`, `pages/KubeCheckpoints.tsx` +2 |
+| GET | `/v1/vms` | read-only | wired | `lib/shared.ts`, `lib/studioTest.ts`, `pages/KubeCheckpoints.tsx` +3 |
 | POST | `/v1/vms` | admin | wired | `pages/CreateMachine.tsx` |
 | POST | `/v1/vms/import-hibernated` | admin | not-yet-wired | Machine admin action: not yet in the drawer |
 | GET | `/v1/vms/{id}` | read-only | wired | `lib/studioTest.ts`, `pages/Mac.tsx`, `pages/MachineDetail.tsx` |
@@ -415,7 +415,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/vms/{id}/network/edge` | admin | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/effective` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/egress` | read-only | not-yet-wired | Machine admin action: not yet in the drawer |
-| PUT | `/v1/vms/{id}/network/egress` | admin | not-yet-wired | Machine admin action: not yet in the drawer |
+| PUT | `/v1/vms/{id}/network/egress` | admin | wired | `pages/EgressEditor.tsx` |
 | DELETE | `/v1/vms/{id}/network/egress` | admin | not-yet-wired | Machine admin action: not yet in the drawer |
 | GET | `/v1/vms/{id}/network/egress/observed` | read-only | wired | `pages/EgressEditor.tsx` |
 | POST | `/v1/vms/{id}/network/egress/suggest` | admin | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |

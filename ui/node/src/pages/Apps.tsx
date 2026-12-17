@@ -6,7 +6,7 @@ import { LABEL_HINT, filterFlags } from '../lib/labelFilter';
 import { Copy, Minus, Plus, Play, ScrollText, SquareTerminal, Trash2 } from 'lucide-react';
 import type { Notify } from '../App';
 import { Button, Card, EmptyState, Field, Hero, Pill, Skeleton, Tabs, api, usePoll } from '@fluxvm/ui-core';
-import { type App, type Apps, type RunForm, appCommands, appTone, appsPath, appsSummary, clampCopies, deleteAppPath, emptyRunForm, filterApps, runBody, runCommand, runProblem, scalePath } from '../lib/apps';
+import { type App, type Apps, type RunForm, appCommands, appTone, appsPath, appsSummary, clampCopies, emptyRunForm, filterApps, runBody, runCommand, runProblem, scalePath } from '../lib/apps';
 import { type KubeClusterItem, kubeProblem, shortImage } from '../lib/kube';
 import { PodWindow, type PodTab } from './PodWindow';
 import { CopyCmd } from './Images';
@@ -33,7 +33,7 @@ export function AppsPage({ notify }: { notify: Notify }) {
     if (p) return notify(p, 'bad');
     setBusy('run');
     try {
-      const r = await api.post<{ name: string; result: string }>(appsPath(current), runBody(form));
+      const r = await api.post<{ name: string; result: string }>(`/v1/kube/${encodeURIComponent(current)}/apps`, runBody(form));
       notify(`${r.name} ${r.result}. It is starting; the list below shows when it is ready.`);
       setForm(emptyRunForm);
       await poll.refresh();
@@ -56,7 +56,7 @@ export function AppsPage({ notify }: { notify: Notify }) {
   const remove = async (a: App) => {
     setBusy(`${a.namespace}/${a.name}delete`);
     try {
-      await api.post(deleteAppPath(current, a), {});
+      await api.post(`/v1/kube/${encodeURIComponent(current)}/apps/${encodeURIComponent(a.namespace)}/${encodeURIComponent(a.name)}/delete`, {});
       notify(`${a.name} removed`);
       await poll.refresh();
     } catch (e) {

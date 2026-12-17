@@ -14,6 +14,9 @@ import {
 const enc = encodeURIComponent;
 
 /** Schedules: run a Mac image on a cron expression. The same list and file as `fluxctl mac schedule`. */
+/** `POST /v1/mac/schedules/{name}/{action}`: run now, enable or disable one schedule. */
+const scheduleAction = (name: string, action: 'run-now' | 'enable' | 'disable') => api.post(`/v1/mac/schedules/${enc(name)}/${action}`);
+
 export function MacSchedules({ notify }: { notify: Notify }) {
   const list = usePoll(() => api.get<MacScheduleList>('/v1/mac/schedules'), 10000);
   const [form, setForm] = useState<ScheduleForm>(EMPTY_FORM);
@@ -60,9 +63,9 @@ export function MacSchedules({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{s.enabled ? nextText(s.next_run_unix, now) : '—'}</td>
                 <td><Pill tone={statusTone(s)}>{statusText(s)}</Pill>{s.last_detail ? <div className="fx-muted">{s.last_detail.slice(0, 140)}</div> : null}</td>
                 <td><span className="fx-row-actions">
-                  <Button size="sm" variant="ghost" aria-label={`Run ${s.name} now`} busy={busy === s.name + 'run'} disabled={!!busy || !s.enabled} onClick={() => void call(s.name + 'run', () => api.post(`/v1/mac/schedules/${enc(s.name)}/run-now`), `${s.name} will run at the next tick (within about 30 seconds)`)}><Play size={14} />Run now</Button>
+                  <Button size="sm" variant="ghost" aria-label={`Run ${s.name} now`} busy={busy === s.name + 'run'} disabled={!!busy || !s.enabled} onClick={() => void call(s.name + 'run', () => scheduleAction(s.name, 'run-now'), `${s.name} will run at the next tick (within about 30 seconds)`)}><Play size={14} />Run now</Button>
                   <CopyCmd notify={notify} cmd={runNowCommand(s.name)} />
-                  <Button size="sm" variant="ghost" aria-label={`${s.enabled ? 'Turn off' : 'Turn on'} ${s.name}`} disabled={!!busy} onClick={() => void call(s.name + 'en', () => api.post(`/v1/mac/schedules/${enc(s.name)}/${s.enabled ? 'disable' : 'enable'}`), `${s.name} is ${s.enabled ? 'off' : 'on'}`)}>{s.enabled ? 'Turn off' : 'Turn on'}</Button>
+                  <Button size="sm" variant="ghost" aria-label={`${s.enabled ? 'Turn off' : 'Turn on'} ${s.name}`} disabled={!!busy} onClick={() => void call(s.name + 'en', () => scheduleAction(s.name, s.enabled ? 'disable' : 'enable'), `${s.name} is ${s.enabled ? 'off' : 'on'}`)}>{s.enabled ? 'Turn off' : 'Turn on'}</Button>
                   <Button size="sm" variant="ghost" aria-label={`Remove ${s.name}`} disabled={!!busy} onClick={() => { if (ask !== s.name) { setAsk(s.name); return; } setAsk(''); void call(s.name + 'rm', () => api.del(`/v1/mac/schedules/${enc(s.name)}`), `${s.name} removed`); }}><Trash2 size={14} />{ask === s.name ? 'Sure? Remove' : 'Remove'}</Button>
                   <CopyCmd notify={notify} cmd={rmCommand(s.name)} />
                 </span></td>

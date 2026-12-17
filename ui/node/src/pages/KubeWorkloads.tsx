@@ -4,9 +4,10 @@
 import { useMemo, useState } from 'react';
 import { Minus, Plus, RotateCw } from 'lucide-react';
 import type { Notify } from '../App';
+import { canChange, denied, useGate } from '../lib/gate';
 import { Button, Card, EmptyState, Pill, Skeleton, api, usePoll } from '@fluxvm/ui-core';
 import { kubeAct } from '../lib/kubeAct';
-import { type KubeService, type Replicated, type WorkloadKind, type Workloads, actionPath, ageOf, canScale, clampReplicas, inNamespace, kubeProblem, namespacesOfAll, portText, readyTone, serviceUrls, shortImage } from '../lib/kube';
+import { type KubeService, type Replicated, type WorkloadKind, type Workloads, ageOf, canScale, clampReplicas, inNamespace, kubeProblem, namespacesOfAll, portText, readyTone, serviceUrls, shortImage } from '../lib/kube';
 
 const enc = encodeURIComponent;
 
@@ -18,8 +19,7 @@ export function KubeWorkloads({ cluster, notify }: { cluster: string; notify: No
   const d = poll.data;
   const act = async (w: Replicated, kind: WorkloadKind, action: 'scale' | 'restart', replicas?: number) => {
     setBusy(`${w.namespace}/${w.name}${action}`);
-    const path = actionPath(cluster, { workload: { ns: w.namespace, kind, name: w.name }, action });
-    if (await kubeAct(path, w.name, action === 'scale' ? 'scaled' : 'restarted', notify, replicas != null ? { replicas } : undefined, replicas)) await poll.refresh();
+    if (await kubeAct(cluster, { workload: { ns: w.namespace, kind, name: w.name }, action }, w.name, action === 'scale' ? 'scaled' : 'restarted', notify, replicas != null ? { replicas } : undefined, replicas)) await poll.refresh();
     setBusy('');
   };
   const now = Date.now();
@@ -51,6 +51,8 @@ export function KubeWorkloads({ cluster, notify }: { cluster: string; notify: No
 type Act = (w: Replicated, kind: WorkloadKind, action: 'scale' | 'restart', replicas?: number) => Promise<void>;
 
 function ReplicatedTable({ title, kind, rows, now, busy, act }: { title: string; kind: WorkloadKind; rows: Replicated[]; now: number; busy: string; act: Act }) {
+  const role = useGate();
+  const off = !canChange(role);
   if (!rows.length) return null;
   return (
     <Card title={title}>
@@ -68,11 +70,11 @@ function ReplicatedTable({ title, kind, rows, now, busy, act }: { title: string;
             <td><span className="fx-row-actions">
               {canScale(kind) ? (
                 <>
-                  <Button size="sm" variant="ghost" aria-label={`Fewer replicas of ${w.name}`} disabled={!!busy || w.desired <= 0} busy={busy === id + 'scale'} onClick={() => void act(w, kind, 'scale', clampReplicas(w.desired - 1))}><Minus size={14} /></Button>
-                  <Button size="sm" variant="ghost" aria-label={`More replicas of ${w.name}`} disabled={!!busy} onClick={() => void act(w, kind, 'scale', clampReplicas(w.desired + 1))}><Plus size={14} /></Button>
+                  <Button size="sm" variant="ghost" aria-label={`Fewer replicas of ${w.name}`} disabled={!!busy || off || w.desired <= 0} title={denied(role)} busy={busy === id + 'scale'} onClick={() => void act(w, kind, 'scale', clampReplicas(w.desired - 1))}><Minus size={14} /></Button>
+                  <Button size="sm" variant="ghost" aria-label={`More replicas of ${w.name}`} disabled={!!busy || off} title={denied(role)} onClick={() => void act(w, kind, 'scale', clampReplicas(w.desired + 1))}><Plus size={14} /></Button>
                 </>
               ) : null}
-              <Button size="sm" variant="ghost" aria-label={`Restart ${w.name}`} disabled={!!busy} busy={busy === id + 'restart'} onClick={() => void act(w, kind, 'restart')}><RotateCw size={14} />Restart</Button>
+              <Button size="sm" variant="ghost" aria-label={`Restart ${w.name}`} disabled={!!busy || off} title={denied(role)} busy={busy === id + 'restart'} onClick={() => void act(w, kind, 'restart')}><RotateCw size={14} />Restart</Button>
             </span></td>
           </tr>
           );

@@ -81,29 +81,19 @@
    "reason": "Machine admin action: not yet in the drawer"
   },
   {
-   "match": "^\\w+ /v1/(kube|k3s|k3s-ops)",
-   "status": "not-yet-wired",
-   "reason": "Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation"
-  },
-  {
    "match": "^\\w+ /v1/migration/receivers",
    "status": "cli-only",
    "reason": "Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload"
   },
   {
-   "match": "^\\w+ /v1/(netobs|network/(observe|refresh-dns|hubble|ipcache|cnp|groups|vnets|egress))",
-   "status": "not-yet-wired",
-   "reason": "Network observability and policy detail/change: needs Network sub-pages with captures and policy forms"
+   "match": "^POST /v1/host/pci/(bind|release)$",
+   "status": "not-in-ui",
+   "reason": "Binds or releases any PCI function (a NIC, an NVMe drive, a VF) to vfio-pci, and the daemon has no PCI inventory to say whether the address is the host's own network card or boot disk, so a form could take the host off the network; GPUs have the guarded bind and release flow on the Node page, anything else is a deliberate API call"
   },
   {
-   "match": "^\\w+ /v1/egress",
-   "status": "not-yet-wired",
-   "reason": "Egress check and nftables view: needs an admin diagnostic card"
-  },
-  {
-   "match": "^\\w+ /v1/host/",
-   "status": "not-yet-wired",
-   "reason": "Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation"
+   "match": "^POST /v1/host/hibernation/check$",
+   "status": "not-in-ui",
+   "reason": "Takes a whole hibernation manifest document exported from another host and answers whether this host can resume it; it is called by migration tooling with that file, and there is nothing to type or choose in a form"
   },
   {
    "match": "^\\w+ /v1/(sandbox|sandboxes)",
@@ -111,7 +101,7 @@
    "reason": "Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page"
   },
   {
-   "match": "^\\w+ /v1/(images|oci|templates|vm-templates|stack-templates|instancetypes|preferences|volumes|pools|branches|backups|snapshots|cbt|cbt-jobs|mac|docker|alerts|self-test|support-bundle|usage|audit|cheatsheet)",
+   "match": "^\\w+ /v1/(images|templates|vm-templates|stack-templates|instancetypes|preferences|volumes|pools|branches|backups|snapshots|cbt|cbt-jobs|alerts|self-test|support-bundle|usage|audit|cheatsheet)",
    "status": "not-yet-wired",
    "reason": "Catalog and housekeeping detail or change: needs create/edit forms with confirmation"
   }

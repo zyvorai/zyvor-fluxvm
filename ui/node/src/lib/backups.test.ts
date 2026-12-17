@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { describe, expect, it } from 'vitest';
-import { ageWord, backupBase, freshness, kindWord, restoreCommand, restoreConfirmed, scheduleWord, sizeWord, type ClusterBackups } from './backups';
+import { scheduleBody, scheduleDraftOf, scheduleProblem, ageWord, backupBase, freshness, kindWord, restoreCommand, restoreConfirmed, scheduleWord, sizeWord, type ClusterBackups } from './backups';
 
 const cluster = (o: Partial<ClusterBackups> = {}): ClusterBackups => ({
   name: 'default', schedule: { enabled: true, every_hours: 24, keep: 7, keep_pre_upgrade: 3 }, backups: [], total_bytes: 0,
@@ -41,4 +41,20 @@ describe('backup helpers', () => {
     expect(restoreCommand('lab', 'x.tar.gz')).toBe('fluxctl kube restore x.tar.gz --k3s-cluster lab --yes');
     expect(backupBase('a b')).toBe('/v1/k3s/a%20b/backups');
   });
+});
+
+describe('schedule form', () => {
+  it('starts from the stored schedule, or the daemon defaults', () => {
+    expect(scheduleDraftOf(null)).toEqual({ everyHours: '24', keep: '7', keepPreUpgrade: '3' });
+    expect(scheduleDraftOf({ enabled: false, every_hours: 6, keep: 4, keep_pre_upgrade: 2 })).toEqual({ everyHours: '6', keep: '4', keepPreUpgrade: '2' });
+  });
+  it('holds to the limits the daemon enforces', () => {
+    const ok = { everyHours: '12', keep: '5', keepPreUpgrade: '2' };
+    expect(scheduleProblem(ok)).toBe('');
+    expect(scheduleProblem({ ...ok, everyHours: '0' })).toMatch(/hours/);
+    expect(scheduleProblem({ ...ok, everyHours: '721' })).toMatch(/720/);
+    expect(scheduleProblem({ ...ok, keep: '1001' })).toMatch(/kept/);
+    expect(scheduleProblem({ ...ok, keepPreUpgrade: 'x' })).toMatch(/Pre-upgrade/);
+  });
+  it('turns automatic backups on with the numbers entered', () => expect(scheduleBody({ everyHours: '12', keep: '5', keepPreUpgrade: '2' })).toEqual({ enabled: true, every_hours: 12, keep: 5, keep_pre_upgrade: 2 }));
 });

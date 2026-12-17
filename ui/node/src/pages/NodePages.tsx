@@ -8,16 +8,20 @@ import type { Notify } from '../App';
 import { EgressEditor } from './EgressEditor';
 import { rowsOf } from '../lib/generic';
 import { NetworkFlow } from './NetworkFlow';
+import { CaptureTab, ObserveTab } from './NetworkObserve';
+import { NftablesCard } from './NetworkMore';
 import { FlowsTab, GroupsTab, InspectTab, PoliciesTab, ServicesTab, VnetsTab } from './NetworkTabs';
 
-type NetTab = 'outbound' | 'vnets' | 'groups' | 'policies' | 'services' | 'flows' | 'inspect';
+type NetTab = 'outbound' | 'vnets' | 'groups' | 'policies' | 'services' | 'flows' | 'observe' | 'capture' | 'inspect';
 const NET_TABS: { value: NetTab; label: string }[] = [
   { value: 'outbound', label: 'Outbound' },
   { value: 'vnets', label: 'Virtual networks' },
   { value: 'groups', label: 'Security groups' },
   { value: 'policies', label: 'Cilium policies' },
   { value: 'services', label: 'Services' },
-  { value: 'flows', label: 'Flows' },
+  { value: 'flows', label: 'Service flows' },
+  { value: 'observe', label: 'Observe' },
+  { value: 'capture', label: 'Capture' },
   { value: 'inspect', label: 'Inspect' },
 ];
 
@@ -50,8 +54,9 @@ export function NetworkPage({ notify }: { notify: Notify }) {
             <h2>Node default</h2>
             <p className="fx-muted" style={{ marginTop: -6 }}>Machines without their own policy inherit this. Changes can re-program running VMs immediately.</p>
             <EgressEditor notify={notify} />
+            <div className="fx-section"><NftablesCard notify={notify} /></div>
           </>
-        ) : tab === 'vnets' ? <VnetsTab notify={notify} /> : tab === 'groups' ? <GroupsTab notify={notify} /> : tab === 'policies' ? <PoliciesTab notify={notify} /> : tab === 'services' ? <ServicesTab notify={notify} /> : tab === 'inspect' ? <InspectTab /> : <FlowsTab />}
+        ) : tab === 'vnets' ? <VnetsTab notify={notify} /> : tab === 'groups' ? <GroupsTab notify={notify} /> : tab === 'policies' ? <PoliciesTab notify={notify} /> : tab === 'services' ? <ServicesTab notify={notify} /> : tab === 'inspect' ? <InspectTab notify={notify} /> : tab === 'observe' ? <ObserveTab /> : tab === 'capture' ? <CaptureTab notify={notify} /> : <FlowsTab />}
       </div>
     </>
   );

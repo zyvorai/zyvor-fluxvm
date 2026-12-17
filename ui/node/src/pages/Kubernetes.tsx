@@ -4,37 +4,43 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Ban, CircleCheck, Copy, ScrollText, SquareTerminal, Trash2 } from 'lucide-react';
 import type { Notify } from '../App';
-import { kubeAct } from '../lib/kubeAct';
+import { type KubeTarget, kubeAct } from '../lib/kubeAct';
 import { topCommand } from '../lib/kubeInventory';
 import { KubeCheckpoints } from './KubeCheckpoints';
 import { KubeEvents } from './KubeEvents';
 import { KubeGraph } from './KubeGraph';
 import { KubeWorkloads } from './KubeWorkloads';
+import { ClusterOps, RecentOps } from './KubeOps';
+import { BackupsCard } from './Backups';
+import { canChange, denied, useGate } from '../lib/gate';
 import { KubeGateways } from './KubeGateways';
 import { KubeSecrets } from './KubeSecrets';
 import { KubeCerts } from './KubeCerts';
 import { PodWindow, type PodTab } from './PodWindow';
-import { Button, Card, EmptyState, Hero, Meter, Pill, Sheet, Skeleton, Tabs, api, usePoll } from '@fluxvm/ui-core';
-import { type KubeClusterItem, type KubeDetail, type KubePod, actionPath, ageOf, filterPods, fmtCpu, fmtMem, kubeProblem, namespacesOf, podTone, summarize } from '../lib/kube';
+import { Button, Card, EmptyState, Hero, Meter, Pill, Sheet, Skeleton, Tabs, api, usePoll, useRoute } from '@fluxvm/ui-core';
+import { type KubeClusterItem, type KubeDetail, type KubePod, ageOf, filterPods, fmtCpu, fmtMem, kubeProblem, namespacesOf, podTone, summarize } from '../lib/kube';
 
 const enc = encodeURIComponent;
 
 export function KubernetesPage({ notify }: { notify: Notify }) {
+  const role = useGate();
+  const off = !canChange(role);
   const clusters = usePoll(async () => (await api.get<{ items: KubeClusterItem[] }>('/v1/kube')).items ?? [], 8000);
   const items = clusters.data ?? [];
   const [picked, setPicked] = useState('');
   const current = items.find((c) => c.name === picked)?.name ?? items[0]?.name ?? '';
   const detail = usePoll(async () => (current ? await api.get<KubeDetail>(`/v1/kube/${enc(current)}`) : null), 5000, [current]);
-  const [view, setView] = useState<'overview' | 'workloads' | 'gateways' | 'secrets' | 'certs' | 'events' | 'traffic' | 'checkpoints'>('overview');
+  const route = useRoute();
+  const [view, setView] = useState<'overview' | 'workloads' | 'gateways' | 'secrets' | 'certs' | 'events' | 'traffic' | 'checkpoints' | 'operations'>(route.query.get('view') === 'operations' ? 'operations' : 'overview');
   const [ns, setNs] = useState('');
   const [q, setQ] = useState('');
   const [now, setNow] = useState(Date.now());
   const [open, setOpen] = useState<{ pod: KubePod; tab: PodTab } | null>(null);
   const [confirm, setConfirm] = useState<KubePod | null>(null);
   const [busy, setBusy] = useState('');
-  const act = async (key: string, path: string, subject: string, verb: 'deleted' | 'cordoned' | 'uncordoned') => {
+  const act = async (key: string, what: KubeTarget, subject: string, verb: 'deleted' | 'cordoned' | 'uncordoned') => {
     setBusy(key);
-    if (await kubeAct(path, subject, verb, notify)) await detail.refresh();
+    if (await kubeAct(current, what, subject, verb, notify)) await detail.refresh();
     setBusy('');
     setConfirm(null);
   };
@@ -62,7 +68,7 @@ export function KubernetesPage({ notify }: { notify: Notify }) {
             onChange={(v) => (setPicked(v), setNs(''), setQ(''))}
             tabs={items.map((c) => ({ value: c.name, label: `${c.name} · ${c.nodes.filter((n) => n.status === 'running').length}/${c.nodes.length} machines up` }))}
           />
-          <Tabs value={view} onChange={setView} tabs={[{ value: 'overview', label: 'Nodes and pods' }, { value: 'workloads', label: 'Workloads' }, { value: 'gateways', label: 'Gateways' }, { value: 'secrets', label: 'Secrets' }, { value: 'certs', label: 'Certificates' }, { value: 'events', label: 'Events' }, { value: 'traffic', label: 'Traffic' }, { value: 'checkpoints', label: 'Checkpoints' }]} />
+          <Tabs value={view} onChange={setView} tabs={[{ value: 'overview', label: 'Nodes and pods' }, { value: 'workloads', label: 'Workloads' }, { value: 'gateways', label: 'Gateways' }, { value: 'secrets', label: 'Secrets' }, { value: 'certs', label: 'Certificates' }, { value: 'events', label: 'Events' }, { value: 'traffic', label: 'Traffic' }, { value: 'checkpoints', label: 'Checkpoints' }, { value: 'operations', label: 'Upgrade and backups' }]} />
           {problem ? (
             <Card><EmptyState title={problem.title} body={problem.body} /></Card>
           ) : view === 'traffic' ? (
@@ -77,6 +83,12 @@ export function KubernetesPage({ notify }: { notify: Notify }) {
             <KubeCerts cluster={current} notify={notify} />
           ) : view === 'events' ? (
             <KubeEvents cluster={current} notify={notify} />
+          ) : view === 'operations' ? (
+            <>
+              <ClusterOps name={current} notify={notify} />
+              <div className="fx-section"><BackupsCard notify={notify} only={current} /></div>
+              <div className="fx-section"><RecentOps cluster={current} notify={notify} /></div>
+            </>
           ) : view === 'checkpoints' ? (
             <KubeCheckpoints cluster={current} workers={!!items.find((c) => c.name === current)?.nodes.some((n) => n.role === 'worker')} notify={notify} />
           ) : !d ? (
@@ -98,7 +110,7 @@ export function KubernetesPage({ notify }: { notify: Notify }) {
                       <td>{n.mem_percent != null ? <span className="kd-use"><Meter value={n.mem_percent} label={`Memory of ${n.name}`} /><span className="fx-mono">{n.mem_percent.toFixed(0)}%</span><span className="fx-muted"> of {fmtMem(n.memory_mib ?? undefined)}</span></span> : <span className="fx-muted">{n.memory_mib != null ? fmtMem(n.memory_mib) : '—'}</span>}</td>
                       <td className="fx-muted">{ageOf(n.created, now)}</td>
                       <td><span className="fx-row-actions">
-                        <Button size="sm" variant="ghost" aria-label={`${n.unschedulable ? 'Uncordon' : 'Cordon'} ${n.name}`} disabled={!!busy} busy={busy === `node/${n.name}`} onClick={() => void act(`node/${n.name}`, actionPath(current, { node: n.name, action: n.unschedulable ? 'uncordon' : 'cordon' }), n.name, n.unschedulable ? 'uncordoned' : 'cordoned')}>
+                        <Button size="sm" variant="ghost" aria-label={`${n.unschedulable ? 'Uncordon' : 'Cordon'} ${n.name}`} disabled={!!busy || off} title={denied(role)} busy={busy === `node/${n.name}`} onClick={() => void act(`node/${n.name}`, { node: n.name, action: n.unschedulable ? 'uncordon' : 'cordon' }, n.name, n.unschedulable ? 'uncordoned' : 'cordoned')}>
                           {n.unschedulable ? <CircleCheck size={14} /> : <Ban size={14} />}{n.unschedulable ? 'Uncordon' : 'Cordon'}
                         </Button>
                       </span></td>
@@ -137,8 +149,8 @@ export function KubernetesPage({ notify }: { notify: Notify }) {
                         <td className="fx-muted">{ageOf(p.created, now)}</td>
                         <td><span className="fx-row-actions">
                           <Button size="sm" variant="ghost" onClick={() => setOpen({ pod: p, tab: 'logs' })}><ScrollText size={14} />Logs</Button>
-                          <Button size="sm" variant="ghost" onClick={() => setOpen({ pod: p, tab: 'shell' })} disabled={p.phase !== 'Running'}><SquareTerminal size={14} />Shell</Button>
-                          <Button size="sm" variant="ghost" aria-label={`Delete ${p.name}`} disabled={!!busy} onClick={() => setConfirm(p)}><Trash2 size={14} />Delete</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setOpen({ pod: p, tab: 'shell' })} disabled={p.phase !== 'Running' || off} title={off ? denied(role) : undefined}><SquareTerminal size={14} />Shell</Button>
+                          <Button size="sm" variant="ghost" aria-label={`Delete ${p.name}`} disabled={!!busy || off} title={denied(role)} onClick={() => setConfirm(p)}><Trash2 size={14} />Delete</Button>
                         </span></td>
                       </tr>
                     ))}
@@ -154,7 +166,7 @@ export function KubernetesPage({ notify }: { notify: Notify }) {
         <p>Delete <b>{confirm?.name}</b>? Its controller, if it has one, starts a new pod; a pod made by hand is gone for good.</p>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
           <Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
-          <Button variant="danger" busy={!!confirm && busy === `pod/${confirm.namespace}/${confirm.name}`} onClick={() => confirm && void act(`pod/${confirm.namespace}/${confirm.name}`, actionPath(current, { pod: { ns: confirm.namespace, name: confirm.name } }), confirm.name, 'deleted')}>Delete</Button>
+          <Button variant="danger" busy={!!confirm && busy === `pod/${confirm.namespace}/${confirm.name}`} onClick={() => confirm && void act(`pod/${confirm.namespace}/${confirm.name}`, { pod: { ns: confirm.namespace, name: confirm.name } }, confirm.name, 'deleted')}>Delete</Button>
         </div>
       </Sheet>
       {open ? <PodWindow cluster={current} pod={open.pod} tab={open.tab} onClose={() => setOpen(null)} /> : null}

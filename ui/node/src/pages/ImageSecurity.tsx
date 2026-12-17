@@ -7,7 +7,7 @@ import type { Notify } from '../App';
 import { useAct } from '../lib/act';
 import {
   type Assessment, type SecurityView, POLICY_INIT_COMMAND, UPDATE_COMMAND, advisoryLine, badgeTone, badgeWord, countsLine, nextCommand,
-  sbomCommand, sbomPath, scanCommand, signatureWord, sortAssessments, verifyCommand,
+  sbomCommand, scanCommand, signatureWord, sortAssessments, verifyCommand,
 } from '../lib/imageSecurity';
 
 function Copy1({ cmd, notify, label = 'Copy as fluxctl' }: { cmd: string; notify: Notify; label?: string }) {
@@ -19,7 +19,7 @@ function Copy1({ cmd, notify, label = 'Copy as fluxctl' }: { cmd: string; notify
 }
 
 async function saveSbom(a: Assessment): Promise<void> {
-  const doc = await api.get<unknown>(sbomPath(a.manifest_digest));
+  const doc = await api.get<unknown>(`/v1/oci/images/${encodeURIComponent(a.manifest_digest)}/sbom?format=spdx`);
   const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
   const el = document.createElement('a');
   el.href = url;

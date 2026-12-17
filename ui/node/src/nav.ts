@@ -30,7 +30,8 @@ export const NAV: NavGroup[] = [
   {
     label: 'Platform',
     items: [
-      { to: '/network', label: 'Network', desc: 'Outbound policy and live traffic', section: 'Network' },
+      { to: '/network', label: 'Network', desc: 'Outbound policy, networks, groups and services', section: 'Network' },
+      { to: '/network?tab=observe', label: 'Live traffic', desc: 'Flows, history and packet capture' },
       { to: '/kubernetes', label: 'Kubernetes', desc: 'Clusters, nodes and pods', section: 'Run' },
       { to: '/docker', label: 'Docker', desc: 'Containers and images of the engine' },
       { to: '/apps', label: 'Apps', desc: 'Run an image on a cluster' },
@@ -42,7 +43,8 @@ export const NAV: NavGroup[] = [
       { to: '/volumes', label: 'Volumes', desc: 'Disks that outlive a machine' },
       { to: '/backups', label: 'Backups', desc: 'Standalone disk copies' },
       { to: '/usage', label: 'Usage', desc: 'CPU, memory and cost per machine', section: 'Observe' },
-      { to: '/host', label: 'Node', desc: 'Memory, GPUs and topology' },
+      { to: '/host', label: 'Node', desc: 'Memory, GPUs, devices and topology' },
+      { to: '/host?tab=storage', label: 'Disk use', desc: 'Where the node\'s disk goes' },
       { to: '/events', label: 'Events', desc: 'Everything that happened, live' },
       { to: '/access', label: 'Access and audit', desc: 'Quota, events and the API', section: 'Govern' },
       { to: '/audit', label: 'Audit log', desc: 'Who changed what, and when' },

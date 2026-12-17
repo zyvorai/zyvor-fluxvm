@@ -3,6 +3,7 @@
 
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { api } from '@fluxvm/ui-core';
 import { type DockerContainer, ageSince } from '../lib/docker';
 import { LogsPane } from './PodWindow';
 
@@ -27,7 +28,7 @@ export function ContainerWindow({ container, onClose }: { container: DockerConta
             <span className="kx-sub"> — {container.image} — {container.status}</span>
           </span>
         </header>
-        <LogsPane base={`/v1/docker/containers/${encodeURIComponent(container.id)}`} logPath="logs" container="" canPrevious={false} name={container.name} up={`created ${ageSince(container.created, Date.now())} ago`} />
+        <LogsPane fetchLog={(q) => api.get<string>(`/v1/docker/containers/${encodeURIComponent(container.id)}/logs?${q}`, { text: true })} container="" canPrevious={false} name={container.name} up={`created ${ageSince(container.created, Date.now())} ago`} />
       </section>
     </div>
   );

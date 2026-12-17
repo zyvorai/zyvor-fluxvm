@@ -93,3 +93,15 @@ export function restoreCommand(clusterName: string, name: string): string {
 }
 
 export const backupBase = (cluster: string): string => `/v1/k3s/${encodeURIComponent(cluster)}/backups`;
+
+/** The schedule form: how often, and how many to keep. The limits are the daemon's (1 hour to 30 days; 1 to 1000 kept). */
+export interface ScheduleDraft { everyHours: string; keep: string; keepPreUpgrade: string }
+export const scheduleDraftOf = (s: BackupSchedule | null): ScheduleDraft => ({ everyHours: String(s?.every_hours ?? 24), keep: String(s?.keep ?? 7), keepPreUpgrade: String(s?.keep_pre_upgrade ?? 3) });
+const whole = (x: string, lo: number, hi: number): boolean => /^\d+$/.test(x.trim()) && Number(x) >= lo && Number(x) <= hi;
+export function scheduleProblem(d: ScheduleDraft): string {
+  if (!whole(d.everyHours, 1, 720)) return 'How often is a whole number of hours from 1 to 720 (30 days).';
+  if (!whole(d.keep, 1, 1000)) return 'Backups kept is a whole number from 1 to 1000.';
+  if (!whole(d.keepPreUpgrade, 1, 1000)) return 'Pre-upgrade backups kept is a whole number from 1 to 1000.';
+  return '';
+}
+export const scheduleBody = (d: ScheduleDraft): { enabled: true; every_hours: number; keep: number; keep_pre_upgrade: number } => ({ enabled: true, every_hours: Number(d.everyHours), keep: Number(d.keep), keep_pre_upgrade: Number(d.keepPreUpgrade) });

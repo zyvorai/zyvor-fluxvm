@@ -20,6 +20,7 @@
     "e2e:studio": "bash e2e/run.sh studio",
     "e2e:nav": "bash e2e/run.sh nav",
     "e2e:catalog": "bash e2e/run.sh catalog",
-    "e2e:selftest": "bash e2e/run.sh selftest"
+    "e2e:selftest": "bash e2e/run.sh selftest",
+    "e2e:platform": "bash e2e/run.sh platform"
   }
 }
