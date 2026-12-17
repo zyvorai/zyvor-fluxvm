@@ -150,9 +150,11 @@ fn ports_of(v: &Value, ptr: &str) -> Vec<u16> {
 }
 
 fn kube_facts(ctx: &Ctx, daemon_port: u16, secret_name: &str) -> Option<KubeFacts> {
-    let reach = ctx
-        .run
-        .run("kubectl", &["get", "ns", "-o", "name", "--request-timeout=8s"], None);
+    let reach = ctx.run.run(
+        "kubectl",
+        &["get", "ns", "-o", "name", "--request-timeout=8s"],
+        None,
+    );
     if !reach.ok() {
         return None;
     }
@@ -166,8 +168,10 @@ fn kube_facts(ctx: &Ctx, daemon_port: u16, secret_name: &str) -> Option<KubeFact
                         .any(|c| c["type"] == "Accepted" && c["status"] == "True")
                 })
                 .unwrap_or(false);
-            k.classes
-                .push((i["metadata"]["name"].as_str().unwrap_or("").into(), accepted));
+            k.classes.push((
+                i["metadata"]["name"].as_str().unwrap_or("").into(),
+                accepted,
+            ));
         }
     }
     if let Some(v) = json(ctx, "kubectl", &["get", "gateways", "-A", "-o", "json"]) {
@@ -210,7 +214,13 @@ fn kube_facts(ctx: &Ctx, daemon_port: u16, secret_name: &str) -> Option<KubeFact
     if let Some(v) = json(
         ctx,
         "kubectl",
-        &["get", "daemonsets,deployments,statefulsets", "-A", "-o", "json"],
+        &[
+            "get",
+            "daemonsets,deployments,statefulsets",
+            "-A",
+            "-o",
+            "json",
+        ],
     ) {
         let needle = format!(":{daemon_port}");
         for i in v["items"].as_array().cloned().unwrap_or_default() {
@@ -270,7 +280,11 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
     let os = if uname.stdout.trim() == "Darwin" {
         Os::Macos
     } else if uname.stdout.trim() == "Linux" {
-        if sysd { Os::LinuxSystemd } else { Os::LinuxOther }
+        if sysd {
+            Os::LinuxSystemd
+        } else {
+            Os::LinuxOther
+        }
     } else {
         Os::Other
     };
@@ -282,7 +296,11 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
                     .find_map(|l| l.strip_prefix(&format!("{k}=")))
                     .map(|v| v.trim_matches('"').to_string())
             };
-            Some(format!("{} {}", get("ID")?, get("VERSION_ID").unwrap_or_default()))
+            Some(format!(
+                "{} {}",
+                get("ID")?,
+                get("VERSION_ID").unwrap_or_default()
+            ))
         })
         .unwrap_or_else(|| "unknown".into());
 
@@ -328,7 +346,12 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
         .and_then(|t| t.as_array())
         .map(|a| {
             a.iter()
-                .map(|t| t.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string())
+                .map(|t| {
+                    t.get("name")
+                        .and_then(|n| n.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -350,12 +373,23 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
             .ok(),
         Os::Macos => ctx
             .run
-            .run("launchctl", &["print", &format!("gui/{}/dev.zyvor.fluxvm", ctx.uid)], None)
+            .run(
+                "launchctl",
+                &["print", &format!("gui/{}/dev.zyvor.fluxvm", ctx.uid)],
+                None,
+            )
             .ok(),
         _ => false,
     };
 
-    let base = format!("http://{}:{daemon_port}", if loopback_host(&lh) { lh.as_str() } else { "127.0.0.1" });
+    let base = format!(
+        "http://{}:{daemon_port}",
+        if loopback_host(&lh) {
+            lh.as_str()
+        } else {
+            "127.0.0.1"
+        }
+    );
     let session_login_enabled = ctx
         .curl(&format!("{base}/v1/auth/session"), &Default::default())
         .ok()
@@ -365,7 +399,12 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
 
     let ss = ctx.run.run(
         "ss",
-        &["-Htnp", "state", "established", &format!("( dport = :{daemon_port} )")],
+        &[
+            "-Htnp",
+            "state",
+            "established",
+            &format!("( dport = :{daemon_port} )"),
+        ],
         None,
     );
     let kube = if args.no_kube {
@@ -373,16 +412,19 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
     } else {
         kube_facts(ctx, daemon_port, &args.secret_name())
     };
-    let mut consumers: Vec<Consumer> = kube.as_ref().map(|k| k.consumers.clone()).unwrap_or_default();
+    let mut consumers: Vec<Consumer> = kube
+        .as_ref()
+        .map(|k| k.consumers.clone())
+        .unwrap_or_default();
     if ss.ok() {
         for n in parse_ss_consumers(&ss.stdout) {
             if SAFE_PROCS.contains(&n.as_str()) {
                 continue;
             }
             let prefix = n.split('-').next().unwrap_or(&n).to_string();
-            let covered = consumers.iter().any(|c| {
-                c.name.split('-').next() == Some(prefix.as_str())
-            });
+            let covered = consumers
+                .iter()
+                .any(|c| c.name.split('-').next() == Some(prefix.as_str()));
             if !covered {
                 consumers.push(Consumer {
                     name: n,
@@ -429,7 +471,9 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
     .map(|p| p.to_string());
     let which = |n: &str| {
         let o = ctx.run.run("sh", &["-c", &format!("command -v {n}")], None);
-        o.ok().then(|| o.stdout.trim().to_string()).filter(|s| !s.is_empty())
+        o.ok()
+            .then(|| o.stdout.trim().to_string())
+            .filter(|s| !s.is_empty())
     };
     let nft = which("nft");
     let ufw_active = which("ufw").is_some()

@@ -1,0 +1,181 @@
+fluxctl studio publish: PLAN (dry-run: nothing is changed; add --apply to perform it)
+platform: LinuxSystemd (ubuntu 26.04), config /etc/fluxvm.toml, listen 127.0.0.1:7788, auth already on: false, users: 0, VMs running: 3
+mode: Gateway   host: studio.example.com   url: https://studio.example.com:9443/
+SECURITY: FluxVM Studio controls virtual machines (create, stop, delete, shells, data). A public sign-in page is a
+high-value target. Put it behind a VPN or an IP allow-list (--allow-cidr / your gateway's policy) and use a public
+address only with that in place. There is no default account: the first admin is created at a hidden prompt.
+WARNING: ROLLOUT ORDER: kairon-node use the daemon. The service token is written to the Secret kairon-system/fluxvm-token BEFORE the daemon restarts; workloads read a Secret at start, so roll them (kubectl rollout restart) so they carry the token, and only then expect the restart to be silent.
+WARNING: the controller's LoadBalancer Service setura-system/setura-lb does not expose port 9443. That Service is SHARED infrastructure of your gateway controller; without it clients cannot reach the listener. --allow-modify-gateway-service is set: the port will be added after its YAML is backed up.
+WARNING: --allow-cidr 203.0.113.0/24 CANNOT be enforced by this command in gateway mode: the node only sees the gateway's pods. Apply it in your gateway controller's client-IP policy or on the load balancer/cloud firewall. Not enforced.
+1. Credential file modes
+2. Service token for machine clients
+  [+] create /etc/fluxvm/studio-service-token-kairon (0600): a random 256-bit token from /dev/urandom; never printed, never on a command line
+3. TLS certificate (self-signed, 90 days)
+  [+] create /etc/fluxvm/studio-tls/tls.crt (0644) and /etc/fluxvm/studio-tls/tls.key (0600): self-signed, SAN studio.example.com, 90 days; the key is never printed
+4. Daemon configuration (sign-in, trusted proxy, service token)
+  [~] update (backup first) /etc/fluxvm.toml (0600)
+        | set auth.users_file = "/etc/fluxvm-users.toml"
+        | set auth.trusted_proxy = true
+        | ensure [[auth.tokens]] name = "kairon" role = "admin" token = <from /etc/fluxvm/studio-service-token-kairon>
+        | (comments and layout are kept; the file stays mode 0600)
+5. First admin
+  [+] create the first admin in /etc/fluxvm-users.toml (0600, argon2id hash only): the password is asked at a hidden prompt
+6. Kubernetes: namespace, service-token Secret, TLS Secret
+  [+] create namespace fluxvm-system
+        | apiVersion: v1
+        | kind: Namespace
+        | metadata:
+        |   name: fluxvm-system
+        |   labels:
+        |     app.kubernetes.io/managed-by: fluxctl-studio-publish
+  [>] run: kubectl apply -f -
+  [+] create Secret kairon-system/fluxvm-token (key `token`, from /etc/fluxvm/studio-service-token-kairon; the value is not shown)
+  [+] TLS Secret fluxvm-system/fluxvm-studio-tls from the certificate created in step 3
+7. Restart the daemon (only if needed) and check it
+  [i] 3 VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached.
+  [>] run: restart the daemon, wait for /healthz, compare the VM count; on failure restore the config and restart again
+8. Pod-network forwarder (systemd socket activation; the daemon stays on loopback)
+  [+] create /etc/systemd/system/fluxvm-studio-proxy.socket (0644)
+        | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
+        | [Unit]
+        | Description=FluxVM Studio forwarder: 10.42.0.1:7788 to the loopback daemon (socket)
+        | Documentation=https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/public-access.md
+        | 
+        | [Socket]
+        | ListenStream=10.42.0.1:7788
+        | # The node address may appear after this unit starts (CNI interfaces come up late).
+        | FreeBind=true
+        | 
+        | [Install]
+        | WantedBy=sockets.target
+  [+] create /etc/systemd/system/fluxvm-studio-proxy.service (0644)
+        | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
+        | [Unit]
+        | Description=FluxVM Studio forwarder to 127.0.0.1:7788
+        | Requires=fluxvm-studio-proxy.socket
+        | After=fluxvm-studio-proxy.socket fluxvm.service
+        | 
+        | [Service]
+        | ExecStart=/lib/systemd/systemd-socket-proxyd 127.0.0.1:7788
+        | NoNewPrivileges=yes
+        | PrivateTmp=yes
+        | PrivateDevices=yes
+        | ProtectSystem=strict
+        | ProtectHome=yes
+        | ProtectKernelTunables=yes
+        | RestrictAddressFamilies=AF_INET AF_INET6
+  [>] run: systemctl daemon-reload
+  [>] run: systemctl enable --now fluxvm-studio-proxy.socket
+9. Firewall
+  [+] create /etc/fluxvm/studio-firewall.nft (0644)
+        | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
+        | table inet fluxvm_studio
+        | delete table inet fluxvm_studio
+        | table inet fluxvm_studio {
+        |   chain input {
+        |     type filter hook input priority 0; policy accept;
+        |     iifname "eth0" tcp dport 7788 counter drop comment "FluxVM daemon port is not for the public interface"
+        |   }
+        | }
+  [+] create /etc/systemd/system/fluxvm-studio-firewall.service (0644)
+        | # Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.
+        | [Unit]
+        | Description=FluxVM Studio firewall (nftables table inet fluxvm_studio)
+        | Before=network-pre.target
+        | Wants=network-pre.target
+        | 
+        | [Service]
+        | Type=oneshot
+        | RemainAfterExit=yes
+        | ExecStart=/usr/sbin/nft -f /etc/fluxvm/studio-firewall.nft
+        | ExecStop=-/usr/sbin/nft delete table inet fluxvm_studio
+        | 
+        | [Install]
+        | WantedBy=multi-user.target
+  [>] run: systemctl daemon-reload
+  [>] run: systemctl enable --now fluxvm-studio-firewall.service
+10. Gateway API objects
+  [+] create service fluxvm-system/fluxvm-studio
+        | apiVersion: v1
+        | kind: Service
+        | metadata:
+        |   name: fluxvm-studio
+        |   namespace: fluxvm-system
+        |   labels:
+        |     app.kubernetes.io/managed-by: fluxctl-studio-publish
+        | spec:
+        |   # No selector: the endpoint is the node, listed in the EndpointSlice.
+        |   ports:
+        |     - name: http
+        |       port: 7788
+        |       targetPort: 7788
+        |       protocol: TCP
+  [>] run: kubectl apply -f -
+  [+] create endpointslice fluxvm-system/fluxvm-studio-node
+        | apiVersion: discovery.k8s.io/v1
+        | kind: EndpointSlice
+        | metadata:
+        |   name: fluxvm-studio-node
+        |   namespace: fluxvm-system
+        |   labels:
+        |     kubernetes.io/service-name: fluxvm-studio
+        |     app.kubernetes.io/managed-by: fluxctl-studio-publish
+        | addressType: IPv4
+        | ports:
+        |   - name: http
+        |     port: 7788
+        |     protocol: TCP
+        | endpoints:
+        |   - addresses: ["10.42.0.1"]
+        |     conditions:
+        |       ready: true
+  [>] run: kubectl apply -f -
+  [+] create gateway fluxvm-system/fluxvm-studio
+        | apiVersion: gateway.networking.k8s.io/v1
+        | kind: Gateway
+        | metadata:
+        |   name: fluxvm-studio
+        |   namespace: fluxvm-system
+        |   labels:
+        |     app.kubernetes.io/managed-by: fluxctl-studio-publish
+        | spec:
+        |   gatewayClassName: setura
+        |   listeners:
+        |     - name: https
+        |       protocol: HTTPS
+        |       port: 9443
+        |       hostname: studio.example.com
+        |       tls:
+        |         mode: Terminate
+        |         certificateRefs:
+        |           - kind: Secret
+        |             name: fluxvm-studio-tls
+        |       allowedRoutes:
+        |         namespaces:
+        |           from: Same
+  [>] run: kubectl apply -f -
+  [+] create httproute fluxvm-system/fluxvm-studio
+        | apiVersion: gateway.networking.k8s.io/v1
+        | kind: HTTPRoute
+        | metadata:
+        |   name: fluxvm-studio
+        |   namespace: fluxvm-system
+        |   labels:
+        |     app.kubernetes.io/managed-by: fluxctl-studio-publish
+        | spec:
+        |   parentRefs:
+        |     - name: fluxvm-studio
+        |   hostnames: ["studio.example.com"]
+        |   rules:
+        |     - matches:
+        |         - path: { type: PathPrefix, value: / }
+        |       backendRefs:
+        |         - name: fluxvm-studio
+        |           port: 7788
+        |       timeouts:
+        |         request: 0s   # Studio streams events and terminals
+  [>] run: kubectl apply -f -
+  [~] add port 9443 to the SHARED LoadBalancer Service setura-system/setura-lb (backup of its YAML first)
+  [>] run: wait up to 20s for Gateway fluxvm-system/fluxvm-studio to be Programmed=True; on failure delete the Gateway and HTTPRoute again
+Plan: 14 change(s). 
+Nothing was changed. Re-run with --apply (and --yes to skip the question) to perform this plan.

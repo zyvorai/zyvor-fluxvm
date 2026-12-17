@@ -10,7 +10,8 @@ use super::facts::GatewayInfo;
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 
-pub const MARK: &str = "Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.";
+pub const MARK: &str =
+    "Managed by `fluxctl studio publish`; `fluxctl studio unpublish` removes it. Do not edit.";
 pub const LABEL_KEY: &str = "app.kubernetes.io/managed-by";
 pub const LABEL_VAL: &str = "fluxctl-studio-publish";
 pub const FW_TABLE: &str = "fluxvm_studio";
@@ -61,7 +62,9 @@ pub fn nft_rules(public_iface: &str, port: u16, from_cidr: &[String]) -> String 
 }
 
 pub fn ufw_note(public_iface: &str, port: u16) -> String {
-    format!("ufw is active and nft is not available: not applied. Run `ufw deny in on {public_iface} to any port {port} proto tcp` yourself.")
+    format!(
+        "ufw is active and nft is not available: not applied. Run `ufw deny in on {public_iface} to any port {port} proto tcp` yourself."
+    )
 }
 
 pub fn pf_note(port: u16) -> String {
@@ -148,7 +151,9 @@ pub fn certificate_object(ns: &str, host: &str, secret: &str, issuer: &str, kind
 }
 
 pub fn namespace_yaml(ns: &str) -> String {
-    format!("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: {ns}\n  labels:\n    {LABEL_KEY}: {LABEL_VAL}\n")
+    format!(
+        "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: {ns}\n  labels:\n    {LABEL_KEY}: {LABEL_VAL}\n"
+    )
 }
 
 pub fn tls_secret_yaml(ns: &str, name: &str, crt: &[u8], key: &[u8]) -> String {
@@ -197,7 +202,13 @@ pub fn choose_port(
         .context("no free listener port between 9443 and 9499; pass --port")
 }
 
-pub fn proxy_block(kind: ProxyKind, host: &str, port: u16, allow: &[String], cert: Option<(&str, &str)>) -> String {
+pub fn proxy_block(
+    kind: ProxyKind,
+    host: &str,
+    port: u16,
+    allow: &[String],
+    cert: Option<(&str, &str)>,
+) -> String {
     match kind {
         ProxyKind::Caddy => {
             let mut s = format!("# {MARK}\n{host} {{\n");
@@ -216,7 +227,10 @@ pub fn proxy_block(kind: ProxyKind, host: &str, port: u16, allow: &[String], cer
             s
         }
         ProxyKind::Nginx => {
-            let (c, k) = cert.unwrap_or(("/etc/fluxvm/studio-tls/tls.crt", "/etc/fluxvm/studio-tls/tls.key"));
+            let (c, k) = cert.unwrap_or((
+                "/etc/fluxvm/studio-tls/tls.crt",
+                "/etc/fluxvm/studio-tls/tls.key",
+            ));
             let mut s = format!(
                 "# {MARK}\nmap $http_upgrade $fluxvm_studio_upgrade {{ default upgrade; \"\" close; }}\nserver {{\n    listen 80;\n    server_name {host};\n    return 301 https://$host$request_uri;\n}}\nserver {{\n    listen 443 ssl;\n    http2 on;\n    server_name {host};\n    ssl_certificate     {c};\n    ssl_certificate_key {k};\n    ssl_protocols TLSv1.2 TLSv1.3;\n    add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
             );

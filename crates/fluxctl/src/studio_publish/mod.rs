@@ -341,8 +341,7 @@ impl Ctx {
                 print!("{q} [y/N] ");
                 let _ = std::io::stdout().flush();
                 let mut l = String::new();
-                std::io::stdin().read_line(&mut l).is_ok()
-                    && matches!(l.trim(), "y" | "Y" | "yes")
+                std::io::stdin().read_line(&mut l).is_ok() && matches!(l.trim(), "y" | "Y" | "yes")
             }),
             password: RefCell::new(Box::new(crate::user_cmd::read_password)),
             secrets: RefCell::new(Vec::new()),
@@ -455,7 +454,9 @@ pub fn token_path(name: &str) -> String {
 
 pub fn mode_of(p: &Path) -> Option<u32> {
     use std::os::unix::fs::PermissionsExt as _;
-    std::fs::metadata(p).ok().map(|m| m.permissions().mode() & 0o7777)
+    std::fs::metadata(p)
+        .ok()
+        .map(|m| m.permissions().mode() & 0o7777)
 }
 
 pub fn sha256_hex(b: &[u8]) -> String {

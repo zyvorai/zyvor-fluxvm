@@ -76,7 +76,13 @@ fn dashes(ip: &str) -> String {
 }
 
 impl<'a> P<'a> {
-    pub fn new(ctx: &'a Ctx, a: &'a PublishArgs, f: &'a Facts, dry: bool, bodies: bool) -> Result<P<'a>> {
+    pub fn new(
+        ctx: &'a Ctx,
+        a: &'a PublishArgs,
+        f: &'a Facts,
+        dry: bool,
+        bodies: bool,
+    ) -> Result<P<'a>> {
         let st = load_state(ctx)?.unwrap_or(State {
             version: 1,
             ..Default::default()
@@ -121,11 +127,15 @@ impl<'a> P<'a> {
         let (a, f) = (self.a, self.f);
         let mut warnings = vec![];
         if !f.is_root && a.apply {
-            return refuse("--apply must run as root (sudo): it writes /etc, /var/lib/fluxvm and systemd units.");
+            return refuse(
+                "--apply must run as root (sudo): it writes /etc, /var/lib/fluxvm and systemd units.",
+            );
         }
         let mode = match (a.mode, f.os) {
             (Some(Mode::Gateway), Os::Macos) => {
-                return refuse("macOS supports --mode proxy only: there is no Kubernetes Gateway node, nftables or systemd here.");
+                return refuse(
+                    "macOS supports --mode proxy only: there is no Kubernetes Gateway node, nftables or systemd here.",
+                );
             }
             (Some(m), _) => m,
             (None, Os::Macos) => Mode::Proxy,
@@ -134,7 +144,9 @@ impl<'a> P<'a> {
         match f.os {
             Os::LinuxSystemd | Os::Macos => {}
             Os::LinuxOther => {
-                return refuse("this Linux has no systemd: the forwarder and firewall units are systemd units. Use the manual steps in docs/public-access.md.");
+                return refuse(
+                    "this Linux has no systemd: the forwarder and firewall units are systemd units. Use the manual steps in docs/public-access.md.",
+                );
             }
             Os::Other => return refuse("unsupported platform (Linux with systemd, or macOS)."),
         }
@@ -151,7 +163,13 @@ impl<'a> P<'a> {
             ));
         }
         if f.raw_parse_error() {
-            return refuse(format!("{} is not valid TOML; fix it first.", f.config_path));
+            return refuse(format!(
+                "{} is not valid TOML; fix it first.",
+                f.config_path
+            ));
+        }
+        if f.os == Os::LinuxSystemd && f.vms_running.unwrap_or(0) > 0 && !f.auth_on {
+            self.killmode_check(f.vms_running.unwrap_or(0))?;
         }
         // Host.
         let host = match (&a.host, &f.public_ip) {
@@ -164,7 +182,9 @@ impl<'a> P<'a> {
                 format!("fluxvm.{}.sslip.io", dashes(ip))
             }
             (None, None) => {
-                return refuse("no --host (or STUDIO_HOST) and this node has no public IPv4 address to build a name from.");
+                return refuse(
+                    "no --host (or STUDIO_HOST) and this node has no public IPv4 address to build a name from.",
+                );
             }
         };
         // Who talks to the daemon without a token.
@@ -181,7 +201,11 @@ impl<'a> P<'a> {
                         "{} ({}{})",
                         c.name,
                         c.source,
-                        if c.has_token == Some(false) { ", no token" } else { ", cannot tell if it has a token" }
+                        if c.has_token == Some(false) {
+                            ", no token"
+                        } else {
+                            ", cannot tell if it has a token"
+                        }
                     )
                 })
                 .collect();
@@ -213,7 +237,9 @@ impl<'a> P<'a> {
             } else if self.ctx.tty {
                 create_admin = Some(a.admin_name.clone().unwrap_or_default());
             } else {
-                return refuse("no Studio user exists, and this is not a terminal, so there is nowhere to type the first admin password (it is never taken from a flag or the environment). Either run `sudo fluxctl user add NAME --role admin` first, run this from a terminal, pass --skip-admin to publish with a setup panel, or pass --admin-name NAME --admin-password-stdin and pipe the password from your secret store.");
+                return refuse(
+                    "no Studio user exists, and this is not a terminal, so there is nowhere to type the first admin password (it is never taken from a flag or the environment). Either run `sudo fluxctl user add NAME --role admin` first, run this from a terminal, pass --skip-admin to publish with a setup panel, or pass --admin-name NAME --admin-password-stdin and pipe the password from your secret store.",
+                );
             }
         }
         let mut r = Resolved {
@@ -223,7 +249,10 @@ impl<'a> P<'a> {
             node_address: None,
             gw_port: a.port.unwrap_or(443),
             class: None,
-            secret: a.tls_secret.clone().unwrap_or_else(|| "fluxvm-studio-tls".into()),
+            secret: a
+                .tls_secret
+                .clone()
+                .unwrap_or_else(|| "fluxvm-studio-tls".into()),
             tls: TlsPlan::SelfSigned,
             proxy: None,
             warnings,
@@ -255,54 +284,99 @@ impl<'a> P<'a> {
     fn resolve_gateway(&self, r: &mut Resolved) -> Result<()> {
         let (a, f) = (self.a, self.f);
         let Some(k) = &f.kube else {
-            return refuse("no Kubernetes API reachable (`kubectl get ns` failed): gateway mode needs one. Use --mode proxy on a plain host, or fix KUBECONFIG.");
+            return refuse(
+                "no Kubernetes API reachable (`kubectl get ns` failed): gateway mode needs one. Use --mode proxy on a plain host, or fix KUBECONFIG.",
+            );
         };
         let node = match (&a.node_address, f.node_candidates.first()) {
             (Some(n), _) => n.clone(),
             (None, Some((_, ip))) => ip.clone(),
             (None, None) => {
-                return refuse("cannot find an address of this node that pods can reach (cilium_host, cni0, flannel.1, docker0 all absent). Pass --node-address.");
+                return refuse(
+                    "cannot find an address of this node that pods can reach (cilium_host, cni0, flannel.1, docker0 all absent). Pass --node-address.",
+                );
             }
         };
         r.node_address = Some(node);
         r.class = match &a.gateway_class {
             Some(c) => {
                 if !k.classes.iter().any(|(n, _)| n == c) {
-                    return refuse(format!("GatewayClass {c} does not exist (have: {}).", k.classes.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(", ")));
+                    return refuse(format!(
+                        "GatewayClass {c} does not exist (have: {}).",
+                        k.classes
+                            .iter()
+                            .map(|c| c.0.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
                 }
                 Some(c.clone())
             }
             None => {
-                let acc: Vec<&str> = k.classes.iter().filter(|c| c.1).map(|c| c.0.as_str()).collect();
+                let acc: Vec<&str> = k
+                    .classes
+                    .iter()
+                    .filter(|c| c.1)
+                    .map(|c| c.0.as_str())
+                    .collect();
                 match acc.as_slice() {
                     [one] => Some(one.to_string()),
-                    [] => return refuse("no GatewayClass is Accepted by a controller. Install a Gateway API controller, or pass --gateway-class."),
-                    many => return refuse(format!("several GatewayClasses are Accepted ({}); choose with --gateway-class.", many.join(", "))),
+                    [] => {
+                        return refuse(
+                            "no GatewayClass is Accepted by a controller. Install a Gateway API controller, or pass --gateway-class.",
+                        );
+                    }
+                    many => {
+                        return refuse(format!(
+                            "several GatewayClasses are Accepted ({}); choose with --gateway-class.",
+                            many.join(", ")
+                        ));
+                    }
                 }
             }
         };
-        r.gw_port = render::choose_port(a.port, &k.gateways, (&a.namespace, "fluxvm-studio"), f.daemon_port)?;
+        r.gw_port = render::choose_port(
+            a.port,
+            &k.gateways,
+            (&a.namespace, "fluxvm-studio"),
+            f.daemon_port,
+        )?;
         if r.gw_port == f.daemon_port {
             return refuse("the listener port equals the daemon port.");
         }
         // TLS.
         r.tls = match (&a.tls_secret, &a.cert_manager_issuer) {
-            (Some(_), Some(_)) => return refuse("--tls-secret and --cert-manager-issuer are alternatives; give one."),
+            (Some(_), Some(_)) => {
+                return refuse("--tls-secret and --cert-manager-issuer are alternatives; give one.");
+            }
             (Some(s), None) => TlsPlan::ExistingSecret(s.clone()),
             (None, Some(i)) => {
                 if !k.cert_manager {
-                    return refuse("--cert-manager-issuer given but cert-manager is not installed (no certificates.cert-manager.io CRD).");
+                    return refuse(
+                        "--cert-manager-issuer given but cert-manager is not installed (no certificates.cert-manager.io CRD).",
+                    );
                 }
-                TlsPlan::CertManager { issuer: i.clone(), kind: a.cert_manager_issuer_kind.clone() }
+                TlsPlan::CertManager {
+                    issuer: i.clone(),
+                    kind: a.cert_manager_issuer_kind.clone(),
+                }
             }
             (None, None) => TlsPlan::SelfSigned,
         };
         // The controller's LoadBalancer Service that has to carry the listener port.
         let used: Vec<u16> = k.gateways.iter().flat_map(|g| g.ports.clone()).collect();
         let lb = match &a.gateway_service {
-            Some(s) => s.split_once('/').and_then(|(n, m)| k.lb_services.iter().find(|l| l.namespace == n && l.name == m)),
+            Some(s) => s.split_once('/').and_then(|(n, m)| {
+                k.lb_services
+                    .iter()
+                    .find(|l| l.namespace == n && l.name == m)
+            }),
             None => {
-                let c: Vec<_> = k.lb_services.iter().filter(|l| l.ports.iter().any(|p| used.contains(p))).collect();
+                let c: Vec<_> = k
+                    .lb_services
+                    .iter()
+                    .filter(|l| l.ports.iter().any(|p| used.contains(p)))
+                    .collect();
                 if c.len() == 1 { Some(c[0]) } else { None }
             }
         };
@@ -322,7 +396,9 @@ impl<'a> P<'a> {
             r.warnings.push("could not tell which LoadBalancer Service carries your gateway's ports; if clients cannot connect to the listener port, add it there (--gateway-service NAMESPACE/NAME with --allow-modify-gateway-service does it).".into());
         }
         if f.socket_proxyd.is_none() {
-            return refuse("systemd-socket-proxyd was not found (/lib/systemd/systemd-socket-proxyd, /usr/lib/systemd/..., /usr/libexec/systemd/...). Install the systemd package that provides it.");
+            return refuse(
+                "systemd-socket-proxyd was not found (/lib/systemd/systemd-socket-proxyd, /usr/lib/systemd/..., /usr/libexec/systemd/...). Install the systemd package that provides it.",
+            );
         }
         Ok(())
     }
@@ -338,13 +414,22 @@ impl<'a> P<'a> {
                     r.warnings.push("neither Caddy nor nginx is installed: install one (or pass --proxy once it is); the plan below shows the Caddy block.".into());
                     Some(ProxyKind::Caddy)
                 } else {
-                    return refuse("no supported reverse proxy found (caddy, nginx). Install one, then re-run, or use the printed blocks in docs/public-access.md.");
+                    return refuse(
+                        "no supported reverse proxy found (caddy, nginx). Install one, then re-run, or use the printed blocks in docs/public-access.md.",
+                    );
                 }
             }
-            (None, _) => return refuse("both caddy and nginx are installed; choose with --proxy caddy|nginx."),
+            (None, _) => {
+                return refuse(
+                    "both caddy and nginx are installed; choose with --proxy caddy|nginx.",
+                );
+            }
         };
         r.tls = match (&a.tls_cert, &a.tls_key) {
-            (Some(c), Some(k)) => TlsPlan::UserFiles { cert: c.clone(), key: k.clone() },
+            (Some(c), Some(k)) => TlsPlan::UserFiles {
+                cert: c.clone(),
+                key: k.clone(),
+            },
             (None, None) if r.proxy == Some(ProxyKind::Caddy) => TlsPlan::ProxyAutomatic,
             (None, None) => TlsPlan::SelfSigned,
             _ => return refuse("--tls-cert and --tls-key go together."),
@@ -395,7 +480,12 @@ impl<'a> P<'a> {
             _ => *e == &c,
         });
         match (have, &c) {
-            (Some(Change::FileModified { after_sha256, .. }), Change::FileModified { after_sha256: n, .. }) => *after_sha256 = n.clone(),
+            (
+                Some(Change::FileModified { after_sha256, .. }),
+                Change::FileModified {
+                    after_sha256: n, ..
+                },
+            ) => *after_sha256 = n.clone(),
             (Some(_), _) => {}
             (None, _) => self.st.changes.push(c),
         }
@@ -406,7 +496,15 @@ impl<'a> P<'a> {
         let name = path.trim_start_matches('/').replace('/', "_");
         let mut i = 0;
         loop {
-            let b = format!("{BACKUP_DIR}/{}-{name}{}", self.ctx.now, if i == 0 { String::new() } else { format!(".{i}") });
+            let b = format!(
+                "{BACKUP_DIR}/{}-{name}{}",
+                self.ctx.now,
+                if i == 0 {
+                    String::new()
+                } else {
+                    format!(".{i}")
+                }
+            );
             if !self.ctx.p(&b).exists() {
                 let data = std::fs::read(self.ctx.p(path))?;
                 self.write_raw(&b, &data, 0o600)?;
@@ -417,7 +515,13 @@ impl<'a> P<'a> {
     }
 
     /// Write a file if it differs (content or mode). `show` is the text to display in the plan (None for secrets).
-    pub fn put(&mut self, path: &str, content: &[u8], mode: u32, show: Option<&str>) -> Result<bool> {
+    pub fn put(
+        &mut self,
+        path: &str,
+        content: &[u8],
+        mode: u32,
+        show: Option<&str>,
+    ) -> Result<bool> {
         let real = self.ctx.p(path);
         let existing = std::fs::read(&real).ok();
         let cur_mode = mode_of(&real);
@@ -426,16 +530,36 @@ impl<'a> P<'a> {
                 self.line("=", &format!("{path} unchanged ({mode:04o})"));
                 return Ok(false);
             }
-            self.line("~", &format!("{path}: mode {:04o} -> {mode:04o}", cur_mode.unwrap_or(0)));
+            self.line(
+                "~",
+                &format!("{path}: mode {:04o} -> {mode:04o}", cur_mode.unwrap_or(0)),
+            );
             if !self.dry {
                 use std::os::unix::fs::PermissionsExt as _;
                 std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode))?;
-                self.record(Change::ModeChanged { path: path.into(), before_mode: format!("{:04o}", cur_mode.unwrap_or(0)) })?;
+                self.record(Change::ModeChanged {
+                    path: path.into(),
+                    before_mode: format!("{:04o}", cur_mode.unwrap_or(0)),
+                })?;
             }
             return Ok(true);
         }
-        let verb = if existing.is_some() { "update (backup first)" } else { "create" };
-        self.line(if existing.is_some() { "~" } else { "+" }, &format!("{verb} {path} ({mode:04o}{})", if show.is_none() { ", content not shown" } else { "" }));
+        let verb = if existing.is_some() {
+            "update (backup first)"
+        } else {
+            "create"
+        };
+        self.line(
+            if existing.is_some() { "~" } else { "+" },
+            &format!(
+                "{verb} {path} ({mode:04o}{})",
+                if show.is_none() {
+                    ", content not shown"
+                } else {
+                    ""
+                }
+            ),
+        );
         if let Some(s) = show {
             self.body(s);
         }
@@ -452,7 +576,10 @@ impl<'a> P<'a> {
                 before_mode: format!("{:04o}", cur_mode.unwrap_or(0o644)),
             }
         } else {
-            Change::FileCreated { path: path.into(), mode: format!("{mode:04o}") }
+            Change::FileCreated {
+                path: path.into(),
+                mode: format!("{mode:04o}"),
+            }
         };
         self.write_raw(path, content, mode)?;
         self.record(change)?;
@@ -468,7 +595,11 @@ impl<'a> P<'a> {
         self.line(">", &shown);
         let o = self.ctx.run.run(prog, args, stdin);
         if !o.ok() {
-            return Err(anyhow!("`{shown}` failed ({}): {}", o.code, o.stderr.trim()));
+            return Err(anyhow!(
+                "`{shown}` failed ({}): {}",
+                o.code,
+                o.stderr.trim()
+            ));
         }
         Ok(o)
     }
@@ -477,13 +608,30 @@ impl<'a> P<'a> {
         self.ctx.run.run(prog, args, None)
     }
 
+    fn killmode_check(&self, vms: u32) -> Result<()> {
+        let km = self
+            .query("systemctl", &["show", "fluxvm", "-p", "KillMode"])
+            .stdout;
+        if km.contains("KillMode=") && !km.contains("KillMode=process") {
+            return refuse(format!(
+                "{vms} VM(s) are running and fluxvm.service has {} (not KillMode=process): restarting would kill them. Update the unit first (packaging/systemd/fluxvm.service) or stop the VMs.",
+                km.trim()
+            ));
+        }
+        Ok(())
+    }
+
     fn systemd(&self) -> bool {
         self.f.os == Os::LinuxSystemd
     }
 
     fn ensure_unit(&mut self, unit: &str, files_changed: bool) -> Result<()> {
-        let active = self.query("systemctl", &["is-active", "--quiet", unit]).ok();
-        let enabled = self.query("systemctl", &["is-enabled", "--quiet", unit]).ok();
+        let active = self
+            .query("systemctl", &["is-active", "--quiet", unit])
+            .ok();
+        let enabled = self
+            .query("systemctl", &["is-enabled", "--quiet", unit])
+            .ok();
         if files_changed {
             self.exec("systemctl", &["daemon-reload"], None)?;
         }
@@ -515,17 +663,25 @@ impl<'a> P<'a> {
             self.step_cert()?;
         } else {
             self.ctx.say("3. TLS certificate");
-            self.line("=", &format!("{:?}: no certificate is generated here", r.tls));
+            self.line(
+                "=",
+                &format!("{:?}: no certificate is generated here", r.tls),
+            );
         }
-        self.ctx.say("4. Daemon configuration (sign-in, trusted proxy, service token)");
+        self.ctx
+            .say("4. Daemon configuration (sign-in, trusted proxy, service token)");
         self.step_config()?;
         self.ctx.say("5. First admin");
         self.step_admin()?;
         if r.mode == Mode::Gateway {
-            self.ctx.say("6. Kubernetes: namespace, service-token Secret, TLS Secret");
+            self.ctx
+                .say("6. Kubernetes: namespace, service-token Secret, TLS Secret");
             self.step_kube_secrets()?;
         }
-        self.ctx.say(&format!("{}. Restart the daemon (only if needed) and check it", 7));
+        self.ctx.say(&format!(
+            "{}. Restart the daemon (only if needed) and check it",
+            7
+        ));
         self.step_restart()?;
         match r.mode {
             Mode::Gateway => {
@@ -547,18 +703,31 @@ impl<'a> P<'a> {
     }
 
     fn step_modes(&mut self) -> Result<()> {
-        let mut paths = vec![self.f.config_path.clone(), self.f.users_file.clone(), KEY_FILE.to_string(), token_path(&self.a.service_token_name)];
+        let mut paths = vec![
+            self.f.config_path.clone(),
+            self.f.users_file.clone(),
+            KEY_FILE.to_string(),
+            token_path(&self.a.service_token_name),
+        ];
         paths.dedup();
         for p in paths {
             let real = self.ctx.p(&p);
             let Some(m) = mode_of(&real) else { continue };
-            let creds = std::fs::read_to_string(&real).map(|t| render::has_credentials(&t)).unwrap_or(false);
+            let creds = std::fs::read_to_string(&real)
+                .map(|t| render::has_credentials(&t))
+                .unwrap_or(false);
             if creds && m & 0o077 != 0 {
-                self.line("~", &format!("{p} holds credentials and is mode {m:04o}: chmod 0600"));
+                self.line(
+                    "~",
+                    &format!("{p} holds credentials and is mode {m:04o}: chmod 0600"),
+                );
                 if !self.dry {
                     use std::os::unix::fs::PermissionsExt as _;
                     std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600))?;
-                    self.record(Change::ModeChanged { path: p, before_mode: format!("{m:04o}") })?;
+                    self.record(Change::ModeChanged {
+                        path: p,
+                        before_mode: format!("{m:04o}"),
+                    })?;
                 } else {
                     self.changed += 1;
                 }
@@ -575,12 +744,19 @@ impl<'a> P<'a> {
 
     fn step_token(&mut self) -> Result<()> {
         let path = token_path(&self.a.service_token_name);
-        let in_cfg = self.f.config_raw.as_deref().and_then(|c| render::config_token(c, &self.a.service_token_name));
+        let in_cfg = self
+            .f
+            .config_raw
+            .as_deref()
+            .and_then(|c| render::config_token(c, &self.a.service_token_name));
         let on_disk = self.ctx.read_token_file(&path);
         let token = match (&on_disk, &in_cfg, self.a.rotate_service_token) {
             (_, _, true) => self.gen_token(),
             (Some(t), Some(c), false) if t != c => {
-                return refuse(format!("the token file {path} and the [[auth.tokens]] entry '{}' in {} hold different values. Nothing is overwritten silently: pass --rotate-service-token to make a new one (clients must then be given it), or fix one of them.", self.a.service_token_name, self.f.config_path));
+                return refuse(format!(
+                    "the token file {path} and the [[auth.tokens]] entry '{}' in {} hold different values. Nothing is overwritten silently: pass --rotate-service-token to make a new one (clients must then be given it), or fix one of them.",
+                    self.a.service_token_name, self.f.config_path
+                ));
             }
             (Some(t), _, false) => t.clone(),
             (None, Some(c), false) => {
@@ -594,7 +770,10 @@ impl<'a> P<'a> {
             self.line("+", &format!("create {path} (0600): a random 256-bit token from /dev/urandom; never printed, never on a command line"));
             self.changed += 1;
         } else if self.dry && on_disk.as_deref() != Some(&token) {
-            self.line("~", &format!("replace {path} with a new token (--rotate-service-token)"));
+            self.line(
+                "~",
+                &format!("replace {path} with a new token (--rotate-service-token)"),
+            );
             self.changed += 1;
         } else if self.dry {
             self.line("=", &format!("{path} unchanged (0600)"));
@@ -603,7 +782,10 @@ impl<'a> P<'a> {
             if !dir_ok {
                 use std::os::unix::fs::PermissionsExt as _;
                 std::fs::create_dir_all(self.ctx.p(SECRET_DIR))?;
-                std::fs::set_permissions(self.ctx.p(SECRET_DIR), std::fs::Permissions::from_mode(0o700))?;
+                std::fs::set_permissions(
+                    self.ctx.p(SECRET_DIR),
+                    std::fs::Permissions::from_mode(0o700),
+                )?;
             }
             self.put(&path, format!("{token}\n").as_bytes(), 0o600, None)?;
         }
@@ -620,10 +802,25 @@ impl<'a> P<'a> {
         let crt_real = self.ctx.p(CERT_FILE);
         let fresh = crt_real.exists()
             && self.st.tls_host == host
-            && self.query("openssl", &["x509", "-checkend", &RENEW_SECS.to_string(), "-noout", "-in", &crt_real.display().to_string()]).ok()
+            && self
+                .query(
+                    "openssl",
+                    &[
+                        "x509",
+                        "-checkend",
+                        &RENEW_SECS.to_string(),
+                        "-noout",
+                        "-in",
+                        &crt_real.display().to_string(),
+                    ],
+                )
+                .ok()
             && self.ctx.p(KEY_FILE).exists();
         if fresh {
-            self.line("=", &format!("{CERT_FILE} valid for more than 30 days and names {host}"));
+            self.line(
+                "=",
+                &format!("{CERT_FILE} valid for more than 30 days and names {host}"),
+            );
             return Ok(());
         }
         let (crt, key) = self.make_cert(&host)?;
@@ -649,7 +846,11 @@ impl<'a> P<'a> {
         let mut p = CertificateParams::new(Vec::<String>::new()).map_err(|e| anyhow!("{e}"))?;
         p.subject_alt_names = vec![match host.parse::<std::net::IpAddr>() {
             Ok(ip) => SanType::IpAddress(ip),
-            Err(_) => SanType::DnsName(host.to_string().try_into().map_err(|e| anyhow!("host name {host}: {e}"))?),
+            Err(_) => SanType::DnsName(
+                host.to_string()
+                    .try_into()
+                    .map_err(|e| anyhow!("host name {host}: {e}"))?,
+            ),
         }];
         p.distinguished_name.push(DnType::CommonName, host);
         p.not_before = time::OffsetDateTime::from_unix_timestamp(self.ctx.now - 3600)?;
@@ -669,34 +870,68 @@ impl<'a> P<'a> {
         };
         let new = render::edit_config(&raw, &edit)?;
         // Validate with the same linter as `fluxctl config check`.
-        let findings = fluxvm_core::config_lint::lint_str(&new, &fluxvm_core::config_lint::LintEnv::OFFLINE);
-        let errs: Vec<_> = findings.iter().filter(|f| f.severity == fluxvm_core::config_lint::Severity::Error).collect();
+        let findings =
+            fluxvm_core::config_lint::lint_str(&new, &fluxvm_core::config_lint::LintEnv::OFFLINE);
+        let errs: Vec<_> = findings
+            .iter()
+            .filter(|f| f.severity == fluxvm_core::config_lint::Severity::Error)
+            .collect();
         if !errs.is_empty() {
-            return refuse(format!("the edited config would not pass `fluxctl config check`: {}. Nothing was written.", errs.iter().map(|f| format!("{}: {}", f.key, f.message)).collect::<Vec<_>>().join("; ")));
+            return refuse(format!(
+                "the edited config would not pass `fluxctl config check`: {}. Nothing was written.",
+                errs.iter()
+                    .map(|f| format!("{}: {}", f.key, f.message))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ));
         }
-        for w in findings.iter().filter(|f| f.severity == fluxvm_core::config_lint::Severity::Warning) {
-            self.ctx.say(&format!("      config check warning: {}: {}", w.key, w.message));
+        for w in findings
+            .iter()
+            .filter(|f| f.severity == fluxvm_core::config_lint::Severity::Warning)
+        {
+            self.ctx.say(&format!(
+                "      config check warning: {}: {}",
+                w.key, w.message
+            ));
         }
         let shown = if self.bodies {
             // The diff in words: never the token value.
             let mut s = String::new();
-            for (k, v) in [("auth.users_file", format!("\"{}\"", self.f.users_file)), ("auth.trusted_proxy", "true".into())] {
+            for (k, v) in [
+                ("auth.users_file", format!("\"{}\"", self.f.users_file)),
+                ("auth.trusted_proxy", "true".into()),
+            ] {
                 s.push_str(&format!("set {k} = {v}\n"));
             }
-            s.push_str(&format!("ensure [[auth.tokens]] name = \"{}\" role = \"admin\" token = <from {}>\n", self.a.service_token_name, token_path(&self.a.service_token_name)));
+            s.push_str(&format!(
+                "ensure [[auth.tokens]] name = \"{}\" role = \"admin\" token = <from {}>\n",
+                self.a.service_token_name,
+                token_path(&self.a.service_token_name)
+            ));
             s.push_str("(comments and layout are kept; the file stays mode 0600)");
             Some(s)
         } else {
             None
         };
-        let changed = self.put(&self.f.config_path.clone(), new.as_bytes(), 0o600, Some(shown.as_deref().unwrap_or("")))?;
+        let changed = self.put(
+            &self.f.config_path.clone(),
+            new.as_bytes(),
+            0o600,
+            Some(shown.as_deref().unwrap_or("")),
+        )?;
         self.config_changed = changed && new != raw;
         Ok(())
     }
 
     fn step_admin(&mut self) -> Result<()> {
         let Some(name) = self.r().create_admin.clone() else {
-            self.line("=", &format!("{} user(s) already exist or none requested", self.f.users_count));
+            self.line(
+                "=",
+                &format!(
+                    "{} user(s) already exist or none requested",
+                    self.f.users_count
+                ),
+            );
             return Ok(());
         };
         if self.dry {
@@ -704,7 +939,11 @@ impl<'a> P<'a> {
             self.changed += 1;
             return Ok(());
         }
-        let name = if name.is_empty() { (self.ctx.ask_name)().context("no admin name given")? } else { name };
+        let name = if name.is_empty() {
+            (self.ctx.ask_name)().context("no admin name given")?
+        } else {
+            name
+        };
         if !fluxvm_core::users::valid_name(&name) {
             return refuse("a user name is 1 to 64 letters, digits, '.', '_', '-' or '@'");
         }
@@ -712,7 +951,12 @@ impl<'a> P<'a> {
         crate::user_cmd::check_password(&pw)?;
         self.ctx.secrets.borrow_mut().push(pw.clone());
         let hash = fluxvm_core::passwd::hash_password(&pw)?;
-        let users = vec![fluxvm_core::config::AuthUser { name: name.clone(), role: fluxvm_core::config::Role::Admin, password_hash: hash, tenant: None }];
+        let users = vec![fluxvm_core::config::AuthUser {
+            name: name.clone(),
+            role: fluxvm_core::config::Role::Admin,
+            password_hash: hash,
+            tenant: None,
+        }];
         let path = self.f.users_file.clone();
         if let Some(d) = self.ctx.p(&path).parent() {
             std::fs::create_dir_all(d)?;
@@ -721,13 +965,25 @@ impl<'a> P<'a> {
         let before = existed.then(|| self.backup(&path)).transpose()?;
         fluxvm_core::users::save(&self.ctx.p(&path), &users)?;
         match before {
-            None => self.record(Change::FileCreated { path: path.clone(), mode: "0600".into() })?,
+            None => self.record(Change::FileCreated {
+                path: path.clone(),
+                mode: "0600".into(),
+            })?,
             Some(b) => {
                 let after = std::fs::read(self.ctx.p(&path))?;
-                self.record(Change::FileModified { path: path.clone(), backup: b.clone(), before_sha256: sha256_hex(&std::fs::read(self.ctx.p(&b))?), after_sha256: sha256_hex(&after), before_mode: "0600".into() })?
+                self.record(Change::FileModified {
+                    path: path.clone(),
+                    backup: b.clone(),
+                    before_sha256: sha256_hex(&std::fs::read(self.ctx.p(&b))?),
+                    after_sha256: sha256_hex(&after),
+                    before_mode: "0600".into(),
+                })?
             }
         }
-        self.line("+", &format!("created admin '{name}' in {path} (hash only)"));
+        self.line(
+            "+",
+            &format!("created admin '{name}' in {path} (hash only)"),
+        );
         Ok(())
     }
 
@@ -744,7 +1000,8 @@ impl<'a> P<'a> {
     }
 
     fn kube_apply(&mut self, yaml: &str) -> Result<()> {
-        self.exec("kubectl", &["apply", "-f", "-"], Some(yaml.as_bytes())).map(|_| ())
+        self.exec("kubectl", &["apply", "-f", "-"], Some(yaml.as_bytes()))
+            .map(|_| ())
     }
 
     fn step_kube_secrets(&mut self) -> Result<()> {
@@ -754,8 +1011,14 @@ impl<'a> P<'a> {
             self.line("+", &format!("create namespace {ns}"));
             self.body(&render::namespace_yaml(&ns));
             self.kube_apply(&render::namespace_yaml(&ns))?;
-            if self.dry { self.changed += 1 } else {
-                self.record(Change::KubeCreated { api_kind: "namespace".into(), namespace: String::new(), name: ns.clone() })?;
+            if self.dry {
+                self.changed += 1
+            } else {
+                self.record(Change::KubeCreated {
+                    api_kind: "namespace".into(),
+                    namespace: String::new(),
+                    name: ns.clone(),
+                })?;
             }
         } else {
             self.line("=", &format!("namespace {ns} exists"));
@@ -763,16 +1026,26 @@ impl<'a> P<'a> {
         // The token Secret.
         let (sns, sname) = (a.secret_ns(), a.secret_name());
         let token = self.token.clone().context("no token")?;
-        if self.kube_get("namespace", None, &sns).is_none() && !self.dry || (self.dry && self.kube_get("namespace", None, &sns).is_none()) {
+        if self.kube_get("namespace", None, &sns).is_none() && !self.dry
+            || (self.dry && self.kube_get("namespace", None, &sns).is_none())
+        {
             self.line("!", &format!("namespace {sns} does not exist: the service token Secret {sns}/{sname} is NOT created. Create the namespace (your consumer's) and re-run, or pass --service-token-secret NS/NAME."));
         } else {
             let want = base64_of(&token);
             let cur = self.kube_get("secret", Some(&sns), &sname);
-            let same = cur.as_ref().and_then(|c| c["data"]["token"].as_str()) == Some(want.as_str());
+            let same =
+                cur.as_ref().and_then(|c| c["data"]["token"].as_str()) == Some(want.as_str());
             if same {
                 self.line("=", &format!("Secret {sns}/{sname} holds the token"));
             } else {
-                self.line(if cur.is_some() { "~" } else { "+" }, &format!("{} Secret {sns}/{sname} (key `token`, from {}; the value is not shown)", if cur.is_some() { "update" } else { "create" }, token_path(&a.service_token_name)));
+                self.line(
+                    if cur.is_some() { "~" } else { "+" },
+                    &format!(
+                        "{} Secret {sns}/{sname} (key `token`, from {}; the value is not shown)",
+                        if cur.is_some() { "update" } else { "create" },
+                        token_path(&a.service_token_name)
+                    ),
+                );
                 let yaml = render::token_secret_yaml(&sns, &sname, &token);
                 if !self.dry {
                     let backup = if let Some(c) = &cur {
@@ -784,8 +1057,16 @@ impl<'a> P<'a> {
                     };
                     self.kube_apply(&yaml)?;
                     self.record(match backup {
-                        Some(b) => Change::KubeSecretUpdated { namespace: sns.clone(), name: sname.clone(), backup: b },
-                        None => Change::KubeCreated { api_kind: "secret".into(), namespace: sns.clone(), name: sname.clone() },
+                        Some(b) => Change::KubeSecretUpdated {
+                            namespace: sns.clone(),
+                            name: sname.clone(),
+                            backup: b,
+                        },
+                        None => Change::KubeCreated {
+                            api_kind: "secret".into(),
+                            namespace: sns.clone(),
+                            name: sname.clone(),
+                        },
                     })?;
                 } else {
                     self.changed += 1;
@@ -801,33 +1082,62 @@ impl<'a> P<'a> {
                 let cur = self.kube_get("secret", Some(&ns), &secret);
                 match (crt, key) {
                     (Some(c), Some(k)) => {
-                        let same = cur.as_ref().map(|s| s["data"]["tls.crt"].as_str() == Some(&base64_of_bytes(&c))).unwrap_or(false);
+                        let same = cur
+                            .as_ref()
+                            .map(|s| s["data"]["tls.crt"].as_str() == Some(&base64_of_bytes(&c)))
+                            .unwrap_or(false);
                         if same {
-                            self.line("=", &format!("TLS Secret {ns}/{secret} matches {CERT_FILE}"));
-                        } else if cur.as_ref().is_some_and(|s| s["metadata"]["labels"][render::LABEL_KEY] != render::LABEL_VAL) {
-                            return refuse(format!("Secret {ns}/{secret} exists and was not made by publish; use --tls-secret {secret} to use it, or another --namespace."));
+                            self.line(
+                                "=",
+                                &format!("TLS Secret {ns}/{secret} matches {CERT_FILE}"),
+                            );
+                        } else if cur.as_ref().is_some_and(|s| {
+                            s["metadata"]["labels"][render::LABEL_KEY] != render::LABEL_VAL
+                        }) {
+                            return refuse(format!(
+                                "Secret {ns}/{secret} exists and was not made by publish; use --tls-secret {secret} to use it, or another --namespace."
+                            ));
                         } else {
                             self.line(if cur.is_some() { "~" } else { "+" }, &format!("TLS Secret {ns}/{secret} from {CERT_FILE} and {KEY_FILE} (kubernetes.io/tls; the key is not shown)"));
                             self.kube_apply(&render::tls_secret_yaml(&ns, &secret, &c, &k))?;
                             if !self.dry && cur.is_none() {
-                                self.record(Change::KubeCreated { api_kind: "secret".into(), namespace: ns.clone(), name: secret })?;
-                            } else if self.dry { self.changed += 1 }
+                                self.record(Change::KubeCreated {
+                                    api_kind: "secret".into(),
+                                    namespace: ns.clone(),
+                                    name: secret,
+                                })?;
+                            } else if self.dry {
+                                self.changed += 1
+                            }
                         }
                     }
                     _ => {
-                        self.line("+", &format!("TLS Secret {ns}/{secret} from the certificate created in step 3"));
+                        self.line(
+                            "+",
+                            &format!(
+                                "TLS Secret {ns}/{secret} from the certificate created in step 3"
+                            ),
+                        );
                         self.changed += 1;
                     }
                 }
             }
             TlsPlan::ExistingSecret(s) => {
                 if self.kube_get("secret", Some(&ns), &s).is_none() {
-                    return refuse(format!("--tls-secret {s}: no such Secret in namespace {ns} (it must be a kubernetes.io/tls Secret in the Gateway's namespace)."));
+                    return refuse(format!(
+                        "--tls-secret {s}: no such Secret in namespace {ns} (it must be a kubernetes.io/tls Secret in the Gateway's namespace)."
+                    ));
                 }
                 self.line("=", &format!("using existing TLS Secret {ns}/{s}"));
             }
             TlsPlan::CertManager { issuer, kind } => {
-                let o = render::certificate_object(&ns, &self.r().host, &self.r().secret, &issuer, &kind);
+                let o = render::certificate_object(
+                    &ns,
+                    &self.r().host,
+                    &self.r().secret,
+                    &issuer,
+                    &kind,
+                );
                 self.kube_put(&o)?;
             }
             _ => {}
@@ -839,25 +1149,50 @@ impl<'a> P<'a> {
         let ns = self.a.namespace.clone();
         let hash = sha256_hex(o.yaml.as_bytes());
         let cur = self.kube_get(o.api_kind, Some(&ns), &o.name);
-        let label = |c: &serde_json::Value| c["metadata"]["labels"][render::LABEL_KEY] == render::LABEL_VAL;
+        let label =
+            |c: &serde_json::Value| c["metadata"]["labels"][render::LABEL_KEY] == render::LABEL_VAL;
         match &cur {
             Some(c) if !label(c) => {
-                return refuse(format!("{} {ns}/{} exists and was not created by `studio publish` (no {} label). Delete it, or use another --namespace.", o.api_kind, o.name, render::LABEL_KEY));
+                return refuse(format!(
+                    "{} {ns}/{} exists and was not created by `studio publish` (no {} label). Delete it, or use another --namespace.",
+                    o.api_kind,
+                    o.name,
+                    render::LABEL_KEY
+                ));
             }
-            Some(c) if c["metadata"]["annotations"]["fluxvm.zyvor.dev/publish-sha256"] == hash.as_str() => {
+            Some(c)
+                if c["metadata"]["annotations"]["fluxvm.zyvor.dev/publish-sha256"]
+                    == hash.as_str() =>
+            {
                 self.line("=", &format!("{} {ns}/{} unchanged", o.api_kind, o.name));
                 return Ok(());
             }
             _ => {}
         }
-        self.line(if cur.is_some() { "~" } else { "+" }, &format!("{} {ns}/{}", if cur.is_some() { "update" } else { "create" }, o.name));
+        self.line(
+            if cur.is_some() { "~" } else { "+" },
+            &format!(
+                "{} {} {ns}/{}",
+                if cur.is_some() { "update" } else { "create" },
+                o.api_kind,
+                o.name
+            ),
+        );
         self.body(&o.yaml);
-        let yaml = o.yaml.replacen("metadata:\n", &format!("metadata:\n  annotations:\n    fluxvm.zyvor.dev/publish-sha256: {hash}\n"), 1);
+        let yaml = o.yaml.replacen(
+            "metadata:\n",
+            &format!("metadata:\n  annotations:\n    fluxvm.zyvor.dev/publish-sha256: {hash}\n"),
+            1,
+        );
         self.kube_apply(&yaml)?;
         if self.dry {
             self.changed += 1;
         } else if cur.is_none() {
-            self.record(Change::KubeCreated { api_kind: o.api_kind.into(), namespace: ns, name: o.name.clone() })?;
+            self.record(Change::KubeCreated {
+                api_kind: o.api_kind.into(),
+                namespace: ns,
+                name: o.name.clone(),
+            })?;
         } else {
             self.changed += 1;
         }
@@ -865,7 +1200,16 @@ impl<'a> P<'a> {
     }
 
     fn healthy(&self) -> bool {
-        self.ctx.curl(&format!("{}/healthz", self.daemon_base()), &CurlOpts { max_time: 3, ..Default::default() }).map(|r| r.status == 200).unwrap_or(false)
+        self.ctx
+            .curl(
+                &format!("{}/healthz", self.daemon_base()),
+                &CurlOpts {
+                    max_time: 3,
+                    ..Default::default()
+                },
+            )
+            .map(|r| r.status == 200)
+            .unwrap_or(false)
     }
 
     fn restart_daemon(&mut self) -> Result<()> {
@@ -881,16 +1225,16 @@ impl<'a> P<'a> {
     fn step_restart(&mut self) -> Result<()> {
         let need = self.config_changed || !self.f.daemon_active;
         if !need {
-            self.line("=", "configuration unchanged and the daemon is running: no restart");
+            self.line(
+                "=",
+                "configuration unchanged and the daemon is running: no restart",
+            );
             return Ok(());
         }
         let vms = self.f.vms_running;
         self.line("i", &format!("{} VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached.", vms.map(|v| v.to_string()).unwrap_or_else(|| "unknown number of".into())));
         if self.systemd() && vms.unwrap_or(0) > 0 {
-            let km = self.query("systemctl", &["show", "fluxvm", "-p", "KillMode"]).stdout;
-            if km.contains("KillMode=") && !km.contains("KillMode=process") {
-                return refuse(format!("{} VM(s) are running and fluxvm.service has {} (not KillMode=process): restarting would kill them. Update the unit first (packaging/systemd/fluxvm.service) or stop the VMs.", vms.unwrap_or(0), km.trim()));
-            }
+            self.killmode_check(vms.unwrap_or(0))?;
         }
         if self.dry {
             self.line(">", "run: restart the daemon, wait for /healthz, compare the VM count; on failure restore the config and restart again");
@@ -908,7 +1252,9 @@ impl<'a> P<'a> {
             (self.ctx.sleep)(std::time::Duration::from_secs(2));
         }
         if !ok {
-            return Err(anyhow!("the daemon did not become healthy after the restart; rolling the configuration back"));
+            return Err(anyhow!(
+                "the daemon did not become healthy after the restart; rolling the configuration back"
+            ));
         }
         self.line("=", "daemon healthy after the restart");
         Ok(())
@@ -921,8 +1267,18 @@ impl<'a> P<'a> {
         let dp = self.f.daemon_port;
         let s = render::socket_unit(&addr, dp);
         let v = render::proxy_service_unit(&proxyd, dp);
-        let c1 = self.put(&format!("/etc/systemd/system/{}", render::PROXY_SOCKET), s.as_bytes(), 0o644, Some(&s))?;
-        let c2 = self.put(&format!("/etc/systemd/system/{}", render::PROXY_SERVICE), v.as_bytes(), 0o644, Some(&v))?;
+        let c1 = self.put(
+            &format!("/etc/systemd/system/{}", render::PROXY_SOCKET),
+            s.as_bytes(),
+            0o644,
+            Some(&s),
+        )?;
+        let c2 = self.put(
+            &format!("/etc/systemd/system/{}", render::PROXY_SERVICE),
+            v.as_bytes(),
+            0o644,
+            Some(&v),
+        )?;
         self.ensure_unit(render::PROXY_SOCKET, c1 || c2)
     }
 
@@ -934,7 +1290,8 @@ impl<'a> P<'a> {
             TlsPlan::SelfSigned => Some((CERT_FILE, KEY_FILE)),
             _ => None,
         };
-        let block = render::proxy_block(kind, &r.host, self.f.daemon_port, &self.a.allow_cidr, cert);
+        let block =
+            render::proxy_block(kind, &r.host, self.f.daemon_port, &self.a.allow_cidr, cert);
         let mac = self.f.os == Os::Macos;
         let changed = match kind {
             ProxyKind::Nginx => {
@@ -943,9 +1300,12 @@ impl<'a> P<'a> {
                     self.body(&block);
                     return Ok(());
                 }
-                let main = std::fs::read_to_string(self.ctx.p("/etc/nginx/nginx.conf")).unwrap_or_default();
+                let main = std::fs::read_to_string(self.ctx.p("/etc/nginx/nginx.conf"))
+                    .unwrap_or_default();
                 if !self.dry && !main.contains("conf.d/*.conf") {
-                    return refuse("/etc/nginx/nginx.conf does not include conf.d/*.conf; publish will not edit it. Add `include /etc/nginx/conf.d/*.conf;` in the http block and re-run.");
+                    return refuse(
+                        "/etc/nginx/nginx.conf does not include conf.d/*.conf; publish will not edit it. Add `include /etc/nginx/conf.d/*.conf;` in the http block and re-run.",
+                    );
                 }
                 let c = self.put(render::NGINX_CONF, block.as_bytes(), 0o644, Some(&block))?;
                 if c {
@@ -954,7 +1314,11 @@ impl<'a> P<'a> {
                 c
             }
             ProxyKind::Caddy => {
-                let dir = if mac { "/opt/homebrew/etc" } else { "/etc/caddy" };
+                let dir = if mac {
+                    "/opt/homebrew/etc"
+                } else {
+                    "/etc/caddy"
+                };
                 let file = format!("{dir}/fluxvm-studio.caddy");
                 let main = format!("{dir}/Caddyfile");
                 let c = self.put(&file, block.as_bytes(), 0o644, Some(&block))?;
@@ -964,20 +1328,51 @@ impl<'a> P<'a> {
                     self.line("=", &format!("{main} already imports it"));
                     false
                 } else {
-                    let new = format!("{cur}{}\n# {}\n{imp}\n", if cur.ends_with('\n') || cur.is_empty() { "" } else { "\n" }, render::MARK);
-                    self.put(&main, new.as_bytes(), mode_of(&self.ctx.p(&main)).unwrap_or(0o644), Some(&format!("append: {imp}")))?
+                    let new = format!(
+                        "{cur}{}\n# {}\n{imp}\n",
+                        if cur.ends_with('\n') || cur.is_empty() {
+                            ""
+                        } else {
+                            "\n"
+                        },
+                        render::MARK
+                    );
+                    self.put(
+                        &main,
+                        new.as_bytes(),
+                        mode_of(&self.ctx.p(&main)).unwrap_or(0o644),
+                        Some(&format!("append: {imp}")),
+                    )?
                 };
                 if c || c2 {
-                    self.exec("caddy", &["validate", "--config", &main, "--adapter", "caddyfile"], None)?;
+                    self.exec(
+                        "caddy",
+                        &["validate", "--config", &main, "--adapter", "caddyfile"],
+                        None,
+                    )?;
                 }
                 c || c2
             }
         };
         if changed {
             if mac {
-                self.exec("caddy", &["reload", "--config", "/opt/homebrew/etc/Caddyfile", "--adapter", "caddyfile"], None)?;
+                self.exec(
+                    "caddy",
+                    &[
+                        "reload",
+                        "--config",
+                        "/opt/homebrew/etc/Caddyfile",
+                        "--adapter",
+                        "caddyfile",
+                    ],
+                    None,
+                )?;
             } else {
-                let unit = if kind == ProxyKind::Nginx { "nginx" } else { "caddy" };
+                let unit = if kind == ProxyKind::Nginx {
+                    "nginx"
+                } else {
+                    "caddy"
+                };
                 self.exec("systemctl", &["reload", unit], None)?;
             }
         }
@@ -999,17 +1394,28 @@ impl<'a> P<'a> {
             return Ok(());
         };
         let Some(nft) = self.f.nft.clone() else {
-            let note = if self.f.ufw_active { render::ufw_note(&iface, dp) } else { "not applied: nft is not installed and ufw is not active; the daemon port is still protected by listening on loopback only.".into() };
+            let note = if self.f.ufw_active {
+                render::ufw_note(&iface, dp)
+            } else {
+                "not applied: nft is not installed and ufw is not active; the daemon port is still protected by listening on loopback only.".into()
+            };
             self.line("!", &note);
             return Ok(());
         };
         let rules = render::nft_rules(&iface, dp, &self.a.from_cidr);
         let unit = render::firewall_unit(&nft);
         let c1 = self.put(render::NFT_FILE, rules.as_bytes(), 0o644, Some(&rules))?;
-        let c2 = self.put(&format!("/etc/systemd/system/{}", render::FW_SERVICE), unit.as_bytes(), 0o644, Some(&unit))?;
+        let c2 = self.put(
+            &format!("/etc/systemd/system/{}", render::FW_SERVICE),
+            unit.as_bytes(),
+            0o644,
+            Some(&unit),
+        )?;
         self.ensure_unit(render::FW_SERVICE, c1 || c2)?;
         if (c1 || c2) && !self.dry {
-            self.record(Change::NftTable { table: render::FW_TABLE.into() })?;
+            self.record(Change::NftTable {
+                table: render::FW_TABLE.into(),
+            })?;
         }
         Ok(())
     }
@@ -1039,12 +1445,35 @@ impl<'a> P<'a> {
             if self.a.allow_modify_gateway_service {
                 self.line("~", &format!("add port {} to the SHARED LoadBalancer Service {lns}/{lname} (backup of its YAML first)", r.gw_port));
                 if !self.dry {
-                    let cur = self.kube_get("service", Some(lns), lname).context("the LoadBalancer Service disappeared")?;
+                    let cur = self
+                        .kube_get("service", Some(lns), lname)
+                        .context("the LoadBalancer Service disappeared")?;
                     let b = format!("{BACKUP_DIR}/{}-service-{lns}-{lname}.json", self.ctx.now);
                     self.write_raw(&b, cur.to_string().as_bytes(), 0o600)?;
-                    let patch = format!("[{{\"op\":\"add\",\"path\":\"/spec/ports/-\",\"value\":{{\"name\":\"fluxvm-studio\",\"port\":{0},\"targetPort\":{0},\"protocol\":\"TCP\"}}}}]", r.gw_port);
-                    self.exec("kubectl", &["-n", lns, "patch", "service", lname, "--type=json", "-p", &patch], None)?;
-                    self.record(Change::KubeServicePortAdded { namespace: lns.clone(), name: lname.clone(), port: r.gw_port, backup: b })?;
+                    let patch = format!(
+                        "[{{\"op\":\"add\",\"path\":\"/spec/ports/-\",\"value\":{{\"name\":\"fluxvm-studio\",\"port\":{0},\"targetPort\":{0},\"protocol\":\"TCP\"}}}}]",
+                        r.gw_port
+                    );
+                    self.exec(
+                        "kubectl",
+                        &[
+                            "-n",
+                            lns,
+                            "patch",
+                            "service",
+                            lname,
+                            "--type=json",
+                            "-p",
+                            &patch,
+                        ],
+                        None,
+                    )?;
+                    self.record(Change::KubeServicePortAdded {
+                        namespace: lns.clone(),
+                        name: lname.clone(),
+                        port: r.gw_port,
+                        backup: b,
+                    })?;
                 } else {
                     self.changed += 1;
                 }
@@ -1063,18 +1492,42 @@ impl<'a> P<'a> {
         let mut last = String::from("no status reported yet");
         for i in 0..tries {
             if let Some(g) = self.kube_get("gateway", Some(ns), "fluxvm-studio") {
-                let mut conds: Vec<serde_json::Value> = g["status"]["conditions"].as_array().cloned().unwrap_or_default();
-                for l in g["status"]["listeners"].as_array().cloned().unwrap_or_default() {
+                let mut conds: Vec<serde_json::Value> = g["status"]["conditions"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                for l in g["status"]["listeners"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                {
                     conds.extend(l["conditions"].as_array().cloned().unwrap_or_default());
                 }
-                if g["status"]["conditions"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "Programmed" && c["status"] == "True")) {
+                if g["status"]["conditions"].as_array().is_some_and(|c| {
+                    c.iter()
+                        .any(|c| c["type"] == "Programmed" && c["status"] == "True")
+                }) {
                     self.line("=", "Gateway is Programmed=True");
                     return Ok(());
                 }
-                if let Some(c) = conds.iter().find(|c| c["type"] == "Programmed" && c["status"] == "False") {
-                    last = format!("Programmed=False, reason {}: {}", c["reason"].as_str().unwrap_or("?"), c["message"].as_str().unwrap_or(""));
+                let bad =
+                    |c: &&serde_json::Value| c["type"] == "Programmed" && c["status"] == "False";
+                let worst = conds
+                    .iter()
+                    .filter(bad)
+                    .find(|c| !c["message"].as_str().unwrap_or("").is_empty())
+                    .or_else(|| conds.iter().find(bad));
+                if let Some(c) = worst {
+                    last = format!(
+                        "Programmed=False, reason {}: {}",
+                        c["reason"].as_str().unwrap_or("?"),
+                        c["message"].as_str().unwrap_or("")
+                    );
                     if last.contains("address already in use") || last.contains("PortUnavailable") {
-                        return Err(anyhow!("the Gateway was not programmed: {last}. The controller already holds port {} for another Gateway; choose another with --port. Rolling the Gateway and HTTPRoute back.", self.r().gw_port));
+                        return Err(anyhow!(
+                            "the Gateway was not programmed: {last}. The controller already holds port {} for another Gateway; choose another with --port. Rolling the Gateway and HTTPRoute back.",
+                            self.r().gw_port
+                        ));
                     }
                 }
             }
@@ -1082,7 +1535,10 @@ impl<'a> P<'a> {
                 (self.ctx.sleep)(std::time::Duration::from_secs(5));
             }
         }
-        Err(anyhow!("the Gateway was not Programmed within {}s ({last}). Rolling the Gateway and HTTPRoute back.", self.a.wait_seconds))
+        Err(anyhow!(
+            "the Gateway was not Programmed within {}s ({last}). Rolling the Gateway and HTTPRoute back.",
+            self.a.wait_seconds
+        ))
     }
 
     // ---------------------------------------------------------------------------------------- rollback
@@ -1098,12 +1554,16 @@ impl<'a> P<'a> {
                 Err(e) => self.ctx.say(&format!("  [undo failed] {e:#}")),
             }
         }
-        if changes.iter().any(|c| matches!(c, Change::UnitEnabled { .. } | Change::FileCreated { .. })) {
+        if changes
+            .iter()
+            .any(|c| matches!(c, Change::UnitEnabled { .. } | Change::FileCreated { .. }))
+        {
             let _ = self.ctx.run.run("systemctl", &["daemon-reload"], None);
         }
         if self.restarted {
             let _ = self.restart_daemon();
-            self.ctx.say("  [undo] daemon restarted with the previous configuration");
+            self.ctx
+                .say("  [undo] daemon restarted with the previous configuration");
         }
         match self.st_before.clone() {
             Some(s) => {
@@ -1138,7 +1598,9 @@ fn base64_of_bytes(b: &[u8]) -> String {
 
 impl Facts {
     pub fn raw_parse_error(&self) -> bool {
-        self.config_raw.as_deref().is_some_and(|r| r.parse::<toml::Table>().is_err())
+        self.config_raw
+            .as_deref()
+            .is_some_and(|r| r.parse::<toml::Table>().is_err())
     }
 }
 
@@ -1149,7 +1611,11 @@ pub fn publish(ctx: &Ctx, a: &PublishArgs, config: &str) -> Result<i32> {
     let (_, _) = host_port(&f.listen);
     ctx.say(&format!(
         "fluxctl studio publish: {}",
-        if a.apply { "APPLY" } else { "PLAN (dry-run: nothing is changed; add --apply to perform it)" }
+        if a.apply {
+            "APPLY"
+        } else {
+            "PLAN (dry-run: nothing is changed; add --apply to perform it)"
+        }
     ));
     ctx.say(&format!("platform: {:?} ({}), config {}, listen {}, auth already on: {}, users: {}, VMs running: {}", f.os, f.distro, f.config_path, f.listen, f.auth_on, f.users_count, f.vms_running.map(|v| v.to_string()).unwrap_or_else(|| "unknown".into())));
     // Pass 1: the plan (always; with --apply it is what you confirm).
@@ -1161,7 +1627,10 @@ pub fn publish(ctx: &Ctx, a: &PublishArgs, config: &str) -> Result<i32> {
     }
     {
         let r = plan.r().clone();
-        ctx.say(&format!("mode: {:?}   host: {}   url: {}", r.mode, r.host, r.url));
+        ctx.say(&format!(
+            "mode: {:?}   host: {}   url: {}",
+            r.mode, r.host, r.url
+        ));
         ctx.say(render::SECURITY);
         for w in &r.warnings {
             ctx.say(&format!("WARNING: {w}"));
@@ -1170,10 +1639,25 @@ pub fn publish(ctx: &Ctx, a: &PublishArgs, config: &str) -> Result<i32> {
     if show_plan {
         let res = plan.run_steps();
         if let Err(e) = res {
-            ctx.say(&format!("{}: {e:#}", if e.is::<Refusal>() { "REFUSED" } else { "PLAN FAILED" }));
+            ctx.say(&format!(
+                "{}: {e:#}",
+                if e.is::<Refusal>() {
+                    "REFUSED"
+                } else {
+                    "PLAN FAILED"
+                }
+            ));
             return Ok(2);
         }
-        ctx.say(&format!("Plan: {} change(s). {}", plan.changed, if plan.changed == 0 { "Everything is already in place." } else { "" }));
+        ctx.say(&format!(
+            "Plan: {} change(s). {}",
+            plan.changed,
+            if plan.changed == 0 {
+                "Everything is already in place."
+            } else {
+                ""
+            }
+        ));
     }
     if !a.apply {
         ctx.say("Nothing was changed. Re-run with --apply (and --yes to skip the question) to perform this plan.");
@@ -1192,7 +1676,9 @@ pub fn publish(ctx: &Ctx, a: &PublishArgs, config: &str) -> Result<i32> {
             let v = status::verify(ctx, a, &f, &p.st, p.vms_before);
             status::print_checks(ctx, &v);
             let bad = v.iter().any(|c| !c.ok && !c.warn);
-            ctx.say(&format!("Done: {n} change(s) this run. State: {STATE_PATH}"));
+            ctx.say(&format!(
+                "Done: {n} change(s) this run. State: {STATE_PATH}"
+            ));
             ctx.say(&format!("Studio: {}", p.r().url));
             ctx.say("Next: (1) open the URL and accept the self-signed certificate once (skip if you use cert-manager or --tls-secret);");
             ctx.say("      (2) create more users: sudo fluxctl user add NAME --role read-only;");
@@ -1201,7 +1687,14 @@ pub fn publish(ctx: &Ctx, a: &PublishArgs, config: &str) -> Result<i32> {
             Ok(if bad { 3 } else { 0 })
         }
         Err(e) => {
-            ctx.say(&format!("{}: {e:#}", if e.is::<Refusal>() { "REFUSED" } else { "FAILED" }));
+            ctx.say(&format!(
+                "{}: {e:#}",
+                if e.is::<Refusal>() {
+                    "REFUSED"
+                } else {
+                    "FAILED"
+                }
+            ));
             p.rollback();
             Ok(if e.is::<Refusal>() { 2 } else { 1 })
         }
