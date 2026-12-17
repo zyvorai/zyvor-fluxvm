@@ -622,12 +622,16 @@ fn require_admin(role: Role) -> ApiResult<()> {
 }
 
 pub fn router(manager: Arc<VmManager>) -> Router {
+    let login_service = login::LoginService::new(&manager.cfg);
+    router_with_login(manager, login_service)
+}
+
+fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginService>) -> Router {
     fluxvm_scheduler::history::start_sampler(&manager);
     fluxvm_scheduler::usage::start_sampler(&manager);
     agent_sessions::start_sweeper(&manager);
     k3s_backups::start_scheduler();
     let oidc = build_oidc(&manager.cfg.auth);
-    let login_service = login::LoginService::new(&manager.cfg);
     let mut router = Router::new()
         .route("/v1/auth/session", get(login::session_info))
         .route("/v1/auth/login", post(login::login))

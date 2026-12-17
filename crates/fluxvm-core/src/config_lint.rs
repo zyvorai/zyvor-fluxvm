@@ -265,6 +265,16 @@ fn tls(cfg: &Config, env: &LintEnv<'_>, o: &mut Out) {
 
 fn auth(cfg: &Config, env: &LintEnv<'_>, o: &mut Out) {
     let a = &cfg.auth;
+    if let Err(e) = a.exposure_check(&cfg.listen, &cfg.tls) {
+        o.err("auth", e, "see docs/public-access.md");
+    }
+    if a.trusted_proxy && !is_loopback_listen(&cfg.listen) {
+        o.warn(
+            "auth.trusted_proxy",
+            "X-Forwarded-For and -Proto are trusted while the API listens beyond loopback: any client that can reach the port directly can forge them",
+            "firewall the port so only the proxy or gateway connects (fluxctl service expose prints the rule)",
+        );
+    }
     if a.require && !a.has_credentials() {
         o.err(
             "auth.require",

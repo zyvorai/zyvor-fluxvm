@@ -744,3 +744,583 @@ impl LoginService {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::Router;
+    use axum::body::Body;
+    use fluxvm_core::config::{ApiToken, Config, TlsConfig};
+    use fluxvm_scheduler::VmManager;
+    use tower::ServiceExt as _;
+
+    const PW: &str = "correct horse battery staple";
+
+    fn user(name: &str, role: Role, pw: &str) -> AuthUser {
+        AuthUser {
+            name: name.into(),
+            role,
+            password_hash: passwd::hash_password(pw).unwrap(),
+            tenant: None,
+        }
+    }
+
+    struct Rig {
+        app: Router,
+        svc: Arc<LoginService>,
+    }
+
+    fn rig_with(cfg_edit: impl FnOnce(&mut Config)) -> Rig {
+        let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+        let mut cfg = Config {
+            state_dir: dir.path().join("state"),
+            run_dir: dir.path().join("run"),
+            ..Config::default()
+        };
+        cfg.auth.users = vec![
+            user("alice", Role::Admin, PW),
+            user("bob", Role::ReadOnly, PW),
+        ];
+        cfg.auth.tokens = vec![ApiToken {
+            token: "tok-admin-0123456789abcdef".into(),
+            role: Role::Admin,
+            name: Some("ci".into()),
+            tenant: None,
+        }];
+        cfg_edit(&mut cfg);
+        let svc = LoginService::new(&cfg);
+        let m = VmManager::new(cfg).unwrap();
+        Rig {
+            app: crate::router_with_login(m, svc.clone()),
+            svc,
+        }
+    }
+
+    fn rig() -> Rig {
+        rig_with(|c| c.auth.login_max_failures = Some(3))
+    }
+
+    struct Reply {
+        status: StatusCode,
+        headers: HeaderMap,
+        body: serde_json::Value,
+    }
+
+    impl Reply {
+        fn cookie(&self) -> Option<String> {
+            self.headers
+                .get(header::SET_COOKIE)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        }
+        /// `name=value` part only, for sending back.
+        fn cookie_pair(&self) -> String {
+            self.cookie()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_string()
+        }
+    }
+
+    async fn send(
+        app: &Router,
+        method: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<serde_json::Value>,
+    ) -> Reply {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("host", "studio.test");
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        let body = match body {
+            Some(j) => {
+                b = b.header("content-type", "application/json");
+                Body::from(j.to_string())
+            }
+            None => Body::empty(),
+        };
+        let resp = app.clone().oneshot(b.body(body).unwrap()).await.unwrap();
+        let (parts, body) = resp.into_parts();
+        let bytes = axum::body::to_bytes(body, 1 << 20).await.unwrap();
+        Reply {
+            status: parts.status,
+            headers: parts.headers,
+            body: serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        }
+    }
+
+    async fn login(app: &Router, user: &str, pw: &str, extra: &[(&str, &str)]) -> Reply {
+        send(
+            app,
+            "POST",
+            "/v1/auth/login",
+            extra,
+            Some(json!({"username": user, "password": pw})),
+        )
+        .await
+    }
+
+    const ADMIN_POST: &str = "/v1/host/hibernation/check";
+
+    #[tokio::test]
+    async fn login_sets_a_locked_down_cookie_and_the_session_works() {
+        let r = rig();
+        let l = login(&r.app, "alice", PW, &[]).await;
+        assert_eq!(l.status, StatusCode::OK, "{:?}", l.body);
+        let c = l.cookie().unwrap();
+        assert!(
+            c.contains("HttpOnly") && c.contains("SameSite=Strict") && c.contains("Path=/"),
+            "{c}"
+        );
+        assert!(
+            !c.contains("Secure"),
+            "plain loopback http must not set Secure: {c}"
+        );
+        assert!(l.body["csrf"].as_str().unwrap().len() >= 32);
+        assert_eq!(l.body["role"], "admin");
+        // Not the password anywhere in the reply.
+        assert!(!l.body.to_string().contains(PW) && !c.contains(PW));
+        let v = send(
+            &r.app,
+            "GET",
+            "/v1/vms",
+            &[("cookie", &l.cookie_pair())],
+            None,
+        )
+        .await;
+        assert_eq!(v.status, StatusCode::OK);
+        let s = send(
+            &r.app,
+            "GET",
+            "/v1/auth/session",
+            &[("cookie", &l.cookie_pair())],
+            None,
+        )
+        .await;
+        assert_eq!(s.body["authenticated"], true);
+        assert_eq!(s.body["user"], "alice");
+        let anon = send(&r.app, "GET", "/v1/auth/session", &[], None).await;
+        assert_eq!(anon.body["authenticated"], false);
+        assert_eq!(anon.body["login_enabled"], true);
+        // And without any credential the API still refuses.
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &[], None).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn behind_a_trusted_proxy_the_cookie_is_secure_host_prefixed_and_https_is_required() {
+        let r = rig_with(|c| c.auth.trusted_proxy = true);
+        let plain = login(&r.app, "alice", PW, &[("x-forwarded-proto", "http")]).await;
+        assert_eq!(plain.status, StatusCode::BAD_REQUEST);
+        assert!(plain.cookie().is_none());
+        let none = login(&r.app, "alice", PW, &[]).await;
+        assert_eq!(none.status, StatusCode::BAD_REQUEST);
+        let ok = login(&r.app, "alice", PW, &[("x-forwarded-proto", "https")]).await;
+        assert_eq!(ok.status, StatusCode::OK);
+        let c = ok.cookie().unwrap();
+        assert!(
+            c.starts_with("__Host-fluxvm_session=")
+                && c.contains("; Secure")
+                && c.contains("HttpOnly")
+                && c.contains("SameSite=Strict"),
+            "{c}"
+        );
+    }
+
+    #[tokio::test]
+    async fn plain_http_beyond_loopback_disables_password_login() {
+        let r = rig_with(|c| c.listen = "0.0.0.0:7788".into());
+        let l = login(&r.app, "alice", PW, &[]).await;
+        assert_eq!(l.status, StatusCode::FORBIDDEN);
+        assert!(l.cookie().is_none());
+        let s = send(&r.app, "GET", "/v1/auth/session", &[], None).await;
+        assert_eq!(s.body["login_enabled"], false);
+        assert!(
+            s.body["login_blocked_reason"]
+                .as_str()
+                .unwrap()
+                .contains("plain HTTP")
+        );
+        // With TLS configured the daemon terminates TLS itself: allowed.
+        let r = rig_with(|c| {
+            c.listen = "0.0.0.0:7788".into();
+            c.tls = TlsConfig {
+                cert: Some("c".into()),
+                key: Some("k".into()),
+                ..Default::default()
+            };
+        });
+        assert_eq!(login(&r.app, "alice", PW, &[]).await.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn unknown_user_and_wrong_password_are_indistinguishable_and_cost_the_same() {
+        let r = rig_with(|c| c.auth.login_max_failures = Some(1000));
+        let a = login(&r.app, "alice", "not the password at all", &[]).await;
+        let b = login(&r.app, "nobody-here", "not the password at all", &[]).await;
+        assert_eq!(a.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(a.status, b.status);
+        assert_eq!(a.body, b.body);
+        assert_eq!(a.body["error"], "Incorrect username or password");
+        assert!(a.cookie().is_none() && b.cookie().is_none());
+        let time = |name: &'static str| {
+            let app = r.app.clone();
+            async move {
+                let mut v = Vec::new();
+                for _ in 0..5 {
+                    let t = Instant::now();
+                    login(&app, name, "not the password at all", &[]).await;
+                    v.push(t.elapsed());
+                }
+                v.sort();
+                v[2]
+            }
+        };
+        let (known, unknown) = (time("alice").await, time("nobody-here").await);
+        // Both run one argon2 verification, so neither is "fast": within a factor of two of each other.
+        let (lo, hi) = (known.min(unknown), known.max(unknown));
+        assert!(hi < lo * 2, "known {known:?} vs unknown {unknown:?}");
+        assert!(
+            unknown > Duration::from_millis(5),
+            "unknown user skipped hashing: {unknown:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn repeated_failures_lock_out_even_the_right_password_then_recover() {
+        let r = rig();
+        for i in 0..2 {
+            assert_eq!(
+                login(&r.app, "alice", "wrong wrong wrong", &[])
+                    .await
+                    .status,
+                StatusCode::UNAUTHORIZED,
+                "{i}"
+            );
+        }
+        let third = login(&r.app, "alice", "wrong wrong wrong", &[]).await;
+        assert_eq!(third.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(third.body["retry_after_seconds"], 300);
+        assert_eq!(third.headers.get(header::RETRY_AFTER).unwrap(), "300");
+        let locked = login(&r.app, "alice", PW, &[]).await;
+        assert_eq!(
+            locked.status,
+            StatusCode::TOO_MANY_REQUESTS,
+            "the right password does not unlock early"
+        );
+        // An unknown name locks identically (no enumeration through the lockout either).
+        for _ in 0..2 {
+            login(&r.app, "ghost", "wrong wrong wrong", &[]).await;
+        }
+        assert_eq!(
+            login(&r.app, "ghost", "wrong wrong wrong", &[])
+                .await
+                .status,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        // bob is unaffected by alice's lockout.
+        assert_eq!(login(&r.app, "bob", PW, &[]).await.status, StatusCode::OK);
+        r.svc.advance(301);
+        assert_eq!(login(&r.app, "alice", PW, &[]).await.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_client_address_is_locked_out_across_user_names() {
+        let r = rig_with(|c| c.auth.login_max_failures = Some(2)); // ip limit = 8
+        let ip: SocketAddr = "198.51.100.7:4000".parse().unwrap();
+        let mut last = StatusCode::OK;
+        for i in 0..8 {
+            let mut req = Request::builder()
+                .method("POST")
+                .uri("/v1/auth/login")
+                .header("host", "studio.test")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"username": format!("name{i}"), "password": "x"}).to_string(),
+                ))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(ip));
+            last = r.app.clone().oneshot(req).await.unwrap().status();
+        }
+        assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+        // Another address can still sign in.
+        assert_eq!(login(&r.app, "alice", PW, &[]).await.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn sessions_expire_idle_and_absolute_and_are_revoked_by_logout() {
+        let r = rig();
+        let l = login(&r.app, "alice", PW, &[]).await;
+        let ck = l.cookie_pair();
+        let get = |app: &Router, ck: String| {
+            let app = app.clone();
+            async move {
+                send(&app, "GET", "/v1/vms", &[("cookie", &ck)], None)
+                    .await
+                    .status
+            }
+        };
+        r.svc.advance(29 * 60);
+        assert_eq!(
+            get(&r.app, ck.clone()).await,
+            StatusCode::OK,
+            "activity refreshes the idle timer"
+        );
+        r.svc.advance(29 * 60);
+        assert_eq!(get(&r.app, ck.clone()).await, StatusCode::OK);
+        r.svc.advance(31 * 60);
+        assert_eq!(
+            get(&r.app, ck.clone()).await,
+            StatusCode::UNAUTHORIZED,
+            "idle expiry"
+        );
+        // Absolute lifetime: stay active every 20 minutes and still lose the session at 12 h.
+        let l = login(&r.app, "alice", PW, &[]).await;
+        let ck = l.cookie_pair();
+        for _ in 0..35 {
+            r.svc.advance(20 * 60);
+            assert_eq!(get(&r.app, ck.clone()).await, StatusCode::OK);
+        }
+        r.svc.advance(20 * 60);
+        assert_eq!(
+            get(&r.app, ck.clone()).await,
+            StatusCode::UNAUTHORIZED,
+            "absolute expiry"
+        );
+        // Logout needs the CSRF token, then the session is gone server-side (the old cookie is dead).
+        let l = login(&r.app, "alice", PW, &[]).await;
+        let ck = l.cookie_pair();
+        let csrf = l.body["csrf"].as_str().unwrap().to_string();
+        assert_eq!(
+            send(&r.app, "POST", "/v1/auth/logout", &[("cookie", &ck)], None)
+                .await
+                .status,
+            StatusCode::FORBIDDEN
+        );
+        let out = send(
+            &r.app,
+            "POST",
+            "/v1/auth/logout",
+            &[("cookie", &ck), ("x-csrf-token", &csrf)],
+            None,
+        )
+        .await;
+        assert_eq!(out.status, StatusCode::OK);
+        assert!(out.cookie().unwrap().contains("Max-Age=0"));
+        assert_eq!(get(&r.app, ck).await, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn changing_requests_with_the_cookie_need_the_csrf_token_and_a_same_origin() {
+        let r = rig();
+        let l = login(&r.app, "alice", PW, &[]).await;
+        let ck = l.cookie_pair();
+        let csrf = l.body["csrf"].as_str().unwrap().to_string();
+        let post = |h: Vec<(&'static str, String)>| {
+            let app = r.app.clone();
+            async move {
+                let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                send(&app, "POST", ADMIN_POST, &h, None).await
+            }
+        };
+        let no = post(vec![("cookie", ck.clone())]).await;
+        assert_eq!(no.status, StatusCode::FORBIDDEN);
+        assert_eq!(no.body["code"], "CSRF");
+        assert_eq!(
+            post(vec![
+                ("cookie", ck.clone()),
+                ("x-csrf-token", "x".repeat(43))
+            ])
+            .await
+            .status,
+            StatusCode::FORBIDDEN
+        );
+        let ok = post(vec![("cookie", ck.clone()), ("x-csrf-token", csrf.clone())]).await;
+        assert!(
+            ok.status != StatusCode::FORBIDDEN && ok.status != StatusCode::UNAUTHORIZED,
+            "{:?}",
+            ok.status
+        );
+        let ok = post(vec![
+            ("cookie", ck.clone()),
+            ("x-csrf-token", csrf.clone()),
+            ("origin", "http://studio.test".into()),
+        ])
+        .await;
+        assert!(ok.status != StatusCode::FORBIDDEN, "{:?}", ok.status);
+        let evil = post(vec![
+            ("cookie", ck.clone()),
+            ("x-csrf-token", csrf.clone()),
+            ("origin", "https://evil.example".into()),
+        ])
+        .await;
+        assert_eq!(evil.status, StatusCode::FORBIDDEN);
+        let cross = post(vec![
+            ("cookie", ck.clone()),
+            ("x-csrf-token", csrf),
+            ("sec-fetch-site", "cross-site".into()),
+        ])
+        .await;
+        assert_eq!(cross.status, StatusCode::FORBIDDEN);
+        // Cross-site login attempts are refused too.
+        let bad = login(&r.app, "alice", PW, &[("origin", "https://evil.example")]).await;
+        assert_eq!(bad.status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn bearer_tokens_keep_working_unchanged_and_need_no_csrf() {
+        let r = rig();
+        let h = [("authorization", "Bearer tok-admin-0123456789abcdef")];
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &h, None).await.status,
+            StatusCode::OK
+        );
+        let p = send(&r.app, "POST", ADMIN_POST, &h, None).await;
+        assert!(
+            p.status != StatusCode::FORBIDDEN && p.status != StatusCode::UNAUTHORIZED,
+            "{:?}",
+            p.status
+        );
+        let bad = [("authorization", "Bearer nope")];
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &bad, None).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+        // A cookie does not rescue a wrong bearer: the bearer path decides.
+        let l = login(&r.app, "alice", PW, &[]).await;
+        let both = [
+            ("authorization", "Bearer nope"),
+            ("cookie", &l.cookie_pair()),
+        ];
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &both, None).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn roles_apply_to_cookie_sessions_and_tampered_cookies_are_refused() {
+        let r = rig();
+        let l = login(&r.app, "bob", PW, &[]).await;
+        let ck = l.cookie_pair();
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &[("cookie", &ck)], None)
+                .await
+                .status,
+            StatusCode::OK
+        );
+        let w = send(
+            &r.app,
+            "GET",
+            "/v1/backups/nope.qcow2/root",
+            &[("cookie", &ck)],
+            None,
+        )
+        .await;
+        assert_eq!(
+            w.status,
+            StatusCode::FORBIDDEN,
+            "read-only user cannot reach admin routes"
+        );
+        let a = login(&r.app, "alice", PW, &[]).await;
+        let a = send(
+            &r.app,
+            "GET",
+            "/v1/backups/nope.qcow2/root",
+            &[("cookie", &a.cookie_pair())],
+            None,
+        )
+        .await;
+        assert_eq!(
+            a.status,
+            StatusCode::NOT_FOUND,
+            "an admin passes the role check"
+        );
+        let (name, val) = ck.split_once('=').unwrap();
+        let (sid, mac) = val.split_once('.').unwrap();
+        let forged = format!("{name}={sid}.{}", mac.chars().rev().collect::<String>());
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &[("cookie", &forged)], None)
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+        let unsigned = format!("{name}={sid}");
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &[("cookie", &unsigned)], None)
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_a_user_or_changing_their_password_ends_their_sessions() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("users.toml");
+        fluxvm_core::users::save(&f, &[user("carol", Role::Admin, PW)]).unwrap();
+        let fc = f.clone();
+        let r = rig_with(move |c| {
+            c.auth.users = fluxvm_core::users::load(&fc).unwrap();
+            c.auth.users_file = Some(fc);
+        });
+        let l = login(&r.app, "carol", PW, &[]).await;
+        assert_eq!(l.status, StatusCode::OK);
+        let ck = l.cookie_pair();
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &[("cookie", &ck)], None)
+                .await
+                .status,
+            StatusCode::OK
+        );
+        // New password: the file's mtime changes; the store notices within a couple of seconds.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        fluxvm_core::users::save(
+            &f,
+            &[user("carol", Role::Admin, "an entirely new password")],
+        )
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        assert_eq!(
+            send(&r.app, "GET", "/v1/vms", &[("cookie", &ck)], None)
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            login(&r.app, "carol", PW, &[]).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+        let l2 = login(&r.app, "carol", "an entirely new password", &[]).await;
+        assert_eq!(l2.status, StatusCode::OK);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        fluxvm_core::users::save(&f, &[]).unwrap();
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        assert_eq!(
+            send(
+                &r.app,
+                "GET",
+                "/v1/vms",
+                &[("cookie", &l2.cookie_pair())],
+                None
+            )
+            .await
+            .status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[test]
+    fn audit_lines_never_carry_the_password() {
+        // `audit` takes no password at all; this pins the signature so a change has to think about it.
+        let _: fn(&str, &str, &str, u16) = audit;
+    }
+}

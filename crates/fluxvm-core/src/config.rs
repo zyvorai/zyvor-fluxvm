@@ -1809,3 +1809,94 @@ mod netobs_config_tests {
         assert!(!off.enabled_with_env(Some("1")));
     }
 }
+
+#[cfg(test)]
+mod auth_exposure_tests {
+    use super::*;
+
+    fn auth(toml_src: &str) -> AuthConfig {
+        toml::from_str::<Config>(toml_src).unwrap().auth
+    }
+    fn hash() -> String {
+        crate::passwd::hash_password("a long enough password").unwrap()
+    }
+    fn user_cfg(extra: &str) -> AuthConfig {
+        auth(&format!(
+            "[auth]\n{extra}\n[[auth.users]]\nname = \"alice\"\nrole = \"admin\"\npassword_hash = \"{}\"\n",
+            hash()
+        ))
+    }
+
+    #[test]
+    fn beyond_loopback_without_any_credential_refuses_to_start() {
+        let a = auth("");
+        assert!(
+            a.exposure_check("127.0.0.1:7788", &TlsConfig::default())
+                .is_ok()
+        );
+        let e = a
+            .exposure_check("0.0.0.0:7788", &TlsConfig::default())
+            .unwrap_err();
+        assert!(
+            e.contains("refusing to start") && e.contains("no authentication"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn password_login_over_plain_http_beyond_loopback_is_refused() {
+        let a = user_cfg("");
+        let e = a
+            .exposure_check("10.0.0.5:7788", &TlsConfig::default())
+            .unwrap_err();
+        assert!(
+            e.contains("refusing to enable password login") && e.contains("trusted_proxy"),
+            "{e}"
+        );
+        // Loopback plain HTTP is fine (local use), as is a proxy flag or the daemon's own TLS.
+        assert!(
+            a.exposure_check("127.0.0.1:7788", &TlsConfig::default())
+                .is_ok()
+        );
+        assert!(
+            user_cfg("trusted_proxy = true")
+                .exposure_check("10.0.0.5:7788", &TlsConfig::default())
+                .is_ok()
+        );
+        assert!(user_cfg("behind_tls_proxy = true").trusted_proxy);
+        let tls = TlsConfig {
+            cert: Some("c".into()),
+            key: Some("k".into()),
+            ..Default::default()
+        };
+        assert!(a.exposure_check("10.0.0.5:7788", &tls).is_ok());
+        assert!(a.secure_cookies(&tls) && !a.secure_cookies(&TlsConfig::default()));
+    }
+
+    #[test]
+    fn a_plaintext_or_non_argon2id_hash_and_duplicates_are_refused_without_echoing_them() {
+        let a = auth(
+            "[[auth.users]]\nname = \"bob\"\nrole = \"admin\"\npassword_hash = \"hunter2hunter2\"\n",
+        );
+        let e = a
+            .exposure_check("127.0.0.1:7788", &TlsConfig::default())
+            .unwrap_err();
+        assert!(e.contains("bob") && !e.contains("hunter2hunter2"), "{e}");
+        let h = hash();
+        let dup = auth(&format!(
+            "[[auth.users]]\nname = \"a\"\nrole = \"admin\"\npassword_hash = \"{h}\"\n[[auth.users]]\nname = \"A\"\nrole = \"admin\"\npassword_hash = \"{h}\"\n"
+        ));
+        assert!(
+            dup.exposure_check("127.0.0.1:7788", &TlsConfig::default())
+                .unwrap_err()
+                .contains("more than once")
+        );
+    }
+
+    #[test]
+    fn users_count_as_credentials_and_debug_hides_the_hash() {
+        let a = user_cfg("");
+        assert!(a.has_credentials() && a.must_authenticate("127.0.0.1:7788"));
+        assert!(!format!("{a:?}").contains("argon2id"));
+    }
+}
