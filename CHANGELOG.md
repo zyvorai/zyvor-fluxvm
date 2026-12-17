@@ -6,6 +6,13 @@
   (`cpu_some`, `memory_some`, ...) and `/v1/vms/{id}/disks` (`items`, with `size_bytes`) were probed for the mock's shapes and failed
   against a real daemon. The mock servers return the real shapes now, the disk resize box pre-fills from `size_bytes`, and a new test
   (`ui/node/src/probeShapes.test.ts`) checks every probe's declared fields against the Rust handler source.
+- **Studio: Platform, Network and Host pages for the rest of the host and cluster routes.** Node gets Storage (where the disk goes),
+  GPU bind and release behind a preflight and the device address typed, mediated devices, and on a Mac the host overview, the
+  capability table and the macOS restore image. Network gets Observe (flows, history, datapath flows) and Capture (bounded, typed
+  confirmation), details of networks, groups and policies, remote identities, DNS refresh and the nftables snippet. Kubernetes gets
+  Upgrade and backups (preview, typed name, backup schedule, recent operations); Mac gets Disk. A read-only session sees changes
+  disabled with the reason. Binding any PCI function and the hibernation check stay API/terminal only (reasons in
+  docs/studio-coverage.md).
 - **Studio wires the catalog routes: machine sizes and device defaults, image build, stack-template detail and a role-aware housekeeping layer.**
   A new **Sizes and defaults** page (Platform, Storage and images; `/instance-types`) lists, saves, versions and deletes
   `/v1/instancetypes` and `/v1/preferences` with the daemon's own validation (name rule, vCPUs, 128 MiB minimum, ceilings not

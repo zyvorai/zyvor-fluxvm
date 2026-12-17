@@ -164,6 +164,35 @@ host. Use `fluxctl migrate receiver`. Test: `ui/e2e/run.sh catalog` (mock: `ui/e
 (`node ui/dev/routes.mjs --write`) from the router code; a route counts as wired only when the UI source calls it (an `api.*`
 or `fetch` call, or a path built in `node/src/lib`). `ui/node/src/coverage.test.ts` fails on an unclassified route or a stale file.
 
+### Platform, Network and Host (hardware, traffic, clusters)
+
+These pages change the host or the cluster, so every change follows the same rules: the thing's own name is typed again before the
+action turns on (`TypedConfirm`), a preview comes first where the daemon has one, a refusal from the daemon is shown in its own words,
+and a read-only session sees the control disabled with the reason. The role comes from `GET /v1/auth/session` (cookie sessions); a bearer
+token has no role Studio can read, so its controls stay on and the daemon decides (`ui/node/src/lib/role.ts`).
+
+- **Node** (`#/host`, tabs): Overview; *GPUs and devices* (bind and release with the preflight as the preview and the device address
+  typed; mediated devices create and remove, a device a machine holds cannot be removed); *Storage* (`/v1/host/storage`: the volume
+  and every machine, branch and the image cache by space); *Apple host* (macOS only: host overview, the capability table with the
+  reason a feature is missing, the macOS restore image with a typed download). `#/host?tab=storage` is in the nav as *Disk use*.
+- **Network** (`#/network`, tabs): *Observe* (live flows with validated filters, roll-up history and heaviest peers, the datapath's
+  Hubble-style flows, the datapath summary) and *Capture* (bounded packet capture: starting needs the machine's name typed, a capture
+  without a host, port or protocol is explained before it is sent, stopping discards the packets and needs the name typed). *Details*
+  on a virtual network, security group and Cilium policy; remote identities in the IP cache (add, remove with the number typed);
+  *Refresh DNS names*; the nftables redirect snippet (read only, Studio never applies it). `#/network?tab=observe` is in the nav as
+  *Live traffic*. Downloading a `.pcap` stays in the terminal (`fluxctl netobs capture download`).
+- **Kubernetes** (`#/kubernetes`, *Upgrade and backups*, also `?view=operations`): the same Cluster operations card as Home (preview
+  of the upgrade plan, cluster name typed, progress, plain-English failures), the cluster's backups with a schedule form that holds to
+  the daemon's limits, and *Recent operations* (`GET /v1/k3s-ops`; the daemon forgets finished ones when it restarts).
+- **Mac** (`#/mac`, *Disk*): what images, instances and volumes use and what a prune would free. Read only: the prune command is
+  offered to copy.
+
+Left in the terminal on purpose (`docs/studio-coverage.md` has the reason): binding an arbitrary PCI function, and the hibernation
+check that needs a manifest file. Both are `not-in-ui`.
+
+The mock behind `npm run e2e:platform` is `ui/e2e/mock-platform.mjs` (invented data, including the daemon's refusals). It is not a
+model of a real host: nothing here was run against a real daemon, a GPU, an IOMMU or a Mac.
+
 ### Security model
 
 - The files are served without auth for GET/HEAD; they hold no data. Every API call carries the bearer, or the session cookie

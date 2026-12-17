@@ -6,6 +6,7 @@ import { Activity, Copy, Pause, Play, RotateCw, ScrollText, Skull, Square } from
 import type { Notify } from '../App';
 import { ContainerWindow } from './ContainerWindow';
 import { CopyCmd } from './Images';
+import { canChange, denied, useRole } from '../lib/role';
 import { Button, Card, EmptyState, Hero, Pill, Skeleton, Tabs, api, usePoll } from '@fluxvm/ui-core';
 import { type DockerAction, type DockerContainer, type DockerContext, type DockerStats, type DockerView, actionDone, actionLabel, actionsFor, builtinNote, FULL_ENGINE_COMMAND, statsText, contextCommand, contextLabel, contextTone, ageSince, containerTone, filterContainers, fmtSize, portsText, summarize } from '../lib/docker';
 
@@ -37,6 +38,8 @@ const ACTION_ICON: Record<DockerAction, typeof Play> = { start: Play, stop: Squa
 
 /** The Docker engine `fluxctl docker` runs in its own VM: containers and images, a container's log, and start, stop and restart. */
 export function DockerPage({ notify }: { notify: Notify }) {
+  const role = useRole();
+  const off = !canChange(role);
   const view = usePoll(async () => await api.get<DockerView>('/v1/docker'), 5000);
   const d = view.data;
   const [tab, setTab] = useState<'containers' | 'images'>('containers');
@@ -126,7 +129,7 @@ export function DockerPage({ notify }: { notify: Notify }) {
                       <td><span className="fx-row-actions">
                         {actionsFor(c.state).map((a) => {
                           const Icon = ACTION_ICON[a];
-                          return <Button key={a} size="sm" variant="ghost" aria-label={`${actionLabel(a)} ${c.name}`} busy={busy === c.id + a} disabled={!!busy} onClick={() => void act(c, a)}><Icon size={14} />{actionLabel(a)}</Button>;
+                          return <Button key={a} size="sm" variant="ghost" aria-label={`${actionLabel(a)} ${c.name}`} busy={busy === c.id + a} disabled={!!busy || off} title={denied(role)} onClick={() => void act(c, a)}><Icon size={14} />{actionLabel(a)}</Button>;
                         })}
                         {c.state === 'running' ? <Button size="sm" variant="ghost" aria-label={`Stats of ${c.name}`} busy={busy === c.id + 'stats'} disabled={!!busy} onClick={() => void readStats(c)}><Activity size={14} />Stats</Button> : null}
                         <Button size="sm" variant="ghost" aria-label={`Logs of ${c.name}`} onClick={() => setOpen(c)}><ScrollText size={14} />Logs</Button>

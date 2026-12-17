@@ -18,6 +18,7 @@ const vms = [
 let tick = 0; const state = {};
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/v1/auth/session') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"login_enabled":false,"authenticated":false,"version":"0.4.41"}'); }
   if (u.pathname.startsWith('/v1/')) {
     if (req.headers.authorization !== 'Bearer demo') { res.writeHead(401, { 'content-type': 'application/json' }); return res.end('{"error":"nope","code":"UNAUTHORIZED"}'); }
     if (u.pathname === '/v1/vms') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ items: vms })); }

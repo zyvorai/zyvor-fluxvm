@@ -81,11 +81,6 @@
    "reason": "Machine admin action: not yet in the drawer"
   },
   {
-   "match": "^\\w+ /v1/(kube|k3s|k3s-ops)",
-   "status": "not-yet-wired",
-   "reason": "Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation"
-  },
-  {
    "match": "^\\w+ /v1/migration/receivers",
    "status": "cli-only",
    "reason": "Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload"

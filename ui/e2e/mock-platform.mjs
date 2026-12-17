@@ -98,6 +98,8 @@ export async function platform(req, u, j, readBody, st, res) {
   if (p === '/v1/host/apple/capabilities') return j({ os_version: '26.1', probed: true, items: [{ feature: 'nested virtualization', supported: true, note: 'M3 or later, macOS 15+', min_macos: 15, available_here: true, reason: null }, { feature: 'bridged networking', supported: true, note: 'needs com.apple.vm.networking', min_macos: 14, available_here: false, reason: 'needs a runner signed with com.apple.vm.networking; use the usernet gateway or private networks instead' }, { feature: 'Linux Rosetta', supported: true, note: 'x86-64 Linux apps', min_macos: 13, available_here: true, reason: null }, { feature: 'USB passthrough of physical devices', supported: false, note: 'not offered by Virtualization.framework', min_macos: 14, available_here: false, reason: 'not offered by Virtualization.framework' }] }), true;
   if (p === '/v1/host/apple/ipsw' && m === 'GET') return j({ ...st.ipsw, ...(st.ipsw.downloaded ? { path: '/var/lib/fluxvm/images/macos-25B78.ipsw' } : {}) }), true;
   if (p === '/v1/host/apple/ipsw' && m === 'POST') { st.ipsw.downloaded = true; return j({ ...st.ipsw, path: '/var/lib/fluxvm/images/macos-25B78.ipsw' }), true; }
+  if (p === '/v1/vznets') return j({ items: [{ name: 'lab-net', mode: 'host-only', cidr: '192.168.200.0/24' }] }), true;
+  if (p === '/v1/host/infer') return j({ running: false, reason: 'no host model server is listening' }), true;
   // ---- netobs and the network ----
   if (p === '/v1/netobs/flows') {
     let items = flows();
