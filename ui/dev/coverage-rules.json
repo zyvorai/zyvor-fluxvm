@@ -36,29 +36,19 @@
    "reason": "Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network"
   },
   {
-   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(qga|guest)",
-   "status": "not-yet-wired",
-   "reason": "Guest agent tools (exec, firewall, freeze, ssh keys, password, time sync): needs a Guest tab in the machine drawer with role checks"
+   "match": "^GET /v1/vms/\\{[^}]*\\}/(tunnel|ports/)",
+   "status": "not-in-ui",
+   "reason": "WebSocket relay to a guest TCP port or a named serial port; a browser page cannot use it as a form or a list (the console page opens terminals with a single-use ticket instead)"
   },
   {
-   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(hotplug|balloon|resources|numa|cpuset|memory|pressure|instancetype|disks)",
-   "status": "not-yet-wired",
-   "reason": "Live resize and hardware (hotplug, balloon, throttle): needs a Resources tab with validation"
+   "match": "^GET /v1/backups/\\{[^}]*\\}/root$",
+   "status": "not-in-ui",
+   "reason": "Streams the backup's whole root disk image (many GiB) as a binary download; fetch it with curl or copy the file on the host"
   },
   {
-   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(freeze|thaw|pause|resume|start|restart|kill|hibernat|import|fork|start-from|restore|cbt|migration|frozen|guard|attest|operations|tunnel|ports|secrets|signin|diagnostics|vz|usernet|cdroms)",
+   "match": "^POST /v1/snapshots/delete$",
    "status": "not-yet-wired",
-   "reason": "Per-machine lifecycle and admin actions beyond stop and delete; needs typed confirmation in the drawer"
-  },
-  {
-   "match": "^\\w+ /v1/vms/\\{[^}]*\\}$",
-   "status": "not-yet-wired",
-   "reason": "Edit a machine (PATCH): needs an edit form"
-  },
-  {
-   "match": "^\\w+ /v1/vms/",
-   "status": "not-yet-wired",
-   "reason": "Machine admin action: not yet in the drawer"
+   "reason": "Deletes a sandbox snapshot directory by its filesystem path, which only the sandbox snapshot call returns; it belongs on the sandbox workbench page next to taking a snapshot, not on a machine page"
   },
   {
    "match": "^\\w+ /v1/migration/receivers",

@@ -11,6 +11,8 @@ import { DockerBuildsTab } from './DockerBuilds';
 import { ImageBuildSheet } from './ImageBuild';
 import { ImageSecurityTab } from './ImageSecurity';
 import { fluxctlFor, isSource, nameProblem, sizeProblem } from '../lib/images';
+import { useIsAdmin } from './ToolKit';
+import { PoolDetailSheet, SandboxTemplatesCard } from './CatalogDetails';
 
 type Tab = 'builds' | 'catalog' | 'oci' | 'security' | 'templates' | 'pools';
 type Row = Record<string, unknown>;
@@ -193,6 +195,7 @@ function OciTab({ notify, macos }: { notify: Notify; macos: boolean }) {
 }
 
 function TemplatesTab({ notify }: { notify: Notify }) {
+  const admin = useIsAdmin();
   const list = usePoll(async () => rowsOf(await api.get<unknown>('/v1/vm-templates'), 'items', 'templates'), 10000);
   const { busy, run } = useAct(notify);
   const [use, setUse] = useState<string | null>(null);
@@ -234,6 +237,7 @@ function TemplatesTab({ notify }: { notify: Notify }) {
         }}>Create</Button><Button onClick={() => setUse(null)}>Cancel</Button></div>
       </Sheet>
       <Confirm what={del} busy={busy === 'tdel'} onClose={() => setDel(null)} onConfirm={async () => { if (del && (await run('tdel', () => api.del(`/v1/vm-templates/${encodeURIComponent(del)}`), `${del} deleted`, list.refresh))) setDel(null); }} />
+      <SandboxTemplatesCard notify={notify} admin={admin} />
     </>
   );
 }
@@ -248,6 +252,7 @@ function PoolsTab({ notify }: { notify: Notify }) {
   const [size, setSize] = useState('2');
   const [touched, setTouched] = useState(false);
   const [resize, setResize] = useState<{ name: string; size: string } | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
   const [del, setDel] = useState<string | null>(null);
   const rows = list.data ?? [];
   const tpls = templates.data ?? [];
@@ -283,6 +288,7 @@ function PoolsTab({ notify }: { notify: Notify }) {
                       let id = '';
                       if (await run('claim' + n, async () => { id = str((await api.post<Row>(`/v1/pools/${encodeURIComponent(n)}/claim`, {})).id); }, 'Claimed a machine', list.refresh)) navigate(id ? `/machines/${id}` : '/machines');
                     }}>Claim</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setDetail(n)}>Details</Button>
                     <Button size="sm" variant="ghost" onClick={() => setResize({ name: n, size: String(r.size ?? 1) })}>Resize</Button>
                     <CopyCmd notify={notify} cmd={fluxctlFor('pool claim', n)} />
                     <Button size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></Button>
@@ -293,6 +299,7 @@ function PoolsTab({ notify }: { notify: Notify }) {
           </Table>
         )}
       </Card>
+      <PoolDetailSheet name={detail} onClose={() => setDetail(null)} />
       <Sheet open={create} title="New pool" onClose={() => setCreate(false)}>
         <Field label="Name">{(id) => <input id={id} className="fx-input" value={name} onChange={(e) => setName(e.target.value)} />}</Field>
         <Field label="Template" hint={tpls.length ? undefined : 'Save a template first; a pool is stamped from one.'}>{(id) => <select id={id} className="fx-input" value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Choose…</option>{tpls.map((t) => <option key={str(t.name)}>{str(t.name)}</option>)}</select>}</Field>

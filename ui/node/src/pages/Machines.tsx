@@ -12,6 +12,9 @@ import { deleteWarnings, filterCounts, inFilter, type Filter } from '../lib/mach
 import { addressCell, describeNetwork } from '../lib/vmNet';
 import { vmLive } from '../lib/vmMetrics';
 import { useVms } from '../lib/shared';
+import { powerCall } from '../lib/machineApi';
+import { useIsAdmin } from './ToolKit';
+import { ImportHibernatedSheet } from './MachineImport';
 
 type Op = 'start' | 'stop' | 'restart' | 'pause' | 'resume';
 export type View = 'table' | 'grid';
@@ -77,6 +80,8 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
   const [confirm, setConfirm] = useState<{ vm: Vm; op: Op | 'delete' } | null>(null);
   const [busy, setBusy] = useState<string>('');
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const admin = useIsAdmin();
   const list = useVms();
   const t = useTelemetry();
   useEffect(() => {
@@ -101,7 +106,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
     setBusy(vm.id + op);
     try {
       if (op === 'delete') await api.del(`/v1/vms/${vm.id}`);
-      else await api.post(`/v1/vms/${vm.id}/${op}`);
+      else await powerCall(vm.id, op);
       notify(`${vm.name}: ${op} requested`);
       if (op === 'delete' && openId === vm.id) navigate('/machines');
       await list.refresh();
@@ -118,7 +123,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
     const want = members.filter((v) => (op === 'start' ? v.status === 'stopped' || v.status === 'failed' : v.status === 'running'));
     setBusy(`stack:${name}${op}`);
     let failed = 0;
-    for (const v of want) { try { await api.post(`/v1/vms/${v.id}/${op}`); } catch (e) { failed++; notify(`${v.name}: ${(e as Error).message}`, 'bad'); } }
+    for (const v of want) { try { await powerCall(v.id, op); } catch (e) { failed++; notify(`${v.name}: ${(e as Error).message}`, 'bad'); } }
     notify(`Stack ${name}: ${op} requested for ${want.length - failed} of ${want.length}`, failed ? 'bad' : undefined);
     setBusy('');
     await list.refresh();
@@ -190,6 +195,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
     <>
       <Hero icon={<MachineIcon tile size={96} />} eyebrow="Machines" title="Every machine," accent="one glance.">
         <Button variant="primary" size="lg" onClick={() => setCreating(true)}><Plus size={18} />New machine</Button>
+        <Button size="lg" onClick={() => setImporting(true)} title="Register a machine that was hibernated on another node">Import hibernated…</Button>
       </Hero>
       <div className="fx-toolbar">
         <input className="fx-input" placeholder="Search name, id, IP or team=ios…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search machines" />
@@ -216,6 +222,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
       ) : null}
       {body}
       <MachineDrawer vm={open} requested={openId} loading={list.loading} notify={notify} onClose={() => navigate('/machines')} onAction={ask} busy={busy} />
+      <ImportHibernatedSheet open={importing} admin={admin} notify={notify} onClose={() => setImporting(false)} onDone={(id) => { void list.refresh(); navigate(`/machines?vm=${id}`); }} />
       <CreateMachine open={creating} onClose={() => setCreating(false)} notify={notify} onCreated={() => void list.refresh()} />
       <Sheet open={!!confirm} title={confirm?.op === 'delete' ? 'Delete machine' : `${confirm ? confirm.op[0].toUpperCase() + confirm.op.slice(1) : ''} machine`} onClose={() => setConfirm(null)}>
         {confirm?.op === 'delete' ? <p>Delete <b>{confirm.vm.name}</b>? Its disk is removed and this cannot be undone.</p> : confirm ? <p>{confirm.op === 'stop' ? 'Stop' : 'Restart'} <b>{confirm.vm.name}</b>? Everything running in it is interrupted{confirm.op === 'restart' ? ' while it restarts' : ''}.</p> : null}

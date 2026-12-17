@@ -13,6 +13,8 @@ import { DisplayTab } from './DisplayTab';
 import { MacFeaturesCard } from './MacCards';
 import { GuestTab } from './GuestTab';
 import { MigrationTab, NetworkTab, ProtectTab, StorageTab } from './tabs';
+import { powerCall } from '../lib/machineApi';
+import type { PowerOp } from '../lib/machineTools';
 
 type Tab = 'overview' | 'console' | 'connect' | 'display' | 'guest' | 'network' | 'storage' | 'protect' | 'migration' | 'logs' | 'events';
 interface Metrics {
@@ -42,7 +44,7 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
   const act = async (op: string) => {
     setBusy(op);
     try {
-      await api.post(`/v1/vms/${id}/${op}`);
+      await powerCall(id, op as PowerOp);
       notify(`${v?.name ?? 'Machine'}: ${op} requested`);
       await vm.refresh();
     } catch (e) {

@@ -14,7 +14,7 @@ import { type EgressPolicy, type EgressRule, type EgressView, type ObservedFlow,
 export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }) {
   const base = vmId ? `/v1/vms/${vmId}/network/egress` : '/v1/network/egress/defaults';
   const view = usePoll(async () => {
-    const r = await api.get<EgressView | { policy: EgressPolicy }>(base);
+    const r = vmId ? await api.get<EgressView>(`/v1/vms/${vmId}/network/egress`) : await api.get<EgressView | { policy: EgressPolicy }>(base);
     return r as EgressView;
   }, 8000, [base]);
   const [draft, setDraft] = useState<EgressPolicy | null>(null);
@@ -45,7 +45,7 @@ export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }
   };
   const applyQuery = applyRunning ? 'apply_running=true' : '';
   const save = () => draft && run('save', () => (vmId ? api.put(`/v1/vms/${vmId}/network/egress`, draft) : api.put(`/v1/network/egress/defaults?${applyQuery}`, draft)), vmId ? 'Egress policy applied' : 'Node default saved');
-  const reset = () => run('reset', () => api.del(base), 'Back to the node default');
+  const reset = () => run('reset', () => (vmId ? api.del(`/v1/vms/${vmId}/network/egress`) : api.del(base)), 'Back to the node default');
 
   const addFromForm = () => {
     if (!draft) return;

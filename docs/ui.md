@@ -229,6 +229,28 @@ check that needs a manifest file. Both are `not-in-ui`.
 The mock behind `npm run e2e:platform` is `ui/e2e/mock-platform.mjs` (invented data, including the daemon's refusals). It is not a
 model of a real host: nothing here was run against a real daemon, a GPU, an IOMMU or a Mac.
 
+### Machine tools (the Machine drawer)
+
+Click a machine (or use the command palette and type "Guest tools web-01") to open its drawer. Beyond Overview, Metrics, Network, Logs
+and Events it has tabs for the per-machine admin tools, linkable as `#/machines?vm=ID&tab=NAME`:
+
+| Tab | What is in it |
+| --- | --- |
+| Resources | CPU and memory hotplug, balloon, resource limits, disk throttles, NUMA and pressure, memory report, eject CD-ROM |
+| Guest tools | What the guest agent reports, run a command, firewall rule, password reset, time sync, file-system freeze, SSH keys |
+| Snapshots and backups | Checkpoints, restore a backup, branches of this machine, fork (with a dry-run plan), CBT backup and restore with a progress bar |
+| Power and lifecycle | Kill, hibernate and discard hibernation state, freeze and thaw, start from a checkpoint, rename and labels, save as template |
+| Security and access | Attestation, guard, Mac sign-in, user-mode network policy, USB, Mac attestation |
+| Advanced | Incident bundle (collect, download, delete), live-migration tune and finish, operations log |
+
+The Machines page also has Import hibernated; the Images, Volumes and Branches pages gained detail sheets, sandbox template build,
+and branch export and import. The tools follow these rules: every change is off for a read-only role with the reason shown (the role
+comes from the cookie session, otherwise from the harmless admin-only `POST /v1/egress/check`); irreversible actions ask for the
+machine's name; forms show the daemon's own error text; the S3 secret key and the encryption key of a CBT backup are never stored or
+shown again; the guest memory dump stays on the host. CBT has no "list backups" route, so the tab keeps a log in this browser of the
+manifest keys it has made. Routes that are not forms are classified in `ui/dev/coverage-rules.json` with a reason (WebSocket tunnels and
+serial ports, the whole-disk download of a backup, and the sandbox snapshot delete, which stays `not-yet-wired`).
+
 ### Security model
 
 - The files are served without auth for GET/HEAD; they hold no data. Every API call carries the bearer, or the session cookie

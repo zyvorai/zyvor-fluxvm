@@ -8,7 +8,7 @@ const { chromium } = require(process.env.PW_CORE || 'playwright-core');
 
 const [, , app, base, ...rest] = process.argv;
 const PAGES = {
-  node: ['/', '/overview', '/machines', '/machines/vm-0', '/sandboxes', '/agents', '/network', '/network?tab=vnets', '/network?tab=groups', '/network?tab=policies', '/network?tab=services', '/network?tab=flows', '/network?tab=inspect', '/network?tab=observe', '/network?tab=capture', '/kubernetes', '/kubernetes?view=operations', '/mac', '/images', '/instance-types', '/templates', '/volumes', '/branches', '/backups', '/host', '/host?tab=gpus', '/host?tab=storage', '/access'],
+  node: ['/', '/overview', '/machines', '/machines/vm-0', '/machines?vm=vm-0&tab=resources', '/machines?vm=vm-0&tab=guest', '/machines?vm=vm-0&tab=protect', '/machines?vm=vm-0&tab=power', '/machines?vm=vm-0&tab=security', '/machines?vm=vm-0&tab=advanced', '/machines?vm=vm-0&tab=network', '/machines?vm=vm-2&tab=power', '/machines?vm=vm-3&tab=security', '/sandboxes', '/agents', '/network', '/network?tab=vnets', '/network?tab=groups', '/network?tab=policies', '/network?tab=services', '/network?tab=flows', '/network?tab=inspect', '/network?tab=observe', '/network?tab=capture', '/kubernetes', '/kubernetes?view=operations', '/mac', '/images', '/instance-types', '/templates', '/volumes', '/branches', '/backups', '/host', '/host?tab=gpus', '/host?tab=storage', '/access'],
   fleet: ['/', '/hosts', '/vms', '/networks', '/volumes', '/pools', '/tunnels', '/images', '/enrollment', '/operations', '/tenants', '/billing', '/activity'],
 }[app];
 if (!PAGES || !base) {

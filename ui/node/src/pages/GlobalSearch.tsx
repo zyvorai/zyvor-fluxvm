@@ -5,6 +5,7 @@ import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Boxes, CornerDownLeft, Disc3, HardDrive, Rocket, Server, Terminal, Zap, Home } from 'lucide-react';
 import { api, navigate, type NavGroup, type Route, type Vm } from '@fluxvm/ui-core';
 import { rowsOf } from '../lib/generic';
+import { machineToolItems } from '../lib/machineTools';
 import { type AppLike, type Item, type Kind, actionItems, appItems, catalogItems, emptyMessage, loadProblem, loadRecent, machineItems, moveSel, ociItems, pageItems, parseQuery, pushRecent, rank, saveRecent, volumeItems, KIND_LABEL } from '../lib/search';
 
 const icon: Record<Kind, ReactElement> = { machine: <Server size={16} />, image: <Disc3 size={16} />, app: <Rocket size={16} />, volume: <HardDrive size={16} />, page: <Home size={16} />, action: <Zap size={16} /> };
@@ -52,7 +53,7 @@ export function GlobalSearch({ open, onClose, vms, groups, onTheme, onSignOut, o
   const data = useSearchData(open);
   const mode = parseQuery(q);
   const pool = useMemo(
-    () => (mode.mode === 'actions' ? actionItems() : [...machineItems(vms.slice(0, 500)), ...data.items, ...pageItems(groups.flatMap((g) => g.items))]),
+    () => (mode.mode === 'actions' ? actionItems() : [...machineItems(vms.slice(0, 500)), ...machineToolItems(vms), ...data.items, ...pageItems(groups.flatMap((g) => g.items))]),
     [mode.mode, vms, data.items, groups],
   );
   const list = useMemo(() => rank(pool, mode.text, recent), [pool, mode.text, recent]);
