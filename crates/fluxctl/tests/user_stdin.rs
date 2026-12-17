@@ -49,11 +49,16 @@ fn add_list_passwd_remove_with_the_password_on_stdin() {
     assert!(!all_text(&o).contains(PW));
     let t = all_text(&o);
     assert!(
-        t.contains("Created admin user dana.")
-            && t.contains("Sign in at http://127.0.0.1:7788/console/"),
+        t.contains("Created admin user dana and added auth.users_file to")
+            && t.contains("sign in at http://127.0.0.1:7788/console/"),
         "{t}"
     );
-    assert!(t.contains("no restart is needed"), "{t}");
+    // The first user adds `auth.users_file`: the daemon must be restarted once, and the output says so (the exact command
+    // depends on the platform and is covered by the unit tests with a fake runner).
+    assert!(
+        t.contains("restart it once to turn sign-in on") && !t.contains("no restart is needed"),
+        "{t}"
+    );
     let users_file = d.path().join("fluxvm-users.toml");
     let raw = std::fs::read_to_string(&users_file).unwrap();
     assert!(raw.contains("$argon2id$") && !raw.contains(PW));

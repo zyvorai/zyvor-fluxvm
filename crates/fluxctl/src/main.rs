@@ -45,6 +45,8 @@ mod compose;
 mod config_check;
 mod contexts;
 mod create;
+mod daemon_service;
+mod default_config;
 mod df_cmd;
 mod docker_builds_cmd;
 mod docker_context_cmd;
@@ -4965,7 +4967,8 @@ fn diagnostics_request(
 
 /// The config file (or defaults) with `--listen` / `--state-dir` (or `FLUXVM_LISTEN` / `FLUXVM_STATE_DIR`) applied.
 fn load_cfg(cli: &Cli) -> Result<Config> {
-    let mut cfg = Config::load(cli.config.as_deref())?;
+    let config = default_config::effective(cli.config.as_deref());
+    let mut cfg = Config::load(config.as_deref())?;
     if let Some(l) = cli.listen.as_deref() {
         let l = l.trim();
         anyhow::ensure!(
@@ -6845,7 +6848,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         std::process::exit(whatif::run(args)?);
     }
     if let Command::Config { command } = &cli.command {
-        std::process::exit(config_check::run(command, cli.config.as_deref())?);
+        let config = default_config::effective(cli.config.as_deref());
+        if matches!(command, config_check::ConfigCommand::Check(_)) {
+            eprintln!("{}", default_config::describe_now(cli.config.as_deref()));
+        }
+        std::process::exit(config_check::run(command, config.as_deref())?);
     }
     if let Command::ExecPolicy { command } = &cli.command {
         std::process::exit(exec_policy_check::run(command)?);
@@ -6949,10 +6956,16 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         }
     }
     if let Command::User { command } = cli.command {
-        return user_cmd::run(command, cli.config.as_deref());
+        return user_cmd::run(
+            command,
+            default_config::for_editing(cli.config.as_deref()).as_deref(),
+        );
     }
     if let Command::Studio { command } = cli.command {
-        std::process::exit(studio_publish::run(command, cli.config.as_deref())?);
+        std::process::exit(studio_publish::run(
+            command,
+            default_config::for_editing(cli.config.as_deref()).as_deref(),
+        )?);
     }
     if let Command::Service { command } = &cli.command {
         let mut after: Option<studio_publish::PublishArgs> = None;
@@ -6970,8 +6983,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 publish,
             } => {
                 let listen = load_cfg(&cli)?.listen;
+                // The agent gets an explicit --config when there is a config file (the default one counts), so what
+                // it runs with is visible in the plist and does not depend on a lookup.
+                let config = default_config::effective(cli.config.as_deref());
                 let plist = launch_agent::install(
-                    cli.config.as_deref(),
+                    config.as_deref(),
                     cli.listen.as_deref(),
                     cli.state_dir.as_deref(),
                     &listen,
@@ -6994,7 +7010,10 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         };
         println!("{}", output::json_pretty(&out)?);
         if let Some(pa) = after {
-            std::process::exit(studio_publish::run_publish(&pa, cli.config.as_deref())?);
+            std::process::exit(studio_publish::run_publish(
+                &pa,
+                default_config::for_editing(cli.config.as_deref()).as_deref(),
+            )?);
         }
         return Ok(());
     }
@@ -7277,6 +7296,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         return Box::pin(mac_cmd::run_daemon(&r, command)).await;
     }
     let cfg = load_cfg(&cli)?;
+    let config_note = default_config::describe_now(cli.config.as_deref());
     if let Command::Events(args) = &cli.command {
         return events_cmd::run(
             args.clone(),
@@ -8119,6 +8139,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
         },
         Command::Serve => {
+            // eprintln, not tracing: the daemon's log filter only passes `fluxvm*` targets, and this is for the operator.
+            eprintln!("{config_note}");
             if cfg.auth.must_authenticate(&cfg.listen) && !cfg.auth.has_credentials() {
                 anyhow::bail!(
                     "auth is required for listen={} but no [[auth.tokens]], no Studio user \

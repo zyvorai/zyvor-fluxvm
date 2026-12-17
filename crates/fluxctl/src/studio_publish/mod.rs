@@ -131,9 +131,11 @@ pub struct PublishArgs {
     /// Gateway mode: pod or node networks the gateway connects from; anything else is dropped on the forwarder port.
     #[arg(long = "from-cidr")]
     pub from_cidr: Vec<String>,
-    /// Public network interface for the firewall rule (default: the default route's).
+    /// Public network interface for the firewall rule (default: the default route's). Repeat it to cover more than
+    /// one, for example a LAN interface: the rule drops the daemon port on exactly the interfaces named here. Pods
+    /// reach the forwarder over the pod network, so never name a pod or CNI interface.
     #[arg(long)]
-    pub public_interface: Option<String>,
+    pub public_interface: Vec<String>,
     /// Name of the machine-client token written to [[auth.tokens]] (role admin).
     #[arg(long, default_value = "kairon")]
     pub service_token_name: String,
@@ -305,7 +307,6 @@ pub struct Ctx {
     pub run: Box<dyn Runner>,
     pub tty: bool,
     pub is_root: bool,
-    pub uid: u32,
     pub now: i64,
     pub rng: RefCell<Rng>,
     pub sleep: Box<dyn Fn(std::time::Duration)>,
@@ -327,7 +328,6 @@ impl Ctx {
             run: Box::new(SystemRunner),
             tty: std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
             is_root: unsafe { libc::geteuid() } == 0,
-            uid: unsafe { libc::geteuid() },
             now: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)

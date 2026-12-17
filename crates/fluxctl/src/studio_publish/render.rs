@@ -44,11 +44,23 @@ pub fn firewall_unit(nft: &str) -> String {
     )
 }
 
-/// A dedicated table: drops the daemon port on the public interface, and (with `from_cidr`) on every non-loopback
-/// input from outside those networks. No other table or file is touched.
-pub fn nft_rules(public_iface: &str, port: u16, from_cidr: &[String]) -> String {
+/// A dedicated table: drops the daemon port on the named interfaces (the default route's, plus any `--public-interface`),
+/// and (with `from_cidr`) on every non-loopback input from outside those networks. It does NOT drop the port on an
+/// interface that is not named: publish cannot tell a LAN interface from a pod network, and dropping on a pod
+/// interface would cut the gateway off from the forwarder. No other table or file is touched.
+pub fn nft_rules(public_ifaces: &[String], port: u16, from_cidr: &[String]) -> String {
+    let ifs = match public_ifaces {
+        [one] => format!("\"{one}\""),
+        many => format!(
+            "{{ {} }}",
+            many.iter()
+                .map(|i| format!("\"{i}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
     let mut s = format!(
-        "# {MARK}\ntable inet {FW_TABLE}\ndelete table inet {FW_TABLE}\ntable inet {FW_TABLE} {{\n  chain input {{\n    type filter hook input priority 0; policy accept;\n    iifname \"{public_iface}\" tcp dport {port} counter drop comment \"FluxVM daemon port is not for the public interface\"\n"
+        "# {MARK}\ntable inet {FW_TABLE}\ndelete table inet {FW_TABLE}\ntable inet {FW_TABLE} {{\n  chain input {{\n    type filter hook input priority 0; policy accept;\n    iifname {ifs} tcp dport {port} counter drop comment \"FluxVM daemon port is not for the public interface\"\n"
     );
     if !from_cidr.is_empty() {
         s.push_str(&format!(
@@ -60,10 +72,13 @@ pub fn nft_rules(public_iface: &str, port: u16, from_cidr: &[String]) -> String 
     s
 }
 
-pub fn ufw_note(public_iface: &str, port: u16) -> String {
-    format!(
-        "ufw is active and nft is not available: not applied. Run `ufw deny in on {public_iface} to any port {port} proto tcp` yourself."
-    )
+pub fn ufw_note(public_ifaces: &[String], port: u16) -> String {
+    let cmds = public_ifaces
+        .iter()
+        .map(|i| format!("`ufw deny in on {i} to any port {port} proto tcp`"))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    format!("ufw is active and nft is not available: not applied. Run {cmds} yourself.")
 }
 
 pub fn pf_note(port: u16) -> String {

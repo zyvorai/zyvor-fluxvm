@@ -133,6 +133,19 @@ impl<'a> P<'a> {
     pub fn resolve(&mut self) -> Result<()> {
         let (a, f) = (self.a, self.f);
         let mut warnings = vec![];
+        if a.apply && f.os == Os::Macos {
+            // Honest refusal: the apply steps write root-owned /etc and /var/lib/fluxvm paths and are only tested against a
+            // fake host. A wrong restart or a half-applied change on a Mac is worse than doing it by hand.
+            return refuse(
+                "`--apply` is not supported on macOS: it was written for root-owned /etc and /var/lib/fluxvm and for systemd, and a Mac daemon is a per-user launchd job (your own LaunchAgent or Homebrew's). The plan above is safe to read. Do it by hand with the Caddy recipe in docs/studio-access.md (section \"Reverse proxy by hand: Caddy and nginx\"): set auth.users_file and auth.trusted_proxy in the config the daemon reads, restart it, and put Caddy in front.",
+            );
+        }
+        if f.os == Os::Macos {
+            warnings.push(format!(
+                "macOS: this is a plan to read; `--apply` is refused here (docs/studio-access.md has the manual Caddy recipe). Daemon restart would be: {}",
+                crate::daemon_service::restart_text(true, f.mac_uid, &f.mac_labels)
+            ));
+        }
         if !f.is_root && a.apply {
             return refuse(
                 "--apply must run as root (sudo): it writes /etc, /var/lib/fluxvm and systemd units.",
@@ -235,7 +248,7 @@ impl<'a> P<'a> {
         let mut create_admin = None;
         if f.users_count == 0 {
             if a.skip_admin {
-                warnings.push("no admin is created now (--skip-admin): Studio shows a setup panel until you run `sudo fluxctl user add NAME --role admin` on this host.".into());
+                warnings.push(format!("no admin is created now (--skip-admin): Studio shows a setup panel until you run `{}fluxctl user add NAME --role admin` on this host.", if f.os == Os::Macos { "" } else { "sudo " }));
             } else if a.admin_password_stdin {
                 if a.apply && !a.yes {
                     return refuse(
@@ -1244,8 +1257,11 @@ impl<'a> P<'a> {
 
     fn restart_daemon(&mut self) -> Result<()> {
         if self.f.os == Os::Macos {
-            let t = format!("gui/{}/dev.zyvor.fluxvm", self.ctx.uid);
-            self.exec("launchctl", &["kickstart", "-k", &t], None)?;
+            // Unreachable through --apply (refused in `resolve`); kept so a future macOS apply cannot restart a guessed label.
+            bail!(
+                "macOS: restart the daemon yourself: {}",
+                crate::daemon_service::restart_text(true, self.f.mac_uid, &self.f.mac_labels)
+            );
         } else {
             self.exec("systemctl", &["restart", "fluxvm"], None)?;
         }
@@ -1268,7 +1284,13 @@ impl<'a> P<'a> {
         if self.systemd() {
             self.line("i", &format!("{n} VM(s) running. fluxvm.service uses KillMode=process: the QEMU children survive a daemon restart and are re-attached."));
         } else {
-            self.line("i", &format!("{n} VM(s) running. The launchd job is restarted (kickstart -k); check `fluxctl ps` afterwards."));
+            self.line(
+                "i",
+                &format!(
+                    "{n} VM(s) running. Restart the daemon with: {} (then check `fluxctl ps`).",
+                    crate::daemon_service::restart_text(true, self.f.mac_uid, &self.f.mac_labels)
+                ),
+            );
         }
         if self.systemd() && vms.unwrap_or(0) > 0 {
             self.killmode_check(vms.unwrap_or(0))?;
@@ -1426,20 +1448,53 @@ impl<'a> P<'a> {
             self.line("!", &render::pf_note(dp));
             return Ok(());
         }
-        let Some(iface) = self.f.public_iface.clone() else {
+        let ifaces = self.f.public_ifaces.clone();
+        if ifaces.is_empty() {
             self.line("!", "not applied: cannot tell the public interface (no default route). Pass --public-interface.");
             return Ok(());
-        };
+        }
+        let covered = ifaces.join(", ");
+        self.line(
+            "i",
+            &format!("the daemon port is dropped on: {covered}. Loopback and every interface not named here are untouched."),
+        );
+        // The pod-network interfaces publish knows (where the node address lives) are left alone on purpose: the gateway
+        // reaches the forwarder through them.
+        let (pods, others): (Vec<&String>, Vec<&String>) = self
+            .f
+            .uncovered_ifaces
+            .iter()
+            .partition(|i| self.f.node_candidates.iter().any(|(n, _)| n == *i));
+        if !pods.is_empty() {
+            let pods: Vec<&str> = pods.iter().map(|s| s.as_str()).collect();
+            self.line(
+                "i",
+                &format!(
+                    "left alone on purpose (pod or node network, the gateway reaches the forwarder through it): {}.",
+                    pods.join(", ")
+                ),
+            );
+        }
+        if !others.is_empty() {
+            let others: Vec<&str> = others.iter().map(|s| s.as_str()).collect();
+            self.line(
+                "!",
+                &format!(
+                    "NOT covered (they carry an address and are not named): {}. Publish cannot tell a LAN interface from a pod network, and dropping on a pod interface would cut the gateway off from the forwarder, so it leaves them alone. For a LAN or VPN interface add `--public-interface NAME` (repeatable); the daemon itself listens on loopback only, so this is a second layer.",
+                    others.join(", ")
+                ),
+            );
+        }
         let Some(nft) = self.f.nft.clone() else {
             let note = if self.f.ufw_active {
-                render::ufw_note(&iface, dp)
+                render::ufw_note(&ifaces, dp)
             } else {
                 "not applied: nft is not installed and ufw is not active; the daemon port is still protected by listening on loopback only.".into()
             };
             self.line("!", &note);
             return Ok(());
         };
-        let rules = render::nft_rules(&iface, dp, &self.a.from_cidr);
+        let rules = render::nft_rules(&ifaces, dp, &self.a.from_cidr);
         let unit = render::firewall_unit(&nft);
         let c1 = self.put(render::NFT_FILE, rules.as_bytes(), 0o644, Some(&rules))?;
         let c2 = self.put(
