@@ -214,23 +214,6 @@ profile fluxctl /usr/local/bin/fluxctl flags=(attach_disconnected) {
   network packet raw,
   network unix,
   network vsock,
-
-  # Host detection (crates/fluxvm-core/src/detect.rs, host_details.rs) runs `<binary> --version` for a fixed list of
-  # names, with a cleared environment, no stdin, a 2 s timeout and 4 KiB of output. Without these lines the kernel
-  # refuses the exec (apparmor="DENIED" operation="exec" name="/usr/local/bin/k3s") and every detected finding has no
-  # version. The probe runs in a read-only child profile: it may read and map files, nothing else (no write, no
-  # network, no capability), so a hostile binary at one of these names gains nothing by being run.
-  /usr/{local/,}{bin,sbin}/{k3s,k3s-server,rke2,k0s,kubelet,docker,dockerd,podman,containerd,crio,cri-o} Cx -> version_probe,
-  /snap/bin/{k3s,k0s,docker,podman} Cx -> version_probe,
-
-  profile version_probe flags=(attach_disconnected) {
-    #include <abstractions/base>
-    /** mr,
-    deny /** w,
-    deny network,
-    deny capability,
-    deny ptrace,
-  }
 }
 
 # Compat: old binary path if still present as a real file (prefer fluxctl).
