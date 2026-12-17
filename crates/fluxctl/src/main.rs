@@ -1213,14 +1213,14 @@ enum ServiceCommand {
         /// Install even if Homebrew manages a FluxVM service here or the address is already in use.
         #[arg(long)]
         force: bool,
-        /// After installing, also PRINT (never apply) the manifests for reaching Studio from other machines:
-        /// `gateway` (Kubernetes Gateway API) or `proxy` (Caddy and nginx with TLS). See `service expose`.
-        #[arg(long, value_enum)]
+        /// After installing, plan (or with --apply, perform) the publication of Studio: `gateway` (Kubernetes Gateway API)
+        /// or `proxy` (Caddy/nginx). This is `fluxctl studio publish`; its options (--host, --apply, --yes, ...) follow.
+        #[arg(long, value_enum, env = "STUDIO_EXPOSE")]
         expose: Option<expose::ExposeMode>,
         #[command(flatten)]
-        expose_args: expose::ExposeArgs,
+        publish: studio_publish::PublishArgs,
     },
-    /// Print, and never apply, ready-to-review manifests for exposing Studio beyond this machine: `gateway` is a
+    /// Legacy printer; `fluxctl studio publish` is the supported way and applies the same things. Prints, and never applies, ready-to-review manifests for exposing Studio beyond this machine: `gateway` is a
     /// Kubernetes Gateway API Gateway + HTTPRoute + Service + EndpointSlice to this node with the host firewall
     /// rule; `proxy` is a Caddy and an nginx reverse-proxy block with TLS. Nothing secret is generated or embedded.
     /// Read docs/public-access.md first: Studio controls VMs.
@@ -6955,15 +6955,19 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         std::process::exit(studio_publish::run(command, cli.config.as_deref())?);
     }
     if let Command::Service { command } = &cli.command {
+        let mut after: Option<studio_publish::PublishArgs> = None;
         let out = match command {
             ServiceCommand::Expose { mode, args } => {
+                eprintln!(
+                    "# NOTE: `fluxctl studio publish` is the supported path (it applies, checks and can undo all of this)."
+                );
                 print!("{}", expose::render(*mode, args));
                 return Ok(());
             }
             ServiceCommand::Install {
                 force,
                 expose: mode,
-                expose_args,
+                publish,
             } => {
                 let listen = load_cfg(&cli)?.listen;
                 let plist = launch_agent::install(
@@ -6974,7 +6978,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     *force,
                 )?;
                 if let Some(mode) = mode {
-                    eprint!("{}", expose::render(*mode, expose_args));
+                    let mut pa = publish.clone();
+                    pa.mode = Some(match mode {
+                        expose::ExposeMode::Gateway => studio_publish::Mode::Gateway,
+                        expose::ExposeMode::Proxy => studio_publish::Mode::Proxy,
+                    });
+                    after = Some(pa);
                 }
                 serde_json::json!({"ok": true, "plist": plist, "label": launch_agent::LABEL})
             }
@@ -6984,6 +6993,9 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             ServiceCommand::Status => launch_agent::status()?,
         };
         println!("{}", output::json_pretty(&out)?);
+        if let Some(pa) = after {
+            std::process::exit(studio_publish::run_publish(&pa, cli.config.as_deref())?);
+        }
         return Ok(());
     }
     if let Command::Apple(_) = &cli.command {

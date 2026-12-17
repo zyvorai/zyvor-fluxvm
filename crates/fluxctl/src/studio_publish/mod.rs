@@ -474,6 +474,15 @@ pub fn load_state(ctx: &Ctx) -> Result<Option<State>> {
     }
 }
 
+/// `fluxctl service install --expose ...` and the installer call this.
+pub fn run_publish(a: &PublishArgs, global_config: Option<&Path>) -> Result<i32> {
+    let ctx = Ctx::real();
+    let config = global_config
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| DEFAULT_CONFIG.to_string());
+    apply::publish(&ctx, a, &config)
+}
+
 pub fn run(cmd: StudioCommand, global_config: Option<&Path>) -> Result<i32> {
     let ctx = Ctx::real();
     let config = global_config
