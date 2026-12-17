@@ -1,0 +1,227 @@
+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+// @vitest-environment jsdom
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+
+type Login = { init: (w: Window, o?: Record<string, unknown>) => { ready: Promise<void> }; clock: (n: number) => string; apiBase: (l: { pathname: string }) => string };
+const file = (n: string) => fileURLToPath(new URL('../public/' + n, import.meta.url));
+const html = readFileSync(file('login.html'), 'utf8');
+const css = readFileSync(file('login.css'), 'utf8');
+const code = readFileSync(file('login.js'), 'utf8');
+
+const mod: { exports: Login } = { exports: {} as Login };
+new Function('module', code)(mod);
+const L = mod.exports;
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  ({ ok: status >= 200 && status < 300, status, headers: { get: (k: string) => headers[k] ?? null }, json: async () => body }) as unknown as Response;
+
+const session = { login_enabled: true, authenticated: false, version: '0.4.34' };
+const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const type = (id: string, v: string) => { const i = el<HTMLInputElement>(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+const submit = () => el('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+const tick = (ms = 50) => vi.advanceTimersByTimeAsync(ms);
+
+let go: ReturnType<typeof vi.fn>;
+let fetchMock: ReturnType<typeof vi.fn>;
+async function boot(sess: unknown = session, loginReply?: () => Promise<Response>) {
+  document.documentElement.innerHTML = html.replace(/^[\s\S]*?<html[^>]*>/, '').replace(/<\/html>[\s\S]*$/, '');
+  go = vi.fn();
+  fetchMock = vi.fn(async (url: string) => (String(url).endsWith('/v1/auth/session') ? json(200, sess) : loginReply ? loginReply() : json(401, { code: 'INVALID_CREDENTIALS', error: 'x' })));
+  const c = L.init(window, { fetch: fetchMock, go });
+  await c.ready;
+}
+const loginCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/v1/auth/login'));
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('sign-in page', () => {
+  it('shows only the username first; the password row is inert and hidden from assistive tech', async () => {
+    await boot();
+    expect(document.querySelector('h1')!.textContent).toBe('Sign in to FluxVM Studio');
+    expect(el('form').hidden).toBe(false);
+    expect(el('card').getAttribute('data-step')).toBe('user');
+    expect(el('reveal').hasAttribute('inert')).toBe(true);
+    expect(el('reveal').getAttribute('aria-hidden')).toBe('true');
+    expect(el<HTMLButtonElement>('next').disabled).toBe(true);
+    expect(el('version').textContent).toBe('FluxVM 0.4.34');
+  });
+
+  it('Continue slides the password in and moves focus; Back returns; the step is the same for any name', async () => {
+    for (const name of ['alice', 'nobody-at-all']) {
+      await boot();
+      type('username', name);
+      expect(el<HTMLButtonElement>('next').disabled).toBe(false);
+      el('next').click();
+      await tick();
+      expect(el('card').getAttribute('data-step')).toBe('pass');
+      expect(el('reveal').hasAttribute('inert')).toBe(false);
+      expect(document.activeElement).toBe(el('password'));
+      expect(el<HTMLInputElement>('username').readOnly).toBe(true);
+      expect(fetchMock.mock.calls.every((c) => String(c[0]).endsWith('/v1/auth/session'))).toBe(true); // nothing asked about the user
+      el('back').click();
+      expect(el('card').getAttribute('data-step')).toBe('user');
+      expect(el<HTMLInputElement>('username').readOnly).toBe(false);
+      expect(document.activeElement).toBe(el('username'));
+    }
+  });
+
+  it('Enter in the username advances, Enter in the password submits', async () => {
+    await boot(session, async () => json(401, {}));
+    type('username', 'alice');
+    el('username').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(el('card').getAttribute('data-step')).toBe('pass');
+    type('password', 'some password here');
+    submit();
+    await tick();
+    expect(loginCalls().length).toBe(1);
+  });
+
+  it('a wrong password shows a plain message, clears the field and re-enables the button', async () => {
+    await boot(session, async () => json(401, { code: 'INVALID_CREDENTIALS', error: 'Incorrect username or password' }));
+    type('username', 'alice');
+    el('next').click();
+    type('password', 'wrong');
+    submit();
+    await tick();
+    expect(el('msg-text').textContent).toBe('Incorrect username or password');
+    expect(el('msg').getAttribute('role')).toBe('alert');
+    expect(el('msg').getAttribute('aria-live')).toBe('assertive');
+    expect(el<HTMLInputElement>('password').value).toBe('');
+    expect(el('submit').classList.contains('busy')).toBe(false);
+    expect(el('card').classList.contains('shake')).toBe(true);
+    const body = JSON.parse(String(loginCalls()[0][1].body));
+    expect(body).toEqual({ username: 'alice', password: 'wrong' });
+  });
+
+  it('shows a spinner and refuses a second submit while the request runs', async () => {
+    let release!: (r: Response) => void;
+    await boot(session, () => new Promise<Response>((r) => (release = r)));
+    type('username', 'alice');
+    el('next').click();
+    type('password', 'pw-pw-pw-pw-pw');
+    submit();
+    submit();
+    submit();
+    expect(loginCalls().length).toBe(1);
+    expect(el('submit').classList.contains('busy')).toBe(true);
+    expect(el<HTMLButtonElement>('submit').disabled).toBe(true);
+    expect(el('submit').getAttribute('aria-busy')).toBe('true');
+    release(json(200, { ok: true, csrf: 'c' }));
+    await tick();
+    expect(go).toHaveBeenCalledWith('./');
+  });
+
+  it('a lockout shows a countdown, blocks submitting, and ends by itself', async () => {
+    await boot(session, async () => json(429, { code: 'LOCKED_OUT', retry_after_seconds: 272 }, { 'Retry-After': '272' }));
+    type('username', 'alice');
+    el('next').click();
+    type('password', 'whatever it is');
+    submit();
+    await tick();
+    expect(el('msg-text').textContent).toBe('Too many attempts.');
+    expect(el('count').textContent).toBe('Try again in 4:32');
+    expect(el('count').getAttribute('aria-hidden')).toBe('true'); // only the sentence is announced, not every tick
+    await tick(2000);
+    expect(el('count').textContent).toBe('Try again in 4:30');
+    type('password', 'another attempt');
+    expect(el<HTMLButtonElement>('submit').disabled).toBe(true);
+    submit();
+    await tick();
+    expect(loginCalls().length).toBe(1);
+    await tick(271000);
+    expect(el('msg-text').textContent).toBe('');
+    expect(el<HTMLButtonElement>('submit').disabled).toBe(false);
+  });
+
+  it('show/hide password and the Caps Lock warning', async () => {
+    await boot();
+    type('username', 'alice');
+    el('next').click();
+    expect(el<HTMLInputElement>('password').type).toBe('password');
+    el('eye').click();
+    expect(el<HTMLInputElement>('password').type).toBe('text');
+    expect(el('eye').getAttribute('aria-pressed')).toBe('true');
+    expect(el('eye').getAttribute('aria-label')).toBe('Hide password');
+    el('eye').click();
+    expect(el<HTMLInputElement>('password').type).toBe('password');
+    expect(el('caps').hidden).toBe(true);
+    el('password').dispatchEvent(new KeyboardEvent('keydown', { key: 'a', modifierCapsLock: true, bubbles: true }));
+    expect(el('caps').hidden).toBe(false);
+    el('password').dispatchEvent(new KeyboardEvent('keyup', { key: 'a', bubbles: true }));
+    expect(el('caps').hidden).toBe(true);
+  });
+
+  it('explains instead of showing a form when password login is off because the connection is plain HTTP', async () => {
+    await boot({ login_enabled: false, authenticated: false, login_blocked_reason: 'plain HTTP' });
+    expect(el('form').hidden).toBe(true);
+    expect(el('notice').hidden).toBe(false);
+    expect(el('notice').textContent).toContain('https://');
+  });
+
+  it('sends people with no password logins to the token page, and signed-in people to the console', async () => {
+    await boot({ login_enabled: false, authenticated: false });
+    expect(go).toHaveBeenCalledWith('./#/token');
+    await boot({ login_enabled: true, authenticated: true });
+    expect(go).toHaveBeenCalledWith('./');
+  });
+});
+
+describe('accessibility and hygiene of the static files', () => {
+  beforeEach(() => { document.documentElement.innerHTML = html.replace(/^[\s\S]*?<html[^>]*>/, '').replace(/<\/html>[\s\S]*$/, ''); });
+
+  it('inputs have labels, the right autocomplete and 16px+ text', () => {
+    for (const [id, ac] of [['username', 'username'], ['password', 'current-password']] as const) {
+      const i = el<HTMLInputElement>(id);
+      expect(document.querySelector(`label[for="${id}"]`)).not.toBeNull();
+      expect(i.getAttribute('autocomplete')).toBe(ac);
+      expect(i.required).toBe(true);
+    }
+    expect(el<HTMLInputElement>('username').getAttribute('autocapitalize')).toBe('none');
+    expect(css).toMatch(/\.field input \{[^}]*font-size: 17px/);
+    for (const id of ['next', 'submit', 'eye']) expect(el(id).getAttribute('aria-label')).toBeTruthy();
+    expect(el('eye').getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelectorAll('h1').length).toBe(1);
+    expect(el('card').getAttribute('aria-labelledby')).toBe('title');
+    expect(html).toMatch(/name="viewport" content="width=device-width,initial-scale=1/);
+    expect(html).not.toMatch(/\bautofocus\b/);
+  });
+
+  it('has no inline script or style, no web fonts and no external requests (the docs link is a plain anchor)', () => {
+    for (const s of Array.from(document.querySelectorAll('script'))) expect(s.getAttribute('src')).toMatch(/^\.\//);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/);
+    expect(html).not.toMatch(/\sstyle=/);
+    expect(css).not.toMatch(/@import|@font-face|url\(/);
+    expect(code.replace(/^\s*\/\/.*$/gm, '')).not.toMatch(/https?:\/\/[a-z0-9]/i);
+    const external = Array.from(document.querySelectorAll('[src],[href]'))
+      .map((n) => n.getAttribute('src') ?? n.getAttribute('href') ?? '')
+      .filter((u) => /^https?:/.test(u));
+    expect(external).toEqual(['https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/public-access.md']);
+    expect(document.querySelector('a[href^="https:"]')!.getAttribute('rel')).toContain('noopener');
+    expect(css).toMatch(/font-family: var\(--font\)/);
+    expect(css).toMatch(/--font: -apple-system, BlinkMacSystemFont, "SF Pro Text"/);
+  });
+
+  it('honours reduced motion, high contrast, forced colours and both themes', () => {
+    expect(css).toContain('prefers-reduced-motion: reduce');
+    expect(css).toContain('prefers-contrast: more');
+    expect(css).toContain('forced-colors: active');
+    expect(css).toContain('[data-theme="dark"]');
+    expect(css).toContain('backdrop-filter');
+    expect(css).toMatch(/\.card \{[^}]*background: var\(--card-solid\)/); // solid fallback
+    expect(css).toMatch(/:focus-visible/);
+  });
+
+  it('formats the countdown', () => {
+    expect(L.clock(272)).toBe('4:32');
+    expect(L.clock(59.2)).toBe('1:00');
+    expect(L.clock(5)).toBe('0:05');
+    expect(L.apiBase({ pathname: '/flux/console/login.html' })).toBe('/flux');
+    expect(L.apiBase({ pathname: '/console/login.html' })).toBe('');
+  });
+});

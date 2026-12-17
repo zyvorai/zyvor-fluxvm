@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Archive, Bell, BookOpen, Layers, Bot, BarChart3, Boxes, Container, Cpu, Disc3, GitBranch, HardDrive, Home, LayoutDashboard, LogOut, Network, Laptop, Package, Rocket, ScrollText } from 'lucide-react';
 import {
-  GlobalNav, LoginCard, MachineIcon, Toasts, api, navigate, onUnauthorized, setToken, toggleTheme,
+  GlobalNav, LoginCard, MachineIcon, Toasts, api, authSession, cookieSignOut, getToken, navigate, onUnauthorized, setToken, toggleTheme,
   useCapabilities, useRoute, type NavGroup, type ToastItem, type Vm,
 } from '@fluxvm/ui-core';
 import { NAV } from './nav';
@@ -43,6 +43,7 @@ export function App() {
   const [palette, setPalette] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [vms, setVms] = useState<Vm[]>([]);
+  const [loginOffered, setLoginOffered] = useState(false);
   const caps = useCapabilities(auth === 'in');
   useFocusFromRoute(route);
 
@@ -54,10 +55,26 @@ export function App() {
 
   useEffect(() => onUnauthorized(() => setAuth('out')), []);
   useEffect(() => {
-    api
-      .get<{ items: Vm[] }>('/v1/vms')
-      .then((r) => (setVms(r.items ?? []), setAuth('in')))
-      .catch(() => setAuth((a) => (a === 'checking' ? 'out' : a)));
+    // A cookie session (username and password) gives the CSRF token that changing requests need; a bearer token does not.
+    (getToken() ? Promise.resolve(null) : authSession()).then(() =>
+      api
+        .get<{ items: Vm[] }>('/v1/vms')
+        .then((r) => (setVms(r.items ?? []), setAuth('in')))
+        .catch(() => setAuth((a) => (a === 'checking' ? 'out' : a))),
+    );
+  }, []);
+  // Signed out: if this daemon has password logins, the sign-in page is the front door (the token card stays reachable at #/token).
+  useEffect(() => {
+    if (auth !== 'out') return;
+    authSession().then((s) => {
+      const offered = !!s && (s.login_enabled || !!s.login_blocked_reason);
+      setLoginOffered(offered);
+      if (offered && location.hash !== '#/token') location.replace('./login.html');
+    });
+  }, [auth]);
+  const signOut = useCallback(() => {
+    setToken('');
+    void cookieSignOut().then(() => setAuth('out'));
   }, []);
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
@@ -79,6 +96,7 @@ export function App() {
         product="FluxVM Studio"
         blurb="Every machine, sandbox and agent on this node — in one calm place."
         help={<div className="fx-login-help-body"><p>It is a bearer token from the daemon's config: an <code>[[auth.tokens]]</code> entry (its <code>token</code> value). Read it on the machine running the daemon:</p><pre>grep -A3 'auth.tokens' /etc/fluxvm.toml</pre><p>No <code>[[auth.tokens]]</code> at all? Then the daemon is open on loopback, so leave the field empty if Continue is enabled, or add an entry and restart the daemon.</p></div>}
+        sso={loginOffered ? { label: 'Sign in with username and password', href: './login.html' } : undefined}
         onSignedIn={() => (setAuth('in'), navigate('/'))}
       />
     );
@@ -93,10 +111,10 @@ export function App() {
         groups={groups}
         active={route.path}
         onPalette={() => setPalette(true)}
-        right={<><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={() => (setToken(''), setAuth('out'))}><LogOut size={16} /></button></>}
+        right={<><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></>}
       />
       <main className="fx-page">{page}</main>
-      <GlobalSearch open={palette} onClose={() => setPalette(false)} vms={vms} groups={groups} onTheme={() => void toggleTheme()} onSignOut={() => (setToken(''), setAuth('out'))} />
+      <GlobalSearch open={palette} onClose={() => setPalette(false)} vms={vms} groups={groups} onTheme={() => void toggleTheme()} onSignOut={signOut} />
       <Toasts items={toasts} />
     </>
   );

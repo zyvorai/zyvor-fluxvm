@@ -123,6 +123,26 @@ mod tests {
     }
 
     #[test]
+    fn the_embedded_build_has_the_sign_in_page_with_no_inline_code_or_external_files() {
+        for f in [
+            "login.html",
+            "login.css",
+            "login.js",
+            "favicon.svg",
+            "theme-init.js",
+        ] {
+            assert!(DIST.get_file(f).is_some(), "{f} is embedded");
+        }
+        let html = std::str::from_utf8(DIST.get_file("login.html").unwrap().contents()).unwrap();
+        assert!(html.contains("src=\"./login.js\"") && html.contains("href=\"./login.css\""));
+        assert!(
+            !html.contains(" style=") && !html.contains("<link rel=\"stylesheet\" href=\"http")
+        );
+        let js = std::str::from_utf8(DIST.get_file("login.js").unwrap().contents()).unwrap();
+        assert!(js.contains("/v1/auth/login") && js.contains("/v1/auth/session"));
+    }
+
+    #[test]
     fn content_types() {
         assert!(content_type("assets/app.js").starts_with("text/javascript"));
         assert!(content_type("assets/index.css").starts_with("text/css"));

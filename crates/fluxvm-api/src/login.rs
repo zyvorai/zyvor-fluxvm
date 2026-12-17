@@ -1318,6 +1318,35 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn the_sign_in_page_is_served_without_a_session_under_the_strict_csp() {
+        let r = rig();
+        let p = send(&r.app, "GET", "/console/login.html", &[], None).await;
+        assert_eq!(p.status, StatusCode::OK);
+        let csp = p
+            .headers
+            .get(header::CONTENT_SECURITY_POLICY)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(
+            csp.contains("script-src 'self'") && !csp.contains("script-src 'self' 'unsafe-inline'"),
+            "{csp}"
+        );
+        assert_eq!(
+            send(&r.app, "GET", "/console/login.js", &[], None)
+                .await
+                .status,
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(&r.app, "GET", "/console/login.css", &[], None)
+                .await
+                .status,
+            StatusCode::OK
+        );
+    }
+
     #[test]
     fn audit_lines_never_carry_the_password() {
         // `audit` takes no password at all; this pins the signature so a change has to think about it.

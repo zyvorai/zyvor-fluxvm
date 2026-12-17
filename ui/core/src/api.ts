@@ -46,6 +46,43 @@ export const onUnauthorized = (fn: Listener): (() => void) => {
   return () => authListeners.delete(fn);
 };
 
+/** CSRF token of a cookie (username/password) session; sent with every changing request when no bearer is in use. */
+let csrfToken = '';
+export const setCsrf = (t: string): void => {
+  csrfToken = t;
+};
+
+export interface AuthSession {
+  login_enabled: boolean;
+  login_blocked_reason?: string;
+  authenticated: boolean;
+  user?: string;
+  role?: string;
+  csrf?: string;
+  version?: string;
+}
+/** What the daemon offers for signing in, and who is signed in by cookie (public endpoint). */
+export const authSession = async (): Promise<AuthSession | null> => {
+  try {
+    const res = await fetch(apiBase() + '/v1/auth/session', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!res.ok) return null;
+    const s = (await res.json()) as AuthSession;
+    setCsrf(s.authenticated && s.csrf ? s.csrf : '');
+    return s;
+  } catch {
+    return null;
+  }
+};
+/** Ends a cookie session on the server (best effort) and forgets the CSRF token. */
+export const cookieSignOut = async (): Promise<void> => {
+  try {
+    await fetch(apiBase() + '/v1/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': csrfToken }, cache: 'no-store' });
+  } catch {
+    /* the cookie expires on its own */
+  }
+  setCsrf('');
+};
+
 /** Headers added to every request (the fleet console sends `X-FluxVM-Console` so cookie sessions may change things). */
 let defaultHeaders: Record<string, string> = {};
 export const setDefaultHeaders = (h: Record<string, string>): void => {
@@ -63,6 +100,7 @@ export async function request<T = unknown>(method: string, path: string, opts: R
   const headers: Record<string, string> = { Accept: 'application/json', ...defaultHeaders, ...opts.headers };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  else if (csrfToken && method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = csrfToken;
   let body: BodyInit | undefined;
   if (opts.body !== undefined) {
     headers['Content-Type'] = 'application/json';
