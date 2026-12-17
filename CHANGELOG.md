@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Studio wires the catalog routes: machine sizes and device defaults, image build, stack-template detail and a role-aware housekeeping layer.**
+  A new **Sizes and defaults** page (Platform, Storage and images; `/instance-types`) lists, saves, versions and deletes
+  `/v1/instancetypes` and `/v1/preferences` with the daemon's own validation (name rule, vCPUs, 128 MiB minimum, ceilings not
+  below the base values) shown before sending and its error text shown plainly after; deleting asks for the name to be typed,
+  built-ins cannot be deleted. **Images, Build image** drives `POST /v1/images/build` (review of the exact request and of the
+  commands that run as root in the image, then the result with an "Add to catalog" step; a pasted private key is refused).
+  **Templates** can read the file (`GET /v1/stack-templates/{name}`) before starting, asks before it starts, and shows what
+  `fluxctl` reported. The Home Self-test card shows the last result the daemon kept (`GET /v1/self-test`). Changing buttons are
+  disabled with the reason on a read-only sign-in. Four more read-only probes join the Studio self-test. `POST /v1/support-bundle`
+  from a username and password session now sends its CSRF token. `/v1/migration/receivers` is reclassified CLI-only with a
+  written reason; `docs/studio-coverage.md` is regenerated (20 routes newly counted as wired, 4 reclassified).
 - **Studio sign-in with a username and password, so other people can use it safely.** Add users with
   `fluxctl user add NAME --role admin|read-only` (also `list`, `remove`, `passwd`). The password comes from a hidden
   prompt or from stdin, never from an argument or the environment, and only its argon2id hash is stored (in

@@ -14,6 +14,8 @@ const good = (path: string): unknown => {
   if (path === '/v1/cluster/health') return { headline: 'ok', light: 'ok' };
   if (path === '/v1/alerts') return { items: [] };
   if (path === '/v1/network/egress/defaults') return { policy: {} };
+  if (path === '/v1/stack-templates') return { templates: [] };
+  if (path === '/v1/usage') return { rows: [], total: {} };
   return { items: [] };
 };
 const http = (over: Partial<Http> = {}, calls: string[] = []): Http => ({

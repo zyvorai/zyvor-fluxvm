@@ -8,6 +8,7 @@ import type { Notify } from '../App';
 import { useAct } from '../lib/act';
 import { rowsOf } from '../lib/generic';
 import { DockerBuildsTab } from './DockerBuilds';
+import { ImageBuildSheet } from './ImageBuild';
 import { ImageSecurityTab } from './ImageSecurity';
 import { fluxctlFor, isSource, nameProblem, sizeProblem } from '../lib/images';
 
@@ -53,10 +54,10 @@ function CatalogTab({ notify }: { notify: Notify }) {
   const [exp, setExp] = useState<string | null>(null);
   const [path, setPath] = useState('');
   const [imp, setImp] = useState(false);
+  const [build, setBuild] = useState(false);
   const [impName, setImpName] = useState('');
   const [impSource, setImpSource] = useState('');
   const impProblem = nameProblem(impName) || (impSource.startsWith('/') ? '' : 'Use an absolute path on the node.');
-  const at = (n: string) => `/v1/images/catalog/${encodeURIComponent(n)}`;
   const rows = list.data ?? [];
   const problem = nameProblem(name) || (isSource(source) ? '' : 'Use an https:// URL or an absolute path on the node.');
   const submit = async () => {
@@ -71,6 +72,7 @@ function CatalogTab({ notify }: { notify: Notify }) {
         <span className="fx-row-actions">
           <Button onClick={() => run('clean', () => api.post('/v1/images/catalog/clean', {}), 'Catalog cleaned', list.refresh)} busy={busy === 'clean'}>Clean up</Button>
           <Button onClick={() => setImp(true)}>Import OVA / disk</Button>
+          <Button onClick={() => setBuild(true)}>Build image</Button>
           <Button variant="primary" onClick={() => setAdd(true)}><Plus size={16} />Add image</Button>
         </span>
       </div>
@@ -103,6 +105,7 @@ function CatalogTab({ notify }: { notify: Notify }) {
           </Table>
         )}
       </Card>
+      <ImageBuildSheet open={build} onClose={() => setBuild(false)} notify={notify} onAdded={() => void list.refresh()} />
       <Sheet open={add} title="Add an image" onClose={() => setAdd(false)}>
         <Field label="Name" hint="What machines will call it, e.g. ubuntu-24.04">{(id) => <input id={id} className="fx-input" value={name} onChange={(e) => setName(e.target.value)} />}</Field>
         <Field label="Source" hint="URL or absolute path. The checksum is computed from what lands on disk.">{(id) => <input id={id} className="fx-input" value={source} onChange={(e) => setSource(e.target.value)} placeholder="https://…/image.qcow2" />}</Field>
@@ -118,11 +121,11 @@ function CatalogTab({ notify }: { notify: Notify }) {
       <Sheet open={!!rename} title={`Rename ${rename ?? ''}`} onClose={() => setRename(null)}>
         <Field label="New name">{(id) => <input id={id} className="fx-input" value={target} onChange={(e) => setTarget(e.target.value)} />}</Field>
         {target && nameProblem(target) ? <p className="fx-error" role="alert">{nameProblem(target)}</p> : null}
-        <div className="fx-actions"><Button variant="primary" busy={busy === 'ren'} disabled={!!nameProblem(target) || target === rename} onClick={async () => { if (rename && (await run('ren', () => api.post(`${at(rename)}/rename`, { new_name: target }), `Renamed to ${target}`, list.refresh))) setRename(null); }}>Rename</Button><Button onClick={() => setRename(null)}>Cancel</Button></div>
+        <div className="fx-actions"><Button variant="primary" busy={busy === 'ren'} disabled={!!nameProblem(target) || target === rename} onClick={async () => { if (rename && (await run('ren', () => api.post(`/v1/images/catalog/${encodeURIComponent(rename)}/rename`, { new_name: target }), `Renamed to ${target}`, list.refresh))) setRename(null); }}>Rename</Button><Button onClick={() => setRename(null)}>Cancel</Button></div>
       </Sheet>
       <Sheet open={!!exp} title={`Export ${exp ?? ''}`} onClose={() => setExp(null)}>
         <Field label="Destination file on the node" hint="An absolute path. The daemon writes it, not your browser.">{(id) => <input id={id} className="fx-input fx-mono" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/me/Downloads/image.qcow2" />}</Field>
-        <div className="fx-actions"><Button variant="primary" busy={busy === 'exp'} disabled={!path.startsWith('/')} onClick={async () => { if (exp && (await run('exp', () => api.post(`${at(exp)}/export`, { path }), `Exported to ${path}`))) setExp(null); }}>Export</Button><Button onClick={() => setExp(null)}>Cancel</Button></div>
+        <div className="fx-actions"><Button variant="primary" busy={busy === 'exp'} disabled={!path.startsWith('/')} onClick={async () => { if (exp && (await run('exp', () => api.post(`/v1/images/catalog/${encodeURIComponent(exp)}/export`, { path }), `Exported to ${path}`))) setExp(null); }}>Export</Button><Button onClick={() => setExp(null)}>Cancel</Button></div>
       </Sheet>
       <Sheet open={imp} title="Import an OVA, OVF or disk" onClose={() => setImp(false)}>
         <Field label="Name">{(id) => <input id={id} className="fx-input" value={impName} onChange={(e) => setImpName(e.target.value)} />}</Field>

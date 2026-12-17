@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { describe, expect, it } from 'vitest';
-import { filterCheatsheet, filterTemplates, kindWord, needsWord, runPath, type CheatGroup, type Template } from './templates';
+import { filterCheatsheet, filterTemplates, kindWord, needsWord, runWords, type CheatGroup, type Template } from './templates';
 
 const t = (name: string, kind: Template['kind'], summary = ''): Template => ({ name, kind, title: name.toUpperCase(), summary, after: '', run: `fluxctl templates run ${name}`, show: '' });
 
@@ -20,9 +20,9 @@ describe('template helpers', () => {
     expect(needsWord('k3s')).toMatch(/kube up/);
     expect(kindWord('compose')).toBe('Compose');
   });
-  it('builds the run path from a safe name', () => {
-    expect(runPath('redis')).toBe('/v1/stack-templates/redis/run');
-    expect(runPath('a/b')).toBe('/v1/stack-templates/a%2Fb/run');
+  it('says what starting one does, per kind, with the command', () => {
+    expect(runWords({ kind: 'compose', run: 'fluxctl templates run redis' })).toMatch(/fluxctl templates run redis on the node.*Docker engine/);
+    expect(runWords({ kind: 'k3s', run: 'fluxctl templates run nginx' })).toMatch(/k3s cluster/);
   });
 });
 

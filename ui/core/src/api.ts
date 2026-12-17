@@ -51,6 +51,8 @@ let csrfToken = '';
 export const setCsrf = (t: string): void => {
   csrfToken = t;
 };
+/** The CSRF header a cookie session needs on a changing request that is made with `fetch` directly (empty with a bearer token). */
+export const csrfHeader = (): Record<string, string> => (!getToken() && csrfToken ? { 'X-CSRF-Token': csrfToken } : {});
 
 export interface AuthSession {
   login_enabled: boolean;

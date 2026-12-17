@@ -3,7 +3,7 @@
 
 // The support bundle download: `POST /v1/support-bundle` returns the same .tar.gz `fluxctl support-bundle` writes.
 
-import { ApiError, apiBase, getToken } from '@fluxvm/ui-core';
+import { ApiError, apiBase, csrfHeader, getToken } from '@fluxvm/ui-core';
 
 /** What the user may copy and run in a terminal instead. */
 export const BUNDLE_COMMAND = 'fluxctl support-bundle';
@@ -43,9 +43,10 @@ export async function downloadSupportBundle(): Promise<Downloaded> {
   const headers: Record<string, string> = { Accept: 'application/gzip' };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  else Object.assign(headers, csrfHeader());
   let res: Response;
   try {
-    res = await fetch(`${apiBase()}/v1/support-bundle`, { method: 'POST', headers, cache: 'no-store' });
+    res = await fetch(apiBase() + '/v1/support-bundle', { method: 'POST', headers, cache: 'no-store' });
   } catch {
     throw new Error(`The daemon did not answer. Run ${BUNDLE_COMMAND} on the machine instead; it works with the daemon stopped.`);
   }
@@ -98,7 +99,7 @@ export async function previewSupportBundle(): Promise<BundlePreview> {
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(`${apiBase()}/v1/support-bundle/preview`, { headers, cache: 'no-store' });
+    res = await fetch(apiBase() + '/v1/support-bundle/preview', { headers, cache: 'no-store' });
   } catch {
     throw new Error(`The daemon did not answer. Run ${BUNDLE_COMMAND} --list on the machine instead; it works with the daemon stopped.`);
   }
