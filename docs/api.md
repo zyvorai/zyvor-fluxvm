@@ -198,6 +198,9 @@ GET    /v1/network/vnets/{vni}
 PUT    /v1/network/vnets/{vni}           # admin; replaces the config for the VNI
 DELETE /v1/network/vnets/{vni}           # admin; refused while a VM here is attached
 POST   /v1/network/refresh-dns
+GET    /v1/auth/session                  # what sign-in the daemon offers; with a session cookie: who, role, CSRF token (no auth)
+POST   /v1/auth/login                    # {"username","password"} -> session cookie + CSRF token (no auth; rate limited)
+POST   /v1/auth/logout                   # ends the cookie session (cookie + X-CSRF-Token)
 GET    /console/                         # FluxVM Studio web UI (static, no auth; it asks for a token); /console redirects here; see ui.md
 POST   /v1/vms/{id}/ws-ticket            # {"kind":"console"|"serial"|"vnc"} -> single-use 30 s ticket for a browser WebSocket (vnc: QEMU machines only)
 GET    /console/ws/{ticket}              # redeem a ticket (WebSocket upgrade; no Authorization needed)
@@ -306,6 +309,22 @@ Highlights:
 - `GET /v1/openapi.json` is exempt from auth, like `/healthz` and `/readyz`.
 
 ## Auth / RBAC
+
+**Studio sessions (username and password).** `[[auth.users]]` / `auth.users_file` (managed by `fluxctl user`) hold a name, a
+role (`admin` or `read-only`, same meaning as for a token), an optional `tenant` and an argon2id password hash.
+`POST /v1/auth/login` with `{"username","password"}` answers `200 {"ok","user","role","csrf","idle_seconds","max_seconds"}` and
+sets `fluxvm_session` (`__Host-fluxvm_session` when `Secure`): `HttpOnly; SameSite=Strict; Path=/`, plus `Secure` when this daemon
+terminates TLS or `auth.trusted_proxy = true`. Wrong user or wrong password: `401 {"code":"INVALID_CREDENTIALS","error":"Incorrect username or password"}`
+(identical body and one argon2 verification either way). Too many failures for that name or client address: `429` with
+`Retry-After` and `retry_after_seconds` (the lockout starts at `login_lockout_seconds`, 300, and doubles up to one hour). Behind a trusted proxy
+the request must carry `X-Forwarded-Proto: https`, else `400 HTTPS_REQUIRED`. The cookie is accepted wherever a bearer token is, when no
+`Authorization` header is sent. Requests that are not GET/HEAD/OPTIONS must carry `X-CSRF-Token` (the `csrf` from login or
+`GET /v1/auth/session`) and, if the browser sends `Origin`, one that matches the host; otherwise `403 {"code":"CSRF"}`.
+A session ends after `session_idle_minutes` (30) idle or `session_max_hours` (12) in all, on `POST /v1/auth/logout`, and when the user is
+removed or their password changes (the users file is re-read when it changes). Sessions live in memory and the signing key is generated
+at start, so a restart signs everyone out. Audit entries: `auth.login_success`, `auth.login_failed`, `auth.login_locked`, `auth.logout`
+(user name, client address; never the password). The rate limiter and MFA rules apply to a session by its actor name `user:NAME`.
+Bearer tokens, OIDC and mTLS are unchanged. Exposure and TLS: [public-access.md](public-access.md).
 
 `[[auth.tokens]]` entries in the config (see `config.example.toml`) enable bearer-token auth on every
 route except `GET /healthz`, `GET /readyz` (liveness vs readiness), `GET /v1/openapi.json`, the Studio pages under `GET /console/`,

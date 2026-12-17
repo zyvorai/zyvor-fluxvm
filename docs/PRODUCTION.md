@@ -15,6 +15,7 @@ images — not only the dataplane.
 - [x] `GET /readyz` returns `"ok": true` (state dir + dataplane if required)
 - [x] `GET /healthz` for liveness; `/readyz` for readiness probes — DaemonSet wiring above
 - [ ] `auth.oidc_issuer` + `auth.oidc_audience` set together when using OIDC JWTs (or left unset)
+- [ ] People who open Studio from other machines: `fluxctl user add` (hashed passwords, not tokens in a browser), `auth.trusted_proxy = true` behind a TLS proxy or gateway (or `[tls]`), the port firewalled to the proxy, and a VPN or IP allow-list in front; the daemon refuses to start without TLS or a trusted proxy when it listens beyond loopback with users ([public-access.md](public-access.md))
 - [ ] Optional `[tls]` / `tls.client_ca` when terminating TLS on FluxVM itself. With `client_ca`, issue admin client certificates with `OU=fluxvm-role=admin` only to admins (0.4.21+); keep at least one token or OIDC configured; leave `tls.trust_proxy_headers = false` unless a proxy that strips the headers is the only way in ([auth-oidc-mtls.md](auth-oidc-mtls.md))
 - [ ] JSON audit target `fluxvm_audit` shipped to your collector
 - [x] Tutorials: [production/01-readyz-tenant-auth.md](tutorials/production/01-readyz-tenant-auth.md)

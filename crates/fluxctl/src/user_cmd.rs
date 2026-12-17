@@ -234,14 +234,14 @@ pub fn run_with(
                 tenant,
             });
             users::save(&t.users_file, &file_users)?;
-            if !t.configured {
-                if let Err(e) = point_config_at(&t) {
-                    eprintln!(
-                        "user saved to {}, but the config could not be updated ({e:#}). Add this to it:\n[auth]\nusers_file = \"{}\"",
-                        t.users_file.display(),
-                        t.users_file.display()
-                    );
-                }
+            if !t.configured
+                && let Err(e) = point_config_at(&t)
+            {
+                eprintln!(
+                    "user saved to {}, but the config could not be updated ({e:#}). Add this to it:\n[auth]\nusers_file = \"{}\"",
+                    t.users_file.display(),
+                    t.users_file.display()
+                );
             }
             println!(
                 "added {name} ({}); users file {}",

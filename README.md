@@ -171,7 +171,7 @@ fluxctl serve                                # API on 127.0.0.1:7788; runs until
 fluxctl dashboard                            # in another terminal: opens FluxVM Studio
 ```
 
-With no `[[auth.tokens]]` configured, a daemon on loopback needs no token; once you add tokens, Studio asks for one ([UI guide](docs/ui.md)). To start the daemon at login instead, run `fluxctl service install`, and keep this checkout where it is. More: [Mac guide](docs/macos.md).
+With no `[[auth.tokens]]` configured, a daemon on loopback needs no token; once you add tokens, Studio asks for one ([UI guide](docs/ui.md)); for people to sign in to Studio with a username and password and reach it from other machines, see [public access](docs/public-access.md). To start the daemon at login instead, run `fluxctl service install`, and keep this checkout where it is. More: [Mac guide](docs/macos.md).
 
 ### Uninstall
 

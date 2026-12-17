@@ -224,6 +224,7 @@ form { text-align: left; }
 .msg { margin: 14px 4px 0; min-height: 40px; font-size: 14px; line-height: 1.4; color: var(--danger); text-align: center; }
 .msg:not(.show) { visibility: hidden; }
 .card[data-step="pass"] #next { visibility: hidden; }
+.msg #count { display: block; font-variant-numeric: tabular-nums; }
 .msg.show { animation: fade 220ms var(--ease) both; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 .card.shake { animation: shake 360ms var(--ease) both; }

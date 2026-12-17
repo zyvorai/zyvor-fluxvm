@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Studio sign-in with a username and password, so other people can use it safely.** Add users with
+  `fluxctl user add NAME --role admin|read-only` (also `list`, `remove`, `passwd`). The password comes from a hidden
+  prompt or from stdin, never from an argument or the environment, and only its argon2id hash is stored (in
+  `auth.users_file`, mode 0600, or inline as `[[auth.users]]`). Studio gets a new sign-in page (`/console/login.html`:
+  username first, then the password slides in; light and dark; no web fonts or external requests). Behind it:
+  `POST /v1/auth/login|logout`, `GET /v1/auth/session`, an `HttpOnly`, `SameSite=Strict` cookie (`Secure` when the daemon
+  or a trusted proxy does TLS), a CSRF token for every changing request made with the cookie, idle (30 min) and absolute
+  (12 h) expiry, server-side revocation (logout, removal or a new password ends the session within seconds), lockout per
+  user name and per client address, the same answer and the same argon2 work for an unknown user as for a wrong password,
+  and `auth.login_*` audit entries that never contain the password. Bearer tokens, OIDC and mTLS are unchanged.
+- **Safer exposure.** `fluxctl serve` refuses to start when `listen` is not loopback and there is no token, user or OIDC,
+  and refuses to turn password login on when the daemon would serve plain HTTP beyond loopback unless `[tls]` is set or
+  `auth.trusted_proxy = true` says a TLS proxy or gateway is in front. `fluxctl config check` reports both.
+- **`fluxctl service expose gateway|proxy`** (and `service install --expose ...`) prints, and never applies,
+  ready-to-review manifests: a Kubernetes Gateway API Gateway + HTTPRoute + Service + EndpointSlice to the node with the
+  host firewall rule, or a Caddy and an nginx block with TLS. See [public-access.md](docs/public-access.md). Tested
+  locally only: the generated text is unit-tested, and has not been applied to a live cluster, Caddy or nginx.
+
 ## 0.4.35 (2026-12-16)
 
 - **Fix: backend limits are refused when the VM is created, with a message that says what to use instead.** `qga.enabled` on the `flux-vm` or `firecracker` backend, and `network.mode=user` on either, used to be accepted and failed at launch (about 40 s later for the network, as a looping Error/Starting phase for the guest agent). Both are now rejected synchronously by `create`. The guest-agent refusal (also the error from `qga/*` calls such as `fsfreeze`) says the backend has no guest agent and points to `fluxctl exec` and the host cgroup freezer (`POST /v1/vms/{id}/freeze`). The network refusal names the supported modes. A tap whose bridge is missing (the default `vmbr0` on a host that only has `virbr0`) now fails with the config key to change (`default_bridge`) and the bridges that exist, instead of `ip ... Device does not exist`.
