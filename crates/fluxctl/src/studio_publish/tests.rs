@@ -126,6 +126,7 @@ fn api_kind(k: &str) -> &'static str {
     }
 }
 
+#[allow(clippy::collapsible_if)]
 impl Runner for FakeHost {
     fn run(&self, prog: &str, args: &[&str], stdin: Option<&[u8]>) -> Out {
         let line = format!("{prog} {}", args.join(" "));
@@ -1281,7 +1282,7 @@ fn unpublish_restores_the_config_byte_for_byte_and_removes_everything() {
     );
     assert!(!fx.p(STATE_PATH).exists());
     let after = fx.tree();
-    for (p, _) in &after {
+    for p in after.keys() {
         assert!(
             before.contains_key(p) || p.contains("studio-publish.d"),
             "left behind: {p}"

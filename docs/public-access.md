@@ -3,9 +3,9 @@
 FluxVM Studio (`/console/`, served by `fluxctl serve`) can create, stop and delete virtual machines, open shells in them and
 read their data. **A reachable sign-in page is a high-value target.** Treat this page as the minimum, not the goal.
 
-> Status: this was built and tested on a developer machine (unit and integration tests, headless Chrome against a loopback daemon).
-> It has not been run behind a real Kubernetes Gateway, Caddy or nginx, or on the public internet. Review the generated manifests
-> before applying them.
+> Status: `fluxctl studio publish` is tested against a fake host (recorded systemctl, kubectl, curl, ip, nft, openssl and ss over fixture
+> trees): plans, idempotency, rollback, unpublish, secret handling and port conflicts. It has not been run against a real cluster, gateway
+> controller or daemon yet. Read the plan, run it on a test host first, and expect to adjust.
 
 ## The security model in plain words
 
@@ -69,48 +69,125 @@ On a non-loopback listen with no way in at all the daemon refuses to start and t
 `fluxctl config check` reports the same problems before you restart. If the daemon is somehow reached over plain HTTP anyway, the
 sign-in page and `/v1/auth/session` say password sign-in is off and the form is not shown.
 
-## Recommended setup
+## Publishing Studio: `fluxctl studio publish` (the documented path)
 
-1. **Keep the daemon on loopback and put a TLS proxy in front** (non-Kubernetes host), or use the gateway pattern below.
-2. **Restrict who can reach it**: a VPN (WireGuard, Tailscale) or an IP allow-list for the office range, at the proxy and at a firewall.
-   Do not publish Studio on the open internet if you can avoid it.
-3. Create users: `sudo fluxctl --config /etc/fluxvm.toml user add alice --role admin` (prompts twice). Add `--role read-only` for
-   people who only look. Piping works too: `printf '%s\n' "$PW" | fluxctl user add bob` where `$PW` comes from your secret store.
-4. Set `[auth] trusted_proxy = true` and restart. Check `fluxctl config check`.
+One command does what used to be a page of manual steps. It prints a plan first and changes nothing until you add `--apply`:
+
+```
+fluxctl studio publish --mode gateway --host studio.example.com            # the plan (dry-run is the default)
+sudo fluxctl studio publish --mode gateway --host studio.example.com --apply
+fluxctl studio status                                                         # what is published, and whether it works
+sudo fluxctl studio unpublish                                                 # reverses exactly what publish recorded
+```
+
+`--mode gateway` is for a node of a Kubernetes cluster with a Gateway API controller (k3s with Kubeza, Envoy Gateway, a Setura
+controller, ...). `--mode proxy` is for a plain Linux host (or a Mac) with Caddy or nginx. Everything is **idempotent** (run it again
+and it changes nothing), every file it edits is **backed up** first, and every change is listed in
+`/var/lib/fluxvm/studio-publish.json` so that `unpublish` can undo it. That file holds paths and hash prefixes, never a credential.
+
+### What `--apply` does, in order
+
+1. **Looks first (read-only).** The platform, whether `listen` is loopback, which processes and Kubernetes workloads talk to the
+   daemon, the GatewayClasses, the ports other Gateways use, the node address pods can reach, the public interface and address,
+   how many VMs are running. It refuses, and says why, on anything unsafe: a non-loopback `listen`, a missing config, no Kubernetes
+   API in gateway mode, no `systemd-socket-proxyd`, a restart that would kill VMs.
+2. **Service token for machine clients.** Turning on sign-in turns authentication ON for **every** request, loopback included, so a
+   client that talks to the daemon without a token (Kairon's `kairon-node` is the example that broke) gets 401. Publish therefore
+   makes a token first (`[[auth.tokens]] name = "kairon" role = "admin"`; name with `--service-token-name`), 256 random bits from
+   `/dev/urandom`, written to `/etc/fluxvm/studio-service-token-<name>` (mode 0600, root only). It is never printed, never on a
+   command line, never in the state file. If Kubernetes is reachable it creates or updates the Secret `kairon-system/fluxvm-token`
+   (`--service-token-secret NAMESPACE/NAME`, key `token`) from that file. **Rollout order:** workloads read a Secret when they start, so give
+   each consumer the Secret and roll it (`kubectl rollout restart`) before the daemon restarts. While a detected consumer has no token
+   publish **refuses `--apply`** unless you pass `--i-have-updated-clients`. A token already in your config is adopted, not replaced;
+   a file and a config entry that differ are never overwritten (`--rotate-service-token` makes a new one).
+3. **Modes.** The config, the users file, token files and the TLS key must be mode 0600. Publish fixes a config that holds a token and
+   is world-readable, and `studio status` reports any such file.
+4. **The daemon's configuration**, edited with comments and layout preserved: `auth.users_file`, `auth.trusted_proxy = true` and the
+   token entry. The result is checked with the same linter as `fluxctl config check` before anything is written.
+5. **The first admin.** There is no default account. On a terminal publish asks for a name and a hidden password (twice). It never
+   takes a password from a flag or the environment; `--admin-password-stdin` (with `--admin-name`) reads one line from stdin when
+   you say so explicitly. With no terminal and no user it refuses and tells you what to do; `--skip-admin` publishes anyway and Studio
+   shows the setup panel until you run `sudo fluxctl user add NAME --role admin`.
+6. **Restart, safely.** Only if the config changed. It says how many VMs are running (the unit's `KillMode=process` keeps QEMU
+   children alive across a restart; if the unit says otherwise and VMs run, publish refuses), waits for `/healthz`, and on failure
+   restores the config and restarts again.
+7. **Gateway mode: pod-network reachability without moving the daemon off loopback.** (Moving `listen` breaks local clients.) A
+   systemd socket-activated forwarder: `fluxvm-studio-proxy.socket` (`ListenStream=<node-address>:7788`, `FreeBind=true`) and
+   `fluxvm-studio-proxy.service` (`systemd-socket-proxyd 127.0.0.1:7788`, `NoNewPrivileges`, `PrivateTmp`). The node address is
+   found on `cilium_host`, `cni0`, `flannel.1` or `docker0`, or given with `--node-address`.
+   **Proxy mode:** a Caddy or nginx block (`--proxy caddy|nginx`, `--allow-cidr`, your certificate with `--tls-cert/--tls-key`),
+   validated (`nginx -t`, `caddy validate`) before it is reloaded.
+8. **Firewall that survives a reboot.** A dedicated nftables table `inet fluxvm_studio` that drops the daemon port on the public
+   interface, loaded by a small oneshot unit `fluxvm-studio-firewall.service`. It does not edit `/etc/nftables.conf` and touches no
+   other table. Without `nft` it says "not applied" (and names the ufw command); macOS gets a pf note.
+9. **TLS.** A self-signed certificate for the host name (SAN, 90 days, key 0600, never printed) in a `kubernetes.io/tls` Secret; or
+   `--tls-secret NAME` to use a Secret you made; or `--cert-manager-issuer NAME` (needs cert-manager; `--cert-manager-issuer-kind`).
+   Renewal: run `publish --apply` again (it renews inside 30 days); `studio status` warns at 30 days.
+10. **Gateway objects.** Namespace (`fluxvm-system`), a Service without selector and an EndpointSlice to the node address, a Gateway
+    (HTTPS, your host, TLS terminate) and an HTTPRoute with no request timeout. The GatewayClass is the one that is Accepted
+    (`--gateway-class`). **Port allocation:** a controller that maps each listener to a fixed pod port refuses a second Gateway on a
+    taken one (`PortUnavailable: listen tcp 0.0.0.0:8443: address already in use`), so publish reads the other Gateways' listener
+    ports and picks a free one (9443 by default, or `--port`). If the controller's LoadBalancer Service has to carry the port too,
+    publish adds it **only with `--allow-modify-gateway-service`** (the Service is shared infrastructure; its YAML is backed up first;
+    `--gateway-service NAMESPACE/NAME` names it). It then waits (`--wait-seconds`, default 120) for `Programmed=True`, prints the reason
+    and message if it does not happen, and removes what it created.
+11. **Verify**, also run by `studio status`: the daemon is healthy, the session endpoint says `login_enabled`, an unauthenticated
+    `/v1/vms` is 401, the https URL serves the sign-in page with its CSP headers, plain http on the gateway port is refused, the daemon
+    port is **not** reachable on the node's public address, the service token works, the number of running VMs is unchanged, the
+    certificate is not close to expiry, and no credential file is readable by others.
+
+Without `--host` (or `STUDIO_HOST`) a node with a public IPv4 gets `fluxvm.<ip-with-dashes>.sslip.io`.
+
+### Who can reach it: `--allow-cidr`
+
+In proxy mode `--allow-cidr` is written into the Caddy/nginx block and enforced there. In **gateway mode it cannot be enforced by this
+command**: the node only sees the gateway's pods, not the visitors. The plan says so; use your gateway controller's client-IP policy
+(for example Envoy Gateway `SecurityPolicy`) or the load balancer's cloud firewall. `--from-cidr` limits which networks may use the forwarder
+port on the node (the gateway's pod network); everything else but loopback is dropped there.
+
+### Unattended and installer use
+
+```
+sudo fluxctl studio publish --mode gateway --host studio.example.com --apply --yes --skip-admin
+curl -fsSL .../install.sh | sudo STUDIO_EXPOSE=gateway STUDIO_HOST=studio.example.com bash -s -- --service
+fluxctl service install --expose proxy --host studio.example.com            # macOS LaunchAgent, then the plan
+```
+
+`install.sh --service --studio-expose gateway|proxy` (or the environment variables `STUDIO_EXPOSE`, `STUDIO_HOST`) publishes after the
+daemon is up; `--studio-plan` only prints the plan. The first admin password is asked at `/dev/tty`; with no terminal the admin is skipped and the
+command to create it is printed. Publishing is never the default: it happens only when you pass the flag or the variable.
+
+### Still yours
+
+The first admin password (interactive by design); deciding who may reach the address (VPN, allow-list); giving consumers the service token and
+rolling them; DNS for a name that is not sslip.io; renewing or replacing the self-signed certificate; the legacy
+`fluxctl service expose gateway|proxy`, which only prints manifests and applies nothing, remains for reviewing text.
+
+### Undoing it
+
+`sudo fluxctl studio unpublish` (or `--dry-run` first) reverses the recorded changes, newest first: the config comes back **byte for byte**
+from its backup (and its mode), created files and units are removed, the nft table is deleted, the Kubernetes objects are deleted, a port added to a shared
+Service is taken out again. A file that was edited after publish wrote it is not overwritten unless you pass `--force` (a copy of your later edits is kept).
+Files that hold credentials are copied to the backup directory (0600) before they are removed. Restart the daemon afterwards to apply the restored config.
+
+## Doing it by hand (what the command automates)
+
+1. Keep the daemon on loopback and put a TLS proxy or gateway in front; restrict who can reach it.
+2. Create users: `sudo fluxctl --config /etc/fluxvm.toml user add alice --role admin` (prompts twice). Piping works too:
+   `printf '%s\n' "$PW" | fluxctl user add bob`.
+3. Set `[auth] trusted_proxy = true` and restart. Check `fluxctl config check`.
+4. If anything talks to the daemon anonymously, give it a token **before** you do step 3: sign-in turns auth on for every request.
 5. Prefer read-only users for everyone who does not need to change things; consider `[[auth.mfa]]` for tokens used by automation.
 
 `fluxctl user list` shows names, roles and tenants (never hashes). `user remove NAME` and `user passwd NAME` take effect within a few
 seconds with no restart and end that user's sessions.
 
-## A reverse proxy with TLS (not Kubernetes)
+## Printed manifests (legacy)
 
-`fluxctl service expose proxy --host studio.example.com --allow-cidr 203.0.113.0/24` prints, and does not apply, a Caddy block and an
-nginx block. Both: terminate TLS (Caddy gets its own certificate; nginx uses certificate and key *paths*, so no secret is in the text),
-allow only the listed networks, overwrite `X-Forwarded-For` and set `X-Forwarded-Proto: https` (never append: a client must not be able
-to name its own address), turn buffering off for server-sent events and terminals, and set HSTS. The daemon stays on `127.0.0.1:7788`.
-
-## Kubernetes Gateway API
-
-For a cluster that should serve Studio for a FluxVM node through its gateway:
-
-`fluxctl service expose gateway --host studio.example.com --node-address 10.0.0.5 --gateway-class <yours> --tls-secret studio-tls --from-cidr 10.244.0.0/16`
-
-prints a `Service` without a selector, an `EndpointSlice` that points at the node address and the FluxVM port, a `Gateway` (HTTPS
-listener, certificate by Secret *name*) and an `HTTPRoute`, plus the daemon settings and the host firewall rule. Things that must be true:
-
-- **The daemon must listen on an address the pods can reach** (`listen = "10.0.0.5:7788"`), not loopback, with `auth.trusted_proxy = true`.
-- **A host firewall rule must limit that port to the gateway's data plane** (the printed nftables / ufw / pf lines, with your pod or node
-  CIDRs). `trusted_proxy` trusts `X-Forwarded-*` from whoever connects, so any other client that could reach the port could forge a
-  client address (which defeats the per-address limit) and the HTTPS check. The daemon logs a warning when it listens beyond loopback with
-  `trusted_proxy`; `config check` does too.
-- **Creating the TLS Secret is yours**: `kubectl create secret tls studio-tls --cert=... --key=...`, or cert-manager. Nothing in the
-  output contains a key.
-- Gateway API has no portable client-IP allow-list. Use your gateway's own policy (for example Envoy Gateway `SecurityPolicy`) or a cloud
-  firewall on the load balancer, and the allow-list in the output is only a reminder of the networks you named.
-- Check the gateway sets `X-Forwarded-For` and `X-Forwarded-Proto` (Envoy-based ones do). Studio refuses to sign in without the latter.
-
-`fluxctl service install --expose gateway|proxy ...` (macOS LaunchAgent) prints the same text to stderr after installing.
-`fluxctl` never applies any of it.
+`fluxctl service expose gateway|proxy ...` prints Caddy, nginx, Gateway API and firewall text for review and applies nothing; it
+predates `studio publish` and does not know about the service token, the forwarder or port conflicts. Prefer `studio publish`.
+The manual-gateway notes that still hold: the TLS Secret is yours to create (`kubectl create secret tls`), Gateway API has no portable
+client-IP allow-list, and Studio refuses to sign in without `X-Forwarded-Proto: https` from the gateway.
 
 ## Built-in TLS instead of a proxy
 

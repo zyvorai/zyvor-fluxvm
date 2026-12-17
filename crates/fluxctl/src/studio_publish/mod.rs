@@ -52,7 +52,7 @@ pub enum ProxyKind {
 pub enum StudioCommand {
     /// Publish Studio: sign-in, TLS, gateway or proxy, firewall and a service token. Prints the plan; `--apply` does it.
     #[command(after_long_help = PUBLISH_EXAMPLES)]
-    Publish(PublishArgs),
+    Publish(Box<PublishArgs>),
     /// What is published, whether it works, and warnings (certificate expiry, credential files readable by others).
     Status(StatusArgs),
     /// Reverse exactly what `publish` recorded in the state file (config restored byte for byte from its backup).
@@ -296,6 +296,9 @@ impl HttpResp {
     }
 }
 
+type Rng = Box<dyn FnMut(&mut [u8])>;
+type PasswordFn = Box<dyn FnMut(bool) -> Result<String>>;
+
 pub struct Ctx {
     /// Every absolute path is resolved below this (`/` on a real host, a fixture tree in tests).
     pub root: PathBuf,
@@ -304,13 +307,13 @@ pub struct Ctx {
     pub is_root: bool,
     pub uid: u32,
     pub now: i64,
-    pub rng: RefCell<Box<dyn FnMut(&mut [u8])>>,
+    pub rng: RefCell<Rng>,
     pub sleep: Box<dyn Fn(std::time::Duration)>,
     pub out: Rc<RefCell<String>>,
     pub echo: bool,
     pub confirm: Box<dyn Fn(&str) -> bool>,
     /// First admin: (name, password) source. Called with `true` to ask twice.
-    pub password: RefCell<Box<dyn FnMut(bool) -> Result<String>>>,
+    pub password: RefCell<PasswordFn>,
     pub ask_name: Box<dyn Fn() -> Option<String>>,
     /// Secret values seen in this run; they are replaced by [redacted] in everything printed.
     pub secrets: RefCell<Vec<String>>,

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **`fluxctl studio publish | status | unpublish`: publishing Studio is one idempotent, reversible command.** It prints a plan
+  (`--dry-run`, the default) and with `--apply` does what used to be done by hand over ssh: a service token for machine clients
+  (random, 0600, never printed; written to a Kubernetes Secret, with a refusal to turn auth on while an anonymous consumer such as
+  `kairon-node` has no token), `users_file` and `trusted_proxy` in the config with comments kept and the result linted, the first
+  admin at a hidden prompt, a safe daemon restart (VM count checked, config restored if the daemon does not come back), a systemd
+  socket-activated forwarder so pods reach the loopback daemon (no `listen` change), a persistent nftables table `inet fluxvm_studio`
+  for the daemon port, a self-signed or cert-manager or existing TLS Secret, and the Gateway, HTTPRoute, Service and EndpointSlice
+  (a free listener port is chosen; a shared LoadBalancer Service is only changed with `--allow-modify-gateway-service`) or a Caddy/nginx
+  block (`--mode proxy`, also macOS). Everything is recorded with backups in `/var/lib/fluxvm/studio-publish.json`; `unpublish`
+  restores the config byte for byte. `studio status` runs the health checks and warns about certificate expiry and credential files
+  readable by others. `install.sh --service --studio-expose gateway|proxy` (or `STUDIO_EXPOSE`, `STUDIO_HOST`) and
+  `fluxctl service install --expose ...` call it. `fluxctl service expose` stays as a print-only legacy command.
+  Tested against a fake host and fixture trees (golden plans for a k3s demo host, a plain Linux host with nginx, macOS); not yet
+  against a real cluster. See docs/public-access.md.
 - **Fix: Studio's self-test probes now match what the daemon really returns.** `/v1/host/memory` (`mem_total_mib`), `/v1/host/pressure`
   (`cpu_some`, `memory_some`, ...) and `/v1/vms/{id}/disks` (`items`, with `size_bytes`) were probed for the mock's shapes and failed
   against a real daemon. The mock servers return the real shapes now, the disk resize box pre-fills from `size_bytes`, and a new test

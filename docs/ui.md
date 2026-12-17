@@ -217,7 +217,10 @@ model of a real host: nothing here was run against a real daemon, a GPU, an IOMM
 `fluxctl user add alice --role admin` (the password is typed at a hidden prompt, or piped on stdin; never an argument or an
 environment variable) lets alice sign in at `/console/login.html`. Studio sends a signed-out visitor there when the daemon has
 users; the token card stays reachable at `/console/#/token` ("Use an API token instead"). Exposing it to other people: read
-[public-access.md](public-access.md) first.
+[public-access.md](public-access.md) first. **Publishing Studio is one command**, `sudo fluxctl studio publish --mode gateway|proxy
+--host NAME --apply` (plan first without `--apply`; `fluxctl studio status` checks it; `fluxctl studio unpublish` undoes it): it sets
+up sign-in, TLS, the gateway or proxy, the firewall and a service token for machine clients such as Kairon, and leaves the first
+admin password to you at a hidden prompt.
 
 The page is plain HTML, CSS and one script (`ui/node/public/login.{html,css,js}`, copied into the embedded build): username
 first with a round arrow, then the password slides in and takes focus (the second step always appears, so the page never

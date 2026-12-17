@@ -1452,6 +1452,7 @@ impl<'a> P<'a> {
         Ok(())
     }
 
+    #[allow(clippy::collapsible_if)]
     fn step_gateway(&mut self) -> Result<()> {
         let r = self.r().clone();
         let ns = self.a.namespace.clone();

@@ -20,7 +20,6 @@ pub const PROXY_SERVICE: &str = "fluxvm-studio-proxy.service";
 pub const FW_SERVICE: &str = "fluxvm-studio-firewall.service";
 pub const NFT_FILE: &str = "/etc/fluxvm/studio-firewall.nft";
 pub const NGINX_CONF: &str = "/etc/nginx/conf.d/fluxvm-studio.conf";
-pub const CADDY_FILE: &str = "/etc/caddy/fluxvm-studio.caddy";
 
 pub const SECURITY: &str = "\
 SECURITY: FluxVM Studio controls virtual machines (create, stop, delete, shells, data). A public sign-in page is a

@@ -23,6 +23,7 @@ pub struct Consumer {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct GatewayInfo {
     pub namespace: String,
     pub name: String,
@@ -48,6 +49,7 @@ pub struct KubeFacts {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)] // kept for `studio status --json` and diagnostics
 pub struct Facts {
     pub os: Os,
     pub distro: String,
