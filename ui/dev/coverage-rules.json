@@ -1,0 +1,49 @@
+{
+ "rules": [
+  {
+   "match": "^GET /(console|healthz|readyz|metrics)",
+   "status": "not-in-ui",
+   "reason": "Serves the Studio bundle itself, a probe or Prometheus text; not data the UI renders"
+  },
+  {
+   "match": "^(GET|POST) /mcp$",
+   "status": "not-in-ui",
+   "reason": "MCP transport for agent clients, not a browser API"
+  },
+  {
+   "match": "^\\w+ /console/",
+   "status": "not-in-ui",
+   "reason": "Terminal, pty and websocket transport endpoints used through tickets, streaming not a list/detail view"
+  },
+  {
+   "match": "/(stream|screenshot|serial|console|input|pty|ws/|bundle|memory-dump|capture\\.pcap|text|ui)($|/)",
+   "status": "not-in-ui",
+   "reason": "Raw streaming, binary download or interactive transport; use the CLI or the console page"
+  },
+  {
+   "match": "^\\w+ /v1/agents/sessions",
+   "status": "not-yet-wired",
+   "reason": "Agent sessions area (files, git, grants, previews, rewind, uploads) has no Studio page yet; use fluxctl agent"
+  },
+  {
+   "match": "^\\w+ /v1/network/services|^\\w+ /v1/vms/\\{[^}]*\\}/network/(conntrack|migration|capture|pod-policy|edge|drop)",
+   "status": "cli-only",
+   "reason": "Datapath operator tooling (conntrack handoff, captures, pod policy); use fluxctl network"
+  },
+  {
+   "match": "^\\w+ /v1/(kube|k3s|k3s-ops)",
+   "status": "not-yet-wired",
+   "reason": "Kubernetes and k3s actions beyond the existing Kubernetes pages"
+  },
+  {
+   "match": "^\\w+ /v1/vms/\\{[^}]*\\}/(qga|guest|signin|diagnostics|hotplug|balloon|cbt|migration|vz|usernet|cdroms|secrets)",
+   "status": "not-yet-wired",
+   "reason": "Per-machine admin tools not yet in the drawer; use fluxctl vm"
+  },
+  {
+   "match": "^\\w+ /v1/(host|egress|netobs|network|sandboxes?|sandbox|migration|images|instancetypes|preferences|stack-templates|templates|vm-templates|pools|volumes|backups|branches|snapshots|cbt|cbt-jobs|mac|docker|alerts|self-test|support-bundle|vms)",
+   "status": "not-yet-wired",
+   "reason": "Not yet wired into a Studio page"
+  }
+ ]
+}
