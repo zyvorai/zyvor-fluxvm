@@ -23,6 +23,12 @@ export interface KubeOp {
   started_secs_ago: number;
 }
 
+/** `GET /v1/k3s-ops`: the operations the daemon remembers, newest first. */
+export interface KubeOpList {
+  schema: number;
+  ops: KubeOp[];
+}
+
 export interface UpgradePlan {
   cluster: string;
   channel: string;

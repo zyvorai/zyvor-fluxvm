@@ -16,6 +16,11 @@ const good = (path: string): unknown => {
   if (path === '/v1/network/egress/defaults') return { policy: {} };
   if (path === '/v1/stack-templates') return { templates: [] };
   if (path === '/v1/usage') return { rows: [], total: {} };
+  if (path === '/v1/host/storage') return { volume: {}, vms: [] };
+  if (path === '/v1/netobs/history') return { windows: [] };
+  if (path === '/v1/netobs/capture') return { sessions: [] };
+  if (path === '/v1/k3s-ops') return { ops: [] };
+  if (path === '/v1/mac/disk') return { disk: {} };
   return { items: [] };
 };
 const http = (over: Partial<Http> = {}, calls: string[] = []): Http => ({

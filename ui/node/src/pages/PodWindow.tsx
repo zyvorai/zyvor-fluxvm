@@ -23,7 +23,6 @@ export function PodWindow({ cluster, pod, tab: initial, onClose }: { cluster: st
     window.addEventListener('keydown', f);
     return () => window.removeEventListener('keydown', f);
   }, [onClose]);
-  const base = `/v1/kube/${enc(cluster)}/pods/${enc(pod.namespace)}/${enc(pod.name)}`;
   return (
     <div className="kx-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <section className="kx-window" role="dialog" aria-modal="true" aria-label={`${pod.name} ${tab}`}>
@@ -51,14 +50,14 @@ export function PodWindow({ cluster, pod, tab: initial, onClose }: { cluster: st
             </label>
           </div>
         ) : null}
-        {tab === 'logs' ? <LogsPane base={base} container={container} name={pod.name} up={`pod up ${ageOf(pod.created, Date.now())}`} /> : <ShellPane base={base} container={container} />}
+        {tab === 'logs' ? <LogsPane fetchLog={(q) => api.get<string>(`/v1/kube/${enc(cluster)}/pods/${enc(pod.namespace)}/${enc(pod.name)}/log?${q}`, { text: true })} container={container} name={pod.name} up={`pod up ${ageOf(pod.created, Date.now())}`} /> : <ShellPane cluster={cluster} pod={pod} container={container} />}
       </section>
     </div>
   );
 }
 
-/** A log with a filter, a tail length, follow, wrap, clear, copy and download. `base` + `/` + `logPath` is the route that returns the text. */
-export function LogsPane({ base, container, name, up, logPath = 'log', canPrevious = true }: { base: string; container: string; name: string; up: string; logPath?: string; canPrevious?: boolean }) {
+/** A log with a filter, a tail length, follow, wrap, clear, copy and download. `fetchLog(query)` reads the text (a pod's or a container's log); the query has no leading `?`. */
+export function LogsPane({ fetchLog, container, name, up, canPrevious = true }: { fetchLog: (query: string) => Promise<string>; container: string; name: string; up: string; canPrevious?: boolean }) {
   const [tail, setTail] = useState(500);
   const [follow, setFollow] = useState(true);
   const [previous, setPrevious] = useState(false);
@@ -69,8 +68,8 @@ export function LogsPane({ base, container, name, up, logPath = 'log', canPrevio
   const body = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
-  const q = `?tail=${tail}${container ? `&container=${enc(container)}` : ''}${previous ? '&previous=true' : ''}`;
-  const poll = usePoll(async () => await api.get<string>(`${base}/${logPath}${q}`, { text: true }), follow ? 2000 : 3_600_000, [q]);
+  const q = `tail=${tail}${container ? `&container=${enc(container)}` : ''}${previous ? '&previous=true' : ''}`;
+  const poll = usePoll(async () => await fetchLog(q), follow ? 2000 : 3_600_000, [q]);
   const all: LogLine[] = useMemo(() => linesOf(poll.data ?? '').map((l, i) => renderLine(i + 1, l)), [poll.data]);
   const shown = useMemo(() => all.filter((l) => l.n > cleared && matches(l.raw, filter)), [all, cleared, filter]);
   const counts = useMemo(() => levelCounts(shown), [shown]);
@@ -137,17 +136,17 @@ export function LogsPane({ base, container, name, up, logPath = 'log', canPrevio
   );
 }
 
-function ShellPane({ base, container }: { base: string; container: string }) {
+function ShellPane({ cluster, pod, container }: { cluster: string; pod: KubePod; container: string }) {
   const connect = useCallback(
     async (cols: number, rows: number) => {
-      const r = await api.post<{ path: string }>(`${base}/exec-ticket`, container ? { container } : {});
+      const r = await api.post<{ path: string }>(`/v1/kube/${enc(cluster)}/pods/${enc(pod.namespace)}/${enc(pod.name)}/exec-ticket`, container ? { container } : {});
       return `${r.path}?cols=${cols}&rows=${rows}`;
     },
-    [base, container],
+    [cluster, pod.namespace, pod.name, container],
   );
   return (
     <div className="kx-shell">
-      <TerminalView key={`${base}/${container}`} connect={connect} resize="flat" hint="A shell inside the pod (admin only). Distroless images have none." />
+      <TerminalView key={`${cluster}/${pod.namespace}/${pod.name}/${container}`} connect={connect} resize="flat" hint="A shell inside the pod (admin only). Distroless images have none." />
     </div>
   );
 }

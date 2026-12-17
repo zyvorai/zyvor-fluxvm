@@ -6,7 +6,7 @@ import { Minus, Plus, RotateCw } from 'lucide-react';
 import type { Notify } from '../App';
 import { Button, Card, EmptyState, Pill, Skeleton, api, usePoll } from '@fluxvm/ui-core';
 import { kubeAct } from '../lib/kubeAct';
-import { type KubeService, type Replicated, type WorkloadKind, type Workloads, actionPath, ageOf, canScale, clampReplicas, inNamespace, kubeProblem, namespacesOfAll, portText, readyTone, serviceUrls, shortImage } from '../lib/kube';
+import { type KubeService, type Replicated, type WorkloadKind, type Workloads, ageOf, canScale, clampReplicas, inNamespace, kubeProblem, namespacesOfAll, portText, readyTone, serviceUrls, shortImage } from '../lib/kube';
 
 const enc = encodeURIComponent;
 
@@ -18,8 +18,7 @@ export function KubeWorkloads({ cluster, notify }: { cluster: string; notify: No
   const d = poll.data;
   const act = async (w: Replicated, kind: WorkloadKind, action: 'scale' | 'restart', replicas?: number) => {
     setBusy(`${w.namespace}/${w.name}${action}`);
-    const path = actionPath(cluster, { workload: { ns: w.namespace, kind, name: w.name }, action });
-    if (await kubeAct(path, w.name, action === 'scale' ? 'scaled' : 'restarted', notify, replicas != null ? { replicas } : undefined, replicas)) await poll.refresh();
+    if (await kubeAct(cluster, { workload: { ns: w.namespace, kind, name: w.name }, action }, w.name, action === 'scale' ? 'scaled' : 'restarted', notify, replicas != null ? { replicas } : undefined, replicas)) await poll.refresh();
     setBusy('');
   };
   const now = Date.now();

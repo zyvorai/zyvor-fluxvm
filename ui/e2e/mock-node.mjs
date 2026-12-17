@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catalogMock } from './mock-catalog.mjs';
+import { createState, platform } from './mock-platform.mjs';
 const dist = fileURLToPath(new URL('../node/dist', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const vms = [
@@ -15,7 +16,7 @@ const vms = [
   ['lab-ebpf', 'failed', 'qemu', '', 2, 4096, '', 'cgroup attach failed: permission denied'], ['agent-7', 'running', 'qemu', '10.0.2.20', 2, 2048],
 ].map(([name, status, backend, ip, vcpus, mem, stack, error], i) => ({ id: `vm-${i}`, name, status, backend, guest_ip: ip || null, labels: stack ? { 'fluxvm.stack': stack } : {}, error: error || null, request: { vcpus, memory_mib: mem } }));
 let tick = 0; const state = {};
-http.createServer((req, res) => {
+http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname.startsWith('/v1/')) {
     if (req.headers.authorization !== 'Bearer demo') { res.writeHead(401, { 'content-type': 'application/json' }); return res.end('{"error":"nope","code":"UNAUTHORIZED"}'); }
@@ -24,6 +25,10 @@ http.createServer((req, res) => {
     let m;
     // Sizes, device defaults, stack templates, image build and support bundle preview: e2e/mock-catalog.mjs (checked by e2e/catalog.cjs).
     if (catalogMock(req, res, u, j, state)) return;
+    // Platform, Network and Host routes live in mock-platform.mjs; it answers its own and returns false for the rest.
+    state.platform ??= createState();
+    const readBody = () => new Promise((ok) => { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => ok(b ? JSON.parse(b) : {})); });
+    if (await platform(req, u, j, readBody, state.platform, res)) return;
     // The Studio pages checked by e2e/studio.cjs: events feed, audit, usage, Mac, Mac fleet, Apps, cluster operations and the Home cards.
     // Alerts (Studio bell and /alerts page): one error, one warning; snoozing hides an alert until the mock restarts.
     if (u.pathname === '/v1/alerts' && req.method === 'GET') { state.snoozed = state.snoozed || new Set(); const all = [{ key: 'mac.backup.failed:bk-7', level: 'error', source: 'backup', summary: 'Backup bk-7 did not finish.', next_step: 'Run `fluxctl mac backup ls` to see it.', explain: 'MAC_BACKUP_IO', target: 'bk-7', last_seen: new Date(Date.now() - 3.6e6).toISOString(), first_seen: new Date(Date.now() - 3.6e6).toISOString(), count: 1 }, { key: 'mac:unhealthy:mac-runner-1', level: 'warn', source: 'mac', summary: 'Mac instance mac-runner-1 is unhealthy.', next_step: 'Run `fluxctl mac logs mac-runner-1` to see why.', explain: 'MAC_UNHEALTHY', target: 'mac-runner-1', last_seen: new Date().toISOString(), first_seen: new Date().toISOString(), count: 1 }]; const live = all.filter(a => !state.snoozed.has(a.key)); return j({ since: u.searchParams.get('since') || '24h', items: u.searchParams.has('include_snoozed') ? all.map(a => state.snoozed.has(a.key) ? { ...a, snoozed_until: new Date(Date.now() + 8.64e7).toISOString() } : a) : live, errors: live.filter(a => a.level === 'error').length, warnings: live.filter(a => a.level === 'warn').length, snoozed: all.length - live.length }); }

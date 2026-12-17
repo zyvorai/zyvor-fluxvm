@@ -43,7 +43,8 @@ export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }
       setBusy('');
     }
   };
-  const save = () => draft && run('save', () => api.put(vmId ? base : `${base}${applyRunning ? '?apply_running=true' : ''}`, draft), vmId ? 'Egress policy applied' : 'Node default saved');
+  const applyQuery = applyRunning ? 'apply_running=true' : '';
+  const save = () => draft && run('save', () => (vmId ? api.put(`/v1/vms/${vmId}/network/egress`, draft) : api.put(`/v1/network/egress/defaults?${applyQuery}`, draft)), vmId ? 'Egress policy applied' : 'Node default saved');
   const reset = () => run('reset', () => api.del(base), 'Back to the node default');
 
   const addFromForm = () => {

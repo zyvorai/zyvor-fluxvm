@@ -13,6 +13,7 @@ import {
   CNP_TEMPLATE, SERVICE_REQUIRED, SERVICE_TEMPLATE, cnpName, describePolicy, groupBody, groupProblem, parseObject, protoName, serviceHealth, vnetBody, vnetProblem,
 } from '../lib/network';
 import { CopyCmd } from './Images';
+import { GroupDetail, PolicyDetail, RefreshDns, RemoteIdentities, VnetDetail } from './NetworkMore';
 
 function Confirm({ what, onConfirm, onClose, busy }: { what: string | null; onConfirm: () => void; onClose: () => void; busy: boolean }) {
   return (
@@ -39,6 +40,7 @@ export function VnetsTab({ notify }: { notify: Notify }) {
   const [draft, setDraft] = useState<VnetDraft | null>(null);
   const [prev, setPrev] = useState<VnetStatus | undefined>();
   const [del, setDel] = useState<number | null>(null);
+  const [look, setLook] = useState<number | null>(null);
   const rows = list.data ?? [];
   const problem = draft ? vnetProblem(draft) : '';
   const edit = (v: VnetStatus) => {
@@ -65,6 +67,7 @@ export function VnetsTab({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{v.config.uplink ? `${v.config.uplink}${v.config.snat_address ? ` → ${v.config.snat_address}` : ''}` : 'no outbound'}</td>
                 <td className="fx-muted">{v.local_endpoints?.length ?? 0} local · {v.remote_endpoints ?? 0} remote</td>
                 <td><span className="fx-row-actions">
+                  <Button size="sm" variant="ghost" aria-label={`Details of network ${v.config.vni}`} onClick={() => setLook(v.config.vni)}>Details</Button>
                   <Button size="sm" variant="ghost" onClick={() => edit(v)}>Edit</Button>
                   <Button size="sm" variant="ghost" aria-label={`Delete network ${v.config.vni}`} onClick={() => setDel(v.config.vni)}><Trash2 size={14} /></Button>
                 </span></td>
@@ -86,6 +89,7 @@ export function VnetsTab({ notify }: { notify: Notify }) {
           </>
         ) : null}
       </Sheet>
+      {look != null ? <VnetDetail vni={look} onClose={() => setLook(null)} /> : null}
       <Confirm what={del == null ? null : `network ${del}`} busy={busy === 'del'} onClose={() => setDel(null)} onConfirm={async () => {
         if (del != null && (await run('del', () => api.del(`/v1/network/vnets/${del}`), `Network ${del} deleted`, list.refresh))) setDel(null);
       }} />
@@ -102,6 +106,7 @@ export function GroupsTab({ notify }: { notify: Notify }) {
   const { busy, run } = useAct(notify);
   const [draft, setDraft] = useState<GroupDraft | null>(null);
   const [del, setDel] = useState<string | null>(null);
+  const [look, setLook] = useState<string | null>(null);
   const rows = list.data ?? [];
   const problem = draft ? groupProblem(draft) : '';
   const save = async () => {
@@ -123,6 +128,7 @@ export function GroupsTab({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{describePolicy(g.policy)}</td>
                 <td className="fx-muted">{g.priority ?? 0}</td>
                 <td><span className="fx-row-actions">
+                  <Button size="sm" variant="ghost" aria-label={`Details of ${g.name}`} onClick={() => setLook(g.name)}>Details</Button>
                   <CopyCmd notify={notify} cmd={fluxctlFor('group get', g.name)} />
                   <Button size="sm" variant="ghost" aria-label={`Delete ${g.name}`} onClick={() => setDel(g.name)}><Trash2 size={14} /></Button>
                 </span></td>
@@ -146,6 +152,7 @@ export function GroupsTab({ notify }: { notify: Notify }) {
           </>
         ) : null}
       </Sheet>
+      {look ? <GroupDetail name={look} onClose={() => setLook(null)} /> : null}
       <Confirm what={del} busy={busy === 'del'} onClose={() => setDel(null)} onConfirm={async () => {
         if (del && (await run('del', () => api.del(`/v1/network/groups/${encodeURIComponent(del)}`), `${del} deleted`, list.refresh))) setDel(null);
       }} />
@@ -260,6 +267,7 @@ export function PoliciesTab({ notify }: { notify: Notify }) {
   const { busy, run } = useAct(notify);
   const [apply, setApply] = useState<string | null>(null);
   const [del, setDel] = useState<string | null>(null);
+  const [look, setLook] = useState<string | null>(null);
   const rows = list.data ?? [];
   const parsed = apply == null ? null : parseObject(apply, ['metadata', 'spec']);
   const name = parsed?.ok ? cnpName(parsed.value) : '';
@@ -278,7 +286,7 @@ export function PoliciesTab({ notify }: { notify: Notify }) {
                   <td className="vm-name">{n || '—'}</td>
                   <td className="fx-muted">{meta.namespace || 'default'}</td>
                   <td className="fx-mono fx-muted">{JSON.stringify((p.spec as { endpointSelector?: unknown } | undefined)?.endpointSelector ?? {}).slice(0, 60)}</td>
-                  <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></Button></span></td>
+                  <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label={`Details of ${n}`} onClick={() => setLook(n)}>Details</Button><Button size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></Button></span></td>
                 </tr>
               );
             })}
@@ -293,6 +301,8 @@ export function PoliciesTab({ notify }: { notify: Notify }) {
           if (parsed?.ok && (await run('apply', () => api.post('/v1/network/cnp', parsed.value), `${name} applied`, list.refresh))) setApply(null);
         }}>Apply</Button><Button onClick={() => setApply(null)}>Cancel</Button></div>
       </Sheet>
+      {look ? <PolicyDetail name={look} onClose={() => setLook(null)} /> : null}
+      <div className="fx-section"><RefreshDns notify={notify} /></div>
       <Confirm what={del} busy={busy === 'del'} onClose={() => setDel(null)} onConfirm={async () => {
         if (del && (await run('del', () => api.del(`/v1/network/cnp/${encodeURIComponent(del)}`), `${del} deleted`, list.refresh))) setDel(null);
       }} />
@@ -315,7 +325,7 @@ function Rows({ path, empty }: { path: string; empty: string }) {
   return <GenericTable rows={d.data ?? []} empty={empty} />;
 }
 
-export function InspectTab() {
+export function InspectTab({ notify }: { notify: Notify }) {
   return (
     <div className="fx-grid cols-2">
       <Card title="Datapath health"><Facts path="/v1/network/health" empty="The datapath reports no health data." /></Card>
@@ -324,6 +334,7 @@ export function InspectTab() {
       <Card title="Endpoints"><Rows path="/v1/network/endpoints" empty="No endpoints." /></Card>
       <Card title="IP cache"><Rows path="/v1/network/ipcache" empty="The IP cache is empty." /></Card>
       <Card title="DNS"><Rows path="/v1/netobs/dns" empty="No DNS queries seen." /></Card>
+      <RemoteIdentities notify={notify} />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import type { Notify } from '../App';
 import { CopyCmd } from './Images';
 import { BackupsCard } from './MacBackups';
 import { MacSchedules } from './MacSchedules';
+import { MacDisk } from './MacDisk';
 import { navigate, Button, Card, EmptyState, Field, Hero, Pill, Skeleton, Tabs, api, usePoll } from '@fluxvm/ui-core';
 import { copyFor, lightWord, tone, type ClusterHealth } from '../lib/health';
 import {
@@ -157,7 +158,7 @@ function Detail({ inst, notify, onClose }: { inst: MacInstance; notify: Notify; 
 export function MacPage({ notify }: { notify: Notify }) {
   const view = usePoll(() => api.get<MacView>('/v1/mac'), 5000);
   const d = view.data;
-  const [tab, setTab] = useState<'instances' | 'images' | 'projects' | 'login' | 'schedules'>('instances');
+  const [tab, setTab] = useState<'instances' | 'images' | 'projects' | 'login' | 'schedules' | 'disk'>('instances');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<MacInstance | null>(null);
   const [busy, setBusy] = useState('');
@@ -207,6 +208,7 @@ export function MacPage({ notify }: { notify: Notify }) {
             { value: 'projects', label: `Compose · ${d.projects.length}` },
             { value: 'login', label: `Registry login · ${d.logins.items.length}` },
             { value: 'schedules', label: 'Schedules' },
+            { value: 'disk', label: 'Disk' },
           ]} />
           {tab === 'instances' ? (
             <Card title="Instances" action={<CopyCmd notify={notify} cmd={PS_COMMAND} />}>
@@ -305,6 +307,7 @@ export function MacPage({ notify }: { notify: Notify }) {
             </Card>
           ) : null}
           {tab === 'schedules' ? <MacSchedules notify={notify} /> : null}
+          {tab === 'disk' ? <MacDisk notify={notify} /> : null}
           {open ? <Detail inst={d.instances.find((x) => x.id === open.id) ?? open} notify={notify} onClose={() => setOpen(null)} /> : null}
         </>
       )}
