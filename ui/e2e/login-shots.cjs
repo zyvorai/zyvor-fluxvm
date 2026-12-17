@@ -31,7 +31,8 @@ const ok = (c, m) => { if (!c) { fails.push(m); console.error('FAIL', m); } else
     const ctx = await browser.newContext({ viewport: { width, height: width === 320 ? 640 : 760 }, colorScheme: scheme, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => { if (m.type() === 'error' && !/status of 401/.test(m.text())) errors.push(m.text()); // a 401 is the expected answer to a wrong password and to the signed-out probe });
+    // A 401 (wrong password, signed-out probe) and a 429 (lockout) are the expected answers.
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of 4(01|29)/.test(m.text())) errors.push(m.text()); });
     const external = [];
     page.on('request', (r) => { const u = new URL(r.url()); if (u.origin !== new URL(base).origin && !r.url().startsWith('data:')) external.push(r.url()); });
     await page.goto(base + '/console/login.html');
@@ -40,7 +41,7 @@ const ok = (c, m) => { if (!c) { fails.push(m); console.error('FAIL', m); } else
     await page.screenshot({ path: `${out}/1-username-${tag}.png` });
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${tag}: no horizontal overflow`);
 
-    await page.fill('#username', 'nobody');
+    await page.fill('#username', `nobody-${tag}-${Date.now()}`);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
     ok(await page.evaluate(() => document.activeElement && document.activeElement.id === 'password'), `${tag}: focus moves to the password`);
