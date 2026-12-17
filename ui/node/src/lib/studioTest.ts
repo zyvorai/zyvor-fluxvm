@@ -17,7 +17,8 @@ export interface Probe {
   /** GET path; `{vm}` is replaced by the id of the first machine, and the probe is skipped when there is none. */
   path: string;
   /** Where the list lives: the reply itself ('array') or `items` ('items'), or an object whose `keys` must exist. */
-  shape: { list?: string; keys?: Record<string, 'string' | 'number' | 'boolean' | 'object' | 'array'> };
+  shape: { list?: string; keys?: Record<string, 'string' | 'number' | 'boolean' | 'object' | 'array' | 'number?' | 'object?'> };
+  // A `?` type also accepts null: the daemon sends `Option` fields as null where the host cannot report them (no PSI on macOS).
   /** Older daemons lack the route: a 404 is a warning, not a failure. */
   optional?: boolean;
   needsVm?: boolean;
@@ -35,12 +36,12 @@ const adaptVms = (d: unknown) => {
 /** The one manifest: the coverage test checks every path here is a real GET route that Studio calls. */
 export const PROBES: Probe[] = [
   { id: 'vms', area: 'Machines', path: '/v1/vms', shape: list(), adapter: adaptVms },
-  { id: 'vm-disks', area: 'Machines', path: '/v1/vms/{vm}/disks', shape: { keys: { disks: 'array' } }, needsVm: true },
+  { id: 'vm-disks', area: 'Machines', path: '/v1/vms/{vm}/disks', shape: list(), needsVm: true },
   { id: 'vm-snapshots', area: 'Machines', path: '/v1/vms/{vm}/snapshots', shape: list(), needsVm: true },
   { id: 'stats', area: 'Host', path: '/v1/stats', shape: { keys: { host: 'object', vms: 'array' } }, optional: true },
   { id: 'history', area: 'Host', path: '/v1/host/history', shape: list(), optional: true },
-  { id: 'memory', area: 'Host', path: '/v1/host/memory', shape: { keys: { total_mib: 'number' } }, optional: true },
-  { id: 'pressure', area: 'Host', path: '/v1/host/pressure', shape: { keys: { cpu: 'object' } }, optional: true },
+  { id: 'memory', area: 'Host', path: '/v1/host/memory', shape: { keys: { mem_total_mib: 'number?' } }, optional: true },
+  { id: 'pressure', area: 'Host', path: '/v1/host/pressure', shape: { keys: { cpu_some: 'object?' } }, optional: true },
   { id: 'health', area: 'Home', path: '/v1/cluster/health', shape: { keys: { headline: 'string', light: 'string' } } },
   { id: 'events', area: 'Home', path: '/v1/events?source=all&limit=12', shape: list() },
   { id: 'alerts', area: 'Home', path: '/v1/alerts', shape: { keys: { items: 'array' } } },
@@ -84,7 +85,7 @@ export function checkShape(p: Pick<Probe, 'shape'>, data: unknown): { ok: true }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, field: '(root)', detail: `expected an object, got ${typeOf(data)}` };
     for (const [k, t] of Object.entries(keys)) {
       const v = (data as Record<string, unknown>)[k];
-      if (typeOf(v) !== t) return { ok: false, field: k, detail: `expected \`${k}\` to be ${t}, got ${typeOf(v)}` };
+      if (typeOf(v) !== t.replace('?', '') && !(t.endsWith('?') && v === null)) return { ok: false, field: k, detail: `expected \`${k}\` to be ${t}, got ${typeOf(v)}` };
     }
   }
   return { ok: true };

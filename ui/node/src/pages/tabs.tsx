@@ -83,7 +83,7 @@ interface Disk {
   [k: string]: unknown;
 }
 export function StorageTab({ id, notify }: { id: string; notify: Notify }) {
-  const disks = usePoll(async () => rowsOf(await api.get<unknown>(`/v1/vms/${id}/disks`), 'disks') as Disk[], 6000, [id]);
+  const disks = usePoll(async () => rowsOf(await api.get<unknown>(`/v1/vms/${id}/disks`), 'items') as Disk[], 6000, [id]);
   const { busy, run } = useAction(notify, () => disks.refresh());
   const [add, setAdd] = useState(false);
   const [name, setName] = useState('');
@@ -106,7 +106,7 @@ export function StorageTab({ id, notify }: { id: string; notify: Notify }) {
                     <td><HardDrive size={14} style={{ verticalAlign: -2, marginRight: 8 }} />{d.name}{d.name === 'root' ? <Pill tone="info" dot={false} raw>boot</Pill> : null}</td>
                     <td>{sizeOf(d)}</td>
                     <td className="fx-mono fx-muted">{d.path ?? '—'}</td>
-                    <td><span className="fx-row-actions"><Button size="sm" onClick={() => { setResize(d); setNewSize(String(d.size_gib ?? '')); }}>Resize</Button>{d.name !== 'root' ? <Button size="sm" variant="ghost" aria-label={`Delete ${d.name}`} onClick={() => setDel(d)}><Trash2 size={14} /></Button> : null}</span></td>
+                    <td><span className="fx-row-actions"><Button size="sm" onClick={() => { setResize(d); setNewSize(String(d.size_gib ?? (d.size_bytes != null ? Math.ceil(d.size_bytes / 2 ** 30) : ''))); }}>Resize</Button>{d.name !== 'root' ? <Button size="sm" variant="ghost" aria-label={`Delete ${d.name}`} onClick={() => setDel(d)}><Trash2 size={14} /></Button> : null}</span></td>
                   </tr>
                 ))}
               </tbody>
