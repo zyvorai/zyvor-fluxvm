@@ -38,6 +38,7 @@ export const NAV: NavGroup[] = [
       { to: '/mac', label: 'Mac', desc: 'macOS instances of fluxctl mac' },
       { to: '/mac-fleet', label: 'Mac fleet', desc: 'Capacity, thermal and disk of each Mac' },
       { to: '/images', label: 'Images', desc: 'Catalog, templates and warm pools', section: 'Storage and images' },
+      { to: '/instance-types', label: 'Sizes and defaults', desc: 'Named machine sizes and device defaults' },
       { to: '/volumes', label: 'Volumes', desc: 'Disks that outlive a machine' },
       { to: '/backups', label: 'Backups', desc: 'Standalone disk copies' },
       { to: '/usage', label: 'Usage', desc: 'CPU, memory and cost per machine', section: 'Observe' },

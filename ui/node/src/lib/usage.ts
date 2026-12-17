@@ -33,12 +33,13 @@ export interface UsageReport {
 
 export const NO_RATES_NOTE = 'No rates set, showing units only. To see costs run: fluxctl config set usage.cpu_hour 0.04 (also usage.memory_gib_hour, usage.disk_gib, usage.network_gib, usage.currency).';
 
+const USAGE_PATH = '/v1/usage';
 /** `/v1/usage?by=..&since=..&label=..`, leaving out what is empty. */
 export function usagePath(by: string, since: string, label: string, key = ''): string {
   const q = [`by=${encodeURIComponent(by === 'label' ? `label:${key.trim()}` : by)}`];
   if (since) q.push(`since=${encodeURIComponent(since)}`);
   if (label.trim()) q.push(`label=${encodeURIComponent(label.trim())}`);
-  return `/v1/usage?${q.join('&')}`;
+  return `${USAGE_PATH}?${q.join('&')}`;
 }
 
 export function formatBytes(n: number): string {

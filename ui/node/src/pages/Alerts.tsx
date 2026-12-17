@@ -6,6 +6,7 @@ import { Bell } from 'lucide-react';
 import { Button, Card, EmptyState, Hero, Pill, Skeleton, api, navigate } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
+import { useRole } from '../lib/role';
 import { ALERTS_CHANGED, SNOOZE_HOURS, WINDOWS, ago, alertsCommand, alertsPath, badge, changeFailed, emptyWords, errorWords, isSnoozed, levelTone, snoozeBody, snoozeCommand, unsnoozeCommand, type Alert, type AlertsReply } from '../lib/alerts';
 
 const POLL_MS = 30000;
@@ -88,9 +89,10 @@ export function AlertsPage({ notify }: { notify: Notify }) {
   const { reply, error, reload } = useAlerts(showSnoozed, since);
   const words = error ? errorWords(error) : null;
 
-  const change = async (path: string, body: object, done: string, command: string) => {
+  const { canChange, why } = useRole();
+  const change = async (call: () => Promise<unknown>, done: string, command: string) => {
     try {
-      await api.post(path, body);
+      await call();
       notify(done, 'ok');
       window.dispatchEvent(new Event(ALERTS_CHANGED));
     } catch (e) {
@@ -98,8 +100,8 @@ export function AlertsPage({ notify }: { notify: Notify }) {
       await reload();
     }
   };
-  const snooze = (a: Alert) => change('/v1/alerts/snooze', snoozeBody(a.key), `Snoozed for ${SNOOZE_HOURS} hours. It comes back if it is still wrong then.`, snoozeCommand(a.key));
-  const unsnooze = (a: Alert) => change('/v1/alerts/unsnooze', { key: a.key }, 'Back on the list.', unsnoozeCommand(a.key));
+  const snooze = (a: Alert) => change(() => api.post('/v1/alerts/snooze', snoozeBody(a.key)), `Snoozed for ${SNOOZE_HOURS} hours. It comes back if it is still wrong then.`, snoozeCommand(a.key));
+  const unsnooze = (a: Alert) => change(() => api.post('/v1/alerts/unsnooze', { key: a.key }), 'Back on the list.', unsnoozeCommand(a.key));
 
   const items = reply?.items ?? [];
   return (
@@ -128,7 +130,7 @@ export function AlertsPage({ notify }: { notify: Notify }) {
                     {a.next_step}
                     {a.explain ? <div className="fx-muted">More: <code className="fx-mono">fluxctl explain {a.explain}</code></div> : null}
                   </td>
-                  <td>{isSnoozed(a) ? <Button size="sm" variant="ghost" onClick={() => void unsnooze(a)}>Bring back</Button> : <Button size="sm" variant="ghost" onClick={() => void snooze(a)}>Snooze 24h</Button>}</td>
+                  <td>{isSnoozed(a) ? <Button size="sm" variant="ghost" disabled={!canChange} title={canChange ? undefined : why} onClick={() => void unsnooze(a)}>Bring back</Button> : <Button size="sm" variant="ghost" disabled={!canChange} title={canChange ? undefined : why} onClick={() => void snooze(a)}>Snooze 24h</Button>}</td>
                 </tr>
               ))}
             </tbody>

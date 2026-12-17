@@ -132,6 +132,32 @@ Headless: `npm run e2e:selftest` (`ui/e2e/selftest.cjs`) opens Studio against th
 fails on a failed probe or console error; a second run serves a wrong-shaped reply and expects a fail that names the field. There
 is no `fluxctl studio selftest`: the repo has no subcommand of that kind to follow.
 
+### Catalog: sizes, device defaults, image build, stack templates
+
+The routes that name things a machine is made from are wired as follows (the full list is `docs/studio-coverage.md`).
+
+| Where | What it does | Routes |
+|---|---|---|
+| Platform, **Sizes and defaults** (`#/instance-types`) | Two tabs. **Machine sizes**: built-in and stored size classes (every version), Details, New version (pre-filled), Delete. **Device defaults**: disk bus, NIC model, Secure Boot, TPM, firmware; Details, Edit (overwrites), Delete | `GET/POST /v1/instancetypes`, `GET/DELETE /v1/instancetypes/{name}`, `GET/POST /v1/preferences`, `GET/DELETE /v1/preferences/{name}` |
+| Images, Catalog, **Build image** | Form, then a review of the exact JSON and of the commands that run as root inside the image, then a blocking build with the result and an Add to catalog step. Windows customisation and copy-in stay in `fluxctl build-image` | `POST /v1/images/build` (then `POST /v1/images/catalog`) |
+| Images, Catalog, Rename / Export | Rename needs an unlocked entry; Export writes a file on the node | `POST /v1/images/catalog/{name}/rename`, `.../export` |
+| Platform, Templates | Read the file, confirm, then start; the result sheet shows what `fluxctl templates run` reported, and a refusal (no Docker engine, no cluster) is shown in the daemon's words | `GET /v1/stack-templates/{name}`, `POST /v1/stack-templates/{name}/run` |
+| Home, Self-test | Shows the report the daemon kept from its last run, with its age, before anyone presses Run | `GET /v1/self-test` |
+| Alerts, Usage, Home support bundle | Already built; now counted because the UI calls the routes by their literal path | `POST /v1/alerts/(un)snooze`, `GET /v1/usage`, `POST /v1/support-bundle`, `GET /v1/support-bundle/preview` |
+
+Rules these pages follow. The form checks what the daemon would refuse (`fluxvm_core::instancetype`) before sending and still shows
+the daemon's own text when it refuses; nothing is invented. Deleting a size or device defaults asks for the name to be typed because
+it removes every stored version at once; machines already created keep the numbers they were made with. Built-ins are shown with a
+"built in" pill and their delete button is disabled with the reason. **Role awareness**: `lib/role.ts` reads the role of a cookie
+session, or asks a bearer token with `POST /v1/egress/check` (admin only, changes nothing); on a read-only sign-in every changing
+button is disabled with "This sign-in is read-only" in its tooltip and under the buttons, and an unknown role leaves them enabled so
+the daemon decides. The self-test manifest gains read-only probes for `/v1/instancetypes`, `/v1/preferences`, `/v1/stack-templates` and `/v1/usage`.
+
+`/v1/migration/receivers` (target-side receivers for QEMU live migration) is **CLI-only** on purpose: there is no list route, so a page
+could not show the receivers it created after a reload, and the activation token is a one-time secret that must travel to the source
+host. Use `fluxctl migrate receiver`. Test: `ui/e2e/run.sh catalog` (mock: `ui/e2e/mock-catalog.mjs`) and the jsdom tests in
+`ui/node/src/pages/catalog.dom.test.tsx`.
+
 ### Route coverage
 
 `docs/studio-coverage.md` lists every REST route the daemon registers and whether Studio uses it. It is generated

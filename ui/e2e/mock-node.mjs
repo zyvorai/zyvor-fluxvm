@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { catalogMock } from './mock-catalog.mjs';
 const dist = fileURLToPath(new URL('../node/dist', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const vms = [
@@ -21,6 +22,8 @@ http.createServer((req, res) => {
     if (u.pathname === '/v1/vms') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ items: vms })); }
     const j = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     let m;
+    // Sizes, device defaults, stack templates, image build and support bundle preview: e2e/mock-catalog.mjs (checked by e2e/catalog.cjs).
+    if (catalogMock(req, res, u, j, state)) return;
     // The Studio pages checked by e2e/studio.cjs: events feed, audit, usage, Mac, Mac fleet, Apps, cluster operations and the Home cards.
     // Alerts (Studio bell and /alerts page): one error, one warning; snoozing hides an alert until the mock restarts.
     if (u.pathname === '/v1/alerts' && req.method === 'GET') { state.snoozed = state.snoozed || new Set(); const all = [{ key: 'mac.backup.failed:bk-7', level: 'error', source: 'backup', summary: 'Backup bk-7 did not finish.', next_step: 'Run `fluxctl mac backup ls` to see it.', explain: 'MAC_BACKUP_IO', target: 'bk-7', last_seen: new Date(Date.now() - 3.6e6).toISOString(), first_seen: new Date(Date.now() - 3.6e6).toISOString(), count: 1 }, { key: 'mac:unhealthy:mac-runner-1', level: 'warn', source: 'mac', summary: 'Mac instance mac-runner-1 is unhealthy.', next_step: 'Run `fluxctl mac logs mac-runner-1` to see why.', explain: 'MAC_UNHEALTHY', target: 'mac-runner-1', last_seen: new Date().toISOString(), first_seen: new Date().toISOString(), count: 1 }]; const live = all.filter(a => !state.snoozed.has(a.key)); return j({ since: u.searchParams.get('since') || '24h', items: u.searchParams.has('include_snoozed') ? all.map(a => state.snoozed.has(a.key) ? { ...a, snoozed_until: new Date(Date.now() + 8.64e7).toISOString() } : a) : live, errors: live.filter(a => a.level === 'error').length, warnings: live.filter(a => a.level === 'warn').length, snoozed: all.length - live.length }); }
@@ -37,7 +40,7 @@ http.createServer((req, res) => {
     if (u.pathname === '/v1/up/plan') return j({ schema: 1, command: 'fluxctl up', host: 'build-host', headline: 'Everything is set up', nothing_to_do: true, can_run: true, steps: [], next_commands: [] });
     if (u.pathname === '/v1/doctor') return j({ schema: 1, light: 'ok', headline: 'Everything looks fine', checks: [], next: null, offer_support_bundle: false, support_bundle_command: 'fluxctl support-bundle' });
     if (u.pathname === '/v1/upgrade/check') return j({ schema: 1, state: 'up_to_date', current: '0.4.21', latest: '0.4.21', tag: 'v0.4.21', update_available: false, source: 'github', looked_for: 'a release', newest: [], line: 'Up to date', maintainer_next: null, user_next: '' });
-    if (u.pathname === '/v1/self-test' && req.method === 'POST') return j({ schema: 1, ts: Math.floor(Date.now() / 1000), status: 'warn', passed: 5, warned: 1, failed: 0, skipped: 0, headline: '5 passed, 1 warning', checks: [{ id: 'daemon', name: 'Daemon', status: 'pass', detail: 'answering', what_to_do: null, explain: null }, { id: 'disk', name: 'Disk space', status: 'warn', detail: '9 GiB free', what_to_do: 'free some space', explain: null }] });
+    if (u.pathname === '/v1/self-test' && req.method === 'POST') return j(state.it.tests = { schema: 1, ts: Math.floor(Date.now() / 1000), status: 'warn', passed: 5, warned: 1, failed: 0, skipped: 0, headline: '5 passed, 1 warning', checks: [{ id: 'daemon', name: 'Daemon', status: 'pass', detail: 'answering', what_to_do: null, explain: null }, { id: 'disk', name: 'Disk space', status: 'warn', detail: '9 GiB free', what_to_do: 'free some space', explain: null }] });
     if (u.pathname === '/v1/mac/backups') return j({ schema: 1, supported: true, root: "/Users/x/.fluxvm/mac/backups", free_bytes: 2e11, reserve_bytes: 1e10, default_keep: 7, backups: [], schedules: [], instances: [{ name: "mac-runner-1", status: "running" }], volumes: [], excluded: [] });
     if (u.pathname === '/v1/sandboxes' && req.method === 'GET') return j({ items: [{ id: 'sb-1', name: 'sandbox-7c1f', status: 'running', backend: 'qemu', expires_at: new Date(Date.now() + 2.4e6).toISOString() }, { id: 'sb-2', name: 'pr-review-12', status: 'paused', backend: 'qemu', expires_at: null }] });
     if (u.pathname === '/v1/templates') return j({ items: [{ name: 'debian-13' }, { name: 'ubuntu-24.04' }] });

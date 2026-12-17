@@ -33,7 +33,16 @@ export interface Cheatsheet {
 
 export const templatesPath = '/v1/stack-templates';
 export const cheatsheetPath = '/v1/cheatsheet';
-export const runPath = (name: string) => `${templatesPath}/${encodeURIComponent(name)}/run`;
+
+/** `GET /v1/stack-templates/{name}`: the gallery entry plus the file it starts. */
+export interface TemplateDetail extends Omit<Template, 'show'> {
+  file: string;
+}
+
+/** What starting one does, so the person confirms with the facts. */
+export function runWords(t: Pick<Template, 'run' | 'kind'>): string {
+  return `This runs ${t.run} on the node that runs the daemon and ${t.kind === 'compose' ? 'starts containers in its Docker engine' : 'deploys workloads to the FluxVM k3s cluster'}. Stop it later with the same tool you would use for any other ${t.kind === 'compose' ? 'Compose project' : 'cluster app'}.`;
+}
 
 /** What a template needs before it can start, in words. */
 export function needsWord(kind: TemplateKind): string {

@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**477 routes**: 196 wired in Studio, 41 CLI-only (reason given), 32 intentionally not in the UI (reason given), 208 not yet wired.
+**477 routes**: 215 wired in Studio, 45 CLI-only (reason given), 32 intentionally not in the UI (reason given), 185 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -96,8 +96,8 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/agents/{label}/log` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/agents/{label}/restart` | admin | wired | `pages/Home.tsx` |
 | GET | `/v1/alerts` | read-only | wired | `lib/alerts.ts`, `lib/studioTest.ts` |
-| POST | `/v1/alerts/snooze` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| POST | `/v1/alerts/unsnooze` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/alerts/snooze` | admin | wired | `pages/Alerts.tsx` |
+| POST | `/v1/alerts/unsnooze` | admin | wired | `pages/Alerts.tsx` |
 | GET | `/v1/audit` | read-only | wired | `lib/audit.ts`, `lib/studioTest.ts` |
 | POST | `/v1/auth/login` | admin | wired | `login.html` (the sign-in page; Studio itself only redirects to it) |
 | POST | `/v1/auth/logout` | admin | wired | `core/src/api.ts` |
@@ -126,7 +126,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/docker/containers/{id}/{action}` | admin | wired | `pages/Docker.tsx` |
 | GET | `/v1/docker/context` | read-only | wired | `pages/Docker.tsx` |
 | GET | `/v1/doctor` | read-only | wired | `pages/Home.tsx` |
-| POST | `/v1/egress/check` | admin | wired | `pages/StudioTest.tsx` |
+| POST | `/v1/egress/check` | admin | wired | `lib/role.ts`, `pages/StudioTest.tsx` |
 | GET | `/v1/egress/nftables` | read-only | not-yet-wired | Egress check and nftables view: needs an admin diagnostic card |
 | GET | `/v1/events` | read-only | wired | `lib/events.ts`, `lib/shared.ts`, `lib/studioTest.ts` +2 |
 | GET | `/v1/events/stream` | read-only | wired | `pages/MachineDetail.tsx`, `pages/Overview.tsx` |
@@ -155,20 +155,20 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/host/pressure` | read-only | wired | `lib/studioTest.ts`, `pages/Host.tsx` |
 | GET | `/v1/host/storage` | read-only | not-yet-wired | Host hardware (GPU, PCI, mdev, Apple, storage, overview): needs a Host hardware page with bind/release confirmation |
 | GET | `/v1/host/topology` | read-only | wired | `pages/Host.tsx` |
-| POST | `/v1/images/build` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/images/build` | admin | wired | `pages/ImageBuild.tsx` |
 | GET | `/v1/images/catalog` | read-only | wired | `lib/studioTest.ts`, `pages/CreateMachine.tsx`, `pages/GlobalSearch.tsx` +1 |
-| POST | `/v1/images/catalog` | admin | wired | `pages/Images.tsx` |
+| POST | `/v1/images/catalog` | admin | wired | `pages/ImageBuild.tsx`, `pages/Images.tsx` |
 | POST | `/v1/images/catalog/clean` | admin | wired | `pages/Images.tsx` |
 | DELETE | `/v1/images/catalog/{name}` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/images/catalog/{name}/clone` | admin | wired | `pages/Images.tsx` |
-| POST | `/v1/images/catalog/{name}/export` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/images/catalog/{name}/export` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/images/catalog/{name}/read-only` | admin | wired | `pages/Images.tsx` |
-| POST | `/v1/images/catalog/{name}/rename` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/images/catalog/{name}/rename` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/images/import` | admin | wired | `pages/Images.tsx` |
-| GET | `/v1/instancetypes` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| POST | `/v1/instancetypes` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| GET | `/v1/instancetypes/{name}` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| DELETE | `/v1/instancetypes/{name}` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/instancetypes` | read-only | wired | `lib/studioTest.ts`, `pages/InstanceTypes.tsx` |
+| POST | `/v1/instancetypes` | admin | wired | `pages/InstanceTypes.tsx` |
+| GET | `/v1/instancetypes/{name}` | read-only | wired | `pages/InstanceTypes.tsx` |
+| DELETE | `/v1/instancetypes/{name}` | admin | wired | `pages/InstanceTypes.tsx` |
 | GET | `/v1/k3s-ops` | read-only | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
 | GET | `/v1/k3s-ops/{id}` | read-only | not-yet-wired | Kubernetes and k3s actions (apps, nodes, upgrade, backups): the read pages exist, the change actions need typed confirmation |
 | GET | `/v1/k3s/backups` | read-only | wired | `pages/Backups.tsx`, `pages/KubeOps.tsx` |
@@ -216,10 +216,10 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/macos-pool/status` | read-only | wired | `pages/Host.tsx` |
 | POST | `/v1/macos-pool/{id}/enroll` | admin | wired | `pages/Host.tsx` |
 | POST | `/v1/macos-pool/{id}/return` | admin | wired | `pages/Host.tsx` |
-| POST | `/v1/migration/receivers` | admin | not-yet-wired | Migration receivers: needs a Migration page |
-| DELETE | `/v1/migration/receivers/{id}` | admin | not-yet-wired | Migration receivers: needs a Migration page |
-| POST | `/v1/migration/receivers/{id}/activate` | admin | not-yet-wired | Migration receivers: needs a Migration page |
-| POST | `/v1/migration/receivers/{id}/adopt` | admin | not-yet-wired | Migration receivers: needs a Migration page |
+| POST | `/v1/migration/receivers` | admin | cli-only | Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload |
+| DELETE | `/v1/migration/receivers/{id}` | admin | cli-only | Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload |
+| POST | `/v1/migration/receivers/{id}/activate` | admin | cli-only | Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload |
+| POST | `/v1/migration/receivers/{id}/adopt` | admin | cli-only | Target-side receivers for QEMU live migration (create, activate, adopt, delete) have no list route and hand out a one-time activation token that must travel to the source host; an orchestrator or fluxctl migrate receiver drives them, and a page could not show the receivers it created before a reload |
 | GET | `/v1/netobs/capture` | read-only | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
 | POST | `/v1/netobs/capture` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
 | DELETE | `/v1/netobs/capture` | admin | not-yet-wired | Network observability and policy detail/change: needs Network sub-pages with captures and policy forms |
@@ -292,10 +292,10 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | DELETE | `/v1/pools/{name}` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/pools/{name}/claim` | admin | wired | `pages/Images.tsx` |
 | POST | `/v1/pools/{name}/resize` | admin | wired | `pages/Images.tsx` |
-| GET | `/v1/preferences` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| POST | `/v1/preferences` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| GET | `/v1/preferences/{name}` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| DELETE | `/v1/preferences/{name}` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/preferences` | read-only | wired | `lib/studioTest.ts`, `pages/InstanceTypes.tsx` |
+| POST | `/v1/preferences` | admin | wired | `pages/InstanceTypes.tsx` |
+| GET | `/v1/preferences/{name}` | read-only | wired | `pages/InstanceTypes.tsx` |
+| DELETE | `/v1/preferences/{name}` | admin | wired | `pages/InstanceTypes.tsx` |
 | GET | `/v1/quotas/me` | read-only | wired | `pages/Access.tsx` |
 | GET | `/v1/runtime/capabilities` | read-only | wired | `pages/Access.tsx` |
 | GET | `/v1/sandbox/runtimes` | read-only | not-yet-wired | Sandbox workbench (changes, dry-run, fs, snapshot, grants, warm pool): needs a Sandbox detail page |
@@ -324,20 +324,20 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/sandboxes/{id}/speculate` | admin | wired | `pages/Sandboxes.tsx` |
 | GET | `/v1/sandboxes/{id}/ws/{port}/{*path}` | read-only | not-in-ui | Raw stream, binary download or interactive transport; the CLI or the console page is the right tool |
 | GET | `/v1/security/capabilities` | read-only | wired | `pages/Access.tsx` |
-| GET | `/v1/self-test` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/self-test` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/self-test` | admin | wired | `pages/Home.tsx` |
 | POST | `/v1/snapshots/delete` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| GET | `/v1/stack-templates` | read-only | wired | `lib/templates.ts` |
-| GET | `/v1/stack-templates/{name}` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| POST | `/v1/stack-templates/{name}/run` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/stack-templates` | read-only | wired | `lib/studioTest.ts`, `lib/templates.ts` |
+| GET | `/v1/stack-templates/{name}` | read-only | wired | `pages/Templates.tsx` |
+| POST | `/v1/stack-templates/{name}/run` | admin | wired | `pages/Templates.tsx` |
 | GET | `/v1/stats` | read-only | wired | `lib/studioTest.ts`, `core/src/telemetry.ts` |
-| POST | `/v1/support-bundle` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
-| GET | `/v1/support-bundle/preview` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| POST | `/v1/support-bundle` | admin | wired | `lib/bundle.ts` |
+| GET | `/v1/support-bundle/preview` | read-only | wired | `lib/bundle.ts` |
 | GET | `/v1/templates` | read-only | wired | `pages/Sandboxes.tsx` |
 | POST | `/v1/templates` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
 | GET | `/v1/up/plan` | read-only | wired | `pages/Home.tsx` |
 | GET | `/v1/upgrade/check` | read-only | wired | `pages/Home.tsx` |
-| GET | `/v1/usage` | read-only | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
+| GET | `/v1/usage` | read-only | wired | `lib/studioTest.ts`, `lib/usage.ts` |
 | GET | `/v1/vm-templates` | read-only | wired | `pages/Images.tsx` |
 | POST | `/v1/vm-templates` | admin | not-yet-wired | Catalog and housekeeping detail or change: needs create/edit forms with confirmation |
 | GET | `/v1/vm-templates/{name}` | read-only | wired | `pages/Images.tsx` |

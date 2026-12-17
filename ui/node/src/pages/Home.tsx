@@ -1,9 +1,9 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Copy, Download, ListChecks, Rocket } from 'lucide-react';
-import { Button, Card, EmptyState, Hero, Pill, Reveal, Skeleton, api, usePoll } from '@fluxvm/ui-core';
+import { Button, Card, EmptyState, Hero, Pill, Reveal, Skeleton, ago, api, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
 import { MacHomeCard } from './Mac';
@@ -179,9 +179,17 @@ function SelfTestCard({ notify }: { notify: Notify }) {
   const { busy, run } = useAct(notify);
   const [r, setR] = useState<SelfTestReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [last, setLast] = useState<number | null>(null);
+  // The daemon keeps the last report it produced (`null` before the first run), so the card is not empty after a reload.
+  useEffect(() => {
+    let live = true;
+    api.get<SelfTestReport | null>('/v1/self-test').then((d) => { if (live && d && Array.isArray(d.checks)) { setR(d); setLast(d.ts); } }, () => undefined);
+    return () => { live = false; };
+  }, []);
   const go = () => void run('self-test', async () => {
     try {
       setR(await api.post<SelfTestReport>('/v1/self-test', {}));
+      setLast(null);
       setErr(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -193,7 +201,7 @@ function SelfTestCard({ notify }: { notify: Notify }) {
       {err ? <p className="fx-muted">Could not run the self-test: {err}. An older FluxVM daemon does not have it; run <code className="fx-mono">{SELF_TEST_COMMAND}</code> on the machine instead.</p> : null}
       {r ? (
         <>
-          <p><Pill tone={selfTestTone(r.status)}>{selfTestWord(r.status)}</Pill> {r.headline}</p>
+          <p><Pill tone={selfTestTone(r.status)}>{selfTestWord(r.status)}</Pill> {r.headline}{last ? <span className="fx-muted"> Last run {ago(new Date(last * 1000).toISOString())}. Run again for a fresh result.</span> : null}</p>
           <ul className="fx-feed">
             {r.checks.map((c) => (
               <li key={c.id}>
