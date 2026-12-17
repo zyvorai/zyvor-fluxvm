@@ -1321,6 +1321,8 @@ enum Command {
     },
     /// Studio logins (username and password) for people who open the web UI: add, list, remove, change a password.
     /// The password is read from a hidden prompt or from stdin, never from an argument or the environment.
+    /// There is no default account or password: create the first one with `fluxctl user add NAME --role admin`
+    /// on the machine that runs FluxVM (docs/public-access.md#first-sign-in).
     User {
         #[command(subcommand)]
         command: user_cmd::UserCommand,
@@ -8103,13 +8105,21 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             cfg.auth
                 .exposure_check(&cfg.listen, &cfg.tls)
                 .map_err(anyhow::Error::msg)?;
-            if cfg.auth.login_enabled() {
+            if cfg.auth.login_configured() {
                 tracing::info!(
                     users = cfg.auth.users.len(),
                     secure_cookies = cfg.auth.secure_cookies(&cfg.tls),
                     trusted_proxy = cfg.auth.trusted_proxy,
                     "Studio password login enabled"
                 );
+                tracing::info!(
+                    "Studio password login is on. Create users with: fluxctl user add <name>"
+                );
+                if cfg.auth.users.is_empty() {
+                    tracing::warn!(
+                        "no Studio users yet: create the first one with `fluxctl user add <name> --role admin`; Studio shows the same instructions"
+                    );
+                }
                 if cfg.auth.trusted_proxy && !fluxvm_core::config::is_loopback_listen(&cfg.listen) {
                     tracing::warn!(
                         listen = %cfg.listen,

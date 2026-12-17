@@ -41,6 +41,13 @@ const ok = (c, m) => { if (!c) { fails.push(m); console.error('FAIL', m); } else
     await page.screenshot({ path: `${out}/1-username-${tag}.png` });
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${tag}: no horizontal overflow`);
 
+    // The "Need an account?" disclosure, opened (then closed again so the steps below are unchanged).
+    await page.click('#help summary');
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${out}/1b-help-open-${tag}.png` });
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${tag}: no horizontal overflow with the help open`);
+    await page.click('#help summary');
+
     await page.fill('#username', `nobody-${tag}-${Date.now()}`);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
@@ -76,6 +83,19 @@ const ok = (c, m) => { if (!c) { fails.push(m); console.error('FAIL', m); } else
     }
     ok(external.length === 0, `${tag}: no requests outside the daemon (${external.join(',')})`);
     await ctx.close();
+  }
+  if (process.env.SETUP_URL) {
+    for (const [scheme, width, tag] of [['light', 1100, 'light'], ['dark', 1100, 'dark'], ['light', 320, 'light-320']]) {
+      const ctx = await browser.newContext({ viewport: { width, height: width === 320 ? 700 : 760 }, colorScheme: scheme });
+      const page = await ctx.newPage();
+      await page.goto(process.env.SETUP_URL + '/console/login.html');
+      await page.waitForSelector('#setup:not([hidden])');
+      await page.waitForTimeout(400);
+      ok((await page.textContent('#title')) === 'Set up FluxVM Studio', `${tag}: setup panel replaces the form`);
+      ok(await page.isHidden('#form'), `${tag}: no sign-in form in the setup state`);
+      await page.screenshot({ path: `${out}/6-setup-${tag}.png` });
+      await ctx.close();
+    }
   }
   if (user && pass) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

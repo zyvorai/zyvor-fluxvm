@@ -268,6 +268,12 @@ fn auth(cfg: &Config, env: &LintEnv<'_>, o: &mut Out) {
     if let Err(e) = a.exposure_check(&cfg.listen, &cfg.tls) {
         o.err("auth", e, "see docs/public-access.md");
     }
+    if a.login_configured() && a.users.is_empty() {
+        o.info(
+            "auth.users",
+            "password login is set up (auth.users_file) but there are no users yet; create the first one on this host with: fluxctl user add NAME --role admin",
+        );
+    }
     if a.trusted_proxy && !is_loopback_listen(&cfg.listen) {
         o.warn(
             "auth.trusted_proxy",

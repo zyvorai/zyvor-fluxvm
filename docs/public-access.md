@@ -28,6 +28,34 @@ read their data. **A reachable sign-in page is a high-value target.** Treat this
 - **Audit.** `auth.login_success`, `auth.login_failed`, `auth.login_locked` and `auth.logout` go to the log and the audit file with the
   user name and client address.
 
+## First sign-in
+
+**There is no default account and no default password, and there never will be.** A fresh FluxVM has no Studio users; you create the
+first one on the machine that runs the daemon:
+
+```
+sudo fluxctl --config /etc/fluxvm.toml user add <name> --role admin     # asks for a password, twice, hidden
+```
+
+Pick the name yourself. The command prints where to sign in (`http://127.0.0.1:7788/console/` on loopback, otherwise your proxy's
+`https://` address). The running daemon re-reads the users file within a couple of seconds, so no restart is needed. If password login
+is set up (`auth.users_file` is named) but the file has no users yet, Studio's sign-in page (`/console/login.html`) shows a setup
+panel with that command instead of a form, `fluxctl serve` logs the same hint at start, and `fluxctl config check` reports it.
+On a non-loopback listen with no way in at all the daemon refuses to start and the message says what to run.
+
+- **More people:** `fluxctl user add <name> --role read-only` (or `admin`). The sign-in page has a collapsed "Need an account?" that
+  tells people to ask an administrator and shows the two commands. It says the same thing whether or not any user exists and never
+  lists users.
+- **Forgot a password:** an administrator with access to the host runs `fluxctl user passwd <name>`. That ends the user's sessions.
+- **Every admin forgot theirs, or is locked out:** on the host, run `sudo fluxctl --config /etc/fluxvm.toml user passwd <name>`, or
+  `user add` a new admin, or edit or delete the users file (`auth.users_file`, default `fluxvm-users.toml` next to the config); the
+  daemon notices within seconds. A lockout lasts 5 minutes (doubling on repeats, up to an hour) and lives in memory, so restarting the
+  daemon clears every lockout immediately. Bearer tokens in `[[auth.tokens]]` keep working throughout.
+- **Prefer a token:** the sign-in page links to "Use an API token instead" (`/console/#/token`); the token is an `[[auth.tokens]]`
+  value from the config.
+- **Without access to the host nobody can reset a password**, by design: there is no emailed link and no recovery question. If you
+  cannot reach the machine, you cannot get in through Studio.
+
 ## What the daemon refuses
 
 | Situation | What `fluxctl serve` does |

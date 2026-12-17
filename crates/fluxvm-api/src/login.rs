@@ -117,6 +117,49 @@ impl UserStore {
         }
     }
 
+    /// How many users exist right now (file plus inline).
+    fn count(&self) -> usize {
+        let from_file = match &self.file {
+            Some(_) => {
+                self.refresh();
+                self.cache.lock().unwrap().users.len()
+            }
+            None => 0,
+        };
+        from_file
+            + self
+                .inline
+                .iter()
+                .filter(|u| {
+                    !self
+                        .cache
+                        .lock()
+                        .unwrap()
+                        .users
+                        .iter()
+                        .any(|f| f.name.eq_ignore_ascii_case(&u.name))
+                })
+                .count()
+    }
+
+    fn refresh(&self) {
+        if let Some(path) = &self.file {
+            let mut c = self.cache.lock().unwrap();
+            if c.checked
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
+            {
+                c.checked = Some(Instant::now());
+                let m = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                if m != c.mtime
+                    && let Ok(u) = fluxvm_core::users::load(path)
+                {
+                    c.users = u;
+                    c.mtime = m;
+                }
+            }
+        }
+    }
+
     /// Looks a user up by name (case-insensitive). The users file is re-read when its mtime changes, checked at
     /// most every two seconds, so `fluxctl user remove|passwd` takes effect without a restart.
     fn find(&self, name: &str) -> Option<AuthUser> {
@@ -186,7 +229,7 @@ fn ct_eq(a: &str, b: &str) -> bool {
 impl LoginService {
     pub fn new(cfg: &Config) -> Arc<Self> {
         let a = &cfg.auth;
-        let enabled = a.login_enabled();
+        let enabled = a.login_configured();
         let loopback = fluxvm_core::config::is_loopback_listen(&cfg.listen);
         let blocked = (enabled && !loopback && !cfg.tls.enabled() && !a.trusted_proxy).then(|| {
             "Password sign-in is turned off because this daemon is reachable over plain HTTP. Put it behind a TLS proxy (auth.trusted_proxy) or configure [tls].".to_string()
@@ -527,8 +570,11 @@ fn role_str(r: Role) -> &'static str {
 /// `GET /v1/auth/session`: public. Tells the sign-in page what is on offer and, with a valid cookie, who is signed
 /// in and the CSRF token to send with changes.
 pub async fn session_info(Extension(svc): Extension<Arc<LoginService>>, req: Request) -> Response {
+    // Password login is set up but nobody has been added yet: the page explains how to create the first account.
+    let setup_required = svc.enabled() && svc.users.count() == 0;
     let mut body = json!({
-        "login_enabled": svc.enabled(),
+        "login_enabled": svc.enabled() && !setup_required,
+        "setup_required": setup_required,
         "authenticated": false,
         "version": env!("CARGO_PKG_VERSION"),
     });
@@ -1344,6 +1390,40 @@ mod tests {
                 .await
                 .status,
             StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_users_file_is_a_setup_state_until_the_first_user_appears() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("users.toml");
+        let fc = f.clone();
+        let r = rig_with(move |c| {
+            c.auth.users = vec![];
+            c.auth.tokens = vec![];
+            c.auth.users_file = Some(fc);
+        });
+        let s = send(&r.app, "GET", "/v1/auth/session", &[], None).await;
+        assert_eq!(s.body["setup_required"], true);
+        assert_eq!(s.body["login_enabled"], false);
+        // Nobody can sign in yet, and the answer is the same generic one.
+        assert_eq!(
+            login(&r.app, "anyone", PW, &[]).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+        fluxvm_core::users::save(&f, &[user("erin", Role::Admin, PW)]).unwrap();
+        tokio::time::sleep(Duration::from_millis(2200)).await;
+        let s = send(&r.app, "GET", "/v1/auth/session", &[], None).await;
+        assert_eq!(s.body["setup_required"], false);
+        assert_eq!(s.body["login_enabled"], true);
+        assert_eq!(login(&r.app, "erin", PW, &[]).await.status, StatusCode::OK);
+        // With users configured, the flag is simply false.
+        let r2 = rig();
+        assert_eq!(
+            send(&r2.app, "GET", "/v1/auth/session", &[], None)
+                .await
+                .body["setup_required"],
+            false
         );
     }
 

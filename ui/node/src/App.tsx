@@ -67,7 +67,7 @@ export function App() {
   useEffect(() => {
     if (auth !== 'out') return;
     authSession().then((s) => {
-      const offered = !!s && (s.login_enabled || !!s.login_blocked_reason);
+      const offered = !!s && (s.login_enabled || !!s.login_blocked_reason || !!s.setup_required);
       setLoginOffered(offered);
       if (offered && location.hash !== '#/token') location.replace('./login.html');
     });

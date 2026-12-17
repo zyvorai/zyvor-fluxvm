@@ -32,6 +32,7 @@
     var next = $('next'), submit = $('submit'), back = $('back'), eye = $('eye'), caps = $('caps');
     var reveal = $('reveal'), msg = $('msg'), msgText = $('msg-text'), count = $('count');
     var notice = $('notice'), alt = $('alt'), version = $('version'), sub = $('sub');
+    var help = $('help'), setup = $('setup'), title = $('title'), copyStatus = $('copy-status');
     var doFetch = opts.fetch || win.fetch.bind(win);
     var base = apiBase(win.location);
     var step = 'user';
@@ -185,6 +186,35 @@
       if (e.key === 'Escape' && step === 'pass' && !busy) toUser();
     });
 
+    // Copy buttons next to the commands in the help and the first-run panel.
+    function copyText(text) {
+      var nav = win.navigator;
+      if (nav && nav.clipboard && nav.clipboard.writeText) return nav.clipboard.writeText(text);
+      return new Promise(function (resolve, reject) {
+        try {
+          var t = doc.createElement('textarea');
+          t.value = text;
+          t.setAttribute('readonly', '');
+          t.className = 'sr-only';
+          doc.body.appendChild(t);
+          t.select();
+          var done = doc.execCommand && doc.execCommand('copy');
+          doc.body.removeChild(t);
+          done ? resolve() : reject(new Error('copy failed'));
+        } catch (e) { reject(e); }
+      });
+    }
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-copy]'), function (b) {
+      b.addEventListener('click', function () {
+        var text = b.getAttribute('data-copy');
+        copyText(text).then(function () {
+          b.textContent = 'Copied';
+          copyStatus.textContent = 'Command copied';
+          win.setTimeout(function () { b.textContent = 'Copy'; copyStatus.textContent = ''; }, 1500);
+        }, function () { copyStatus.textContent = 'Could not copy. Select the command and copy it.'; });
+      });
+    });
+
     // What does this daemon offer? Decides between the form, an explanation, and the token page.
     function learn() {
       return doFetch(base + '/v1/auth/session', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
@@ -193,9 +223,18 @@
           if (s && s.version) version.textContent = 'FluxVM ' + s.version;
           if (s && s.authenticated) { go('./'); return; }
           card.setAttribute('data-state', 'ready');
+          if (s && s.setup_required) {
+            // Password login is set up but nobody can sign in yet: say how to create the first account, nothing else.
+            title.textContent = 'Set up FluxVM Studio';
+            sub.hidden = true;
+            setup.hidden = false;
+            alt.hidden = false;
+            return;
+          }
           if (s && s.login_enabled) {
             form.hidden = false;
             alt.hidden = false;
+            help.hidden = false;
             sync();
             return;
           }

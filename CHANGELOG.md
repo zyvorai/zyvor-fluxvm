@@ -12,6 +12,11 @@
   (12 h) expiry, server-side revocation (logout, removal or a new password ends the session within seconds), lockout per
   user name and per client address, the same answer and the same argon2 work for an unknown user as for a wrong password,
   and `auth.login_*` audit entries that never contain the password. Bearer tokens, OIDC and mTLS are unchanged.
+- **First sign-in guidance, no default account.** There is no default user or password. The sign-in page has a collapsed
+  "Need an account?" (the commands to create an account and reset a password, with copy buttons, the same text whether or not
+  any user exists), and shows a setup panel instead of the form when password login is set up but there are no users yet.
+  `fluxctl user add` prints where to sign in, `serve` logs a one-line hint, and `config check` reports an empty users file.
+  See [public-access.md](docs/public-access.md#first-sign-in).
 - **Safer exposure.** `fluxctl serve` refuses to start when `listen` is not loopback and there is no token, user or OIDC,
   and refuses to turn password login on when the daemon would serve plain HTTP beyond loopback unless `[tls]` is set or
   `auth.trusted_proxy = true` says a TLS proxy or gateway is in front. `fluxctl config check` reports both.

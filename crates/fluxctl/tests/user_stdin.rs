@@ -47,6 +47,13 @@ fn add_list_passwd_remove_with_the_password_on_stdin() {
     );
     assert!(o.status.success(), "{}", all_text(&o));
     assert!(!all_text(&o).contains(PW));
+    let t = all_text(&o);
+    assert!(
+        t.contains("Created admin user dana.")
+            && t.contains("Sign in at http://127.0.0.1:7788/console/"),
+        "{t}"
+    );
+    assert!(t.contains("no restart is needed"), "{t}");
     let users_file = d.path().join("fluxvm-users.toml");
     let raw = std::fs::read_to_string(&users_file).unwrap();
     assert!(raw.contains("$argon2id$") && !raw.contains(PW));
