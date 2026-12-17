@@ -1,0 +1,397 @@
+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+
+//! `fluxctl user add|list|remove|passwd`: the Studio logins in `auth.users_file`.
+//!
+//! The password is read from a terminal prompt (no echo, asked twice) or, when stdin is not a terminal, from the first
+//! line of stdin. It is never an argument or an environment variable, and it is never printed or logged. Only the
+//! argon2id hash is written, to a users file with mode 0600 next to the config; the config gets one line
+//! (`auth.users_file`) the first time.
+
+use anyhow::{Context, Result, bail};
+use clap::{Subcommand, ValueEnum};
+use fluxvm_core::config::{AuthUser, Role};
+use fluxvm_core::{passwd, users};
+use std::io::{BufRead as _, IsTerminal as _};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum RoleArg {
+    Admin,
+    ReadOnly,
+}
+
+impl From<RoleArg> for Role {
+    fn from(r: RoleArg) -> Role {
+        match r {
+            RoleArg::Admin => Role::Admin,
+            RoleArg::ReadOnly => Role::ReadOnly,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum UserCommand {
+    /// Add a Studio login. The password comes from a hidden prompt (asked twice), or from the first line of stdin when
+    /// stdin is not a terminal. It is never taken from an argument or an environment variable.
+    Add {
+        name: String,
+        /// admin can change things; read-only can only look (same meaning as for `[[auth.tokens]]`).
+        #[arg(long, value_enum, default_value = "read-only")]
+        role: RoleArg,
+        /// Tenant the user is confined to, like `tenant` on a token.
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    /// List users (names, roles and tenants; never hashes).
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a user. Their open sessions end within seconds, with no restart.
+    Remove { name: String },
+    /// Set a new password (same prompt or stdin rules as `add`). The user's open sessions end.
+    Passwd { name: String },
+}
+
+/// Where the config is, for commands that edit it.
+fn config_path(given: Option<&Path>) -> Result<PathBuf> {
+    if let Some(p) = given {
+        return Ok(p.to_path_buf());
+    }
+    let d = PathBuf::from("/etc/fluxvm.toml");
+    if d.exists() {
+        return Ok(d);
+    }
+    bail!(
+        "no config file: pass --config FILE (or set FLUXVM_CONFIG); `fluxctl user` keeps the users file next to it"
+    )
+}
+
+struct Target {
+    config: PathBuf,
+    users_file: PathBuf,
+    configured: bool,
+    inline: Vec<AuthUser>,
+}
+
+fn target(given: Option<&Path>) -> Result<Target> {
+    let config = config_path(given)?;
+    let raw = match std::fs::read_to_string(&config) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", config.display())),
+    };
+    let doc: toml::Table = raw
+        .parse()
+        .with_context(|| format!("parsing {}", config.display()))?;
+    let auth = doc.get("auth").and_then(|a| a.as_table());
+    let dir = config
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let (users_file, configured) = match auth
+        .and_then(|a| a.get("users_file"))
+        .and_then(|v| v.as_str())
+    {
+        Some(f) => (
+            if Path::new(f).is_relative() {
+                dir.join(f)
+            } else {
+                PathBuf::from(f)
+            },
+            true,
+        ),
+        None => (dir.join("fluxvm-users.toml"), false),
+    };
+    let inline: Vec<AuthUser> = match auth.and_then(|a| a.get("users")) {
+        Some(v) => v.clone().try_into().context("reading [[auth.users]]")?,
+        None => Vec::new(),
+    };
+    Ok(Target {
+        config,
+        users_file,
+        configured,
+        inline,
+    })
+}
+
+/// Adds `auth.users_file` to the config (comments and layout kept).
+fn point_config_at(t: &Target) -> Result<()> {
+    let raw = std::fs::read_to_string(&t.config).unwrap_or_default();
+    let mut doc: toml_edit::DocumentMut = raw.parse().context("parsing the config")?;
+    if !doc.contains_key("auth") {
+        doc["auth"] = toml_edit::table();
+    }
+    doc["auth"]["users_file"] = toml_edit::value(t.users_file.display().to_string());
+    std::fs::write(&t.config, doc.to_string())
+        .with_context(|| format!("writing {}", t.config.display()))
+}
+
+/// A password from the terminal (twice, hidden) or the first line of stdin.
+pub fn read_password(confirm: bool) -> Result<String> {
+    let pw = if std::io::stdin().is_terminal() {
+        let a = rpassword::prompt_password("Password: ")?;
+        if confirm {
+            let b = rpassword::prompt_password("Password again: ")?;
+            if a != b {
+                bail!("the two passwords differ");
+            }
+        }
+        a
+    } else {
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        line.trim_end_matches(['\n', '\r']).to_string()
+    };
+    check_password(&pw)?;
+    Ok(pw)
+}
+
+fn check_password(pw: &str) -> Result<()> {
+    if pw.chars().count() < passwd::MIN_PASSWORD_LEN {
+        bail!(
+            "the password must be at least {} characters",
+            passwd::MIN_PASSWORD_LEN
+        );
+    }
+    if pw.len() > passwd::MAX_PASSWORD_LEN {
+        bail!(
+            "the password is longer than {} bytes",
+            passwd::MAX_PASSWORD_LEN
+        );
+    }
+    Ok(())
+}
+
+pub fn run(cmd: UserCommand, config: Option<&Path>) -> Result<()> {
+    run_with(cmd, config, &mut read_password)
+}
+
+pub fn run_with(
+    cmd: UserCommand,
+    config: Option<&Path>,
+    password: &mut dyn FnMut(bool) -> Result<String>,
+) -> Result<()> {
+    let t = target(config)?;
+    let mut file_users = users::load(&t.users_file)?;
+    match cmd {
+        UserCommand::List { json } => {
+            let rows: Vec<(String, Role, Option<String>, &str)> = file_users
+                .iter()
+                .map(|u| (u.name.clone(), u.role, u.tenant.clone(), "users file"))
+                .chain(
+                    t.inline
+                        .iter()
+                        .map(|u| (u.name.clone(), u.role, u.tenant.clone(), "config")),
+                )
+                .collect();
+            let role = |r: Role| {
+                if r == Role::Admin {
+                    "admin"
+                } else {
+                    "read-only"
+                }
+            };
+            if json {
+                let v: Vec<_> = rows
+                    .iter()
+                    .map(|(n, r, tn, src)| serde_json::json!({"name": n, "role": role(*r), "tenant": tn, "source": src}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if rows.is_empty() {
+                println!("no users (add one with `fluxctl user add NAME`)");
+            } else {
+                for (n, r, tn, src) in rows {
+                    println!(
+                        "{n:<24} {:<10} {:<16} {src}",
+                        role(r),
+                        tn.as_deref().unwrap_or("-")
+                    );
+                }
+            }
+        }
+        UserCommand::Add { name, role, tenant } => {
+            if !users::valid_name(&name) {
+                bail!("a user name is 1 to 64 letters, digits, '.', '_', '-' or '@'");
+            }
+            if file_users
+                .iter()
+                .chain(&t.inline)
+                .any(|u| u.name.eq_ignore_ascii_case(&name))
+            {
+                bail!(
+                    "{name} already exists; use `fluxctl user passwd {name}` to change the password"
+                );
+            }
+            let pw = password(true)?;
+            check_password(&pw)?;
+            let hash = passwd::hash_password(&pw)?;
+            file_users.push(AuthUser {
+                name: name.clone(),
+                role: role.into(),
+                password_hash: hash,
+                tenant,
+            });
+            users::save(&t.users_file, &file_users)?;
+            if !t.configured
+                && let Err(e) = point_config_at(&t)
+            {
+                eprintln!(
+                    "user saved to {}, but the config could not be updated ({e:#}). Add this to it:\n[auth]\nusers_file = \"{}\"",
+                    t.users_file.display(),
+                    t.users_file.display()
+                );
+            }
+            println!(
+                "added {name} ({}); users file {}",
+                if matches!(Role::from(role), Role::Admin) {
+                    "admin"
+                } else {
+                    "read-only"
+                },
+                t.users_file.display()
+            );
+        }
+        UserCommand::Remove { name } => {
+            let before = file_users.len();
+            file_users.retain(|u| !u.name.eq_ignore_ascii_case(&name));
+            if file_users.len() == before {
+                if t.inline.iter().any(|u| u.name.eq_ignore_ascii_case(&name)) {
+                    bail!(
+                        "{name} is defined inline as [[auth.users]] in {}; remove that entry there",
+                        t.config.display()
+                    );
+                }
+                bail!("no user named {name}");
+            }
+            users::save(&t.users_file, &file_users)?;
+            println!("removed {name}");
+        }
+        UserCommand::Passwd { name } => {
+            let Some(u) = file_users
+                .iter_mut()
+                .find(|u| u.name.eq_ignore_ascii_case(&name))
+            else {
+                if t.inline.iter().any(|u| u.name.eq_ignore_ascii_case(&name)) {
+                    bail!(
+                        "{name} is defined inline as [[auth.users]] in {}; replace its password_hash there",
+                        t.config.display()
+                    );
+                }
+                bail!("no user named {name}");
+            };
+            let pw = password(true)?;
+            check_password(&pw)?;
+            u.password_hash = passwd::hash_password(&pw)?;
+            users::save(&t.users_file, &file_users)?;
+            println!("password changed for {name}; their open sessions end");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> (tempfile::TempDir, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("fluxvm.toml");
+        std::fs::write(&p, "# my config\nlisten = \"127.0.0.1:7788\"\n").unwrap();
+        (d, p)
+    }
+
+    #[test]
+    fn add_writes_hash_only_points_config_and_keeps_comments() {
+        let (d, p) = cfg();
+        run_with(
+            UserCommand::Add {
+                name: "alice".into(),
+                role: RoleArg::Admin,
+                tenant: None,
+            },
+            Some(&p),
+            &mut |_| Ok("a perfectly fine password".into()),
+        )
+        .unwrap();
+        let f = d.path().join("fluxvm-users.toml");
+        let got = users::load(&f).unwrap();
+        assert_eq!(got.len(), 1);
+        assert!(passwd::verify_password(
+            &got[0].password_hash,
+            "a perfectly fine password"
+        ));
+        let raw = std::fs::read_to_string(&f).unwrap();
+        assert!(!raw.contains("perfectly fine"));
+        let conf = std::fs::read_to_string(&p).unwrap();
+        assert!(
+            conf.contains("# my config") && conf.contains("users_file"),
+            "{conf}"
+        );
+        // duplicate, then passwd, then remove
+        assert!(
+            run_with(
+                UserCommand::Add {
+                    name: "ALICE".into(),
+                    role: RoleArg::ReadOnly,
+                    tenant: None
+                },
+                Some(&p),
+                &mut |_| Ok("another good password".into())
+            )
+            .is_err()
+        );
+        run_with(
+            UserCommand::Passwd {
+                name: "alice".into(),
+            },
+            Some(&p),
+            &mut |_| Ok("a brand new password!".into()),
+        )
+        .unwrap();
+        let got = users::load(&f).unwrap();
+        assert!(passwd::verify_password(
+            &got[0].password_hash,
+            "a brand new password!"
+        ));
+        run_with(
+            UserCommand::Remove {
+                name: "alice".into(),
+            },
+            Some(&p),
+            &mut |_| unreachable!(),
+        )
+        .unwrap();
+        assert!(users::load(&f).unwrap().is_empty());
+        assert!(
+            run_with(
+                UserCommand::Remove {
+                    name: "alice".into()
+                },
+                Some(&p),
+                &mut |_| unreachable!()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn short_passwords_and_bad_names_are_refused() {
+        assert!(check_password("short").is_err());
+        assert!(check_password("long enough, yes").is_ok());
+        let (_d, p) = cfg();
+        assert!(
+            run_with(
+                UserCommand::Add {
+                    name: "a b".into(),
+                    role: RoleArg::Admin,
+                    tenant: None
+                },
+                Some(&p),
+                &mut |_| Ok("x".repeat(20))
+            )
+            .is_err()
+        );
+    }
+}

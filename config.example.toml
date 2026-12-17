@@ -254,6 +254,22 @@ reaper_interval_secs = 5
 # role = "read-only"
 # name = "dashboard"
 
+# Studio sign-in (username and password) for people who open the web UI. Create users with
+# `fluxctl user add NAME --role admin|read-only` (hidden prompt or stdin; only an argon2id hash is stored). The hashes
+# live in users_file (mode 0600; fluxctl writes the line below for you), or inline as [[auth.users]].
+# Never put a plaintext password here. See docs/public-access.md before listening beyond loopback.
+# [auth]
+# users_file = "/etc/fluxvm-users.toml"
+# trusted_proxy = true        # a TLS proxy or gateway in front is the only way in: cookies get Secure; X-Forwarded-* trusted
+# session_idle_minutes = 30   # default
+# session_max_hours = 12      # default
+# login_max_failures = 5      # per user name; 4x per client address; then a lockout (login_lockout_seconds = 300, doubling)
+# [[auth.users]]
+# name = "alice"
+# role = "admin"              # or "read-only"
+# password_hash = "$argon2id$v=19$m=19456,t=2,p=1$...$..."   # from `fluxctl user add`, never typed by hand
+# tenant = "acme"             # optional, like a token's tenant
+
 # Step-up MFA (TOTP, RFC 6238: SHA-1, 6 digits, 30 s) for a named static token.
 # The caller sends the current code as `X-Fluxvm-Totp` (`fluxctl --totp CODE`
 # or FLUXVM_TOTP). Each code works once; 5 wrong codes lock the token for 60 s.

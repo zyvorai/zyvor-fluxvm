@@ -1,0 +1,224 @@
+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+
+// Studio sign-in page: username first, then the password slides in (progressive disclosure). Plain script, no
+// dependencies, no inline code (the console CSP forbids it). The second step always appears, whether or not the user
+// exists, so the page never reveals who has an account.
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else if (root && root.document && !root.__FLUX_LOGIN_MANUAL__) api.init(root);
+})(typeof window !== 'undefined' ? window : this, function () {
+  'use strict';
+
+  /** `/console/login.html` -> '' ; behind a proxy prefix `/flux/console/login.html` -> '/flux'. */
+  function apiBase(loc) {
+    return loc.pathname.replace(/\/console(\/.*)?$/, '').replace(/\/+$/, '');
+  }
+
+  /** 272 -> "4:32". */
+  function clock(total) {
+    var s = Math.max(0, Math.ceil(total));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function init(win, opts) {
+    opts = opts || {};
+    var doc = win.document;
+    var $ = function (id) { return doc.getElementById(id); };
+    var card = $('card'), form = $('form'), user = $('username'), pass = $('password');
+    var next = $('next'), submit = $('submit'), back = $('back'), eye = $('eye'), caps = $('caps');
+    var reveal = $('reveal'), msg = $('msg'), msgText = $('msg-text'), count = $('count');
+    var notice = $('notice'), alt = $('alt'), version = $('version'), sub = $('sub');
+    var doFetch = opts.fetch || win.fetch.bind(win);
+    var base = apiBase(win.location);
+    var step = 'user';
+    var busy = false;
+    var timer = 0;
+    var until = 0;
+    var go = opts.go || function (url) { win.location.replace(url); };
+
+    function setStep(s) {
+      step = s;
+      card.setAttribute('data-step', s);
+      var open = s === 'pass';
+      if (open) { reveal.removeAttribute('inert'); reveal.setAttribute('aria-hidden', 'false'); }
+      else { reveal.setAttribute('inert', ''); reveal.setAttribute('aria-hidden', 'true'); }
+      user.readOnly = open;
+      sync();
+    }
+
+    function sync() {
+      next.disabled = busy || !user.value.trim();
+      submit.disabled = busy || !pass.value || locked();
+      submit.classList.toggle('busy', busy);
+      submit.setAttribute('aria-busy', busy ? 'true' : 'false');
+      submit.setAttribute('aria-label', busy ? 'Signing in' : 'Sign in');
+    }
+
+    function locked() { return until > Date.now(); }
+
+    function say(text, opts2) {
+      opts2 = opts2 || {};
+      msgText.textContent = text;
+      count.textContent = opts2.count || '';
+      msg.classList.toggle('show', !!text);
+      if (text && opts2.shake) {
+        card.classList.remove('shake');
+        void card.offsetWidth; // restart the animation
+        card.classList.add('shake');
+      }
+    }
+
+    function stopTimer() { if (timer) { win.clearInterval(timer); timer = 0; } }
+
+    function lockout(seconds) {
+      until = Date.now() + seconds * 1000;
+      stopTimer();
+      var tick = function () {
+        var left = (until - Date.now()) / 1000;
+        if (left <= 0) {
+          stopTimer();
+          until = 0;
+          say('');
+          sync();
+          return;
+        }
+        // The sentence is announced once; the ticking number is visual only (aria-hidden).
+        count.textContent = 'Try again in ' + clock(left);
+      };
+      say('Too many attempts.', { shake: true, count: 'Try again in ' + clock(seconds) });
+      timer = win.setInterval(tick, 1000);
+      sync();
+    }
+
+    function toPassword() {
+      if (!user.value.trim()) return;
+      say('');
+      setStep('pass');
+      // Move focus once the row is interactive. Never reveals anything about the account: this always happens.
+      win.setTimeout(function () { pass.focus({ preventScroll: true }); }, 30);
+    }
+
+    function toUser() {
+      stopTimer();
+      until = 0;
+      pass.value = '';
+      say('');
+      setStep('user');
+      user.focus();
+    }
+
+    function showPassword(on) {
+      pass.type = on ? 'text' : 'password';
+      eye.setAttribute('aria-pressed', on ? 'true' : 'false');
+      eye.setAttribute('aria-label', on ? 'Hide password' : 'Show password');
+    }
+
+    async function signIn() {
+      if (busy || locked() || !pass.value) return;
+      busy = true;
+      say('');
+      sync();
+      var res, body = {};
+      try {
+        res = await doFetch(base + '/v1/auth/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ username: user.value.trim(), password: pass.value }),
+        });
+        try { body = await res.json(); } catch (e) { body = {}; }
+      } catch (e) {
+        busy = false;
+        say('Can’t reach FluxVM. Check your connection and try again.', { shake: true });
+        sync();
+        return;
+      }
+      if (res.ok) {
+        pass.value = '';
+        card.setAttribute('data-state', 'done');
+        // Keep the spinner up while the console loads.
+        go('./');
+        return;
+      }
+      busy = false;
+      pass.value = '';
+      if (res.status === 429) {
+        var secs = Number(body.retry_after_seconds) || Number(res.headers && res.headers.get && res.headers.get('Retry-After')) || 60;
+        lockout(secs);
+      } else if (res.status === 401) {
+        say('Incorrect username or password', { shake: true });
+        pass.focus();
+      } else if (body && body.error) {
+        say(String(body.error), { shake: true });
+      } else {
+        say('Something went wrong. Try again.', { shake: true });
+      }
+      sync();
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (step === 'user') toPassword();
+      else signIn();
+    });
+    next.addEventListener('click', toPassword);
+    back.addEventListener('click', toUser);
+    eye.addEventListener('click', function () { showPassword(pass.type === 'password'); pass.focus(); });
+    user.addEventListener('input', sync);
+    pass.addEventListener('input', sync);
+    var capsCheck = function (e) {
+      var on = !!(e.getModifierState && e.getModifierState('CapsLock'));
+      caps.hidden = !on;
+    };
+    pass.addEventListener('keydown', capsCheck);
+    pass.addEventListener('keyup', capsCheck);
+    pass.addEventListener('blur', function () { caps.hidden = true; });
+    user.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); toPassword(); }
+    });
+    doc.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && step === 'pass' && !busy) toUser();
+    });
+
+    // What does this daemon offer? Decides between the form, an explanation, and the token page.
+    function learn() {
+      return doFetch(base + '/v1/auth/session', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (s) {
+          if (s && s.version) version.textContent = 'FluxVM ' + s.version;
+          if (s && s.authenticated) { go('./'); return; }
+          card.setAttribute('data-state', 'ready');
+          if (s && s.login_enabled) {
+            form.hidden = false;
+            alt.hidden = false;
+            sync();
+            return;
+          }
+          if (s && s.login_blocked_reason) {
+            sub.textContent = '';
+            notice.hidden = false;
+            notice.textContent = 'Password sign-in is off for this connection. This page is not secure (plain HTTP), and a password sent here could be read by others on the network. Open the https:// address of this site, or ask whoever runs FluxVM to put it behind HTTPS.';
+            return;
+          }
+          // No password logins configured: the API-token page is the way in.
+          go('./#/token');
+        })
+        .catch(function () {
+          card.setAttribute('data-state', 'error');
+          sub.textContent = '';
+          notice.hidden = false;
+          notice.textContent = 'Can’t reach FluxVM right now. Check that the service is running, then reload this page.';
+        });
+    }
+
+    var ready = opts.noLearn ? Promise.resolve() : learn();
+    return { ready: ready, state: function () { return { step: step, busy: busy, locked: locked() }; }, toUser: toUser };
+  }
+
+  return { init: init, clock: clock, apiBase: apiBase };
+});

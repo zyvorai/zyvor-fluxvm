@@ -42,6 +42,7 @@ serde_yaml = "0.9"
 sha2 = "0.11"
 toml = "1.1"
 toml_edit = "0.25"
+rpassword = "7"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

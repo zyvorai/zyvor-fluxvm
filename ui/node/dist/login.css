@@ -1,0 +1,266 @@
+/* Copyright 2026 Zyvor AI Labs · https://zyvor.dev */
+/* SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0 */
+
+/* Studio sign-in page. System fonts only, no external requests, no inline style (strict CSP). Theme follows Studio's
+   own setting (theme-init.js sets data-theme from localStorage, else prefers-color-scheme). */
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --bg: #f5f5f7;
+  --bg-glow: rgba(0, 113, 227, 0.1);
+  --card: rgba(255, 255, 255, 0.72);
+  --card-solid: #ffffff;
+  --card-edge: rgba(0, 0, 0, 0.08);
+  --text: #1d1d1f;
+  --text-2: #6e6e73;
+  --line: #86868b;
+  --field: rgba(255, 255, 255, 0.9);
+  --accent: #0071e3;
+  --accent-hover: #0077ed;
+  --accent-text: #0066cc;
+  --on-accent: #ffffff;
+  --ring: rgba(0, 113, 227, 0.28);
+  --danger: #d70015;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 40px rgba(0, 0, 0, 0.08);
+  --ease: cubic-bezier(0.28, 0.11, 0.32, 1);
+  --t: 220ms;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: #000000;
+  --bg-glow: rgba(0, 113, 227, 0.22);
+  --card: rgba(28, 28, 30, 0.72);
+  --card-solid: #1c1c1e;
+  --card-edge: rgba(255, 255, 255, 0.1);
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --line: #86868b;
+  --field: rgba(44, 44, 46, 0.7);
+  --accent: #0a84ff;
+  --accent-hover: #3b9bff;
+  --accent-text: #2997ff;
+  --on-accent: #ffffff;
+  --ring: rgba(10, 132, 255, 0.4);
+  --danger: #ff6961;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 48px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font);
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg);
+  background-image: radial-gradient(60rem 36rem at 50% -8rem, var(--bg-glow), transparent 70%);
+  background-repeat: no-repeat;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
+}
+
+.card {
+  width: 100%;
+  max-width: 420px;
+  padding: 44px 36px 32px;
+  border-radius: 28px;
+  background: var(--card-solid);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow);
+  text-align: center;
+  animation: rise 420ms var(--ease) both;
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .card {
+    background: var(--card);
+    -webkit-backdrop-filter: saturate(180%) blur(28px);
+    backdrop-filter: saturate(180%) blur(28px);
+  }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.mark { display: block; margin: 0 auto 20px; width: 56px; height: 56px; border-radius: 14px; }
+h1 {
+  margin: 0;
+  font-size: clamp(26px, 7.2vw, 32px);
+  line-height: 1.12;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.sub { margin: 10px 0 28px; font-size: 15px; color: var(--text-2); text-wrap: balance; }
+
+form[hidden], [hidden] { display: none !important; }
+form { text-align: left; }
+
+/* ---- fields ---- */
+.field { position: relative; }
+.field input {
+  width: 100%;
+  height: 56px;
+  padding: 22px 52px 6px 16px;
+  font: inherit;
+  font-size: 17px; /* 16px or more: iOS Safari does not zoom */
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease), background-color 150ms var(--ease);
+}
+#password { padding-right: 96px; }
+.field input:hover { border-color: var(--text-2); }
+.field input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--ring); }
+.field input[readonly] { color: var(--text-2); }
+.field label {
+  position: absolute;
+  left: 17px;
+  top: 17px;
+  font-size: 17px;
+  color: var(--text-2);
+  pointer-events: none;
+  transform-origin: left top;
+  transition: transform 150ms var(--ease), color 150ms var(--ease);
+}
+.field input:focus + label,
+.field input:not(:placeholder-shown) + label { transform: translateY(-9px) scale(0.72); }
+.field input:focus + label { color: var(--accent-text); }
+
+/* round arrow / submit / eye buttons sit inside the field */
+.go, .eye {
+  position: absolute;
+  top: 12px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.go {
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+  transition: background-color 150ms var(--ease), opacity 150ms var(--ease), transform 150ms var(--ease);
+}
+.go:hover:not(:disabled) { background: var(--accent-hover); }
+.go:active:not(:disabled) { transform: scale(0.94); }
+.go:disabled { cursor: default; color: var(--text-2); background: transparent; border: 1px solid var(--line); }
+.go:focus-visible, .eye:focus-visible, .back:focus-visible, .alt a:focus-visible, .foot a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.eye {
+  right: 52px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+}
+.eye:hover { color: var(--text); }
+.eye .slash { display: none; }
+.eye[aria-pressed="true"] .slash { display: inline; }
+
+/* busy: a spinner replaces the arrow inside the button, and the size does not change */
+.spin { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 700ms linear infinite; }
+.go.busy { cursor: progress; }
+.go.busy .arrow { display: none; }
+.go.busy .spin { display: block; }
+.go.busy:disabled { color: var(--on-accent); background: var(--accent); border: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* the password row slides open; the card grows with it */
+.reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows var(--t) var(--ease), opacity var(--t) var(--ease), visibility 0s linear var(--t);
+}
+.reveal-inner { overflow: hidden; min-height: 0; padding: 0 4px 0 0; margin: 0 -4px 0 -4px; }
+.reveal-inner > * { margin-left: 4px; margin-right: 4px; }
+.reveal-inner > .field { margin-top: 12px; }
+.card[data-step="pass"] .reveal {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.caps { margin: 8px 4px 0; font-size: 13px; color: var(--text-2); }
+.back {
+  display: inline-block;
+  margin: 10px 0 2px 4px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--accent-text);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.back:hover { text-decoration: underline; }
+
+/* the message line always takes its space, so an error never moves anything */
+.msg { margin: 14px 4px 0; min-height: 40px; font-size: 14px; line-height: 1.4; color: var(--danger); text-align: center; }
+.msg:not(.show) { visibility: hidden; }
+.card[data-step="pass"] #next { visibility: hidden; }
+.msg #count { display: block; font-variant-numeric: tabular-nums; }
+.msg.show { animation: fade 220ms var(--ease) both; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.card.shake { animation: shake 360ms var(--ease) both; }
+@keyframes shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-7px); }
+  40%, 60% { transform: translateX(7px); }
+}
+
+.notice { margin: 8px 0 0; padding: 14px 16px; border-radius: 14px; font-size: 15px; text-align: left; color: var(--text); background: var(--field); border: 1px solid var(--card-edge); }
+.alt { margin: 18px 0 0; font-size: 14px; }
+.alt a, .foot a { color: var(--accent-text); text-decoration: none; border-radius: 4px; }
+.alt a:hover, .foot a:hover { text-decoration: underline; }
+
+.foot { padding: 12px 16px calc(20px + env(safe-area-inset-bottom)); text-align: center; font-size: 12px; color: var(--text-2); }
+.foot span + span, .foot span + a { margin-left: 6px; }
+
+/* ---- small screens: 320px ---- */
+@media (max-width: 420px) {
+  .card { padding: 32px 20px 24px; border-radius: 24px; }
+  .sub { margin-bottom: 22px; }
+}
+
+/* ---- accessibility modes ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+  .spin { animation-duration: 1.6s !important; animation-iteration-count: infinite !important; }
+}
+@media (prefers-contrast: more) {
+  :root { --line: #424245; --card-edge: rgba(0, 0, 0, 0.4); }
+  [data-theme="dark"] { --line: #c7c7cc; --card-edge: rgba(255, 255, 255, 0.5); }
+}
+@media (forced-colors: active) {
+  .card, .field input, .notice { border-color: CanvasText; }
+  .go { border: 1px solid ButtonText; forced-color-adjust: none; background: ButtonFace; color: ButtonText; }
+  .go:disabled { color: GrayText; border-color: GrayText; }
+  .field input:focus { outline: 2px solid Highlight; }
+}

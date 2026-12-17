@@ -106,6 +106,7 @@ mod kube_project;
 mod kube_prompt;
 mod start_cmd;
 // Not wired to a command yet; only its tests use it.
+mod expose;
 #[allow(dead_code)]
 mod kube_provision;
 mod kube_ps;
@@ -231,6 +232,7 @@ mod top_cmd;
 mod up;
 mod upgrade_cmd;
 mod usage_cmd;
+mod user_cmd;
 mod user_config;
 mod vm_env;
 mod vm_env_plan;
@@ -1210,6 +1212,22 @@ enum ServiceCommand {
         /// Install even if Homebrew manages a FluxVM service here or the address is already in use.
         #[arg(long)]
         force: bool,
+        /// After installing, also PRINT (never apply) the manifests for reaching Studio from other machines:
+        /// `gateway` (Kubernetes Gateway API) or `proxy` (Caddy and nginx with TLS). See `service expose`.
+        #[arg(long, value_enum)]
+        expose: Option<expose::ExposeMode>,
+        #[command(flatten)]
+        expose_args: expose::ExposeArgs,
+    },
+    /// Print, and never apply, ready-to-review manifests for exposing Studio beyond this machine: `gateway` is a
+    /// Kubernetes Gateway API Gateway + HTTPRoute + Service + EndpointSlice to this node with the host firewall
+    /// rule; `proxy` is a Caddy and an nginx reverse-proxy block with TLS. Nothing secret is generated or embedded.
+    /// Read docs/public-access.md first: Studio controls VMs.
+    Expose {
+        #[arg(value_enum)]
+        mode: expose::ExposeMode,
+        #[command(flatten)]
+        args: expose::ExposeArgs,
     },
     /// Unload and delete it.
     Uninstall,
@@ -1300,6 +1318,12 @@ enum Command {
     Service {
         #[command(subcommand)]
         command: ServiceCommand,
+    },
+    /// Studio logins (username and password) for people who open the web UI: add, list, remove, change a password.
+    /// The password is read from a hidden prompt or from stdin, never from an argument or the environment.
+    User {
+        #[command(subcommand)]
+        command: user_cmd::UserCommand,
     },
     /// Run `fluxvm-agent node` (the fleet heartbeat that registers this Mac with a central registry, or with Kairon) as its
     /// own launchd LaunchAgent, next to the daemon's.
@@ -6913,9 +6937,20 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             return Ok(());
         }
     }
+    if let Command::User { command } = cli.command {
+        return user_cmd::run(command, cli.config.as_deref());
+    }
     if let Command::Service { command } = &cli.command {
         let out = match command {
-            ServiceCommand::Install { force } => {
+            ServiceCommand::Expose { mode, args } => {
+                print!("{}", expose::render(*mode, args));
+                return Ok(());
+            }
+            ServiceCommand::Install {
+                force,
+                expose: mode,
+                expose_args,
+            } => {
                 let listen = load_cfg(&cli)?.listen;
                 let plist = launch_agent::install(
                     cli.config.as_deref(),
@@ -6924,6 +6959,9 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     &listen,
                     *force,
                 )?;
+                if let Some(mode) = mode {
+                    eprint!("{}", expose::render(*mode, expose_args));
+                }
                 serde_json::json!({"ok": true, "plist": plist, "label": launch_agent::LABEL})
             }
             ServiceCommand::Uninstall => {
@@ -7620,6 +7658,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         | Command::VsockProxy { .. }
         | Command::ImportCompose { .. }
         | Command::Service { .. }
+        | Command::User { .. }
         | Command::NodeAgent { .. }
         | Command::HelperAgent { .. }
         | Command::Agents { .. }
@@ -8055,11 +8094,28 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         Command::Serve => {
             if cfg.auth.must_authenticate(&cfg.listen) && !cfg.auth.has_credentials() {
                 anyhow::bail!(
-                    "auth is required for listen={} but no [[auth.tokens]] and OIDC is not \
-                     configured — add tokens, set auth.oidc_issuer+oidc_audience, or bind \
+                    "auth is required for listen={} but no [[auth.tokens]], no Studio user \
+                     ([[auth.users]], `fluxctl user add`) and no OIDC is configured — add one, or bind \
                      127.0.0.1 / set auth.require=false for loopback-only lab use",
                     cfg.listen
                 );
+            }
+            cfg.auth
+                .exposure_check(&cfg.listen, &cfg.tls)
+                .map_err(anyhow::Error::msg)?;
+            if cfg.auth.login_enabled() {
+                tracing::info!(
+                    users = cfg.auth.users.len(),
+                    secure_cookies = cfg.auth.secure_cookies(&cfg.tls),
+                    trusted_proxy = cfg.auth.trusted_proxy,
+                    "Studio password login enabled"
+                );
+                if cfg.auth.trusted_proxy && !fluxvm_core::config::is_loopback_listen(&cfg.listen) {
+                    tracing::warn!(
+                        listen = %cfg.listen,
+                        "auth.trusted_proxy is set while listening beyond loopback: firewall the port so only the proxy or gateway can connect, or clients can forge X-Forwarded-For"
+                    );
+                }
             }
             if cfg.jailer_required() && !cfg.jailer.enabled {
                 anyhow::bail!(
@@ -8157,17 +8213,21 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     // Identity comes from the verified peer certificate, not request headers.
                     axum_server::bind(addr)
                         .acceptor(api::mtls::IdentityAcceptor::new(rustls_config.get_inner()))
-                        .serve(app.into_make_service())
+                        .serve(app.into_make_service_with_connect_info::<std::net::SocketAddr>())
                         .await?;
                 } else {
                     axum_server::bind_rustls(addr, rustls_config)
-                        .serve(app.into_make_service())
+                        .serve(app.into_make_service_with_connect_info::<std::net::SocketAddr>())
                         .await?;
                 }
             } else {
                 let listener = TcpListener::bind(&cfg.listen).await?;
                 tracing::info!(listen=%cfg.listen, "API listening");
-                axum::serve(listener, app).await?;
+                axum::serve(
+                    listener,
+                    app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                )
+                .await?;
             }
         }
         Command::Create(args) => {

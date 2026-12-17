@@ -4,7 +4,7 @@ FluxVM ships a web UI in the binary. It needs no install, no Node at runtime and
 
 | Where | URL | Signs in with |
 |---|---|---|
-| Node daemon (`fluxctl serve`) | `http://127.0.0.1:7788/console/` | an API token from `[[auth.tokens]]`; none is asked for when no tokens are configured and the daemon listens on loopback |
+| Node daemon (`fluxctl serve`) | `http://127.0.0.1:7788/console/` | a username and password from `[[auth.users]]` / `fluxctl user add` (the sign-in page), or an API token from `[[auth.tokens]]`; nothing is asked for when neither is configured and the daemon listens on loopback |
 | Fleet central (`fluxvm-agent central`) | `https://<central>/console/` | the operator token, a tenant token or key, or SSO |
 | A Kairon node | `https://<node>:<console-port>/studio/console/` | the relay token (see Kairon's `docs/guides/fluxvm-studio.md`) |
 
@@ -50,7 +50,8 @@ Many buttons have a "Copy as fluxctl" twin so the CLI form is one click away.
 
 ### Security model
 
-- The files are served without auth for GET/HEAD; they hold no data. Every API call carries the bearer.
+- The files are served without auth for GET/HEAD; they hold no data. Every API call carries the bearer, or the session cookie
+  plus its CSRF token (see below).
 - Strict CSP: `script-src 'self'` (no inline script; the theme bootstrap is an external file), `connect-src 'self'`,
   `frame-ancestors 'none'`. Same-origin only, so there is no CORS.
 - Browsers cannot send `Authorization` on a WebSocket. `POST /v1/vms/{id}/ws-ticket` (token required) mints a single-use,
@@ -65,6 +66,31 @@ Many buttons have a "Copy as fluxctl" twin so the CLI form is one click away.
   Display tab runs [noVNC](https://github.com/novnc/noVNC) 1.7.0 (loaded on first use, a separate `assets/rfb.js` chunk) over it.
   The socket takes no password, so the ticket, which only an admin can mint, is the whole access control. noVNC is licensed
   MPL-2.0; see `NOTICE`.
+
+### Signing in with a username and password
+
+`fluxctl user add alice --role admin` (the password is typed at a hidden prompt, or piped on stdin; never an argument or an
+environment variable) lets alice sign in at `/console/login.html`. Studio sends a signed-out visitor there when the daemon has
+users; the token card stays reachable at `/console/#/token` ("Use an API token instead"). Exposing it to other people: read
+[public-access.md](public-access.md) first.
+
+The page is plain HTML, CSS and one script (`ui/node/public/login.{html,css,js}`, copied into the embedded build): username
+first with a round arrow, then the password slides in and takes focus (the second step always appears, so the page never
+says whether a user exists), a Back link, show/hide password, a Caps Lock note, Enter submits, a spinner in the button while
+the request runs (a second submit is ignored), a plain "Incorrect username or password", and "Too many attempts. Try again in
+4:32" with a countdown. System fonts only, no web fonts, no CDN and no external request; works under the strict CSP (no inline
+script or style). Light and dark follow Studio's theme setting (else the system's); `prefers-reduced-motion`,
+`prefers-contrast` and forced colours are honoured; inputs are 17 px (no iOS zoom), labelled, with `autocomplete="username"` and
+`"current-password"` so password managers and autofill work; it fits 320 px. If password login is off because the daemon would
+serve passwords over plain HTTP beyond loopback, the page says so in plain words and shows no form.
+
+What the console does with a cookie session: it reads `GET /v1/auth/session` once for the CSRF token and sends it as
+`X-CSRF-Token` on every changing request; sign out calls `POST /v1/auth/logout` and returns to the sign-in page. A bearer token,
+when one is stored in the tab, is used instead and needs no CSRF token.
+
+`ui/node/src/login.dom.test.ts` (jsdom, part of `npm test`) covers the flow, the lockout countdown, double submit, the
+accessibility attributes and the no-external-request rule. `ui/e2e/login-shots.cjs` drives the real page in Chrome against a
+daemon that has a user and saves screenshots (username, password, error, lockout, light, dark, 320 px).
 
 ### Development
 
