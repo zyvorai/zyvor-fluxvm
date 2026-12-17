@@ -211,6 +211,8 @@ state are never touched** (`~/Library/Application Support/FluxVM` on a Mac): del
 
 ## Run the daemon
 
+Signing in to Studio, API tokens and reaching the daemon from another machine: [studio-access.md](studio-access.md).
+
 The binaries are a CLI, a daemon and an MCP server in one (`fluxctl`). For a quick try you need no daemon: `fluxctl run`
 starts a throwaway VM. For the API and for agents you want it running:
 
