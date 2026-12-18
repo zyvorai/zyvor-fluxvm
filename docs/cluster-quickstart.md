@@ -9,7 +9,7 @@ Kubernetes is not involved. [k3s](#optional-add-ons) is an add-on you can switch
 > [What is verified, and what is not](#what-is-verified-and-what-is-not).
 
 > **Add `--version`.** GitHub's "latest" release is the Mac app, not the Linux build `v0.4.35`, and "latest" resolves to the Mac
-> app, so `bash -s -- --server` alone fails: use `--server --version v0.4.35`. No macOS engine package is published.
+> app, so `bash -s -- --server` alone fails: use `--server --version v0.4.36`. No macOS engine package is published.
 > Worked layouts, and what has been tested: [Cluster guide](cluster-guide.md).
 
 ## Three commands

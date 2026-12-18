@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Docs: the whole-stack guide and the 0.4.36 pins.** New `docs/stack-guide.md` puts FluxVM, k3s, Kairon and Veyron on one Linux host in order, with a version table, a verification checklist and a proven/not-proven table (run twice on a fresh Ubuntu 24.04 VM). Install commands now pin 0.4.36 and the "not yet released" notes are gone. `docs/cli-reference.md` is regenerated from 0.4.36.
+
 ## 0.4.36 (2026-12-18)
 
 - **`install.sh --service --yes` now leaves a fresh Linux host ready.** It refreshes the package lists (`apt-get update`, or the dnf/zypper/apk equivalent) when they are empty or a first install fails, instead of failing with "Unable to locate package libhivex0"; installs the eBPF objects from `lib/bpf/*.o` into `/usr/lib/fluxvm/bpf` (so `/readyz` is not "missing BPF object"); installs the VM prerequisites (qemu, qemu-utils, cloud-image-utils or the distro's names) when run as root with `--yes` (`--no-deps` skips them, and every other case prints one `Next: install the VM prerequisites` line); fetches and SHA512-verifies the Debian 13 base image into `/var/lib/fluxvm/images` as root, and otherwise says plainly that no image was fetched and how to get one. The install URL in the usage and in `--join` commands is now the raw GitHub URL and the closing docs link points at `docs/install.md` on GitHub (the Pages site is not published). `website/static/install.sh` is again identical to `scripts/install.sh`.

@@ -23,8 +23,8 @@ Words these docs use, in plain language. Each entry says where to read more.
 | **Agent session** | A confined workspace for an AI agent with enforced file policy, a scoped token and an approval flow. [Agent sessions](agent-sessions-guide.md). |
 | **Tenant** | A name that groups VMs and limits what a token or user can see. A user or token with `tenant = "team-a"` only works inside it. |
 | **Role** | `admin` (can change things) or `read-only` (can list and read). Tokens and users have one. |
-| **Token** | A long random secret that authenticates a script or program (`Authorization: Bearer ...`). Defined as `[[auth.tokens]]` in the config; `fluxctl token` (FluxVM 0.4.36 or newer; not yet released; on main) edits them. The value is shown once. [API tokens](studio-access.md#api-tokens). |
-| **User / login** | A person's username and password for Studio, kept as an argon2id hash in the users file. `fluxctl user` (0.4.36 or newer; not yet released; on main). |
+| **Token** | A long random secret that authenticates a script or program (`Authorization: Bearer ...`). Defined as `[[auth.tokens]]` in the config; `fluxctl token` (FluxVM 0.4.36 or newer) edits them. The value is shown once. [API tokens](studio-access.md#api-tokens). |
+| **User / login** | A person's username and password for Studio, kept as an argon2id hash in the users file. `fluxctl user` (0.4.36 or newer). |
 | **Session** | A browser sign-in after a password login: a signed cookie with an idle and a total timeout. Listed under *Access and audit, Your sessions*. A token has no session. [Sessions](studio-access.md#local-sign-in). |
 | **Context** | A named remote daemon for `fluxctl` (`fluxctl context add lab --server ...`). |
 | **Publish** | Making Studio and the API reachable beyond loopback behind TLS, with `fluxctl studio publish`. [Public access](public-access.md). |

@@ -452,7 +452,7 @@ On the first host (Linux with systemd or OpenRC):
 
 ```bash
 curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh -o install.sh
-bash install.sh --server --version v0.4.35
+bash install.sh --server --version v0.4.36
 ```
 
 Pass `--version`: without it the installer asks for the latest release, which is the Mac app, and gets a 404. The script on
@@ -461,7 +461,7 @@ the documentation site can be older than the one in the repository (`scripts/ins
 On each other host, with the token from the server in the environment or a file:
 
 ```bash
-bash install.sh --join http://SERVER:7799 --version v0.4.35 --token-file ./join.token
+bash install.sh --join http://SERVER:7799 --version v0.4.36 --token-file ./join.token
 ```
 
 On the server:

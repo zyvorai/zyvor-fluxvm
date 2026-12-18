@@ -4,7 +4,7 @@ This is the one page to read if you want to open FluxVM Studio, sign in, let som
 machine. It covers Linux (systemd) and macOS (launchd). The details of publishing behind TLS are in
 [public-access.md](public-access.md); the Studio pages themselves are in [ui.md](ui.md).
 
-> **Requires FluxVM 0.4.36 or newer (not yet released; on main)** for `fluxctl user`, `fluxctl token`, Studio password sign-in,
+> **Requires FluxVM 0.4.36 or newer** for `fluxctl user`, `fluxctl token`, Studio password sign-in,
 > persistent sessions and "Your sessions". The published v0.4.35 has none of them (`unrecognized subcommand 'user'`). Token
 > sign-in with `[[auth.tokens]]` written by hand works on older releases. [Which version has what](install.md#which-version-has-what).
 
