@@ -253,7 +253,7 @@ pub struct ClusterHealth {
     pub schema: u32,
     pub generated_at: u64,
     pub light: Severity,
-    /// "All 2 machines are healthy" / "1 of 2 machines needs attention".
+    /// "All 2 hosts are healthy" / "1 of 2 hosts needs attention". (A host is a machine running a daemon; "machine" means a VM everywhere else in Studio.)
     pub headline: String,
     pub machines: Vec<MachineHealth>,
     /// Problems that belong to no single machine.
@@ -1560,11 +1560,11 @@ pub fn assess_with(nodes: &[NodeFacts], extra: Vec<Item>, now: u64) -> ClusterHe
         .unwrap_or(Severity::Ok);
     let bad = machines.iter().filter(|m| m.light != Severity::Ok).count();
     let headline = if machines.is_empty() {
-        "No machines found".to_owned()
+        "No hosts found".to_owned()
     } else if bad == 0 && !items.is_empty() {
         let base = match machines.len() {
             1 => format!("{} is healthy", machines[0].name),
-            n => format!("All {n} machines are healthy"),
+            n => format!("All {n} hosts are healthy"),
         };
         format!(
             "{base}, but {} in the cluster",
@@ -1577,11 +1577,11 @@ pub fn assess_with(nodes: &[NodeFacts], extra: Vec<Item>, now: u64) -> ClusterHe
     } else if bad == 0 {
         match machines.len() {
             1 => format!("{} is healthy", machines[0].name),
-            n => format!("All {n} machines are healthy"),
+            n => format!("All {n} hosts are healthy"),
         }
     } else {
         format!(
-            "{bad} of {} machine{} need{} attention",
+            "{bad} of {} host{} need{} attention",
             machines.len(),
             if machines.len() == 1 { "" } else { "s" },
             if bad == 1 { "s" } else { "" }
@@ -2119,7 +2119,7 @@ mod tests {
     fn a_healthy_cluster_says_so_and_has_nothing_to_do() {
         let h = assess(&[mac("mini-01"), mac("mini-02")], NOW);
         assert_eq!(h.light, Severity::Ok);
-        assert_eq!(h.headline, "All 2 machines are healthy");
+        assert_eq!(h.headline, "All 2 hosts are healthy");
         assert!(
             h.next_action.text.starts_with("Nothing to do"),
             "{}",
@@ -2156,7 +2156,7 @@ mod tests {
         );
         assert_eq!(m.items[0].explain.as_deref(), Some("MACOS_SLOTS_FULL"));
         assert!(m.capacity.summary.contains("2 of 2 macOS slots in use"));
-        assert_eq!(h.headline, "1 of 1 machine needs attention");
+        assert_eq!(h.headline, "1 of 1 host needs attention");
     }
 
     #[test]
@@ -2315,7 +2315,7 @@ mod tests {
                 .as_deref(),
             Some("fluxctl mac-fleet up mini-04")
         );
-        assert_eq!(h.headline, "2 of 2 machines need attention");
+        assert_eq!(h.headline, "2 of 2 hosts need attention");
     }
 
     #[test]
@@ -2399,7 +2399,7 @@ mod tests {
         let h = assess(&[], NOW);
         assert_eq!(h.light, Severity::Fail);
         assert_eq!(h.items[0].explain.as_deref(), Some("NO_MACHINES"));
-        assert_eq!(h.headline, "No machines found");
+        assert_eq!(h.headline, "No hosts found");
     }
 
     #[test]

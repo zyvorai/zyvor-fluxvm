@@ -291,3 +291,13 @@ body { background-image: radial-gradient(1200px 520px at 12% -10%, color-mix(in 
   .fx-page-in, .fx-tile .fx-mini, .fx-tile.is-changed, .fx-status .fx-pill i, .fx-mark.is-animated .fx-mark-block { animation: none !important; }
   .fx-art .a4 { animation: none !important; stroke-dasharray: none; stroke-dashoffset: 0; }
 }
+
+/* Compact headers: the title block no longer pushes the page's content below the fold on a laptop-height window. */
+.fx-hero { padding: clamp(16px, 2.6vw, 34px) 0 clamp(12px, 1.6vw, 20px); }
+.fx-hero h1 { font-size: clamp(30px, 4vw, 54px); }
+.fx-hero .fx-lede { margin-top: 10px; max-width: 760px; font-size: clamp(15px, 1.3vw, 17px); }
+.fx-hero-icon { margin-bottom: 10px; }
+.fx-hero-icon .fx-machine-mark { width: 56px; height: 56px; }
+.fx-hero-actions { margin-top: 16px; }
+.fx-eyebrow { margin-bottom: 6px; }
+@media (max-height: 760px) { .fx-hero-icon { display: none; } }

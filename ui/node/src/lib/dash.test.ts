@@ -8,7 +8,7 @@ import type { ClusterHealth } from './health';
 const health = (over: Partial<ClusterHealth> = {}): ClusterHealth => ({
   schema: 1,
   light: 'warn',
-  headline: '1 of 1 machine needs attention',
+  headline: '1 of 1 host needs attention',
   machines: [{ name: 'host', platform: 'linux', local: true, light: 'warn', headline: '', version: '0.4.35', update: null, capacity: { room_for_vms: 3, macos_in_use: null, macos_limit: null, disk_free_gib: 50, summary: '' }, last_backup: 'never', checks_passed: 9, items: [{ id: 'backup', machine: 'host', source: 'backup', severity: 'warn', message: 'No backup yet', cause: 'Nothing has been backed up, so a disk failure would lose your machines.', fix: { command: 'fluxctl backup create --all', steps: null, safe: false, action: null, needs_sudo: false, needs_restart: false, needs_login: false, changes_security: false }, explain: 'NO_BACKUP' }] }],
   items: [],
   capacity: { room_for_vms: 3, macos_in_use: null, macos_limit: null, disk_free_gib: 50, summary: 'Room for 3 more' },

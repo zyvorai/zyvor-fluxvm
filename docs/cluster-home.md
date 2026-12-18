@@ -12,7 +12,7 @@ not, what do I do?". That is `fluxctl cluster status`, `fluxctl fix` and the **H
 
 You get a light for the cluster and for each machine, in words:
 
-    (yellow)  1 of 2 machines need attention
+    (yellow)  1 of 2 hosts need attention
        room for 6 more VMs, 2 of 4 macOS slots in use, 412 GiB disk free
 
     (green) mini-01 (this machine): mini-01 is healthy
