@@ -2,7 +2,7 @@
 
 How to turn a cloud or qcow2 disk that already has your app installed (Node, a toolchain, a service) into a sandbox template
 on the `flux-vm` backend (in-tree KVM, no QEMU). It reuses the scripts that build the stock [native
-template](native-kvm-no-qemu.md#golden-template) and only differs in the base disk. The guest agent
+template](native-kvm-no-qemu.md) and only differs in the base disk. The guest agent
 ([vsock-agent.md](vsock-agent.md)) is what makes `exec` work without SSH; how sessions use it is in
 [agent-micro.md](agent-micro.md) and [agent-sessions-guide.md](agent-sessions-guide.md).
 
@@ -10,7 +10,7 @@ template](native-kvm-no-qemu.md#golden-template) and only differs in the base di
 #1125 and #1126. *Unverified* means read from the scripts or code, not run. One host, one image: no wider claim.
 
 A sandbox template is a directory `<templates_dir>/<name>/spec.json` (default `/var/lib/fluxvm/templates`, or
-`<state_dir>/templates`; `[sandbox] templates_dir` in [config.example.toml](../config.example.toml)). It is not the same
+`<state_dir>/templates`; `[sandbox] templates_dir` in [config.example.toml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/config.example.toml)). It is not the same
 thing as `fluxctl vm-template save`, which stores a VM template for `vm-template create`.
 
 ## 1. Build the static guest agent
@@ -57,7 +57,7 @@ sudo scripts/install-guest-kernel.sh      # /var/lib/fluxvm/kernels/vmlinux-5.10
 
 ## 4. Write the template spec
 
-`/var/lib/fluxvm/templates/app/spec.json`, modelled on [examples/fluxvm-native-agent.json](../examples/fluxvm-native-agent.json):
+`/var/lib/fluxvm/templates/app/spec.json`, modelled on [examples/fluxvm-native-agent.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/fluxvm-native-agent.json):
 
 ```json
 {

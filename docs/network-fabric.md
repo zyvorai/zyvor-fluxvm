@@ -28,7 +28,7 @@ sudo ./scripts/enable-network-fabric-ga.sh --lab --restart
 ```
 
 Production operator loop (FQDN resolve, ipcache, health, refresh-dns) uses the
-same dataplane knobs as GA — [`configs/network-fabric-prod.toml`](../configs/network-fabric-prod.toml)
+same dataplane knobs as GA — [`configs/network-fabric-prod.toml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/network-fabric-prod.toml)
 is not a different `mode`; see [production-dataplane.md](production-dataplane.md). Policy:
 [network-policy.md](network-policy.md), [network-groups.md](network-groups.md),
 [tutorials/network-policy/](tutorials/network-policy/README.md).
@@ -412,8 +412,8 @@ Cilium acceleration. Existing third-party XDP is never replaced.
 
 Ship files:
 
-- GA enable: [`configs/network-fabric-ga.toml`](../configs/network-fabric-ga.toml)
-- Production dataplane: [`configs/network-fabric-prod.toml`](../configs/network-fabric-prod.toml)
+- GA enable: [`configs/network-fabric-ga.toml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/network-fabric-ga.toml)
+- Production dataplane: [`configs/network-fabric-prod.toml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/network-fabric-prod.toml)
   — [production-dataplane.md](production-dataplane.md)
 
 One-shot: `sudo ./scripts/enable-network-fabric-ga.sh --restart`
@@ -608,10 +608,10 @@ in independent docs/PRs:
    dual-stack NAT/DSR/SNAT, forward conntrack, health/drain, VIP ads, HA deltas,
    per-service EDT, FluxScope flows/OTLP, optional host-routing, **identity/L7
    policy maps**, Envoy redirect contract, HA mutation queue —
-   [service-fabric.md](service-fabric.md) · [phase 5](service-fabric-phase5.md) ·
-   [phase 6](service-fabric-phase6.md).
+   [service-fabric.md](service-fabric.md) · [phase 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) ·
+   [phase 6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md).
 2. **BGP speaker** — Fabric FRR/BIRD/File adapters consume FluxVM ads; not embedded
-   in FluxVM ([service-fabric-phase4.md](service-fabric-phase4.md)). Kairon's
+   in FluxVM ([service-fabric-phase4.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase4.md)). Kairon's
    kairon-node has an announce-only speaker for floating IPs and these ads.
 3. **Virtual networks** — VNI-isolated eBPF routing, a collect-metadata Geneve
    overlay, SNAT and floating IPs ([virtual-network.md](virtual-network.md)).
@@ -621,6 +621,6 @@ in independent docs/PRs:
 5. First-class Cilium CNI/launcher identities and Hubble attribution.
 6. Migration transfer of connection/NAT state (service maps via conntrack
    export/import, v5 streaming HA deltas, and v6 mutation queue —
-   [phase 5](service-fabric-phase5.md) · [phase 6](service-fabric-phase6.md)).
+   [phase 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) · [phase 6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md)).
 7. Dedicated libbpf ring-buffer/SSE streaming daemon if sub-second events are
    required at scale.

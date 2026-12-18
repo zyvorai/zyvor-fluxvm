@@ -451,7 +451,7 @@ k3s's own documentation.
 On the first host (Linux with systemd or OpenRC):
 
 ```bash
-curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh -o install.sh
+curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh -o install.sh
 bash install.sh --server --version v0.4.35
 ```
 

@@ -1,7 +1,7 @@
 # Apple host features: research, gaps and backlog
 
 Researched 2026-11-21 (macOS 27.3 on an Apple M-series Mac mini; FluxVM at commit 358b97e1). Companion to
-[macos.md](macos.md) and [macos-architecture.md](macos-architecture.md); the user-facing result is [macos-host.md](macos-host.md).
+[macos.md](../macos.md) and [macos-architecture.md](../macos-architecture.md); the user-facing result is [macos-host.md](../macos-host.md).
 
 Every claim carries a tag:
 
@@ -71,7 +71,7 @@ warning and says to boot a guest with `rosetta: true` to be sure, instead of pic
 
 ## 4. Implemented from this research
 
-`fluxctl mac host status | keepawake | headless-check | tune | rosetta` ([macos-host.md](macos-host.md)). Read-only except
+`fluxctl mac host status | keepawake | headless-check | tune | rosetta` ([macos-host.md](../macos-host.md)). Read-only except
 `keepawake install|uninstall` (writes one LaunchAgent, no sudo) and `tune --apply --only NAME` (runs the named `sudo pmset -a` commands
 the user asked for). Parsers are tested on output captured on the development Mac (`crates/fluxctl/src/mac_host_fixtures/`);
 decisions and the apply path are tested against a fake host. Run read-only on that Mac, `headless-check` flagged its locked session and

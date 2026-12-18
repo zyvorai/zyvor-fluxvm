@@ -8,7 +8,7 @@ paths are shown.
 
 | You have | Do this | Details |
 |---|---|---|
-| Linux x86_64 (arm64 is experimental) | `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh \| bash` (add `--dry-run` first to see what it changes; `--version X.Y.Z` pins) | [install.md](install.md) |
+| Linux x86_64 (arm64 is experimental) | `curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh \| bash` (add `--dry-run` first to see what it changes; `--version X.Y.Z` pins) | [install.md](install.md) |
 | Several Linux machines | `install.sh --server` on the first, `install.sh --join URL` on the others | [install.md](install.md) |
 | Linux, offline | Populate a mirror and set `FLUXVM_RELEASE_BASE=file:///path`, then run `install.sh` | [install.md](install.md) |
 | Apple silicon Mac | Build from source (`cargo build -p fluxctl`), or use the FluxVM for Mac app. The Homebrew formula and prebuilt macOS tarballs were withdrawn after 0.4.21. | [macos.md](macos.md), [install-macos.md](install-macos.md) |
@@ -58,7 +58,7 @@ fluxctl events -f                      # live lifecycle stream
 fluxctl context add lab --server http://10.0.0.5:7788 --token "$TOKEN" && fluxctl context use lab   # drive a remote daemon with the same verbs
 ```
 
-More: [getting-started.md](getting-started.md#quick-start) (day-2 verbs), [operations.md](operations.md) (everything
+More: [getting-started.md](getting-started.md#linux) (day-2 verbs), [operations.md](operations.md) (everything
 else), `fluxctl --help`, and `fluxctl completions` for shell completion. The same operations are in Studio and over MCP
 (`fluxctl mcp serve`, [mcp.md](mcp.md)) and the REST API ([api.md](api.md)). Mac guests and fleets:
 [macos-containers.md](macos-containers.md), [mac-cloud.md](mac-cloud.md).

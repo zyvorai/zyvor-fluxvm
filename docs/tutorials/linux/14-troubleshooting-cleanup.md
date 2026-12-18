@@ -88,7 +88,7 @@ If you added an MCP entry, remove it with `fluxctl mcp uninstall <client>`.
 For an install made by the script:
 
 ```bash
-curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --uninstall
 ```
 
 It removes the links it created and `~/.local/share/fluxvm`. VM images and state are not touched. **Not run while writing

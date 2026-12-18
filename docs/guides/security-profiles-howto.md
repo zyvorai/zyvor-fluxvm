@@ -24,7 +24,7 @@ git -C ../guestkit checkout "$(cat packaging/guestkit.ref)"   # the pinned tag, 
 ./scripts/test-security-profiles.sh
 ```
 
-Workflow: [`.github/workflows/security-profiles.yml`](../../.github/workflows/security-profiles.yml).
+Workflow: [`.github/workflows/security-profiles.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/security-profiles.yml).
 
 Individual packages:
 

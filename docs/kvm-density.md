@@ -50,5 +50,5 @@ BENCH_N=8 DENSITY_MEMORY_MIB=128 ./scripts/bench-density.sh
 
 Reports `mutation_per_sec`, `mutation_per_core_sec` (Firecracker design
 target: 5 / host-core / sec), and optional `sample_vmm_rss_kib`. See
-[capability-figures.md](capability-figures.md) and [ROADMAP-DENSITY.md](ROADMAP-DENSITY.md)
+[capability-figures.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/capability-figures.md) and [ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md)
 and [benchmarks](benchmarks/README.md).

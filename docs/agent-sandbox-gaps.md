@@ -89,7 +89,7 @@ Compared against the feature list of a hosted microVM sandbox integration. Capab
 - **Production-grade virtio device live-state** inside in-tree KVM snapshots (**FLUXKVM1 v3** packs queue rings; Firecracker remains production snap format for FC guests)
 - ~~Hubble SID attribution for VM traffic beyond agent CEP enrichment~~ **Done** (F1)
 - ~~Optional: scrape `MICROVM_METRICS_ADDR` (default `127.0.0.1:9108`) from Prometheus~~ **Done** (F2)
-- Ranked backlog (Sentinel Set 16 candidates, vhost VRING GPA bind, etc.): [NEXT-FEATURES.md](NEXT-FEATURES.md)
+- Ranked backlog (Sentinel Set 16 candidates, vhost VRING GPA bind, etc.): [NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md)
 - SMP: 2/4/8-vCPU guests boot to userspace on the in-tree KVM engine (fixed: guest CPUID topology, `KVM_SET_IDENTITY_MAP_ADDR`, ioeventfd-driven virtio queues; see `crates/fluxvm-hypervisor/README.md`). Pause and snapshot cover all vCPUs (APs join the pause barrier).
 
 **Resolved:** in-tree KVM late-boot hang (`init_zbud`) — fixed by matching Firecracker/CH TSS, boot MSRs, FPU, LAPIC lint, and serial irqfd/THRE semantics. Linux guests now mount `root=/dev/vda` (auto `virtio_mmio.device=` cmdline) through `/sbin/init`.

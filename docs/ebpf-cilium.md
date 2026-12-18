@@ -55,8 +55,8 @@ flowchart TB
 
 ## What the eBPF path provides
 
-- Actual TC classifier source: [`bpf/fluxvm_tc.bpf.c`](../bpf/fluxvm_tc.bpf.c)
-- Optional XDP guard: [`bpf/fluxvm_xdp.bpf.c`](../bpf/fluxvm_xdp.bpf.c)
+- Actual TC classifier source: [`bpf/fluxvm_tc.bpf.c`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/bpf/fluxvm_tc.bpf.c)
+- Optional XDP guard: [`bpf/fluxvm_xdp.bpf.c`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/bpf/fluxvm_xdp.bpf.c)
 - Per-VM pins under `/sys/fs/bpf/fluxvm/vms/<uuid-simple>/` (`progs/`, `maps/`)
 - Detach metadata under `/run/fluxvm/ebpf/vms/<uuid-simple>/`
   (`iface`, `prog_id`, `schema_version`, `policy_fingerprint`) — bpffs cannot
@@ -171,7 +171,7 @@ default_allow = true
 
 The DaemonSet mounts host `/sys/fs/bpf` and read-only `/var/run/cilium` so FluxVM
 can pin programs and see `cilium.sock` for coexistence checks. See
-[`deploy/k8s/daemonset.yaml`](../deploy/k8s/daemonset.yaml).
+[`deploy/k8s/daemonset.yaml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/daemonset.yaml).
 
 ## Policy semantics
 

@@ -101,7 +101,7 @@ OCI process hardening; Set 4 adds Pod-UID write-through volumes + guest
 RO/masked paths/devices/sysctls/libseccomp; Set 5 adds VSOCK stdio + guest PTY.
 GA — see
 [secure-containers.md](../../../secure-containers.md),
-[Set 5](../../../secure-containers-set5.md).
+[Set 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set5.md).
 
 ## Multi-host fleets without Kubernetes
 

@@ -1,8 +1,8 @@
 # FluxVM user documentation
 
 Task-oriented guides. FluxVM is a VM control plane with one REST API and CLI over QEMU/KVM, Cloud Hypervisor, Firecracker
-and the in-tree hypervisor on Linux, and Virtualization.framework (`vz`) on a Mac. There is no Linux release or prebuilt
-engine package today: start from the [source quickstart](https://github.com/zyvorai/zyvor-fluxvm#quickstart).
+and the in-tree hypervisor on Linux, and Virtualization.framework (`vz`) on a Mac. Linux has prebuilt releases (the newest is
+v0.4.35); there is no prebuilt macOS engine package. Start from [getting started](../getting-started.md) or the [install guide](../install.md).
 
 | You want to… | Open |
 |--------------|------|

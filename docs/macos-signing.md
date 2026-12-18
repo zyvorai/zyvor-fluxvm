@@ -127,10 +127,10 @@ signed with the virtualization entitlement only, so it starts, but VMs cannot us
 
 Once the notary API key is in secrets (or `xcrun notarytool store-credentials` locally), rebuild with `FLUXVM_NOTARIZE=1`, confirm `stapler validate` / `spctl -a -t exec` on the bundles, attach the tarball to the GitHub release, and refresh the Homebrew formula sha256.
 
-Production gates after profiles land: `fluxctl vz host`, a VM on `apple.vmnet`, two VMs on one named network through the broker, and USB passthrough — [macos-vz27-remaining-complete.md](macos-vz27-remaining-complete.md).
+Production gates after profiles land: `fluxctl vz host`, a VM on `apple.vmnet`, two VMs on one named network through the broker, and USB passthrough — [macos-vz27-remaining-complete.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/macos-vz27-remaining-complete.md).
 
 ## Mac App Store — non-goal
 
-FluxVM is **not** submitted to the Mac App Store. Distribution is **Developer ID + notarization** of the macOS binaries and app bundles. The Homebrew formula (`zyvorai/tap/fluxvm`) and the prebuilt macOS engine tarballs were withdrawn after 0.4.21, so today that means the *FluxVM for Mac* app on GitHub releases; the packaging scripts are kept ([packaging/homebrew](../packaging/homebrew/README.md)).
+FluxVM is **not** submitted to the Mac App Store. Distribution is **Developer ID + notarization** of the macOS binaries and app bundles. The Homebrew formula (`zyvorai/tap/fluxvm`) and the prebuilt macOS engine tarballs were withdrawn after 0.4.21, so today that means the *FluxVM for Mac* app on GitHub releases; the packaging scripts are kept ([packaging/homebrew](https://github.com/zyvorai/zyvor-fluxvm/blob/main/packaging/homebrew/README.md)).
 
 MAS is a poor fit for this product: App Sandbox is required and incompatible with the hypervisor control plane; packaging is a multi-binary CLI/daemon with LaunchAgent helpers, not a sandboxed single `.app`; restricted entitlements (`com.apple.vm.networking`, Accessory Access USB) follow the Developer ID profile path documented above; App Store Connect appears here only as the **notarytool** credential source.

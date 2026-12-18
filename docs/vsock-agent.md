@@ -87,7 +87,7 @@ token is written into the guest's disk before boot; guestkit cannot open a disk 
 instead (`write_files`, `/etc/fluxvm-guest-agent.token`, mode 0600). The agent refuses every request without a matching token.
 
 The guest image must contain the agent and its unit: `/usr/local/bin/fluxvm-guest-agent` (a static aarch64 build) and
-[systemd/fluxvm-guest-agent.service](../systemd/fluxvm-guest-agent.service), ordered after `cloud-init.service` so the token is in
+[systemd/fluxvm-guest-agent.service](https://github.com/zyvorai/zyvor-fluxvm/blob/main/systemd/fluxvm-guest-agent.service), ordered after `cloud-init.service` so the token is in
 place when the agent starts. The [agent-micro](agent-micro.md) image is built that way. Stock cloud images (`debian-13`) do not have
 it, so sandboxes on them keep using SSH.
 

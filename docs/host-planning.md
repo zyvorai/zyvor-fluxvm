@@ -1,14 +1,14 @@
 # Planning reports: `host-compat`, `place` and `bench-report`
 
 Three offline commands that answer a question before anything is started. They read JSON files, write text (or
-`--json`), and need no daemon, VM, `/dev/kvm` or privileges. Background and sources: [RESEARCH.md](RESEARCH.md).
+`--json`), and need no daemon, VM, `/dev/kvm` or privileges. Background and sources: [RESEARCH.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/RESEARCH.md).
 
-Fixtures to start from: [`examples/planning/`](../examples/planning/).
+Fixtures to start from: [`examples/planning/`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/examples/planning).
 
 ## `fluxctl host-compat check SOURCE DESTINATION [--spec VM.json] [--strict] [--json]`
 
 Can a VM move from the source host to the destination (live migration or snapshot restore)? Both hosts are JSON
-host descriptions ([schemas/host-description.schema.json](../schemas/host-description.schema.json)): architecture,
+host descriptions ([schemas/host-description.schema.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/schemas/host-description.schema.json)): architecture,
 kernel, CPU vendor, family/model/stepping and flags (the `flags` line of `/proc/cpuinfo`), hypervisor versions, free
 memory and, optionally, the host graph that `GET /v1/host/topology` returns under `topology`.
 
@@ -60,7 +60,7 @@ backend uses `numa_node`, `cpuset` and `hugepages` (see [`vm-spec check`](operat
 
 ## `fluxctl bench-report check FILE` and `compare BASE NEW [--threshold-pct 10]`
 
-A report format for boot-time and density runs ([schemas/bench-report.schema.json](../schemas/bench-report.schema.json),
+A report format for boot-time and density runs ([schemas/bench-report.schema.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/schemas/bench-report.schema.json),
 `fluxvm-bench/1`) that keeps the raw samples and the method: where the clock starts and stops, page-cache state,
 backend, guest image and density per vCPU. `check` validates it and prints p50/p95/p99 (nearest rank). `compare`
 refuses to compare reports whose method differs (exit 2), and marks a series as a regression (exit 1) when its p50 or,

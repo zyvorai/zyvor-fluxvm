@@ -12,7 +12,7 @@ seeing the code refuse. "Unverified" means it was not checked. The two new comma
 ## Virtualization.framework is not a difference
 
 Lima's `vz` driver uses the same Apple framework as FluxVM's, and is its default on macOS 13.5 or newer since Lima 1.0
-([VM types](https://lima-vm.io/docs/config/vmtype/); see also [macos-containers-research.md](macos-containers-research.md)).
+([VM types](https://lima-vm.io/docs/config/vmtype/); see also [macos-containers-research.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/macos-containers-research.md)).
 Both offer virtiofs shares, Rosetta, nested virtualization and macOS guests (experimental in Lima).
 
 What FluxVM's runner does that Lima's `vz` driver at that commit does not:

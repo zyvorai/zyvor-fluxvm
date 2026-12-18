@@ -127,13 +127,13 @@ The control plane lives in the k3s VM (`kube up` or `kube cluster create`). A Ma
 control plane:
 
 1. On the Mac, run the daemon on the vz backend in the logged-in session: `fluxctl serve`, or the LaunchAgents from
-   [deploy/launchd-notes.md](../deploy/launchd-notes.md). `fluxctl mac doctor` checks the prerequisites.
+   [deploy/launchd-notes.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/launchd-notes.md). `fluxctl mac doctor` checks the prerequisites.
 2. Run Kairon's own `kairon-node` natively on the Mac. On macOS it creates and heartbeats the Mac's Kubernetes **Node** itself (a Mac
    has no kubelet), with `kairon.zyvor.dev/capable=true`, `kairon.zyvor.dev/backend.vz=true`, the chip and memory labels, and the taint
    `kairon.zyvor.dev/vm-only:NoSchedule`. It needs the cluster's API address and a ServiceAccount token (`KAIRON_KUBE_URL`,
    `KAIRON_KUBE_TOKEN`, `KAIRON_KUBE_CA`, `NODE_NAME`), and the RBAC in Kairon's `deploy/macos/rbac.yaml`. See
    [Kairon on macOS](https://github.com/zyvorai/zyvor-kairon/blob/main/docs/macos.md) and
-   [deploy/kairon-node-mac.md](../deploy/kairon-node-mac.md).
+   [deploy/kairon-node-mac.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/kairon-node-mac.md).
 3. `fluxctl node-agent install` runs `fluxvm-agent node` as a LaunchAgent: it reports the Mac's capacity, labels and memory pressure
    to a *fleet central* (`fluxvm-agent central`). That is FluxVM's own fleet registry, **separate from Kubernetes**: it does not
    make the Mac a Kubernetes node. Use it when you also want FluxVM's fleet view; the Kubernetes Node comes from `kairon-node`.

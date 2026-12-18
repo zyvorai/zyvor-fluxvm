@@ -41,7 +41,7 @@ Use the tarball that matches `--platform`; the architectures are not interchange
 
 ## How it is published
 
-[`publish-image.yml`](../.github/workflows/publish-image.yml), called by `release-linux.yml` on a `v*` tag after the tests passed
+[`publish-image.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/publish-image.yml), called by `release-linux.yml` on a `v*` tag after the tests passed
 and the tarballs were attached, or by hand (`workflow_dispatch`, input `version`; a moving tag such as `latest` is
 rejected):
 

@@ -1,7 +1,7 @@
 # Stacks: the VMs a project needs, in one file
 
 A `fluxvm.toml` next to your code describes several VMs. `fluxctl up` brings them up in dependency order, `fluxctl down` removes
-them, `fluxctl ps` lists them. A full example is in [`examples/fluxvm.toml`](../examples/fluxvm.toml).
+them, `fluxctl ps` lists them. A full example is in [`examples/fluxvm.toml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/fluxvm.toml).
 
 ```bash
 fluxctl up            # create what is missing, start what is stopped, recreate what changed

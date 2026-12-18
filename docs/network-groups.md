@@ -106,7 +106,7 @@ Also covered by the broader Network Fabric suite:
 sudo -E ./scripts/test-network-fabric.sh
 ```
 
-Example group: [examples/security-group-web.json](../examples/security-group-web.json).
+Example group: [examples/security-group-web.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/security-group-web.json).
 
 Hands-on walkthroughs: [tutorials/network-policy/](tutorials/network-policy/README.md).
 

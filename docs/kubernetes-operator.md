@@ -11,7 +11,7 @@
 node it was started with, the same shape as a real DaemonSet (see [`deploy/k8s/`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/deploy/k8s) for the
 Dockerfile and CRD/RBAC/DaemonSet manifests). Verified end to end against a real k3s cluster (9/9 checks:
 CRD acceptance, real VM reconciliation, out-of-band-delete self-healing, and finalizer-blocked cleanup with no
-leaked QEMU process — see [`scripts/test-kube-operator.sh`](../scripts/test-kube-operator.sh)):
+leaked QEMU process — see [`scripts/test-kube-operator.sh`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/scripts/test-kube-operator.sh)):
 
 ```bash
 fluxvm-kube --print-crd | kubectl apply -f -

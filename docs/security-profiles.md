@@ -4,10 +4,10 @@
 The VM record stores **requested** and **achieved** profiles separately so
 a control-plane accept cannot be read as a hardware attestation claim.
 
-**How to test (same as CI):** [`./scripts/test-security-profiles.sh`](../scripts/test-security-profiles.sh) ·
+**How to test (same as CI):** [`./scripts/test-security-profiles.sh`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/scripts/test-security-profiles.sh) ·
 [guide](guides/security-profiles-howto.md) ·
-[GitHub Actions](../.github/workflows/security-profiles.yml).
-Example create body: [`examples/qemu-measured.json`](../examples/qemu-measured.json).
+[GitHub Actions](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/security-profiles.yml).
+Example create body: [`examples/qemu-measured.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/qemu-measured.json).
 
 | Profile | What it requires | Evidence class | Hardware attestation? |
 |---|---|---|---|

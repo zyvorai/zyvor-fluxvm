@@ -23,7 +23,7 @@ Mac mini ───── direct LAN / IPv6 / UDP ───── Linux host
 | Public edge (HTTPS ingress, ACME, DDNS, router mapping, blind relay, HTTP/3, tracing) | Implemented; **not run** against a real browser, CA, resolver or router |
 | Packaging | **Not** in the macOS package or the Homebrew formula; build with `cargo build -p fluxvm-mesh -p fluxctl` |
 
-Treat everything here as pre-production until the runtime checks in [fluxmesh-phase7.md](fluxmesh-phase7.md) have run.
+Treat everything here as pre-production until the runtime checks in [fluxmesh-phase7.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase7.md) have run.
 
 ## What it provides
 
@@ -62,16 +62,16 @@ each tool's `--state`/`--catalog`/`--key` flags.
 
 | Binary | Role | Phase doc |
 |---|---|---|
-| `fluxmesh` | state, IPAM, routes, path ranking, catalog, DNS, ACL, gateway planning | [1](fluxmesh.md), [2](fluxmesh-phase2.md) |
-| `fluxmesh-relay` | opaque WireGuard relay: `serve`, `client`, `serve-tls`, `client-tls` | [2](fluxmesh-phase2.md), [3](fluxmesh-phase3.md) |
-| `fluxmesh-agent` | reconciler: WireGuard, Service Fabric fan-out, STUN, key rotation, macOS plan | [3](fluxmesh-phase3.md) |
-| `fluxmesh-enroll` | enrollment server and `join` client | [4](fluxmesh-phase4.md) |
-| `fluxmesh-dns-ha` | elected FluxDNS replica | [4](fluxmesh-phase4.md) |
-| `fluxmesh-ingress`, `fluxmesh-edge` | HTTPS/H2/H3 ingress; public-edge reconciler (DDNS, ACME, router, WAN) | [5](fluxmesh-phase5.md), [7](fluxmesh-phase7.md) |
-| `fluxmesh-mdns`, `fluxmesh-pd` | overlay mDNS reflection; DHCPv6 prefix delegation | [5](fluxmesh-phase5.md) |
-| `fluxmesh-public-relay` | blind CGNAT relay (server and edge connector) | [6](fluxmesh-phase6.md), [7](fluxmesh-phase7.md) |
-| `fluxmesh-metrics` | Prometheus edge metrics endpoint | [6](fluxmesh-phase6.md) |
-| `fluxctl cloud` | operator flow over all of the above | [4](fluxmesh-phase4.md)-[7](fluxmesh-phase7.md) |
+| `fluxmesh` | state, IPAM, routes, path ranking, catalog, DNS, ACL, gateway planning | [1](fluxmesh.md), [2](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase2.md) |
+| `fluxmesh-relay` | opaque WireGuard relay: `serve`, `client`, `serve-tls`, `client-tls` | [2](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase2.md), [3](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase3.md) |
+| `fluxmesh-agent` | reconciler: WireGuard, Service Fabric fan-out, STUN, key rotation, macOS plan | [3](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase3.md) |
+| `fluxmesh-enroll` | enrollment server and `join` client | [4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase4.md) |
+| `fluxmesh-dns-ha` | elected FluxDNS replica | [4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase4.md) |
+| `fluxmesh-ingress`, `fluxmesh-edge` | HTTPS/H2/H3 ingress; public-edge reconciler (DDNS, ACME, router, WAN) | [5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase5.md), [7](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase7.md) |
+| `fluxmesh-mdns`, `fluxmesh-pd` | overlay mDNS reflection; DHCPv6 prefix delegation | [5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase5.md) |
+| `fluxmesh-public-relay` | blind CGNAT relay (server and edge connector) | [6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase6.md), [7](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase7.md) |
+| `fluxmesh-metrics` | Prometheus edge metrics endpoint | [6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase6.md) |
+| `fluxctl cloud` | operator flow over all of the above | [4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase4.md)-[7](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase7.md) |
 
 Note that `fluxctl cloud` works on local FluxMesh files (`--state` etc.); it does not use `--server` or
 `--server-token` and does not talk to the FluxVM daemon's REST API.
@@ -99,7 +99,7 @@ directory". Then `fluxmesh-agent run` reconciles WireGuard and the catalog every
 |---|---|---|
 | UDP 51820 | WireGuard | default listen port of `fluxmesh-agent` |
 | TCP/UDP 443 | public ingress (H2 over TCP, H3 over QUIC), `serve-tls` relay | privileged port |
-| TCP/UDP 7444 | public relay tunnel (TLS/TCP and QUIC) | example in [phase 7](fluxmesh-phase7.md) |
+| TCP/UDP 7444 | public relay tunnel (TLS/TCP and QUIC) | example in [phase 7](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase7.md) |
 | TCP 9468 | `fluxmesh-metrics` | default `127.0.0.1:9468` |
 | UDP 5354 | `fluxmesh dns-serve` example | choose your own; 53 needs privileges |
 
@@ -196,13 +196,13 @@ semantics.
 
 ## Phase 2 and Phase 3
 
-Phase 2 is implemented in [fluxmesh-phase2.md](fluxmesh-phase2.md): private
+Phase 2 is implemented in [fluxmesh-phase2.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase2.md): private
 A/SRV DNS, cross-node service discovery and Service Fabric plan generation,
 fail-closed ACLs, explicit exit/subnet gateway policy, a durable cloud catalog,
 relay inventory/selection, and an authenticated opaque TCP relay + WireGuard
 UDP bridge.
 
-Phase 3 is implemented in [fluxmesh-phase3.md](fluxmesh-phase3.md): native rustls
+Phase 3 is implemented in [fluxmesh-phase3.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase3.md): native rustls
 relay :443, RFC 5389 STUN observations, UDP hole punching, exact Linux
 WireGuard reconciliation, key rotation, Network Fabric CNP compilation,
 automatic Service Fabric fan-out/stale deletion, and the macOS
@@ -219,17 +219,17 @@ routes.
 
 ## Phase 4 — zero-touch cloud
 
-Phase 4 adds HMAC-signed enrollment, coordinated WireGuard key rotation, deterministic ULA IPv6, FluxDNS replica election, geo/load-aware relay HA, multi-home failover, a native macOS NetworkExtension bridge, and one-command cloud bootstrap. See [fluxmesh-phase4.md](fluxmesh-phase4.md).
+Phase 4 adds HMAC-signed enrollment, coordinated WireGuard key rotation, deterministic ULA IPv6, FluxDNS replica election, geo/load-aware relay HA, multi-home failover, a native macOS NetworkExtension bridge, and one-command cloud bootstrap. See [fluxmesh-phase4.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase4.md).
 
 ## Phase 5 — public personal-cloud edge
 
-Phase 5 adds native HTTPS ingress, ACME HTTP-01 certificate lifecycle, expiring share links, DDNS, PCP/NAT-PMP/UPnP mapping, overlay mDNS, DHCPv6 prefix delegation, multi-WAN policy routing, the `fluxmesh-edge` reconciler, and `fluxctl cloud diagnose`. See [fluxmesh-phase5.md](fluxmesh-phase5.md).
+Phase 5 adds native HTTPS ingress, ACME HTTP-01 certificate lifecycle, expiring share links, DDNS, PCP/NAT-PMP/UPnP mapping, overlay mDNS, DHCPv6 prefix delegation, multi-WAN policy routing, the `fluxmesh-edge` reconciler, and `fluxctl cloud diagnose`. See [fluxmesh-phase5.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase5.md).
 
 ## Phase 6 public edge
 
 Phase 6 adds an optional blind public relay for CGNAT sites, DNS-01 wildcard
 ACME, HTTP/2 ALPN/proxying, IPv6 mDNS reflection and edge Prometheus/SLO
-telemetry. See [fluxmesh-phase6.md](fluxmesh-phase6.md). The relay is not a TLS
+telemetry. See [fluxmesh-phase6.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase6.md). The relay is not a TLS
 termination point: SNI is used only for site selection and the visitor's TLS
 ciphertext terminates at the personal-cloud edge.
 
@@ -239,7 +239,7 @@ Phase 7 adds standards-compliant browser HTTP/3 over QUIC, QUIC-first
 edge-to-relay transport with TLS/TCP fallback, active/active relay leases with
 rendezvous selection, DNSSEC-aware DNS-01 verification through a trusted
 validating resolver, certificate hot reload for new QUIC connections, and
-OTLP/HTTP ingress/reconcile spans. See [fluxmesh-phase7.md](fluxmesh-phase7.md).
+OTLP/HTTP ingress/reconcile spans. See [fluxmesh-phase7.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fluxmesh-phase7.md).
 
 Browser HTTP/3 remains a direct UDP/443 path. The CGNAT relay stays blind TLS
 passthrough and does not claim to translate browser QUIC through a TCP visitor

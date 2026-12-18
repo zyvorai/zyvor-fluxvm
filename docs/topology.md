@@ -12,7 +12,7 @@ and spread replicas across failure domains.
 | `kairon.zyvor.dev/memory-gib` | `64`           | unified memory                         |
 
 Set them when starting the node agent, one `--label` each (see
-[examples/topology-labels.yaml](../examples/topology-labels.yaml)):
+[examples/topology-labels.yaml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/topology-labels.yaml)):
 
 ```bash
 args=()

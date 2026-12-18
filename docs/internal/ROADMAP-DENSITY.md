@@ -153,10 +153,10 @@ latency or throughput number has been measured, and none is claimed.
 ### Shipped in code (unverified on hardware)
 
 - Fork and restore, described from the code in
-  [fork-and-restore.md](fork-and-restore.md): journaled all-or-nothing fork,
+  [fork-and-restore.md](../fork-and-restore.md): journaled all-or-nothing fork,
   `MAP_PRIVATE` restore with an eager fallback, `ResetIdentity` for each child,
   `?ready=exec` first-command timing on create, fork and pool claim.
-- Crash-safe lifecycle ([crash-recovery.md](crash-recovery.md)): fsynced writes,
+- Crash-safe lifecycle ([crash-recovery.md](../crash-recovery.md)): fsynced writes,
   an operation journal for create/delete/snapshot/fork/restore, orphan sweep with
   grace periods, `Idempotency-Key`. Fork's cleanup now rides on it.
 - Memory density, in `fluxvm-scheduler/src/density.rs`:
@@ -172,7 +172,7 @@ latency or throughput number has been measured, and none is claimed.
 - Bench scripts: `bench-fork.sh` (per-child ready time, PSS, disk),
   `bench-first-command.sh`, `bench-density-count.sh` (consumes host memory; needs
   `FLUXVM_BENCH_CONFIRM=1`), and `bench-kvm-vhost.sh` for the network datapath
-  ([native-io-performance.md](native-io-performance.md)).
+  ([native-io-performance.md](../native-io-performance.md)).
 - Speculative execution (changesets) uses fork for flux-vm sandboxes when
   `check_forkable` passes; see NEXT-FEATURES for the API.
 
@@ -185,7 +185,7 @@ latency or throughput number has been measured, and none is claimed.
   what happens to a child's open connections (they are not reset).
 - The idle balloon's effect on host memory and on guest latency after deflate.
 - Any fork-time or first-command figure. The previous density archive
-  ([benchmarks/evidence/density-20260918-192.0.2.10.txt](benchmarks/evidence/density-20260918-192.0.2.10.txt))
+  ([benchmarks/evidence/density-20260918-192.0.2.10.txt](../benchmarks/evidence/density-20260918-192.0.2.10.txt))
   predates all of this and must not be quoted for it.
 
 ### Still to do

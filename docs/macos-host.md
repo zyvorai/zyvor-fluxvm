@@ -1,8 +1,8 @@
 # The Mac as a FluxVM host: `fluxctl mac host`
 
 A Mac mini that runs FluxVM unattended has to stay awake, stay logged in, and stay unlocked: Virtualization.framework restores saved
-VM state only in an unlocked login session ([deploy/launchd-notes.md](../deploy/launchd-notes.md)). `fluxctl mac host` reads and,
-only when you ask, adjusts that. It never needs the daemon. Research, sources and a backlog: [apple-host-research.md](apple-host-research.md).
+VM state only in an unlocked login session ([deploy/launchd-notes.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/launchd-notes.md)). `fluxctl mac host` reads and,
+only when you ask, adjusts that. It never needs the daemon. Research, sources and a backlog: [apple-host-research.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/apple-host-research.md).
 
 | Command | What it does | Changes the Mac? |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ on), the screen lock, FileVault. `headless-check` tells you where to change them
 loaded; `uninstall` releases them. It is independent of the `dev.zyvor.fluxvm` daemon agent (`fluxctl service install`).
 
 Rosetta: if the runner says installed but the runtime file `/Library/Apple/usr/libexec/oah/libRosettaRuntime` is missing, the command
-warns instead of deciding; reports differ on macOS 27 ([apple-host-research.md](apple-host-research.md#11-rosetta-on-macos-27-conflicting-reports-and-a-local-observation)).
+warns instead of deciding; reports differ on macOS 27 ([apple-host-research.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/apple-host-research.md#11-rosetta-on-macos-27-conflicting-reports-and-a-local-observation)).
 Install with `fluxvm-vz-runner install-rosetta`.
 
 Status: parsers are tested on output captured from one Mac (`crates/fluxctl/src/mac_host_fixtures/`), the decisions and the apply and

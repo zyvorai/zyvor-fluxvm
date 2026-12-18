@@ -36,13 +36,13 @@ The guest must speak the QEMU guest-agent JSON protocol on that serial
 serial-attached agent). Named virtio-serial `org.qemu.guest_agent.0` remains
 QEMU-only.
 
-Example: [`examples/windows-ch-qga.json`](../examples/windows-ch-qga.json).
+Example: [`examples/windows-ch-qga.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/windows-ch-qga.json).
 
 Auth / mTLS notes: [auth-oidc-mtls.md](auth-oidc-mtls.md). Density roadmap:
-[ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+[ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).
 
 ## In-tree KVM density
 
 Unrelated to CH: `fluxvm_engine = "kvm"` is a lab prototype. Production density
 for the FluxVm sandbox track remains Firecracker. See [benchmarks](benchmarks/README.md),
-[kvm-density.md](kvm-density.md), and [ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+[kvm-density.md](kvm-density.md), and [ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).

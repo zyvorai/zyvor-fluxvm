@@ -2,7 +2,7 @@
 
 > **Dated report.** It describes the state at the commit named below. The `packages`, `bootstrap-deb` / `bootstrap-rpm`, `systemd-deb` and
 > rpm rows exercise the `.deb`/`.rpm` scripts (`scripts/package-linux-pkgs.sh`, `test-deb.sh`, `test-rpm.sh`, `scripts/e2e/bootstrap-pkg.sh`, `systemd-deb.sh`, `systemd-rpm.sh`), which have since been removed from the tree and are no longer built or attached by the release workflow (releases up to
-> 0.4.21 carry the packages; see [linux-package.md](linux-package.md)). The matching suites are gone from `scripts/test-release-e2e.sh`. The results are not re-run for this note.
+> 0.4.21 carry the packages; see [linux-package.md](../linux-package.md)). The matching suites are gone from `scripts/test-release-e2e.sh`. The results are not re-run for this note.
 
 `scripts/test-release-e2e.sh --host <user@host>` runs every suite below on a Linux host (rsync, one release build of
 `fluxvm-agent`, throwaway containers and state directories, nothing left behind) and prints one line per suite.
@@ -50,7 +50,7 @@ recorded, not gated.
 
 - `deploy/k8s/gitops/kustomization.yaml` did not build (`kubectl kustomize` refused its `../` resources), and with the
   load restrictor off it still carried the `__VERSION__` / `__DIGEST__` placeholders. Fixed since: it builds a committed
-  rendering (see [container-image.md](container-image.md#gitops)) and `image-k8s` checks it.
+  rendering (see [container-image.md](../container-image.md#gitops)) and `image-k8s` checks it.
 - `purge` keeps `/etc/fluxvm.toml`, `/etc/fluxvm` and `/var/lib/fluxvm` on purpose (`postrm.sh`).
 - The rotation window (one hour) cannot be waited out by the shell suite; only the unit test covers its end.
 - The `.deb` was not installed on the test host itself: that host already runs a hand-deployed `fluxvm.service` from

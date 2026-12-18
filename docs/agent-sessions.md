@@ -819,7 +819,7 @@ Walkthroughs for each of these, with expected output and a troubleshooting table
   `session_git`, `session_checkpoint`, `session_restore`, `session_rewind_points`, `session_rewind`, `session_fork`, `session_rollout`, `session_evaluate`,
   `session_promote`, `session_grant`, `session_revoke_grants`, `session_token`, `session_preview`, `session_probe`,
   `session_events`, `session_artifacts`, `session_delete`, plus `sandbox_speculate`, `sandbox_changesets` and
-  `sandbox_changeset_decide`. The full table is in [mcp.md](mcp.md#agent-session-tools).
+  `sandbox_changeset_decide`. The full table is in [mcp.md](mcp.md#tools).
 - **Go**: `client.CreateSession(ctx, fluxvm.CreateSessionRequest{…})`, then `Exec`, `Checkpoint`, `Restore`, `Fork`,
   `Events`, `Artifacts`, `Delete` (`go/sessions.go`).
 - **Python**: `FluxVM(url).create_session("codex", policy="developer-safe")`, a context manager that deletes on exit

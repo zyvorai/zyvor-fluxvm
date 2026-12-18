@@ -121,9 +121,9 @@ real guest PTY/`ResizePty`. **Status: GA.** Scope boundaries remain (e.g. hostPa
 hotplug, QEMU-only VMM) — see Current limitations in
 [docs/secure-containers.md](secure-containers.md). Full design:
 [docs/secure-containers.md](secure-containers.md),
-[Set 3](secure-containers-set3.md),
-[Set 4](secure-containers-set4.md),
-[Set 5](secure-containers-set5.md). Deploy fragment:
+[Set 3](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set3.md),
+[Set 4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set4.md),
+[Set 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set5.md). Deploy fragment:
 [`deploy/containerd/`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/deploy/containerd).
 
 ```bash

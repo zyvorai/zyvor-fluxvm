@@ -55,23 +55,23 @@ Everything through Set 13 below, plus:
 
 - **Set 14** — NetworkPolicy v2 directional CIDR+L4 rules (`ipBlock.except`,
   SCTP, named/`endPort` ports) and a separate stateful Pod-ingress BPF object —
-  see [docs/secure-containers-set14.md](secure-containers-set14.md).
+  see [docs/secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md).
 - **Set 15** — directional attachment health (`pod_ingress_*` on
   `NativeAttachmentStatus`) and the read-only Sentinel Policy Observer —
-  see [docs/secure-containers-set15.md](secure-containers-set15.md).
+  see [docs/secure-containers-set15.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set15.md).
 - **Set 16** — schema-v9 timestamped conntrack with idle expiry, synchronous
   clear on policy update, SYN/INIT anti-replay, and VM-level `sctp/PORT` —
-  see [docs/secure-containers-set16.md](secure-containers-set16.md).
+  see [docs/secure-containers-set16.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set16.md).
 - **Set 17** — optional `fluxvm_prhit` rule-attributed directional telemetry
   (no schema-v8 ABI bump; Observer keeps Set 15 shared-counter fallback) —
-  see [docs/secure-containers-set17.md](secure-containers-set17.md).
+  see [docs/secure-containers-set17.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set17.md).
 - **Set 18** — EndpointSlice-aware opt-in Service VIP admission for egress
   peers (controller-only; no dataplane ABI change) —
-  see [docs/secure-containers-set18.md](secure-containers-set18.md).
+  see [docs/secure-containers-set18.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set18.md).
 - **Set 19** — GA completion candidate: schema-v10, `fluxvm_pridx` rule index,
   IPv6 extension-header walk, Set 8S guest policy mirror, Observer
   ServiceMonitor/sizing, fail-hard GA runner —
-  see [docs/secure-containers-set19.md](secure-containers-set19.md).
+  see [docs/secure-containers-set19.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set19.md).
 
 ## Implemented through Set 13
 
@@ -103,63 +103,63 @@ Everything through Set 13 below, plus:
   policy on the VM edge (`bpf/fluxvm_pod_policy.bpf.h`, additive on top of the
   existing CIDR/L4 dataplane), with a stable per-Pod identity and an
   independent policy-content API (`/v1/vms/{id}/network/pod-policy`) — see
-  [docs/secure-containers-set6s.md](secure-containers-set6s.md).
+  [docs/secure-containers-set6s.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set6s.md).
 - **Sentinel Set 13**: a standalone node-local `fluxvm-networkpolicy-controller`
   (dependency-free Go, DaemonSet, read-only RBAC) that compiles selected
   `NetworkPolicy` objects into FluxVM Pod policy. **Superseded for
   ingress/CIDR/`endPort`/named-port/SCTP by Set 14** — see
-  [docs/secure-containers-set13.md](secure-containers-set13.md) and
-  [docs/secure-containers-set14.md](secure-containers-set14.md).
+  [docs/secure-containers-set13.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set13.md) and
+  [docs/secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md).
 - **Sentinel Set 15**: directional `fluxvm_pod_ingress` attachment health on
   `NativeAttachmentStatus`, plus the read-only Policy Observer
   (`tools/fluxvm-policy-observer`) — see
-  [docs/secure-containers-set15.md](secure-containers-set15.md).
+  [docs/secure-containers-set15.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set15.md).
 - **Sentinel Set 16**: schema-v9 revocation-safe conntrack + VM-level SCTP —
-  see [docs/secure-containers-set16.md](secure-containers-set16.md).
+  see [docs/secure-containers-set16.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set16.md).
 - **Sentinel Set 17**: optional `fluxvm_prhit` rule-hit / directional
   counters on the Policy Observer — see
-  [docs/secure-containers-set17.md](secure-containers-set17.md).
+  [docs/secure-containers-set17.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set17.md).
 - **Sentinel Set 18**: EndpointSlice-proven Service VIP admission for
   `--include-service-clusterips` — see
-  [docs/secure-containers-set18.md](secure-containers-set18.md).
+  [docs/secure-containers-set18.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set18.md).
 - **Sentinel Set 19**: schema-v10 + `fluxvm_pridx` + IPv6 ext-hdr walk + guest
   Pod-policy mirror + Observer ops / GA runner —
-  [docs/secure-containers-set19.md](secure-containers-set19.md).
+  [docs/secure-containers-set19.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set19.md).
 - restart-safe runtime ownership journal and IPv4/IPv6 dual-stack CNI replay
   on the primary interface — see
-  [docs/secure-containers-set6.md](secure-containers-set6.md)
+  [docs/secure-containers-set6.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set6.md)
 - **Sentinel**: per-VM QEMU process hardening — a `BPF_CGROUP_DEVICE`
   allowlist (only `/dev/kvm`/`/dev/vhost-vsock`/`/dev/net/tun`/configured
   VFIO devices) and a `cgroup_skb` egress filter (loopback-only outbound IP)
   on the same `fluxvm.slice/{id}.scope` cgroup every VM already gets — see
-  [docs/secure-containers-set7s.md](secure-containers-set7s.md). Applies to
+  [docs/secure-containers-set7s.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set7s.md). Applies to
   every VM, not only Secure Containers Pods.
 - containerd `TaskOOM` publication from guest cgroup-v2 `memory.events`, CPU
   throttling + detailed memory/swap/fault task metrics, OCI memory
   reservation/swap translation, allowlisted cgroup-v2 `unified` updates, and
   fail-closed raw block/special-device handling — see
-  [docs/secure-containers-set7.md](secure-containers-set7.md)
+  [docs/secure-containers-set7.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set7.md)
 - VM boot pipelined with the host-side rootfs mount+copy instead of strictly
-  sequential — see [docs/secure-containers-set7r.md](secure-containers-set7r.md).
+  sequential — see [docs/secure-containers-set7r.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set7r.md).
 - **Sentinel**: in-guest, per-container `cgroup_skb` network policy
   (fail-closed by default) so one container in a multi-container Pod can no
   longer reach another's local ports unchecked — the first Sentinel piece. Uses `aya` as a deliberate, narrowly-scoped
   exception to the project's "no aya/libbpf" rule. Not yet wired to Set 6S's
   Pod policy as an automatic per-container default — see
-  [docs/secure-containers-set8s.md](secure-containers-set8s.md).
+  [docs/secure-containers-set8s.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set8s.md).
 - Pod-scoped raw block QMP hotplug and allowlisted VFIO PCI passthrough,
   reference-counted per container with QEMU `DEVICE_DELETED`-confirmed
-  hot-unplug — see [docs/secure-containers-set9.md](secure-containers-set9.md)
+  hot-unplug — see [docs/secure-containers-set9.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set9.md)
 - fail-closed AppArmor/SELinux process labels and generated per-container
   cgroup-v2 `BPF_PROG_TYPE_CGROUP_DEVICE` policy from OCI
   `linux.resources.devices` — see
-  [docs/secure-containers-set10.md](secure-containers-set10.md)
+  [docs/secure-containers-set10.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set10.md)
 - a bounded in-guest seccomp user-notification broker for explicit
   `SCMP_ACT_NOTIFY` rules (listener fd handed off via `SCM_RIGHTS` to a
   supervisor thread outside the workload's own filter/chroot, fail-closed
   by default), OCI `linux.mountLabel` SELinux mount labels, and a
   `SecurityStats` lifecycle counter snapshot — see
-  [docs/secure-containers-set11.md](secure-containers-set11.md)
+  [docs/secure-containers-set11.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set11.md)
 
 ## Current limitations
 
@@ -194,7 +194,7 @@ Sentinel wedge: [sentinel-wedge.md](sentinel-wedge.md).
    allowlist, binds remain copied or fail closed when an allowlist is in force.
 4. **Device-cgroup enforcement landed in Set 10.** PID/mount/IPC/UTS
    namespace isolation landed in Set 6 (see
-   [docs/secure-containers-set6r.md](secure-containers-set6r.md)), and user
+   [docs/secure-containers-set6r.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set6r.md)), and user
    namespace isolation is available opt-in. Per-container device access
    control is now a real `BPF_PROG_TYPE_CGROUP_DEVICE` program compiled from
    OCI `linux.resources.devices` and attached to the per-container guest
@@ -232,12 +232,12 @@ surface.
 | Phase | Status | Notes |
 |---|---|---|
 | P0 OCI fixtures + parsers | **Done** | `tests/oci-fixtures/` + agent parser tests |
-| P0 CNI (Cilium/Calico/Flannel/Multus) | **Done** | providers + Multus hybrid/direct; live under load [sc-live-cni-under-load-20260926.txt](benchmarks/evidence/sc-live-cni-under-load-20260926.txt) |
+| P0 CNI (Cilium/Calico/Flannel/Multus) | **Done** | providers + Multus hybrid/direct; live under load [sc-live-cni-under-load-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-live-cni-under-load-20260926.txt) |
 | P0 hostPath broker | **Done** | create-time allowlist + QEMU/CH hotplug broker |
 | P0/P1 multi-VMM (QEMU/CH/FC) | **Done** | FC = ext4 block shares + `FLUXVM_CONTAINER_KERNEL` |
 | P1 seccomp NOTIFY + ADDFD | **Done** | `mode=remote` guest→host AF_VSOCK RPC |
 | P1 warm-pool claim | **Done** | QEMU/CH; FC cold-create only |
-| Live e2e matrix (TTY, SELinux, CNI load, userns) | **Lab archived** | `docs/benchmarks/evidence/sc-live-*.txt` + [sc-hotcake-bundle-20260926.txt](benchmarks/evidence/sc-hotcake-bundle-20260926.txt): ctr/TTY/namespaces/CNI-churn/NOTIFY; SELinux mountLabel green; k8s userns Succeeded; k8s-multi `distinct_user_ns=2`; guestkit Fedora/btrfs token inject. Multi-CNI under load prefers `FLUXVM_SECOND_CNI_KUBECONFIG` (nftables stand-in portable default) |
+| Live e2e matrix (TTY, SELinux, CNI load, userns) | **Lab archived** | `docs/benchmarks/evidence/sc-live-*.txt` + [sc-hotcake-bundle-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt): ctr/TTY/namespaces/CNI-churn/NOTIFY; SELinux mountLabel green; k8s userns Succeeded; k8s-multi `distinct_user_ns=2`; guestkit Fedora/btrfs token inject. Multi-CNI under load prefers `FLUXVM_SECOND_CNI_KUBECONFIG` (nftables stand-in portable default) |
 | Remote policy RPC | **Done** | `mode=remote`; `FLUXVM_SECCOMP_POLICY_RPC` / `_URL`; fail closed |
 | Phase orchestrator | **Done** | `scripts/complete-secure-containers-phases.sh` |
 
@@ -257,7 +257,7 @@ guest NICs (hybrid bridge default, optional per-secondary direct via
 `FLUXVM_CONTAINER_CNI_MULTUS_DATAPATH`). Portable churn:
 `scripts/evidence-cni-churn.sh`. Live under-load evidence:
 `scripts/evidence-cni-under-load.sh` /
-[sc-live-cni-under-load-20260926.txt](benchmarks/evidence/sc-live-cni-under-load-20260926.txt).
+[sc-live-cni-under-load-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-live-cni-under-load-20260926.txt).
 
 ### P0 — volume broker / explicit hostPath
 
@@ -270,7 +270,7 @@ allowlisted roots at launch (no hotplug).
 
 Argument comparators (Set 10), bounded fail-closed `SCMP_ACT_NOTIFY` (Set 11),
 and `SECCOMP_IOCTL_NOTIF_ADDFD` (`io.zyvor.seccomp.notify.mode=addfd`) are
-implemented — see [docs/secure-containers-set11.md](secure-containers-set11.md).
+implemented — see [docs/secure-containers-set11.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set11.md).
 Remote policy RPC landed later as `io.zyvor.seccomp.notify.mode=remote`
 (guest→host AF_VSOCK, port 17780, fail closed); live smoke via
 `MODE=remote scripts/e2e-secure-containers-seccomp-notify.sh` (fail-closed deny
@@ -288,7 +288,7 @@ and abrupt-exit tests on self-hosted KVM/containerd nodes
 
 Set 7 (Runtime) pipelines VM boot with the host-side rootfs copy (no longer
 strictly sequential) — see
-[docs/secure-containers-set7r.md](secure-containers-set7r.md). Warm-pool
+[docs/secure-containers-set7r.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set7r.md). Warm-pool
 claim is opt-in: set `FLUXVM_CONTAINER_WARM_POOL` to a pool whose template
 uses `network.mode=none`. The shim claims a paused member, then
 `POST /v1/vms/{id}/hotplug/nic` for the Pod CNI bridge (and each Multus
@@ -413,7 +413,7 @@ passthrough requires an exact BDF allowlist and a device already bound to
 
 ## Set 9 addendum — passthrough device lifecycle
 
-Set 9 reference-counts raw-block/VFIO attachments by container, waits for QEMU `DEVICE_DELETED` before final backend cleanup, journals delayed unplug for retry, validates raw-block identity and complete VFIO IOMMU groups on recovery, and supports guest-driver GPU companion nodes without copying host major/minor numbers. See [secure-containers-set9.md](secure-containers-set9.md).
+Set 9 reference-counts raw-block/VFIO attachments by container, waits for QEMU `DEVICE_DELETED` before final backend cleanup, journals delayed unplug for retry, validates raw-block identity and complete VFIO IOMMU groups on recovery, and supports guest-driver GPU companion nodes without copying host major/minor numbers. See [secure-containers-set9.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set9.md).
 
 ## Set 10 addendum — guest security enforcement
 
@@ -421,7 +421,7 @@ Set 10 adds all OCI/libseccomp argument comparison operators, fail-closed
 AppArmor and SELinux process labels, and generated per-container cgroup-v2
 device eBPF (`BPF_PROG_TYPE_CGROUP_DEVICE`). Unsupported seccomp notify and
 SELinux mount labels remain explicit fail-closed boundaries. See
-[secure-containers-set10.md](secure-containers-set10.md).
+[secure-containers-set10.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set10.md).
 
 ## Set 11 addendum — seccomp notification + SELinux mount labels
 
@@ -436,43 +436,43 @@ OCI `linux.mountLabel` is applied as `context="<label>"` to mounts created by th
 guest OCI setup path after SELinux/libselinux preflight. It does not claim to
 retroactively relabel the already-mounted virtiofs rootfs. The lifecycle
 protocol also exposes VM-local cumulative security counters, which the shim logs
-on init-task delete. See [secure-containers-set11.md](secure-containers-set11.md).
+on init-task delete. See [secure-containers-set11.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set11.md).
 
 ## Set 14 addendum — NetworkPolicy v2
 
 Set 14 replaces Set 13's exact-peer/exact-port model with directional CIDR+L4
 tuple rules (`ipBlock.except`, SCTP, named/`endPort` ports) and a separate
 `fluxvm_pod_ingress.bpf.o` sharing the main program's maps/conntrack. See
-[secure-containers-set14.md](secure-containers-set14.md).
+[secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md).
 
 ## Set 15 addendum — policy observability
 
 Set 15 makes `attachment_status()` fail unhealthy when Pod-ingress is pinned
 but its TC hook is missing, and ships the read-only Policy Observer
 (`tools/fluxvm-policy-observer`). See
-[secure-containers-set15.md](secure-containers-set15.md).
+[secure-containers-set15.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set15.md).
 
 ## Set 16 addendum — conntrack revocation safety
 
 Set 16 moves shared conntrack to schema-v9 timestamped entries with
 per-protocol idle timeout, clears the table on policy update, and forces
 TCP SYN / SCTP INIT through current policy. VM-level `allow_ports` accepts
-`sctp/PORT`. See [secure-containers-set16.md](secure-containers-set16.md).
+`sctp/PORT`. See [secure-containers-set16.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set16.md).
 
 ## Set 17 addendum — rule-attributed telemetry
 
 Set 17 adds optional `fluxvm_prhit` so the Observer can export true
 per-direction and per-rule packet counters without a schema-v8 ABI bump.
 Live production scrape and multi-node / stateful CT proof remain open —
-[secure-containers-set17.md](secure-containers-set17.md) and
-[NEXT-FEATURES.md](NEXT-FEATURES.md).
+[secure-containers-set17.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set17.md) and
+[NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md).
 
 ## Set 18 addendum — EndpointSlice Service VIP policy
 
 Set 18 makes opt-in `--include-service-clusterips` admit ClusterIPs only
 when `discovery.k8s.io/v1 EndpointSlice` backends prove every routable
 endpoint is an allowed non-terminal Pod. No dataplane schema change —
-[secure-containers-set18.md](secure-containers-set18.md).
+[secure-containers-set18.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set18.md).
 
 ## Set 19 addendum — GA completion candidate
 
@@ -480,6 +480,6 @@ Set 19 bumps the native dataplane to schema-v10 with `fluxvm_pridx`,
 bounded IPv6 extension-header walking, Set 8S guest CIDR/direction mirror
 (create + live), and Observer ServiceMonitor/sizing. External S1/S2/S9–S11
 lab evidence remains mandatory —
-[secure-containers-set19.md](secure-containers-set19.md),
+[secure-containers-set19.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set19.md),
 [secure-containers-use-case-matrix.md](secure-containers-use-case-matrix.md), and
-[NEXT-FEATURES.md](NEXT-FEATURES.md).
+[NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md).

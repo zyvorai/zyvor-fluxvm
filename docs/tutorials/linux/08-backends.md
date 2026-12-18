@@ -37,7 +37,7 @@ Caused by:
 
 ## Cloud Hypervisor
 
-[`examples/cloud-hypervisor.json`](../../../examples/cloud-hypervisor.json):
+[`examples/cloud-hypervisor.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/cloud-hypervisor.json):
 
 ```json
 {
@@ -57,7 +57,7 @@ Caused by:
 
 ## Firecracker
 
-[`examples/firecracker.json`](../../../examples/firecracker.json):
+[`examples/firecracker.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/firecracker.json):
 
 ```json
 {
@@ -108,7 +108,7 @@ warning listn  unknown key, ignored by the daemon (did you mean `listen`?)
 
 Starting jailed VMs needs root (**not run while writing this**). More:
 [Firecracker jailer](../../operations.md#firecracker-jailer-chroot-uidgid-isolation-cgroups) and
-[configs/production-hardening.toml](../../../configs/production-hardening.toml).
+[configs/production-hardening.toml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/production-hardening.toml).
 
 > **Before upgrading a host that runs jailed Firecracker** (0.4.26-rc.2 release notes):
 > - Restarting a stopped jailed VM could **truncate its root disk to 0 bytes**, and could do the same to a linked kernel
@@ -120,7 +120,7 @@ Starting jailed VMs needs root (**not run while writing this**). More:
 ## flux-vm
 
 FluxVM's own engine, aimed at agent sandboxes, forking and fast restore. The example
-[`examples/fluxvm-native-kvm.json`](../../../examples/fluxvm-native-kvm.json):
+[`examples/fluxvm-native-kvm.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/fluxvm-native-kvm.json):
 
 ```json
 {

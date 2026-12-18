@@ -6,10 +6,10 @@ what the API does (tenants, leases, quotas, billing) see [mac-cloud-tenancy.md](
 
 | | Where | Status |
 |---|---|---|
-| OpenAPI 3.1 | [`schemas/fleet-openapi.yaml`](../schemas/fleet-openapi.yaml) | Written from central's handlers; checked to cover every routed `/fleet` path except node-agent and HA ones |
+| OpenAPI 3.1 | [`schemas/fleet-openapi.yaml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/schemas/fleet-openapi.yaml) | Written from central's handlers; checked to cover every routed `/fleet` path except node-agent and HA ones |
 | Go | [`go/fleet`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/go/fleet) (`github.com/zyvorai/fluxvm/go/fleet`) | Typed; unit tests against an in-memory fake central (`go/fleet/fleettest`) |
-| Python | `fluxvm.FleetClient` ([`python/fluxvm/fleet.py`](../python/fluxvm/fleet.py)) | Standard library only; `unittest` against a fake central |
-| TypeScript | `FleetClient` ([`typescript/src/fleet.ts`](../typescript/src/fleet.ts)) | No runtime dependencies; `node:test` against a mock server |
+| Python | `fluxvm.FleetClient` ([`python/fluxvm/fleet.py`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/python/fluxvm/fleet.py)) | Standard library only; `unittest` against a fake central |
+| TypeScript | `FleetClient` ([`typescript/src/fleet.ts`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/typescript/src/fleet.ts)) | No runtime dependencies; `node:test` against a mock server |
 | Terraform | [`terraform-provider-fluxvm`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/terraform-provider-fluxvm) | terraform-plugin-framework; tested over the plugin protocol against the Go fake |
 
 None of these has run against a real central with real Macs yet: the tests use fakes that copy central's shapes,

@@ -5,7 +5,7 @@ to **use** sessions, by task, with the commands to run and what you should see. 
 table of contents as a cookbook.
 
 **Install first:** there is no published engine release to install today, so
-[build from source](install.md#alternatives-homebrew-source) (the one-line installer works only once a release exists).
+[build from source](install.md#alternatives-source) (the one-line installer works only once a release exists).
 Sessions are in 0.4.8 and later; `fluxctl agent --help` confirms your build has them. On a Mac, `--host-gpu` reaches the
 host Metal/MLX server from an offline guest ([host-inference.md](host-inference.md)).
 
@@ -117,7 +117,7 @@ the create returns 409 and removes the sandbox when the guest would run on SSH. 
 ### 2.2 A macOS guest as a session
 
 `runtime.template: "<name>"` starts a session on a clone of a macOS template (`<templates_dir>/<name>/spec.json`, built by
-[`scripts/macos-session-template.sh`](../scripts/macos-session-template.sh) from an IPSW). It is the `ssh` engine with these
+[`scripts/macos-session-template.sh`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/scripts/macos-session-template.sh) from an IPSW). It is the `ssh` engine with these
 differences, all reported in `capabilities` (`guest_os: "macos"`):
 
 | | macOS guest | Linux guest |

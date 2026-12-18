@@ -108,7 +108,7 @@ still receiving past its time limit is kept until the transfer ends. Details:
 ```
 
 - [PRODUCTION.md](../PRODUCTION.md)
-- [examples/create-vm-prod.json](../../examples/create-vm-prod.json)
+- [examples/create-vm-prod.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/create-vm-prod.json)
 - [production tutorials](../tutorials/production/README.md)
 
 ## Related

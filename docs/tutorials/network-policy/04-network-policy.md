@@ -69,7 +69,7 @@ sudo fluxctl --config /etc/fluxvm.toml group list
 
 ## Anatomy of the example
 
-See [`examples/cnp-web.json`](../../../examples/cnp-web.json):
+See [`examples/cnp-web.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/cnp-web.json):
 
 | CNP field | FluxVM result |
 |-----------|---------------|

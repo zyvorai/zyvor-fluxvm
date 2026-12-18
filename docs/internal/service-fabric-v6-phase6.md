@@ -2,7 +2,7 @@
 
 Short checklist of what landed in the v6 merge (see also
 [service-fabric-phase6.md](service-fabric-phase6.md) and the full operator guide
-[service-fabric.md](service-fabric.md)).
+[service-fabric.md](../service-fabric.md)).
 
 1. Identity-aware service policy compiled from FluxVM's existing ipcache.
 2. Default allow/deny, explicit allow/deny identities and audit-only mode.

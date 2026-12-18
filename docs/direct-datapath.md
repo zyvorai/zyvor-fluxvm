@@ -38,9 +38,9 @@ Two attach modes share one mechanism:
 - **The shim default is `auto`, on the strength of two live runs.** On a single-node k3s + Cilium v1.20.2
   (veth mode) node, kernel 7.0.0-31, KVM, QEMU 10.2.1, two `RuntimeClass fluxvm` Pods in `direct` mode became
   Ready, reached each other, left no `fvbh*` bridge on the node, and a deny-all `NetworkPolicy` still blocked
-  the client ([evidence](benchmarks/evidence/direct-datapath-live-20260919T202359Z.txt)). A real QEMU also
+  the client ([evidence](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/direct-datapath-live-20260919T202359Z.txt)). A real QEMU also
   accepted both the launch-time tap descriptor and the warm-pool `getfd`/`netdev_add fd=` sequence.
-  A second live run with real guests ([evidence](benchmarks/evidence/direct-datapath-live-realguest-20260920.txt))
+  A second live run with real guests ([evidence](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/direct-datapath-live-realguest-20260920.txt))
   exercised: the default with the env unset (8/8 concurrent Pods direct), the `auto` fallback (Pods came up on the
   bridge chain), standalone `l2-uplink` with two real guests, and warm-pool claim plus direct NIC hotplug. It also
   measured bridge vs direct with real guests: **no detectable difference** (p50 0.526 vs 0.462 ms and TCP 0.34 vs
@@ -118,7 +118,7 @@ never `TC_ACT_OK` (which ends a TCX chain and would hide the frame from the next
 
 <!-- RESULTS -->
 Median of 6 interleaved rounds on Linux 7.0.0-31-generic x86_64 cpus=12 (load average at start 2.45 3.21 3.02), run 2026-09-19T19:18:54Z.
-Source: [`direct-datapath-interleaved-20260919T191854Z.txt`](benchmarks/evidence/direct-datapath-interleaved-20260919T191854Z.txt) / [`.json`](benchmarks/evidence/direct-datapath-interleaved-20260919T191854Z.json).
+Source: [`direct-datapath-interleaved-20260919T191854Z.txt`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/direct-datapath-interleaved-20260919T191854Z.txt) / [`.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/direct-datapath-interleaved-20260919T191854Z.json).
 A veth pair stands in for the tap in every row, so this is **host forwarding cost only**: no virtio, no QEMU.
 The `+ fluxvm_egress` rows run the same real policy program the direct rows run, so the comparison is like for like.
 
@@ -171,6 +171,6 @@ sudo FLUXVM_BPF_DIR=dist/bpf ./scripts/bench-direct-datapath.sh
 ## 📚 Related
 
 - [cilium-cni.md](cilium-cni.md) — the bridge-chain path this replaces when eligible
-- [secure-containers-set14.md](secure-containers-set14.md) — Pod ingress/egress policy programs
+- [secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md) — Pod ingress/egress policy programs
 - [network-fabric.md](network-fabric.md) — VM-edge dataplane
-- [macvtap](../crates/fluxvm-network/src/lib.rs) — the older bridge-less mode (host netns only, no policy hook)
+- [macvtap](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-network/src/lib.rs) — the older bridge-less mode (host netns only, no policy hook)

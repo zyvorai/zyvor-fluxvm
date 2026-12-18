@@ -19,7 +19,7 @@ How to run many small Linux agent sandboxes on one Apple Silicon Mac with the `v
 
 An explicit `vcpus` or `memory_mib` wins over the profile. Warm slots are standard-sized, so `tiny` and `small` sandboxes cold-boot
 (about 8 s with `debian-13`); `"image": "agent-micro"` gives them the [vsock guest agent](agent-micro.md) instead of SSH. A `standard` profile is the same as
-no profile and can claim a warm slot. See [examples/sandbox-tiny.json](../examples/sandbox-tiny.json).
+no profile and can claim a warm slot. See [examples/sandbox-tiny.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/sandbox-tiny.json).
 
 Container sandboxes ([oci-sandboxes.md](oci-sandboxes.md)) are the lightest shape: a container image booted straight into its
 entrypoint with no systemd, cloud-init or sshd, 1 vCPU and 512 MiB unless a profile or size says otherwise. Profiles, admission,

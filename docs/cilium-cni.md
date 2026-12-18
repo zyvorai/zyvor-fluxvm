@@ -69,7 +69,7 @@ Multus secondaries, kernel ≥ 5.10, an `ebpf`/`cilium` daemon dataplane) a TC r
 
 ## 📚 Related
 
-- [secure-containers-set6.md](secure-containers-set6.md) — dual-stack + Multus guard
+- [secure-containers-set6.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set6.md) — dual-stack + Multus guard
 - [direct-datapath.md](direct-datapath.md) — bridge-less veth ⇄ guest redirect (opt-in)
 - [ebpf-cilium.md](ebpf-cilium.md) — `mode=cilium` Fabric coexistence
 - [network-policy.md](network-policy.md) — FluxVM policy vs Cilium CNP

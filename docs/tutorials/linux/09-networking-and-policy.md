@@ -109,7 +109,7 @@ ALLOW -> DROP  tcp://10.1.2.3:443  (CHANGED)
 ```
 
 `--auto` generates probes from the policy's CIDRs, and `--json` is for scripts. The exit code is 1 only when a policy has
-an error, not when a probe is dropped. [`examples/security-group-web.json`](../../../examples/security-group-web.json) has
+an error, not when a probe is dropped. [`examples/security-group-web.json`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/security-group-web.json) has
 a fuller policy under its `policy` key.
 
 ## Egress of a user-NAT VM

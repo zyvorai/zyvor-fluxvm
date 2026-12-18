@@ -938,7 +938,7 @@ These come from the design and from macOS itself; they apply to the whole workfl
 
 ## See also
 
-[macos-containers-research.md](macos-containers-research.md): a survey of Tart/Orchard, Anka, Orka, Lima, OrbStack, Apple `container` and
+[macos-containers-research.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/macos-containers-research.md): a survey of Tart/Orchard, Anka, Orka, Lima, OrbStack, Apple `container` and
 others, a comparison with `fluxctl mac`, and a prioritised backlog.
 
 ## Not verified

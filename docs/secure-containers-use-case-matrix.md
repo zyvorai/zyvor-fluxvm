@@ -4,7 +4,7 @@ Source of truth for portable CI coverage. Every **portable** row must have an
 existing test target that `scripts/check-use-case-matrix.sh` can resolve.
 **Live** rows require lab infrastructure and are not required for PR green.
 
-CI job names refer to [`.github/workflows/secure-containers-coverage.yml`](../.github/workflows/secure-containers-coverage.yml)
+CI job names refer to [`.github/workflows/secure-containers-coverage.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/secure-containers-coverage.yml)
 unless noted. Live rows use `secure-containers-live.yml` (opt-in via
 `FLUXVM_SECURE_CONTAINERS_LIVE_CI=1`).
 
@@ -74,4 +74,4 @@ unless noted. Live rows use `secure-containers-live.yml` (opt-in via
 | UC-SC-05b | Multi-CNI under load (churn + Cilium + second cluster) | CNI | `scripts/evidence-cni-under-load.sh` | live-ga | yes |
 | UC-SC-06 | Phase completion orchestrator | S9 | `scripts/complete-secure-containers-phases.sh` | shell-contracts | no |
 
-See also [NEXT-FEATURES.md](NEXT-FEATURES.md) and [secure-containers-set19.md](secure-containers-set19.md).
+See also [NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md) and [secure-containers-set19.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set19.md).

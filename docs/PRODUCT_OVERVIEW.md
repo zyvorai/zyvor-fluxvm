@@ -5,7 +5,7 @@ Kubernetes RuntimeClass `fluxvm`: a Pod with its own guest kernel, plus
 **Sentinel** host↔guest policy ([sentinel-wedge.md](sentinel-wedge.md)); see the
 [supported profile](secure-containers-supported-profile.md).
 
-This doc is the capability tour and the one authoritative metrics table for FluxVM. For the pitch and quick start, see the [README](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md); for who this is (and isn't) for, see [POSITIONING.md](POSITIONING.md); for the exhaustive feature checklist, see [FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FEATURES.md).
+This doc is the capability tour and the one authoritative metrics table for FluxVM. For the pitch and quick start, see the [README](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md); for who this is (and isn't) for, see [POSITIONING.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/POSITIONING.md); for the exhaustive feature checklist, see [FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FEATURES.md).
 
 ## The Problem
 
@@ -119,11 +119,11 @@ Every figure below is counted directly from source, not estimated.
 |--------|-------|--------|
 | Crates | 23 | `ls crates/` |
 | Backends | 4 | QEMU/KVM, Cloud Hypervisor, Firecracker, in-tree FluxVM hypervisor |
-| Kubernetes CRD operator validation | 9/9 checks passing | Real k3s cluster; see [`scripts/test-kube-operator.sh`](../scripts/test-kube-operator.sh) — covers CRD acceptance, live reconciliation to a real running VM, out-of-band-delete self-healing, and finalizer-blocked cleanup with no leaked QEMU process |
+| Kubernetes CRD operator validation | 9/9 checks passing | Real k3s cluster; see [`scripts/test-kube-operator.sh`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/scripts/test-kube-operator.sh) — covers CRD acceptance, live reconciliation to a real running VM, out-of-band-delete self-healing, and finalizer-blocked cleanup with no leaked QEMU process |
 | Multi-host fleet validation | Verified across 2 real, physically separate hosts | [docs/operations.md](operations.md#distributed-node-agent) |
 | Storage backends | 4 | qcow2/raw (default), LVM thin, NBD, Ceph RBD (RBD verified against a real Rook Ceph cluster) |
 | Network modes | 4 (+1 opt-in) | user-mode NAT, TAP+bridge, netns+DHCP, macvtap — all 4 SSH-verified end to end in regression tests; bridge-less `direct` is GA for Secure Containers (`FLUXVM_CONTAINER_CNI_DATAPATH=auto\|direct\|bridge`, live Cilium/KVM evidence in [direct-datapath.md](direct-datapath.md)) |
-| Boot latency / VM density / migration downtime | **Method published; archived sample numbers below — not a sizing SLA** | `scripts/record-baseline.sh` + [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](benchmarks/evidence/sc-hotcake-bundle-20260926.txt). Firecracker’s 125 ms / 5-per-core figures in [capability-figures.md](capability-figures.md) are not FluxVM SLAs. |
+| Boot latency / VM density / migration downtime | **Method published; archived sample numbers below — not a sizing SLA** | `scripts/record-baseline.sh` + [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt). Firecracker’s 125 ms / 5-per-core figures in [capability-figures.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/capability-figures.md) are not FluxVM SLAs. |
 
 ### Capacity table (archived evidence only)
 
@@ -132,17 +132,17 @@ product SLAs — they are lab archives for planning conversations.
 
 | Metric | Archived value | Evidence |
 |---|---|---|
-| Warm-pool claim (API, QEMU) | 24 ms to running member | [direct-datapath-live-realguest-20260920.txt](benchmarks/evidence/direct-datapath-live-realguest-20260920.txt) §5 |
+| Warm-pool claim (API, QEMU) | 24 ms to running member | [direct-datapath-live-realguest-20260920.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/direct-datapath-live-realguest-20260920.txt) §5 |
 | Bridge vs direct pod↔pod RTT (real guest) | p50 ~0.53 ms vs ~0.46 ms (inside run noise) | same file §3 |
 | Bridge vs direct TCP (1 GiB nc) | ~0.34 vs ~0.37 Gbit/s (no clear guest-visible win) | same file §3 |
-| flux-vm sandbox cold create (N=4, 256 MiB) | avg ~28.5 s; VMM RSS ~5.5 MiB | [density-20260918-192.0.2.10.txt](benchmarks/evidence/density-20260918-192.0.2.10.txt) Run B |
+| flux-vm sandbox cold create (N=4, 256 MiB) | avg ~28.5 s; VMM RSS ~5.5 MiB | [density-20260918-192.0.2.10.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/density-20260918-192.0.2.10.txt) Run B |
 | flux-vm sandbox cold create (N=8) | avg ~65 s | same file Run A |
-| Policy Observer RSS (idle scrape) | VmRSS ~8.8 MiB | [policy-observer-scrape-20260918T035554Z.txt](benchmarks/evidence/policy-observer-scrape-20260918T035554Z.txt) |
-| SC k8s userns | Succeeded, distinct_user_ns=1 | [sc-live-userns-k8s-20260926.txt](benchmarks/evidence/sc-live-userns-k8s-20260926.txt) |
-| SC in-VM distinct userns | distinct_user_ns=2 | [sc-live-userns-k8s-multi-20260926.txt](benchmarks/evidence/sc-live-userns-k8s-multi-20260926.txt) |
-| SC live finish pass (lab) | pass=7 skip=3 fail=0 | [sc-live-phases-summary-20260926.txt](benchmarks/evidence/sc-live-phases-summary-20260926.txt) |
+| Policy Observer RSS (idle scrape) | VmRSS ~8.8 MiB | [policy-observer-scrape-20260918T035554Z.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/policy-observer-scrape-20260918T035554Z.txt) |
+| SC k8s userns | Succeeded, distinct_user_ns=1 | [sc-live-userns-k8s-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-live-userns-k8s-20260926.txt) |
+| SC in-VM distinct userns | distinct_user_ns=2 | [sc-live-userns-k8s-multi-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-live-userns-k8s-multi-20260926.txt) |
+| SC live finish pass (lab) | pass=7 skip=3 fail=0 | [sc-live-phases-summary-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-live-phases-summary-20260926.txt) |
 
-Bundle index + SHA-256 of members: [sc-hotcake-bundle-20260926.txt](benchmarks/evidence/sc-hotcake-bundle-20260926.txt).
+Bundle index + SHA-256 of members: [sc-hotcake-bundle-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt).
 
 Unlike some of the figures in this table, we deliberately don't include a lines-of-code count or an aggregate REST-endpoint count — neither is currently asserted anywhere in this project's own docs, and inventing one here would just create the kind of stale, unverifiable claim this whole document is trying to avoid.
 

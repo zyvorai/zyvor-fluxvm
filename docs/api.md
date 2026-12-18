@@ -602,7 +602,7 @@ empty drive isn't supported yet; recreate the VM with the ISO instead.
 
 `agent.enabled` turns on the vsock guest agent (`fluxctl exec`) for this VM — the guest image must
 have `fluxvm-guest-agent` installed and enabled (see the
-[Quick start](getting-started.md#quick-start) section and [build-image-tutorials.md](build-image-tutorials.md)).
+[Quick start](getting-started.md#linux) section and [build-image-tutorials.md](build-image-tutorials.md)).
 `agent.port` is the AF_VSOCK port the guest listens on (not a host TCP port); it defaults to `17777`
 and rarely needs changing, since each VM already gets its own host-unique vsock CID.
 

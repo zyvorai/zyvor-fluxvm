@@ -5,7 +5,7 @@
 
 ## Entities
 
-`toEntities` expands through [`identity::entity_cidrs`](../../../crates/fluxvm-network/src/identity.rs)
+`toEntities` expands through [`identity::entity_cidrs`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-network/src/identity.rs)
 into concrete CIDRs folded into the group allowlist.
 
 ```bash

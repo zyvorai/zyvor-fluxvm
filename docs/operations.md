@@ -217,8 +217,8 @@ workspace and the separate jail chroot tree, leaving no orphaned files or proces
 
 Threat-containment mapping (jailer + virtio rate limiters + Fabric egress) —
 Track A for the general control plane (not disposable-only):
-[capability-figures.md](capability-figures.md). Production merge profile:
-[configs/production-hardening.toml](../configs/production-hardening.toml).
+[capability-figures.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/capability-figures.md). Production merge profile:
+[configs/production-hardening.toml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/production-hardening.toml).
 
 ## Auto backend selection
 

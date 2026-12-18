@@ -13,7 +13,7 @@
 
 </div>
 
-> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) tagged `vX.Y.Z` (`x86_64`; `aarch64` is experimental): `curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash` installs the newest published one, and `bash -s -- --version X.Y.Z` pins one. [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source** as below.
+> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) tagged `vX.Y.Z` (`x86_64`; `aarch64` is experimental): `curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash` installs the newest published one, and `bash -s -- --version X.Y.Z` pins one (the shorter `https://zyvorai.github.io/zyvor-fluxvm/install.sh` is for once the docs site is published: it returned 404 when tried). **`fluxctl user` and `fluxctl token` need FluxVM 0.4.36 or newer (not yet released; on main)**: [which version has what](docs/install.md#which-version-has-what). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source** as below.
 
 > **New here?** Follow the step-by-step tutorials: [Linux](docs/tutorials/linux/README.md) · [Mac](docs/tutorials/mac/README.md).
 
@@ -41,7 +41,7 @@ How it fits together: [architecture](docs/architecture.md). Every area with its 
 | | Linux | Mac |
 |---|---|---|
 | Hardware | x86_64 with KVM (`/dev/kvm`) | Apple silicon |
-| OS | Debian or Ubuntu for the commands below | macOS 14 or newer |
+| OS | Debian or Ubuntu for the commands below | macOS 14 or newer to run the engine from source; building the `vz` runner needs the macOS 27 SDK (Xcode 27); the separate [FluxVM for Mac](#fluxvm-for-mac) app needs macOS 27 |
 | Privileges | `sudo` | an unlocked login session for snapshot restores and warm starts |
 | Toolchain | current stable Rust ([rustup](https://rustup.rs)), `git` | Xcode or its command line tools ([verified with Xcode 27](docs/macos.md#what-is-verified)), [Homebrew](https://brew.sh), current stable Rust, `git` |
 | Network | GitHub, crates.io, distribution mirrors | GitHub, crates.io, Homebrew, image mirrors |
@@ -122,6 +122,7 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 ### Linux limits
 
 - `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have. Use an agent-ready image (Debian 12/13, Ubuntu 24.04/26.04, Fedora 45; build one or pull a published one, see [docs/guest-images.md](docs/guest-images.md)), or use SSH as above.
+- On Ubuntu the enforced `fluxctl` AppArmor profile stops root reading specs under `/home`: keep them in `/var/lib/fluxvm` or `/etc`. To confine the daemon itself too, install `deploy/apparmor/fluxvm` and the drop-in `packaging/systemd/fluxvm.service.d/apparmor.conf` (`AppArmorProfile=fluxvm`): [how](docs/install.md#apparmor).
 - The release tarballs do not cover hosts older than glibc 2.35 (Rocky or Alma 9), and aarch64 packaging is marked experimental.
 - Agent sandboxes and Firecracker need a guest kernel that a default install does not download: run `sudo fluxctl kernel fetch` once ([known issues](#known-issues)).
 
@@ -286,7 +287,7 @@ Coming from a version before 0.4.21 with mTLS: read the [upgrade notes](docs/aut
 | Live migration | [docs/runtime-boundary.md](docs/runtime-boundary.md) · [docs/operations.md](docs/operations.md) |
 | Host hardening | [docs/host-hardening.md](docs/host-hardening.md) · [AppArmor](deploy/apparmor/README.md) |
 | Production checklist and DevOps gates | [docs/PRODUCTION.md](docs/PRODUCTION.md) · [docs/DEVOPS.md](docs/DEVOPS.md) |
-| Overview, positioning, exhaustive feature list | [docs/PRODUCT_OVERVIEW.md](docs/PRODUCT_OVERVIEW.md) · [docs/POSITIONING.md](docs/POSITIONING.md) · [FEATURES.md](FEATURES.md) · [client PDF](docs/FluxVM-Client-Overview.pdf) |
+| Overview, positioning, exhaustive feature list | [docs/PRODUCT_OVERVIEW.md](docs/PRODUCT_OVERVIEW.md) · [docs/POSITIONING.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/POSITIONING.md) · [FEATURES.md](FEATURES.md) · [client PDF](docs/FluxVM-Client-Overview.pdf) |
 | <a id="faq"></a><a id="ecosystem"></a><a id="who-does-what-users"></a><a id="using-fluxvm-through-ragnarok"></a>FAQ and ecosystem (Fabric, Ragnarok, GuestKit, h2kvm, Kairon) | [docs/faq.md](docs/faq.md) · [docs/ecosystem.md](docs/ecosystem.md) |
 
 <a id="maturity-whats-real-today"></a>
@@ -337,13 +338,13 @@ Build and test commands and PR expectations: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 FluxVM is **source-available** under the [Zyvor Production Licence v2.0](LICENSE) (SPDX `LicenseRef-Zyvor-Production-2.0`) — see [NOTICE](NOTICE). Copyright 2026 Zyvor AI Labs. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0. Contact: [sales@zyvor.dev](mailto:sales@zyvor.dev) · [zyvor.dev/buy](https://zyvor.dev/buy).
 
-**Zyvor Enterprise** adds what production teams ask for: supported releases, deployment and upgrade guidance, priority incident triage, a named technical contact and 24x7 critical intake. Plans and terms: [docs/SUBSCRIPTION-MODEL.md](docs/SUBSCRIPTION-MODEL.md) · [Pricing](https://zyvor.dev/pricing?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_license) · [Book a demo](https://zyvor.dev/schedule?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_footer) · [30-day PoC](https://zyvor.dev/poc?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_footer).
+**Zyvor Enterprise** adds what production teams ask for: supported releases, deployment and upgrade guidance, priority incident triage, a named technical contact and 24x7 critical intake. Plans and terms: [docs/SUBSCRIPTION-MODEL.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/SUBSCRIPTION-MODEL.md) · [Pricing](https://zyvor.dev/pricing?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_license) · [Book a demo](https://zyvor.dev/schedule?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_footer) · [30-day PoC](https://zyvor.dev/poc?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_footer).
 
 If FluxVM helps you, you can donate any amount you like: <https://rzp.io/rzp/utwdYh3> (Razorpay: UPI, cards and netbanking; international cards work too). A donation is voluntary and supports development and maintenance. It is not a purchase: it buys no support, SLA, features, priority or license, and it is not tax-deductible (Zyvor AI Labs Private Limited is a company, not a charity). Zyvor Enterprise (supported releases, SLAs, a named contact and enterprise features) is separate: [sales@zyvor.dev](mailto:sales@zyvor.dev).
 
 ### FluxVM for Mac
 
-[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), `FluxVM-Mac-0.1.1.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine (0.4.21). **The app is proprietary; its source is not public.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
+[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), `FluxVM-Mac-0.1.1.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine **0.4.21**, older than the engine you build from this repository (0.4.35 and `main`). **The app is proprietary; its source is not public.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
 
 <a href="https://www.nvidia.com/en-us/startups/"><img src="https://raw.githubusercontent.com/zyvorai/.github/f6458e5588d4b470199fd32dc8a45fe785273d02/profile/assets/nvidia-inception.svg" width="180" alt="NVIDIA Inception Program"></a>
 
