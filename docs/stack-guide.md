@@ -24,7 +24,7 @@ nested KVM) and the result is in the clean-room log. Everything else is marked *
 | Product | Version to use | Where it comes from | Note |
 |---|---|---|---|
 | FluxVM | **0.4.36** | GitHub release `zyvorai/zyvor-fluxvm` (x86_64 and aarch64 tarballs) | `user` and `token` commands need 0.4.36 or newer; 0.4.35 does not have them |
-| Kairon | **0.10.12** (verified) or **0.10.13** | GitHub release `zyvorai/zyvor-kairon`, `kaironctl` binary with the chart embedded | 0.10.12 cannot authenticate to FluxVM (see below). 0.10.13 can, but its release may not be published yet: check the releases page |
+| Kairon | **0.10.13** (0.10.12 works only without FluxVM auth) | GitHub release `zyvorai/zyvor-kairon`, `kaironctl` binary with the chart embedded | 0.10.12 cannot authenticate to FluxVM (see below); 0.10.13 can |
 | Veyron | **0.7.0** | GitHub release `zyvorai/veyron`, binary `veyron-linux-amd64` | The container image `ghcr.io/zyvorai/veyron` is private; use the binary |
 | k3s | tested with v1.37.4 | `get.k3s.io` | "Tested with", not a minimum |
 
@@ -36,7 +36,7 @@ sign-in) or OIDC entry, including requests from `127.0.0.1`. Kairon 0.10.12 does
 | You want | FluxVM auth | Kairon | Works? |
 |---|---|---|---|
 | Kairon + Veyron, no Studio sign-in, host not exposed | off (default, loopback only) | 0.10.12 or newer | **verified** |
-| Studio sign-in and Kairon on the same FluxVM | on | **0.10.13 or newer** (`fluxvm.tokenSecretName`) | **not verified** (0.10.13 was not installed in the clean room) |
+| Studio sign-in and Kairon on the same FluxVM | on | **0.10.13 or newer** (`fluxvm.tokenSecretName`) | **verified** (token auth: see section 3) |
 | Studio sign-in with Kairon 0.10.12 | on | 0.10.12 | **does not work**: every Kairon call gets `401`, Machines go to `Error`, and `kaironctl doctor` still says all OK |
 
 If you see Machines in `Error` with `fluxvm GET /v1/vms?name=...: HTTP 401` in
@@ -92,10 +92,10 @@ The kubeconfig is root-only, so every `kubectl` and `kaironctl` below runs as
 
 ## 3. Install Kairon
 
-**Verified with kaironctl 0.10.12.**
+**Verified with kaironctl 0.10.12 and 0.10.13.**
 
 ```bash
-V=v0.10.12      # or v0.10.13 once published
+V=v0.10.13      # v0.10.12 also works if FluxVM auth stays off
 curl -fsSL -o kaironctl https://github.com/zyvorai/zyvor-kairon/releases/download/$V/kaironctl-linux-amd64
 curl -fsSL -o SHA256SUMS  https://github.com/zyvorai/zyvor-kairon/releases/download/$V/SHA256SUMS
 grep kaironctl-linux-amd64 SHA256SUMS | sed 's/kaironctl-linux-amd64/kaironctl/' | sha256sum -c -
@@ -114,7 +114,7 @@ $K kaironctl selftest --profile quick   # boots a tiny VM through the whole stac
 Expected: controller and node Running in about 95 seconds; `doctor` 8 ok, 0 warnings, 0 failures; `selftest`
 control-plane, boot and power pass (the console-log check is skipped without the dashboard).
 
-### If FluxVM has authentication on (Kairon 0.10.13 or newer): **not verified**
+### If FluxVM has authentication on (Kairon 0.10.13 or newer): **verified**
 
 Make a token, keep it in a Secret, and tell the chart to use it. Do this **before** turning FluxVM auth on for
 everything else, and use a `role = "admin"` token (Kairon creates and deletes VMs).
@@ -125,7 +125,14 @@ sudo fluxctl --config /etc/fluxvm.toml token create kairon --role admin \
 sudo systemctl restart fluxvm        # the daemon reads tokens only at start
 $K kaironctl install --set fluxvm.tokenSecretName=fluxvm-token \
   --set node.imageCacheDir=/var/lib/kairon-node/image-cache --wait --timeout 8m
+# already installed without the token? upgrade in place:
+$K kaironctl upgrade --reuse-values --set fluxvm.tokenSecretName=fluxvm-token --wait --timeout 8m
+$K kubectl -n kairon-system logs ds/kairon-node | grep "FluxVM authentication"   # names the token file, never the token
 ```
+
+In the clean room, anonymous requests to FluxVM then returned `401`, the node logged the token file, and
+`kaironctl selftest --profile quick` passed control-plane, boot and power. `kaironctl doctor` shows one warning
+(`KAIRON_UI_URL is not set`) until you deploy the dashboard; it is not a fault.
 
 See Kairon's [FluxVM authentication guide](https://github.com/zyvorai/zyvor-kairon/blob/main/docs/guides/fluxvm-authentication.md).
 
@@ -181,7 +188,7 @@ here).
 | FluxVM 0.4.36 install, first VM, `doctor` | run twice on fresh Ubuntu 24.04 VMs; the second run followed this page unedited |
 | k3s, Kairon 0.10.12, `doctor`, `selftest --profile quick` | run twice, with FluxVM auth off. `doctor` right after `install --wait` reported the node agent 0/1 once: wait for the DaemonSet first (step above) |
 | Veyron 0.7.0 binary, health call | run twice |
-| Studio sign-in with Kairon on the same FluxVM | **blocked** until Kairon 0.10.13 is published; not run |
+| FluxVM with a token required, plus Kairon 0.10.13 (`fluxvm.tokenSecretName`) | run: 401 without a token, node authenticates, `selftest` passes. Studio password sign-in itself (`fluxctl user add`) was run on its own in the first clean-room run, not together with Kairon |
 | Veyron console in a browser, AI assistant, multicluster, Helm install | not run |
 | Upgrade, rollback, uninstall of the stack | not run |
 | aarch64 hosts | binaries are cross-built and have not run on arm64 |
@@ -192,7 +199,7 @@ here).
 |---|---|---|
 | `Unable to locate package libhivex0` during install | a fresh image has no package lists | `sudo apt-get update`, then re-run the installer |
 | `/readyz` is `ok:false` (missing BPF object) | eBPF objects were not copied (older installer) | install 0.4.36 with the current installer, or see [install](install.md#if-doctor-or-readyz-complains) |
-| Kairon Machines `Error`, `HTTP 401` in `kairon-node` logs | FluxVM has auth on and Kairon cannot send a token | turn FluxVM auth off (loopback) or use Kairon 0.10.13 with `fluxvm.tokenSecretName` |
+| Kairon Machines `Error`, `HTTP 401` in `kairon-node` logs | FluxVM has auth on and Kairon cannot send a token (Kairon 0.10.12 or no `fluxvm.tokenSecretName`) | use Kairon 0.10.13 with `fluxvm.tokenSecretName`, or turn FluxVM auth off (loopback only) |
 | Guest cannot reach the internet | egress mode `loopback` is the default | [open egress for that VM](install.md#your-first-vm-and-the-egress-default) |
 | `kubectl` says it cannot read `k3s.yaml` | the file is root-only | `sudo env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl ...` |
 | `kaironctl selftest` fails at `boot` | FluxVM is down, wrong token, or no KVM | `kubectl -n kairon-system logs ds/kairon-node`, then step 1 |
