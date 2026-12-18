@@ -44,9 +44,17 @@ pub enum TokenCommand {
         kube_secret: Option<String>,
     },
     /// Replace a token's value (role, tenant and position are kept). The new value is printed once on stdout. The old
-    /// value stops working when the daemon restarts; there is no grace window (see `fluxctl token --help`).
+    /// value stops working when the daemon restarts, unless `--keep-old` is given. Rotating the only credential is
+    /// fine: it replaces it, so the daemon is never left without one.
     Rotate {
         name: String,
+        /// Keep the old value valid under the name NAME-previous (same role and tenant), so clients can move over.
+        /// Remove it later with `fluxctl token revoke NAME-previous`.
+        #[arg(long)]
+        keep_old: bool,
+        /// Accepted so the same flags work on `revoke` and `rotate` in scripts; rotate never needs it.
+        #[arg(long, hide = true)]
+        yes: bool,
         /// Also store the new value in a Kubernetes Secret, `NAMESPACE/NAME[:KEY]`, through kubectl.
         #[arg(long, value_name = "NS/NAME[:KEY]")]
         kube_secret: Option<String>,
@@ -356,27 +364,88 @@ pub fn run_with(
             )?;
             finish(err, runner, kube.as_ref(), &token, &restart())?;
         }
-        TokenCommand::Rotate { name, kube_secret } => {
+        TokenCommand::Rotate {
+            name,
+            keep_old,
+            yes: _,
+            kube_secret,
+        } => {
             let i = index_of(&entries, &name).ok_or_else(|| missing(&name))?;
             let kube = kube_secret.as_deref().map(KubeTarget::parse).transpose()?;
+            let prev_name = format!("{}-previous", entries[i].name.as_deref().unwrap_or(&name));
+            if keep_old {
+                if !users::valid_name(&prev_name) {
+                    bail!(
+                        "{prev_name} would be too long for a token name; rotate without --keep-old"
+                    );
+                }
+                if index_of(&entries, &prev_name).is_some() {
+                    bail!(
+                        "{prev_name} already exists: move its clients and `fluxctl token revoke {prev_name}` first"
+                    );
+                }
+            }
             let token = generate()?;
-            let tbl = doc["auth"]["tokens"]
+            let aot = doc["auth"]["tokens"]
                 .as_array_of_tables_mut()
-                .and_then(|a| a.get_mut(i))
                 .context("token entry vanished")?;
+            let mut old_copy = None;
+            if keep_old {
+                let src = aot.get(i).context("token entry vanished")?;
+                let Some(old) = src.get("token").and_then(|o| o.as_str()) else {
+                    bail!("{name} has no token value to keep");
+                };
+                let mut t = toml_edit::Table::new();
+                t["name"] = toml_edit::value(prev_name.clone());
+                t["token"] = toml_edit::value(old);
+                t["role"] = toml_edit::value(
+                    src.get("role")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("read-only"),
+                );
+                if let Some(tn) = src.get("tenant").and_then(|v| v.as_str()) {
+                    t["tenant"] = toml_edit::value(tn);
+                }
+                old_copy = Some(t);
+            }
+            let tbl = aot.get_mut(i).context("token entry vanished")?;
             let mut v = toml_edit::Value::from(token.clone());
             if let Some(old) = tbl.get("token").and_then(|o| o.as_value()) {
                 *v.decor_mut() = old.decor().clone();
             }
             tbl["token"] = toml_edit::Item::Value(v);
+            if let Some(t) = old_copy {
+                // Insert right after the rotated entry: ArrayOfTables has no insert, so rebuild the tail.
+                let aot = doc["auth"]["tokens"]
+                    .as_array_of_tables_mut()
+                    .context("token entry vanished")?;
+                let tail: Vec<toml_edit::Table> = (i + 1..aot.len())
+                    .map(|k| aot.get(k).cloned().expect("in range"))
+                    .collect();
+                while aot.len() > i + 1 {
+                    aot.remove(aot.len() - 1);
+                }
+                aot.push(t);
+                for t in tail {
+                    aot.push(t);
+                }
+            }
             write_private_atomic(&path, &doc.to_string())?;
             writeln!(out, "{token}")?;
             out.flush()?;
-            writeln!(
-                err,
-                "Rotated token {name} in {} (mode 0600). The value above is shown once. The daemon still accepts the old value until it restarts and the new one only after; there is no grace window.",
-                path.display()
-            )?;
+            if keep_old {
+                writeln!(
+                    err,
+                    "Rotated token {name} in {} (mode 0600). The value above is shown once. The old value stays valid as {prev_name} until you run `fluxctl token revoke {prev_name}` and restart the daemon.",
+                    path.display()
+                )?;
+            } else {
+                writeln!(
+                    err,
+                    "Rotated token {name} in {} (mode 0600). The value above is shown once. The daemon accepts the old value until it restarts and only the new one after (use --keep-old to overlap).",
+                    path.display()
+                )?;
+            }
             finish(err, runner, kube.as_ref(), &token, &restart())?;
         }
         TokenCommand::Revoke { name, yes } => {
@@ -536,6 +605,8 @@ mod tests {
             &p,
             TokenCommand::Rotate {
                 name: "ci".into(),
+                keep_old: false,
+                yes: false,
                 kube_secret: None,
             },
             &Fake::default(),
@@ -550,7 +621,7 @@ mod tests {
         assert!(!after.contains("dummy-old-ci-token"));
         assert!(after.contains("role = \"admin\"") && after.contains("tenant = \"team-a\""));
         assert!(after.contains("# the CI token"));
-        assert!(r.err.contains("no grace window") && r.err.contains("RESTART-CMD"));
+        assert!(r.err.contains("--keep-old") && r.err.contains("RESTART-CMD"));
         assert!(!r.err.contains(tok));
         assert_eq!(mode(&p), 0o600);
         assert!(
@@ -558,12 +629,91 @@ mod tests {
                 &p,
                 TokenCommand::Rotate {
                     name: "nope".into(),
+                    keep_old: false,
+                    yes: false,
                     kube_secret: None
                 },
                 &Fake::default()
             )
             .r
             .is_err()
+        );
+    }
+
+    fn rot(name: &str, keep_old: bool, yes: bool) -> TokenCommand {
+        TokenCommand::Rotate {
+            name: name.into(),
+            keep_old,
+            yes,
+            kube_secret: None,
+        }
+    }
+
+    #[test]
+    fn rotating_the_only_credential_works_without_yes_and_never_logs_it() {
+        let (_d, p) = setup(START);
+        let r = go(&p, rot("ci", false, false), &Fake::default());
+        r.r.unwrap();
+        let tok = r.out.trim();
+        assert_eq!(tok.len(), 64);
+        assert_eq!(r.out.lines().count(), 1, "stdout is the token alone");
+        assert!(!r.err.contains(tok));
+        let l = go(&p, TokenCommand::List { json: true }, &Fake::default());
+        assert!(l.out.contains("\"ci\"") && !l.out.contains(tok));
+        // Still exactly one credential, and --yes is accepted too.
+        let r2 = go(&p, rot("ci", false, true), &Fake::default());
+        r2.r.unwrap();
+        assert_ne!(r2.out.trim(), tok);
+        assert_eq!(
+            std::fs::read_to_string(&p)
+                .unwrap()
+                .matches("[[auth.tokens]]")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn keep_old_leaves_the_old_value_valid_as_name_previous() {
+        let body = format!(
+            "{START}\n[[auth.tokens]]\nname = \"zz\"\ntoken = \"dummy-zz\"\nrole = \"read-only\"\n"
+        );
+        let (_d, p) = setup(&body);
+        let r = go(&p, rot("ci", true, false), &Fake::default());
+        r.r.unwrap();
+        let tok = r.out.trim().to_string();
+        let after = std::fs::read_to_string(&p).unwrap();
+        assert!(after.contains(&tok) && after.contains("name = \"ci-previous\""));
+        assert_eq!(after.matches("dummy-old-ci-token").count(), 1);
+        assert!(!r.err.contains(&tok) && !r.err.contains("dummy-old-ci-token"));
+        assert!(r.err.contains("ci-previous"));
+        let l = go(&p, TokenCommand::List { json: false }, &Fake::default());
+        let names: Vec<&str> = l
+            .out
+            .lines()
+            .map(|x| x.split_whitespace().next().unwrap())
+            .collect();
+        assert_eq!(names, ["ci", "ci-previous", "zz"]);
+        assert!(l.out.lines().nth(1).unwrap().contains("admin") && l.out.contains("team-a"));
+        assert_eq!(mode(&p), 0o600);
+        // A second --keep-old would clobber the first: refused, nothing written.
+        assert!(go(&p, rot("ci", true, false), &Fake::default()).r.is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), after);
+        // Revoking the old copy ends the overlap.
+        go(
+            &p,
+            TokenCommand::Revoke {
+                name: "ci-previous".into(),
+                yes: false,
+            },
+            &Fake::default(),
+        )
+        .r
+        .unwrap();
+        assert!(
+            !std::fs::read_to_string(&p)
+                .unwrap()
+                .contains("dummy-old-ci-token")
         );
     }
 

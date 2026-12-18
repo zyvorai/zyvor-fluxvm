@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**480 routes**: 396 wired in Studio, 46 CLI-only (reason given), 37 intentionally not in the UI (reason given), 1 not yet wired.
+**480 routes**: 397 wired in Studio, 46 CLI-only (reason given), 36 intentionally not in the UI (reason given), 1 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -21,7 +21,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/console/terminal/{file}` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
 | GET | `/console/ws/{ticket}` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
 | GET | `/console/{*path}` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
-| GET | `/healthz` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
+| GET | `/healthz` | read-only | wired | `core/src/api.ts` |
 | GET | `/mcp` | read-only | not-in-ui | MCP transport for agent clients, not a browser API |
 | POST | `/mcp` | admin | not-in-ui | MCP transport for agent clients, not a browser API |
 | GET | `/metrics` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |

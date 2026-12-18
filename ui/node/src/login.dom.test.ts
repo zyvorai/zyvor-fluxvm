@@ -302,4 +302,70 @@ describe('accessibility and hygiene of the static files', () => {
     expect(L.apiBase({ pathname: '/flux/console/login.html' })).toBe('/flux');
     expect(L.apiBase({ pathname: '/console/login.html' })).toBe('');
   });
+
+  describe('while the daemon restarts', () => {
+    const bootDown = (fetchImpl: (url: string) => Promise<Response>) => {
+      document.documentElement.innerHTML = html.replace(/^[\s\S]*?<html[^>]*>/, '').replace(/<\/html>[\s\S]*$/, '');
+      go = vi.fn();
+      fetchMock = vi.fn(fetchImpl);
+      return L.init(window, { fetch: fetchMock, go });
+    };
+
+    it('says it is restarting (not a dead end) and shows the form on its own once the daemon answers', async () => {
+      let up = false;
+      bootDown(async (url) => {
+        if (!up) throw new TypeError('Failed to fetch');
+        return String(url).endsWith('/v1/auth/session') ? json(200, session) : json(401, {});
+      });
+      await tick(10);
+      expect(el('notice').hidden).toBe(false);
+      expect(el('notice').textContent).toBe('FluxVM is restarting, retrying...');
+      expect(el('form').hidden).toBe(true);
+      const before = fetchMock.mock.calls.length;
+      await tick(10_000); // keeps trying, with backoff
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(before);
+      expect(el('notice').hidden).toBe(false);
+      up = true;
+      await tick(10_000);
+      expect(el('form').hidden).toBe(false);
+      expect(el('notice').hidden).toBe(true);
+      expect(el('card').getAttribute('data-state')).toBe('ready');
+      expect(go).not.toHaveBeenCalled();
+    });
+
+    it('treats a proxy 502/503/504 like an unreachable daemon', async () => {
+      let status = 503;
+      bootDown(async () => (status === 200 ? json(200, session) : json(status, {})));
+      await tick(10);
+      expect(el('notice').textContent).toBe('FluxVM is restarting, retrying...');
+      status = 200;
+      await tick(10_000);
+      expect(el('form').hidden).toBe(false);
+    });
+
+    it('a sign-in that hits the restart says so, keeps the form, and offers to continue when the daemon is back', async () => {
+      let up = true;
+      await boot(session, async () => {
+        throw new TypeError('Failed to fetch');
+      });
+      type('username', 'dana');
+      el('next').click();
+      await tick();
+      type('password', 'dummy-password');
+      fetchMock.mockImplementation(async (url: string) => {
+        if (!up) throw new TypeError('Failed to fetch');
+        return String(url).endsWith('/v1/auth/session') ? json(200, session) : json(401, {});
+      });
+      up = false;
+      submit();
+      await tick(10);
+      expect(el('msg-text').textContent).toBe('FluxVM is restarting, retrying...');
+      expect(el<HTMLInputElement>('password').value).toBe('dummy-password');
+      expect(loginCalls().length).toBe(1);
+      up = true;
+      await tick(10_000);
+      expect(el('msg-text').textContent).toMatch(/Back online/);
+      expect(loginCalls().length).toBe(1); // never re-sent on its own
+    });
+  });
 });

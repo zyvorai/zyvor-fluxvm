@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { apiBase, getToken, Unauthorized } from './api';
+import { isUnreachable, markDaemonDown, markDaemonUp } from './restart';
 
 export interface SseMessage {
   event: string;
@@ -23,6 +24,8 @@ export async function streamEvents(path: string, onMessage: (m: SseMessage) => v
         cache: 'no-store',
       });
       if (res.status === 401) throw new Unauthorized();
+      if (isUnreachable({ status: res.status })) markDaemonDown();
+      else markDaemonUp();
       if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
       delay = 1000;
       // A quiet daemon sends nothing but comments, so "connected" is the response, not the first event.
@@ -42,6 +45,7 @@ export async function streamEvents(path: string, onMessage: (m: SseMessage) => v
       }
     } catch (e) {
       if (signal.aborted || e instanceof Unauthorized) return;
+      if (isUnreachable(e)) markDaemonDown();
     }
     onState?.(false);
     await new Promise((r) => setTimeout(r, delay));

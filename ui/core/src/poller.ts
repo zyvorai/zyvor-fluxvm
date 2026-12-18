@@ -28,6 +28,12 @@ export interface Poller<T> {
   readonly size: number;
 }
 
+const registered = new Set<() => Promise<void>>();
+/** Polls every running poller now (the daemon is back after a restart; their backoff could be up to a minute). */
+export function refreshAllPollers(): void {
+  registered.forEach((f) => void f());
+}
+
 export function createPoller<T>(fetcher: () => Promise<T>, ms: number, hooks: { onData?: (d: T) => void; onStart?: () => void } = {}): Poller<T> {
   let state: PollState<T> = { data: null, error: null, loading: true, updated: 0 };
   const subs = new Set<() => void>();
@@ -71,11 +77,13 @@ export function createPoller<T>(fetcher: () => Promise<T>, ms: number, hooks: { 
   const start = () => {
     live = true;
     hooks.onStart?.();
+    registered.add(run);
     document.addEventListener('visibilitychange', onVisible);
     if (!hidden()) void run();
   };
   const stop = () => {
     live = false;
+    registered.delete(run);
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', onVisible);
   };
