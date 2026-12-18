@@ -99,6 +99,20 @@ profile fluxctl /usr/local/bin/fluxctl flags=(attach_disconnected) {
   /bin/udevadm rix,
   /usr/bin/lsblk rix,
   /bin/lsblk rix,
+
+  # `fluxctl` detection (Studio Environment, Docker page, `fluxctl doctor`) runs
+  # `<tool> --version` for the container runtimes and Kubernetes tools it finds
+  # on the host. Without these rules the enforced profile answers EACCES and
+  # Studio says "version unknown". `rix` keeps each probe inside this profile,
+  # so it can do nothing the daemon could not already do; the probe runs with
+  # a cleared environment and a 5 s deadline (crates/fluxvm-core/src/detect.rs).
+  /usr/local/bin/{k3s,rke2,k0s,kubelet,kubectl,k3d,kind,colima,docker,dockerd,podman,containerd,crio,cri-o} rix,
+  /usr/bin/{k3s,rke2,k0s,kubelet,kubectl,k3d,kind,colima,docker,dockerd,podman,containerd,crio,cri-o} rix,
+  /bin/{k3s,rke2,k0s,kubelet,kubectl,k3d,kind,colima,docker,dockerd,podman,containerd,crio,cri-o} rix,
+  /usr/local/sbin/{k3s,rke2,k0s,kubelet,kubectl,k3d,kind,colima,docker,dockerd,podman,containerd,crio,cri-o} rix,
+  /usr/sbin/{k3s,rke2,k0s,kubelet,kubectl,k3d,kind,colima,docker,dockerd,podman,containerd,crio,cri-o} rix,
+  /sbin/{k3s,rke2,k0s,kubelet,kubectl,k3d,kind,colima,docker,dockerd,podman,containerd,crio,cri-o} rix,
+  /opt/bin/{k3s,rke2,k0s,kubelet,kubectl,k3d,kind,colima,docker,dockerd,podman,containerd,crio,cri-o} rix,
   /usr/bin/findmnt rix,
   /bin/findmnt rix,
   /usr/bin/zcat rix,
