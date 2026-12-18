@@ -4,7 +4,7 @@
 // "Your sessions": the signed-in user's own cookie sessions, from `GET /v1/auth/sessions`. The daemon never sends a
 // session id, cookie or CSRF token, only an opaque short `id`. These calls use `fetch` directly so a 401 here (a bearer
 // token, or a session that just ended) does not trigger the global sign-out handler.
-import { apiBase, csrfHeader } from '@fluxvm/ui-core';
+import { apiBase, authSession, csrfHeader } from '@fluxvm/ui-core';
 
 export interface OwnSession {
   id: string;
@@ -30,6 +30,8 @@ export const secToMs = (s: number): number => s * 1000;
 /** `null` when there is no cookie session to list (bearer token, signed out, or an older daemon). */
 export async function listSessions(): Promise<OwnSession[] | null> {
   try {
+    // Ask the public endpoint first, so a bearer-token or signed-out caller makes no request that answers 401.
+    if (!(await authSession())?.authenticated) return null;
     const res = await fetch(apiBase() + '/v1/auth/sessions', { headers: { Accept: 'application/json' }, cache: 'no-store' });
     if (!res.ok) return null;
     return parseSessions(await res.json());

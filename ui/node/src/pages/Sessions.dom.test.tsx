@@ -17,6 +17,7 @@ async function mount(status: number) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), method: init?.method ?? 'GET', headers: (init?.headers ?? {}) as Record<string, string> });
     if ((init?.method ?? 'GET') === 'DELETE') return reply(200, { ok: true, revoked: 1 });
+    if (String(url).endsWith('/v1/auth/session')) return reply(200, { authenticated: status === 200, csrf: 'csrf-token-for-test' });
     return status === 200 ? reply(200, { sessions: rows }) : reply(status, { error: 'x' });
   }));
   vi.resetModules();
@@ -59,7 +60,8 @@ describe('Your sessions card', () => {
     expect(el.querySelectorAll('tbody button').length).toBe(1);
   });
   it('renders nothing for a bearer-token or signed-out caller', async () => {
-    const { el } = await mount(401);
+    const { el, calls } = await mount(401);
     expect(el.textContent).toBe('');
+    expect(calls.some((c) => c.url.endsWith('/v1/auth/sessions'))).toBe(false);
   });
 });
