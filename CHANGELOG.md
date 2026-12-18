@@ -35,6 +35,13 @@
   with the cgroup's `memory.current` (what `GET /v1/vms/{id}/stats` reports), so a restore that shows a few MiB for a guest of GiB
   can be told from a restore that is still loading. Unit-tested with fakes; **not yet verified on a host**. README Known issues
   updated: the restore memory issue was already fixed by #1084 (0.4.33), the power one is only partly mitigated.
+- **New: `fluxctl token list|create|rotate|revoke` for the static API tokens.** `create NAME` and `rotate NAME` make 256 random bits
+  from `/dev/urandom`, write the `[[auth.tokens]]` entry (comments and other keys kept, written atomically, mode 0600) and print the value
+  once, alone on stdout; `list` shows names, roles and tenants only; `revoke` removes an entry and refuses to remove the last credential
+  without `--yes`. The daemon stores and compares tokens in plain text and reads them only at start, so each command prints the exact
+  restart command, and `rotate` has no `--grace` (an entry has no expiry; overlap two tokens with `create`/`revoke` instead, see
+  docs/studio-access.md). `--kube-secret NS/NAME[:KEY]` also stores the value in a Secret through `kubectl apply` on stdin, only when passed.
+  Tokens never appear in arguments, logs or errors (kubectl output is scrubbed of the value).
 - **Fix CI: the AppArmor-enforced build-image smoke passes again (reverts the `version_probe` child profile).** With the
   `Cx -> version_probe` rules and the `fluxctl//version_probe` child profile from #1153 loaded, `fluxctl build-image` under the
   enforced profile ran `apt-get install tree` in the guest and failed with `E: Unable to locate package tree` (the guest package

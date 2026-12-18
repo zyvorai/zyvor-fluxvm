@@ -9,7 +9,7 @@
 
 mod auto;
 mod certs;
-mod exec;
+pub(crate) mod exec;
 mod health;
 mod kaironctl;
 // Not wired to a command yet; only its tests use it.
