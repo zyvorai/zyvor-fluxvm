@@ -7,7 +7,7 @@
   daemon already reports and shows, read-only: the host readiness verdict (`/v1/host/details`), what was detected (`/v1/environment`),
   whether sign-in exists (`/v1/auth/session`: `login_enabled`, `setup_required`), and the listen address and TLS state; then the exact
   copy-paste commands for each missing step: the first user (`fluxctl user add admin --role admin`, password at a hidden prompt), the
-  restart for your platform (`sudo systemctl restart fluxvm` or `launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm`), the ssh
+  restart for your platform (`sudo systemctl restart fluxvm`; on a Mac both the `launchctl kickstart` line for `fluxctl service install` and `brew services restart zyvorai/tap/fluxvm` for Homebrew, with `launchctl list | grep -i fluxvm` to tell which), the ssh
   tunnel for a laptop, and `fluxctl studio publish` (plan, then `--apply`) for HTTPS. It never asks for or shows a password or a
   token and has no form field; creating users stays a CLI action. Home shows a "Finish setting up" card until the host is ready and
   sign-in is on (it can be hidden per browser). New read-only route `GET /v1/setup/status` (any role, refused for a tenant token):

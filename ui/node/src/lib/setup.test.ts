@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type SetupStatus, addUserCommand, hostStep, portOf, publishApplyCommand, publishPlanCommand, reachAdvice, restartCommand, setupIncomplete, signInState, signInStep, stepTone, tunnelCommand, tunnelUrl } from './setup';
+import { type SetupStatus, addUserCommand, hostStep, portOf, publishApplyCommand, publishPlanCommand, reachAdvice, restartCommands, setupIncomplete, signInState, signInStep, stepTone, tunnelCommand, tunnelUrl } from './setup';
 
 // The real shape: written by the Rust test `setup_status_golden`, not a hand-made mock.
 const golden = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../dev/fixture/setup-status-linux.json'), 'utf8')) as SetupStatus;
@@ -48,10 +48,13 @@ describe('commands', () => {
     expect(addUserCommand('linux')).toBe('sudo fluxctl --config /etc/fluxvm.toml user add admin --role admin');
     expect(addUserCommand('macos').startsWith('sudo')).toBe(false);
   });
-  it('restart per service manager', () => {
-    expect(restartCommand('systemd', 'linux')).toBe('sudo systemctl restart fluxvm');
-    expect(restartCommand('launchd', 'macos')).toBe('launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm');
-    expect(restartCommand('x', 'macos')).toContain('launchctl');
+  it('restart per service manager: both Mac launchd jobs, labelled, plus how to tell which', () => {
+    expect(restartCommands('systemd', 'linux')).toEqual([{ label: 'The systemd service', cmd: 'sudo systemctl restart fluxvm' }]);
+    const mac = restartCommands('launchd', 'macos');
+    expect(mac.map((r) => r.cmd)).toEqual(['launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm', 'brew services restart zyvorai/tap/fluxvm', 'launchctl list | grep -i fluxvm']);
+    expect(mac[0]!.label).toContain('fluxctl service install');
+    expect(mac[1]!.label).toContain('Homebrew');
+    expect(restartCommands('x', 'macos').length).toBe(3);
   });
   it('ssh tunnel uses the configured port', () => {
     expect(portOf('127.0.0.1:7788')).toBe('7788');

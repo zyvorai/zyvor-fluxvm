@@ -9,7 +9,7 @@ import { ArrowRight, Copy, X } from 'lucide-react';
 import { Button, Card, Hero, Pill, Skeleton, api, navigate, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { type EnvironmentView, type HostDetails, environmentLine, hostRuntimes, hostKube, stateWord, verdictTone, verdictWord } from '../lib/environment';
-import { type SessionInfo, type SetupStatus, HIDE_KEY, addUserCommand, publishApplyCommand, publishPlanCommand, reachAdvice, restartCommand, setupIncomplete, signInState, signInStep, hostStep, stepTone, stepWord, tunnelCommand, tunnelUrl, type StepState } from '../lib/setup';
+import { type SessionInfo, type SetupStatus, HIDE_KEY, addUserCommand, publishApplyCommand, publishPlanCommand, reachAdvice, restartCommands, setupIncomplete, signInState, signInStep, hostStep, stepTone, stepWord, tunnelCommand, tunnelUrl, type StepState } from '../lib/setup';
 import { ReadinessCard } from './HostDetails';
 import './setup.css';
 
@@ -103,7 +103,7 @@ export function SetupPage({ notify }: { notify: Notify }) {
             <p className="fx-muted">1. Create the first administrator. The password is typed at a hidden prompt on the machine and never appears here, in a file or in your shell history:</p>
             <Cmd cmd={addUserCommand(platform)} notify={notify} />
             <p className="fx-muted">2. Restart the daemon once. It decides whether sign-in is on when it starts:</p>
-            <Cmd cmd={restartCommand(manager, platform)} notify={notify} note={manager === 'launchd' ? 'macOS: the LaunchAgent of your own user (fluxctl service install)' : 'Linux: the systemd service'} />
+            {restartCommands(manager, platform).map((r) => <Cmd key={r.cmd} cmd={r.cmd} notify={notify} note={r.label} />)}
             <p className="fx-muted">3. Reload this page. This step turns Done when sign-in is on. Users added later need no restart.</p>
           </>
         ) : null}

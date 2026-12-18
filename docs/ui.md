@@ -140,7 +140,7 @@ steps, each with a Done / To do / Optional badge: **Is this machine ready** (the
 empty), and **How to reach Studio** (`GET /v1/setup/status`: listen address, loopback, TLS, trusted proxy). Each missing step shows the
 exact command to copy: `fluxctl user add admin --role admin` (the password is typed at a hidden prompt on the host; with
 `sudo fluxctl --config /etc/fluxvm.toml` on Linux), the restart for the platform (`sudo systemctl restart fluxvm`, or
-`launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm` on a Mac), the ssh tunnel for a laptop and `fluxctl studio publish` (plan, then
+`launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm` or `brew services restart zyvorai/tap/fluxvm` on a Mac, both shown, with `launchctl list | grep -i fluxvm` to tell which), the ssh tunnel for a laptop and `fluxctl studio publish` (plan, then
 `--apply`) for HTTPS. An older daemon without `/v1/setup/status` still gets the tunnel and a note. Home shows a short card linking
 here until the host is ready and sign-in is on; the X hides it in this browser. See [studio-access.md](studio-access.md).
 

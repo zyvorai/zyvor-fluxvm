@@ -36,9 +36,20 @@ export type ReadinessVerdict = 'ready' | 'ready-with-warnings' | 'not-ready' | s
 /** The first user is created with a hidden prompt; the config is `/etc/fluxvm.toml` on Linux (the unit passes it). */
 export const addUserCommand = (platform: string): string => (platform === 'macos' ? 'fluxctl user add admin --role admin' : 'sudo fluxctl --config /etc/fluxvm.toml user add admin --role admin');
 
-/** The command that makes the daemon notice the new sign-in setup (it decides once, when it starts). */
-export const restartCommand = (manager: string, platform: string): string =>
-  manager === 'launchd' || platform === 'macos' ? 'launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm' : 'sudo systemctl restart fluxvm';
+export type Restart = { label: string; cmd: string };
+/**
+ * The commands that make the daemon notice the new sign-in setup (it decides once, when it starts). There is no
+ * `fluxctl service restart`. A Mac daemon runs under one of two launchd jobs, and which one cannot be told from the browser:
+ * show both, labelled, and the command that finds the label. Linux has one systemd unit.
+ */
+export const restartCommands = (manager: string, platform: string): Restart[] =>
+  manager === 'launchd' || platform === 'macos'
+    ? [
+        { label: 'Installed with fluxctl service install', cmd: 'launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm' },
+        { label: 'Installed by Homebrew', cmd: 'brew services restart zyvorai/tap/fluxvm' },
+        { label: 'Not sure which? List the job; its label shows which one runs the daemon', cmd: 'launchctl list | grep -i fluxvm' },
+      ]
+    : [{ label: 'The systemd service', cmd: 'sudo systemctl restart fluxvm' }];
 
 export const portOf = (listen: string): string => listen.match(/:(\d{1,5})$/)?.[1] ?? '7788';
 

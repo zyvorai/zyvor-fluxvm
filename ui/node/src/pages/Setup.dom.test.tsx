@@ -88,6 +88,9 @@ describe('Setup page', () => {
     const c = cmds(el);
     expect(c).toContain('fluxctl user add admin --role admin');
     expect(c).toContain('launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm');
+    expect(c).toContain('brew services restart zyvorai/tap/fluxvm');
+    expect(c).toContain('launchctl list | grep -i fluxvm');
+    expect(el.textContent).toContain('Installed by Homebrew');
     expect(c.some((x) => x?.includes('studio publish'))).toBe(false);
     expect(el.textContent).toContain('Caddy');
   });
