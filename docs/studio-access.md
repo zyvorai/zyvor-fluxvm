@@ -147,6 +147,11 @@ daemon enforces it either way.
   (`auth.session_max_hours`), at sign-out, when the user is removed or changes password, and when `auth.persist_sessions = false` and the daemon restarts. By default the signing key and open sessions are kept in
   `<state_dir>/studio-sessions.json` (mode 0600), so a restart or an upgrade does not sign anyone out; whoever can read
   that file can forge a session, which is the trust level of the config file that already holds the user records. At most 8 sessions per user.
+- **Your sessions:** Studio, Access and audit, lists your own sign-ins (started, last active, which one is this device) and has
+  "Sign out other devices". The API is `GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}` (one, by the opaque short `id` the
+  list returns) and `DELETE /v1/auth/sessions` (all except the one in use). They need a cookie session, the DELETEs need the CSRF
+  token, and they only ever see or end the signed-in user's own sessions. The list never contains the session id, the cookie or
+  the CSRF token. The change is saved to `studio-sessions.json` immediately. Bearer tokens have no sessions to list.
 - **CSRF:** a changing request made with the cookie must carry the session's token in `X-CSRF-Token` (Studio fetches it from
   `GET /v1/auth/session`) and an `Origin`, if the browser sends one, that matches the host. A bearer token needs neither.
 - On plain `http://127.0.0.1` the cookie has no `Secure` flag. Browsers treat `localhost` and `127.0.0.1` as secure; Safari
@@ -158,7 +163,7 @@ up to one hour. The state is in memory: **restarting the daemon clears every loc
 nothing reveals which accounts exist. Bearer tokens keep working during a lockout. If every admin is locked out or forgot the
 password, on the host run `fluxctl user passwd NAME` or add a new admin; nobody without host access can reset a password.
 
-Audit lines `auth.login_success`, `auth.login_failed`, `auth.login_locked` and `auth.logout` go to the log and the audit file.
+Audit lines `auth.login_success`, `auth.login_failed`, `auth.login_locked`, `auth.logout`, `auth.session.revoke` and `auth.session.revoke_others` go to the log and the audit file.
 
 ## API tokens
 

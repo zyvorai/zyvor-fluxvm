@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Studio: "Your sessions" with "Sign out other devices".** Access and audit now lists your own sign-ins (when each started, when it was last active, which one is this device) and can end one or all the others. New routes `GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}` and `DELETE /v1/auth/sessions`: cookie session only, CSRF token required on the DELETEs, only the caller's own sessions, never the session id, cookie or CSRF token (each row has an opaque short id), and the session in use is never ended. Each revoke is saved at once (so it holds across a restart) and written to the audit log as `auth.session.revoke` / `auth.session.revoke_others`. Builds on the persisted sessions above.
 
 - **fluxvm-mesh: clippy-clean TLS setup (no deprecated rustls builders).** All `ServerConfig::builder()` / `ClientConfig::builder()` calls
   now go through `builder_with_provider(ring)` plus the safe default protocol versions (TLS 1.2 and 1.3), so `cargo clippy -p fluxvm-mesh

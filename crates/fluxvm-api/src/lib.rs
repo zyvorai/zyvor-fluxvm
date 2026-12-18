@@ -267,6 +267,8 @@ async fn auth_middleware(State(auth): State<AuthState>, mut req: Request, next: 
         || path == "/v1/auth/login"
         || path == "/v1/auth/session"
         || path == "/v1/auth/logout"
+        || path == "/v1/auth/sessions"
+        || path.starts_with("/v1/auth/sessions/")
         || ((method == Method::GET || method == Method::HEAD)
             && (path == "/console" || path.starts_with("/console/")))
         // A browser WebSocket cannot send `Authorization`: the single-use ticket in the path is the
@@ -638,6 +640,14 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
         .route("/v1/auth/session", get(login::session_info))
         .route("/v1/auth/login", post(login::login))
         .route("/v1/auth/logout", post(login::logout))
+        .route(
+            "/v1/auth/sessions",
+            get(login::list_sessions).delete(login::revoke_other_sessions),
+        )
+        .route(
+            "/v1/auth/sessions/{id}",
+            axum::routing::delete(login::revoke_session),
+        )
         .route("/healthz", get(|| async { Json(json!({"ok": true})) }))
         .route("/readyz", get(readyz))
         .route("/v1/openapi.json", get(|| async { Json(openapi::spec()) }))
