@@ -11,7 +11,18 @@
   deploy. (2) On a Mac the daemon runs under launchd with no `/opt/homebrew/bin` on its `PATH`, so Studio's Docker page said
   the docker command was not installed while detection listed docker 29.10.1. One helper, `detect::find_executable`
   (standard directories first, then `PATH`), now serves the scan, the Docker page, `fluxctl docker context` and `fluxctl doctor`.
-
+- **Fix: stopping a paused VM no longer waits the full 10 s grace period; stop, start and lock waits are now measured.** `stop` asked
+  the guest to power off with QMP `system_powerdown` even when the VM was paused. A paused guest has no running vCPUs, so it never
+  sees the request: the stop waited the whole 10 s (`GRACEFUL_SHUTDOWN_WAIT`) and then killed QEMU, so a stop (and a `restart`) of
+  a paused VM always took 10 s or more and was never a clean shutdown. A paused VM is now resumed first (best effort), then asked.
+  This is the one cause of "power actions can take tens of seconds" that code reading proves; others (a guest that ignores the
+  power button, slow sidecar or network teardown, waiting behind a snapshot for the VM lock) need a host to tell apart, so each
+  stop now logs one `vm stop timing` line (`was_paused`, `lock_wait_ms`, `ask_ms`, `grace_wait_ms`, `terminate_ms`, `teardown_ms`,
+  `total_ms`, `exited_gracefully`, `forced_kill`), a wait of 1 s or more for the per-VM lock is logged, and `/metrics` gains
+  `fluxvm_vm_stop_total`, `fluxvm_vm_stop_duration_ms_total` and `fluxvm_vm_stop_forced_total`. Every start logs `vm start timing`
+  with the cgroup's `memory.current` (what `GET /v1/vms/{id}/stats` reports), so a restore that shows a few MiB for a guest of GiB
+  can be told from a restore that is still loading. Unit-tested with fakes; **not yet verified on a host**. README Known issues
+  updated: the restore memory issue was already fixed by #1084 (0.4.33), the power one is only partly mitigated.
 - **Fix CI: the AppArmor-enforced build-image smoke passes again (reverts the `version_probe` child profile).** With the
   `Cx -> version_probe` rules and the `fluxctl//version_probe` child profile from #1153 loaded, `fluxctl build-image` under the
   enforced profile ran `apt-get install tree` in the guest and failed with `E: Unable to locate package tree` (the guest package
