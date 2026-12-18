@@ -376,15 +376,22 @@ pub fn gather(ctx: &Ctx, args: &PublishArgs, config_path: &str) -> Facts {
     let users_count = file_users + inline_users;
     let auth_on = !tokens.is_empty() || users_count > 0 || require;
 
-    let mac_uid = (os == Os::Macos)
-        .then(|| crate::daemon_service::console_uid(&*ctx.run))
-        .flatten();
-    let mac_labels: Vec<String> = mac_uid
-        .map(|u| crate::daemon_service::loaded_labels(&*ctx.run, u))
-        .unwrap_or_default()
-        .into_iter()
-        .map(String::from)
-        .collect();
+    // The console owner is root on a headless Mac (ssh only), so try the shell user's domain too.
+    let mac_candidates = if os == Os::Macos {
+        crate::daemon_service::candidate_uids(&*ctx.run)
+    } else {
+        Vec::new()
+    };
+    let (mac_uid, mac_labels): (Option<u32>, Vec<String>) = {
+        let found = mac_candidates.iter().find_map(|u| {
+            let l = crate::daemon_service::loaded_labels(&*ctx.run, *u);
+            (!l.is_empty()).then_some((*u, l))
+        });
+        match found {
+            Some((u, l)) => (Some(u), l.into_iter().map(String::from).collect()),
+            None => (mac_candidates.first().copied(), Vec::new()),
+        }
+    };
     let daemon_active = match os {
         Os::LinuxSystemd => ctx
             .run
