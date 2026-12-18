@@ -95,7 +95,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/agents/sessions/{id}/uploads/{upload}/complete` | admin | wired | `pages/AgentUploads.tsx` |
 | GET | `/v1/agents/{label}/log` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/agents/{label}/restart` | admin | wired | `pages/Home.tsx` |
-| GET | `/v1/alerts` | read-only | wired | `lib/alerts.ts`, `lib/studioTest.ts` |
+| GET | `/v1/alerts` | read-only | wired | `lib/alerts.ts`, `lib/studioTest.ts`, `pages/HomeDashboard.tsx` |
 | POST | `/v1/alerts/snooze` | admin | wired | `pages/Alerts.tsx` |
 | POST | `/v1/alerts/unsnooze` | admin | wired | `pages/Alerts.tsx` |
 | GET | `/v1/audit` | read-only | wired | `lib/audit.ts`, `lib/studioTest.ts` |
