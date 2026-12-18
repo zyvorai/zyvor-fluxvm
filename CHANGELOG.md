@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Studio motion and graphics.** Home tile numbers count up and the sparklines wipe in; a tile pulses once when its colour changes;
+  pages fade in on navigation; the status dot of a machine that is starting or stopping breathes; the FluxVM mark on the sign-in card
+  slides its blue block in once; the empty-state line art draws itself in, and the Alerts "All clear" page has its own illustration.
+  Every new animation is off under `prefers-reduced-motion` (the art is then shown fully drawn). No daemon change.
 - **Studio Home: five summary tiles and a one-line next action.** Home now opens with Machines, Memory, Disk, Backups and Alerts as
   coloured tiles (each links to its page; machines and memory carry a sparkline) so the state of the host is readable without
   scrolling. The "Next best action" card became one line with the severity, the action and a copy button; "Why and how" opens the

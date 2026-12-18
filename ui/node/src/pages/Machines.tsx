@@ -153,7 +153,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
         const a = describeNetwork(vm);
         return (
           <article key={vm.id} className={`fx-vm-card ${vm.status === 'failed' ? 'is-failed' : ''}`} onClick={() => openVm(vm)}>
-            <div className="fx-vm-card-head"><b><button className="fx-link-btn" onClick={(e) => { e.stopPropagation(); openVm(vm); }} aria-label={`Open details of ${vm.name}`}><MachineIcon size={16} /> {vm.name}</button></b><Pill tone={statusTone(vm.status)}>{vm.status}</Pill></div>
+            <div className="fx-vm-card-head"><b><button className="fx-link-btn" onClick={(e) => { e.stopPropagation(); openVm(vm); }} aria-label={`Open details of ${vm.name}`}><MachineIcon size={16} /> {vm.name}</button></b><span className="fx-status"><Pill tone={statusTone(vm.status)}>{vm.status}</Pill></span></div>
             <div className="fx-vm-meta"><span>{backendOf(vm)}</span><span>{vm.request ? `${vm.request.vcpus} vCPU · ${fmtMiB(vm.request.memory_mib)}` : '—'}</span>{createdOf(vm) ? <span>created {ago(createdOf(vm) as string)}</span> : null}</div>
             {vm.error ? <div className="vm-err">{vm.error}</div> : null}
             <div className="fx-vm-metrics">
@@ -175,7 +175,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
             {shown.map((vm) => (
               <tr key={vm.id} className={`is-clickable ${openId === vm.id ? 'is-open' : ''}`} onClick={() => openVm(vm)}>
                 <td><button className="fx-link-btn vm-name" onClick={(e) => { e.stopPropagation(); openVm(vm); }} aria-label={`Open details of ${vm.name}`}><MachineIcon size={16} />{vm.name}</button>{vm.labels?.['fluxvm.stack'] ? <span className="vm-stack">{vm.labels['fluxvm.stack']}</span> : null}{vm.error ? <div className="vm-err">{vm.error}</div> : null}</td>
-                <td><Pill tone={statusTone(vm.status)}>{vm.status}</Pill></td>
+                <td><span className="fx-status"><Pill tone={statusTone(vm.status)}>{vm.status}</Pill></span></td>
                 <td className="fx-muted">{backendOf(vm)}<br />{vm.request ? `${vm.request.vcpus} vCPU · ${fmtMiB(vm.request.memory_mib)}` : '—'}</td>
                 <td><Address vm={vm} /></td>
                 <td><Live vm={vm} t={t} kind="cpu" /></td>

@@ -188,7 +188,7 @@ export function Hero({ icon, eyebrow, title, accent, lede, children }: { icon?: 
   );
 }
 
-export function EmptyState({ title, body, action, art = 'generic' }: { title: string; body: string; action?: ReactNode; art?: 'machines' | 'chart' | 'network' | 'events' | 'generic' }) {
+export function EmptyState({ title, body, action, art = 'generic' }: { title: string; body: string; action?: ReactNode; art?: 'machines' | 'chart' | 'network' | 'events' | 'alerts' | 'generic' }) {
   return (
     <div className="fx-empty">
       <Art kind={art} />
@@ -209,5 +209,16 @@ export function Toasts({ items }: { items: ToastItem[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The FluxVM mark as SVG, so the blue block can move: it slides along the middle bar once when `animate` is set. Same drawing as favicon.svg. */
+export function FluxMark({ size = 56, animate = false }: { size?: number; animate?: boolean }) {
+  return (
+    <svg className={`fx-mark${animate ? ' is-animated' : ''}`} viewBox="0 0 100 100" width={size} height={size} role="img" aria-label="FluxVM">
+      <rect x="4" y="4" width="92" height="92" rx="22" fill="#0B0F1A" stroke="#3A4256" strokeWidth="1.5" />
+      <path d="M26 26H74V38H38V47H54V59H38V74H26Z" fill="#FFFFFF" />
+      <rect className="fx-mark-block" x="62" y="47" width="12" height="12" rx="3" fill="#0A84FF" />
+    </svg>
   );
 }

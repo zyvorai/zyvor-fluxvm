@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Activity, Cable, CreditCard, Cpu, Flame, HardDrive, KeyRound, LayoutDashboard, Layers, UserRound, LogOut, Moon, Network, Server, ShieldCheck, SlidersHorizontal, Users } from 'lucide-react';
 import {
-  ApiError, CommandPalette, GlobalNav, LoginCard, Toasts, api, navigate, onUnauthorized, setDefaultHeaders, setToken, toggleTheme,
+  ApiError, CommandPalette, FluxMark, GlobalNav, LoginCard, Toasts, api, navigate, onUnauthorized, setDefaultHeaders, setToken, toggleTheme,
   useRoute, type Command, type NavGroup, type ToastItem,
 } from '@fluxvm/ui-core';
 import { navFor } from './nav';
@@ -101,7 +101,7 @@ export function App() {
 
   if (auth === 'checking') return null;
   if (auth === 'out')
-    return <LoginCard logo={<span className="fx-logo lg" />} product="FluxVM Cloud" blurb="Hosts, machines and tenants across your whole fleet." probe="/fleet/leases" sso={sso} help={<div className="fx-login-help-body"><p>Use the operator token. Central printed it once on first start and keeps it in <code>&lt;state-dir&gt;/operator-token</code> (for example <code>/var/lib/fluxvm-central/operator-token</code>). Or restart central with <code>--token NEW</code>.</p><pre>cat ./central-state/operator-token</pre></div>} onSignedIn={() => { navigate('/'); void enter(); }} />;
+    return <LoginCard logo={<FluxMark size={56} animate />} product="FluxVM Cloud" blurb="Hosts, machines and tenants across your whole fleet." probe="/fleet/leases" sso={sso} help={<div className="fx-login-help-body"><p>Use the operator token. Central printed it once on first start and keeps it in <code>&lt;state-dir&gt;/operator-token</code> (for example <code>/var/lib/fluxvm-central/operator-token</code>). Or restart central with <code>--token NEW</code>.</p><pre>cat ./central-state/operator-token</pre></div>} onSignedIn={() => { navigate('/'); void enter(); }} />;
 
   const ctx: Ctx = { role, notify };
   const page =
@@ -131,7 +131,7 @@ export function App() {
         onPalette={() => setPalette(true)}
         right={<button className="fx-icon-btn" aria-label="Sign out" onClick={() => void signOut()}><LogOut size={16} /></button>}
       />
-      <main className="fx-page">{page}</main>
+      <main className="fx-page"><div key={route.path} className="fx-page-in">{page}</div></main>
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
       <Toasts items={toasts} />
     </>

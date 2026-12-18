@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { describe, expect, it } from 'vitest';
-import { alertsTile, backupsTile, diskTile, machinesTile, memoryTile } from './tiles';
+import { splitCount, alertsTile, backupsTile, diskTile, machinesTile, memoryTile } from './tiles';
 
 const counts = (o: Partial<{ running: number; stopped: number; paused: number; failed: number; other: number; total: number }>) => ({ running: 0, stopped: 0, paused: 0, failed: 0, other: 0, total: 0, ...o });
 
@@ -49,5 +49,15 @@ describe('alertsTile', () => {
     expect(alertsTile({ errors: 0, warnings: 1 }).tone).toBe('warn');
     expect(alertsTile({ errors: 0, warnings: 0 })).toMatchObject({ value: '0', tone: 'ok', sub: 'Nothing needs attention' });
     expect(alertsTile(null).tone).toBe('idle');
+  });
+});
+
+describe('splitCount', () => {
+  it('splits whole numbers and percentages, leaves words alone', () => {
+    expect(splitCount('37%')).toEqual({ n: 37, rest: '%' });
+    expect(splitCount('3')).toEqual({ n: 3, rest: '' });
+    expect(splitCount('OK')).toBeNull();
+    expect(splitCount('—')).toBeNull();
+    expect(splitCount('None')).toBeNull();
   });
 });

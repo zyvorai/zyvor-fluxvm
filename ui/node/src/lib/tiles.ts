@@ -59,3 +59,9 @@ export function alertsTile(r: Pick<AlertsReply, 'errors' | 'warnings'> | null | 
   const b = badge(r);
   return { key: 'alerts', label: 'Alerts', value: String(b.count), sub: b.count === 0 ? 'Nothing needs attention' : b.label, tone: b.tone ?? 'ok', href: '#/alerts', spark: null };
 }
+
+/** "37%" -> { n: 37, rest: "%" }: the part of a tile value that can count up, and the part that cannot. Words like "OK" or "—" give null. */
+export function splitCount(v: string): { n: number; rest: string } | null {
+  const m = /^(\d+)(%?)$/.exec(v.trim());
+  return m ? { n: Number(m[1]), rest: m[2] } : null;
+}
