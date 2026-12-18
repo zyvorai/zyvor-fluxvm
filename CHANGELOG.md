@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **FluxVM has its own logo: a white F on a dark squircle with one blue block, in the same family as the Velora mark.** The old icon was a
+  blue-gradient square with an F. The new mark is used for the Studio and Fleet favicons, the sign-in page, the header, the FluxVM for
+  Mac page (favicon and apple-touch icon) and `docs/social/fluxvm-logo.svg` / `-1024.png`. The header and sign-in logo are now one CSS
+  background (`.fx-logo`) instead of a gradient plus a clipped pseudo-element, so there is one drawing to keep in sync. The Zyvor
+  company mark on the website is unchanged. The committed `ui/*/dist` bundles are rebuilt.
 - **Restart hint on a headless Mac.** `fluxctl token ...` and `fluxctl studio publish` looked for the daemon's launchd job only in the console user's domain, and `/dev/console` is owned by root when nobody is at the screen (a Mac reached over ssh), so they said "no FluxVM launchd job is loaded" while `sh.brew.fluxvm` was running. They now also try the shell user's own domain and the user behind `sudo`, never root.
 - **AppArmor: let the daemon run `--version` on the container and Kubernetes tools it detects.** On a host with the enforced `fluxctl`
   profile (the demo host), Studio showed "version unknown" for Podman and k3s because the profile had no exec rule for them: the kernel

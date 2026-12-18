@@ -1,7 +1,5 @@
-.fx-logo { display: inline-block; width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #64d2ff, #0a84ff 55%, #5e5ce6); position: relative; }
-.fx-logo::after { content: ''; position: absolute; inset: 5px 4px 5px 5px; background: #fff; clip-path: polygon(0 0, 100% 0, 100% 24%, 32% 24%, 32% 42%, 80% 42%, 80% 66%, 32% 66%, 32% 100%, 0 100%); }
-.fx-logo.lg { width: 56px; height: 56px; border-radius: 15px; }
-.fx-logo.lg::after { inset: 14px 11px 14px 14px; }
+.fx-logo { display: inline-block; width: 22px; height: 22px; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22 role=%22img%22 aria-label=%22FluxVM%22%3E%3Crect x=%224%22 y=%224%22 width=%2292%22 height=%2292%22 rx=%2222%22 fill=%22%230B0F1A%22 stroke=%22%233A4256%22 stroke-width=%221.5%22/%3E%3Cpath d=%22M26 26H74V38H38V47H54V59H38V74H26Z%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2262%22 y=%2247%22 width=%2212%22 height=%2212%22 rx=%223%22 fill=%22%230A84FF%22/%3E%3C/svg%3E") center / contain no-repeat; vertical-align: middle; }
+.fx-logo.lg { width: 56px; height: 56px; }
 .vm-name { font-weight: 600; letter-spacing: -0.01em; }
 .vm-err { color: var(--danger); font-size: 12px; margin-top: 2px; }
 .vm-stack { display: inline-block; margin-left: 8px; font-size: 11px; color: var(--text-tertiary); border: 1px solid var(--hairline-1); border-radius: 6px; padding: 1px 6px; }
