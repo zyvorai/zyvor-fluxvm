@@ -1,15 +1,13 @@
 # Changelog
 
 ## Unreleased
-
 - **fluxvm-mesh: clippy-clean TLS setup (no deprecated rustls builders).** All `ServerConfig::builder()` / `ClientConfig::builder()` calls
   now go through `builder_with_provider(ring)` plus the safe default protocol versions (TLS 1.2 and 1.3), so `cargo clippy -p fluxvm-mesh
   --all-targets -- -D warnings` passes. Provider, protocol versions, client-auth and certificate verification are unchanged. The one
   unavoidable `#[allow(deprecated)]` (rustls 0.23.48 deprecates `ring::default_provider()` and offers no other ring provider) now lives in
   `tls_provider.rs` instead of at every call site. No behaviour change.
-
+- **Studio: "Your sessions" with "Sign out other devices".** Access and audit now lists your own sign-ins (when each started, when it was last active, which one is this device) and can end one or all the others. New routes `GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}` and `DELETE /v1/auth/sessions`: cookie session only, CSRF token required on the DELETEs, only the caller's own sessions, never the session id, cookie or CSRF token (each row has an opaque short id), and the session in use is never ended. Each revoke is saved at once (so it holds across a restart) and written to the audit log as `auth.session.revoke` / `auth.session.revoke_others`. Builds on the persisted sessions above.
 - Studio sign-in now survives a daemon restart or upgrade. The session signing key and open sessions are saved to `<state_dir>/studio-sessions.json` (mode 0600, written atomically); idle and 12-hour limits still apply, and sign-out, a password change or removing the user still end a session. Set `auth.persist_sessions = false` to keep them in memory only, as before.
-
 - **Studio: compact page headers, clearer Home wording.** The big title block on every page is smaller (and drops its icon on short windows) so the table or list starts on the first screen of a laptop. Home's cluster headline now says "host" for a machine that runs a daemon ("1 of 1 host needs attention"), so it no longer contradicts the Machines tile, where a machine is a VM. The empty Backups page has a Go to Machines button.
 - **`fluxctl token rotate` works on the only credential, and Studio rides out a daemon restart.** `token rotate NAME` replaces the value
   without `--yes` (accepted but never needed), prints it once on stdout, keeps the config at 0600; `--keep-old` leaves the old value valid

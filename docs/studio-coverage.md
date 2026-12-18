@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**480 routes**: 397 wired in Studio, 46 CLI-only (reason given), 36 intentionally not in the UI (reason given), 1 not yet wired.
+**483 routes**: 399 wired in Studio, 46 CLI-only (reason given), 37 intentionally not in the UI (reason given), 1 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -21,7 +21,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/console/terminal/{file}` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
 | GET | `/console/ws/{ticket}` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
 | GET | `/console/{*path}` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
-| GET | `/healthz` | read-only | wired | `core/src/api.ts` |
+| GET | `/healthz` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
 | GET | `/mcp` | read-only | not-in-ui | MCP transport for agent clients, not a browser API |
 | POST | `/mcp` | admin | not-in-ui | MCP transport for agent clients, not a browser API |
 | GET | `/metrics` | read-only | not-in-ui | Serves the Studio bundle itself, a liveness probe, or Prometheus text; not data a page renders |
@@ -102,6 +102,9 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/auth/login` | admin | wired | `login.html` (the sign-in page; Studio itself only redirects to it) |
 | POST | `/v1/auth/logout` | admin | wired | `core/src/api.ts` |
 | GET | `/v1/auth/session` | read-only | wired | `pages/Setup.tsx`, `core/src/api.ts` |
+| GET | `/v1/auth/sessions` | read-only | wired | `lib/sessions.ts` |
+| DELETE | `/v1/auth/sessions` | admin | wired | `lib/sessions.ts` |
+| DELETE | `/v1/auth/sessions/{id}` | admin | wired | `lib/sessions.ts` |
 | GET | `/v1/backups` | read-only | wired | `lib/studioTest.ts`, `pages/MachineProtect.tsx`, `pages/NodePages.tsx` +1 |
 | DELETE | `/v1/backups/{name}` | admin | wired | `pages/NodePages.tsx` |
 | GET | `/v1/backups/{name}/root` | read-only | not-in-ui | Streams the backup's whole root disk image (many GiB) as a binary download; fetch it with curl or copy the file on the host |

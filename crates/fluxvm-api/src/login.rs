@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Studio username/password login: `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/auth/session`, and the
+//! Studio username/password login: `GET/DELETE /v1/auth/sessions` (own sessions), `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/auth/session`, and the
 //! cookie-session branch of `auth_middleware`.
 //!
 //! Model, in one paragraph. A user in `[[auth.users]]` (or `auth.users_file`) signs in with a name and a password
@@ -888,6 +888,137 @@ pub async fn logout(Extension(svc): Extension<Arc<LoginService>>, req: Request) 
     r.headers_mut()
         .append(header::SET_COOKIE, svc.clear_cookie());
     no_store(r)
+}
+
+impl LoginService {
+    /// Opaque, stable (key-derived) handle for a session: safe to show, useless as a credential.
+    fn short_id(&self, sid: &str) -> String {
+        self.sign(&format!("short-id:{sid}"))
+            .chars()
+            .take(16)
+            .collect()
+    }
+}
+
+/// Resolves the caller for the session-management routes: a cookie session whose CSRF rules pass.
+#[allow(clippy::result_large_err)]
+fn own_session(svc: &LoginService, req: &Request) -> Result<SessionView, Response> {
+    let Some(s) = svc.session(req.headers()) else {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHENTICATED",
+            "sign in first",
+        ));
+    };
+    if !svc.csrf_ok(req.method(), req.uri(), req.headers(), &s) {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "CSRF",
+            "missing or wrong X-CSRF-Token",
+        ));
+    }
+    Ok(s)
+}
+
+/// `GET /v1/auth/sessions`: the caller's own live sessions, newest first. Each has an opaque short `id`, never the
+/// session id, cookie or CSRF token.
+pub async fn list_sessions(Extension(svc): Extension<Arc<LoginService>>, req: Request) -> Response {
+    let me = match own_session(&svc, &req) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let now = svc.now();
+    let mut rows: Vec<(u64, serde_json::Value)> = {
+        let g = svc.inner.lock().unwrap();
+        g.sessions
+            .iter()
+            .filter(|(_, s)| {
+                s.user.eq_ignore_ascii_case(&me.user)
+                    && now.saturating_sub(s.last) < svc.idle
+                    && now.saturating_sub(s.created) < svc.max_age
+            })
+            .map(|(sid, s)| {
+                (
+                    s.created,
+                    json!({
+                        "id": svc.short_id(sid),
+                        "created": s.created,
+                        "last_seen": s.last,
+                        "current": *sid == me.sid,
+                    }),
+                )
+            })
+            .collect()
+    };
+    rows.sort_by_key(|(c, _)| std::cmp::Reverse(*c));
+    let rows: Vec<_> = rows.into_iter().map(|(_, v)| v).collect();
+    no_store(Json(json!({"sessions": rows, "now": now})).into_response())
+}
+
+/// `DELETE /v1/auth/sessions/{id}`: ends one of the caller's other sessions by its short id.
+pub async fn revoke_session(
+    Extension(svc): Extension<Arc<LoginService>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    req: Request,
+) -> Response {
+    let me = match own_session(&svc, &req) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let ip = svc.client_ip(req.headers(), peer_of(&req));
+    let found = {
+        let mut g = svc.inner.lock().unwrap();
+        let key = g
+            .sessions
+            .iter()
+            .find(|(sid, s)| {
+                s.user.eq_ignore_ascii_case(&me.user) && ct_eq(&svc.short_id(sid), &id)
+            })
+            .map(|(k, _)| k.clone());
+        match key {
+            Some(k) if k == me.sid => {
+                return err(
+                    StatusCode::CONFLICT,
+                    "CURRENT_SESSION",
+                    "this is the session you are using; sign out instead",
+                );
+            }
+            Some(k) => {
+                g.sessions.remove(&k);
+                svc.persist(&g);
+                true
+            }
+            None => false,
+        }
+    };
+    if !found {
+        return err(StatusCode::NOT_FOUND, "NOT_FOUND", "no such session");
+    }
+    audit("auth.session.revoke", &me.user, &ip, 200);
+    no_store(Json(json!({"ok": true, "revoked": 1})).into_response())
+}
+
+/// `DELETE /v1/auth/sessions`: ends every other session of the caller; the current one stays.
+pub async fn revoke_other_sessions(
+    Extension(svc): Extension<Arc<LoginService>>,
+    req: Request,
+) -> Response {
+    let me = match own_session(&svc, &req) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let ip = svc.client_ip(req.headers(), peer_of(&req));
+    let n = {
+        let mut g = svc.inner.lock().unwrap();
+        let before = g.sessions.len();
+        g.sessions
+            .retain(|sid, s| *sid == me.sid || !s.user.eq_ignore_ascii_case(&me.user));
+        let n = before - g.sessions.len();
+        svc.persist(&g);
+        n
+    };
+    audit("auth.session.revoke_others", &me.user, &ip, 200);
+    no_store(Json(json!({"ok": true, "revoked": n})).into_response())
 }
 
 /// Result of looking for a cookie session in `auth_middleware`.
@@ -1824,5 +1955,185 @@ mod tests {
         // And it still works from a fresh start.
         let (c2, _, _) = third.create_session(&cfg.auth.users[0].clone());
         assert!(third.session(&cookie_header(&third, &c2)).is_some());
+    }
+
+    async fn sessions_of(r: &Rig, ck: &str) -> Reply {
+        send(&r.app, "GET", "/v1/auth/sessions", &[("cookie", ck)], None).await
+    }
+
+    fn current_id(l: &Reply) -> String {
+        l.body["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["current"] == true)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn session_list_shows_only_own_sessions_and_never_secrets() {
+        let r = rig();
+        let a1 = login(&r.app, "alice", PW, &[]).await;
+        let a2 = login(&r.app, "alice", PW, &[]).await;
+        let _b = login(&r.app, "bob", PW, &[]).await;
+        let (ck1, ck2) = (a1.cookie_pair(), a2.cookie_pair());
+        let l = sessions_of(&r, &ck1).await;
+        assert_eq!(l.status, StatusCode::OK);
+        let rows = l.body["sessions"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "bob's session is not listed");
+        assert_eq!(rows.iter().filter(|s| s["current"] == true).count(), 1);
+        let raw = l.body.to_string();
+        let value = ck1.split_once('=').unwrap().1;
+        let sid = value.split('.').next().unwrap();
+        for secret in [
+            value,
+            sid,
+            a1.body["csrf"].as_str().unwrap(),
+            a2.body["csrf"].as_str().unwrap(),
+        ] {
+            assert!(!raw.contains(secret), "secret leaked in list");
+        }
+        for s in rows {
+            assert!(s.get("csrf").is_none() && s.get("sid").is_none());
+            assert_eq!(s["id"].as_str().unwrap().len(), 16);
+        }
+        let l2 = sessions_of(&r, &ck2).await;
+        assert_ne!(current_id(&l), current_id(&l2));
+        assert_eq!(
+            send(&r.app, "GET", "/v1/auth/sessions", &[], None)
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn one_cannot_revoke_another_users_session() {
+        let r = rig();
+        let a = login(&r.app, "alice", PW, &[]).await;
+        let b = login(&r.app, "bob", PW, &[]).await;
+        let (ack, bck) = (a.cookie_pair(), b.cookie_pair());
+        let bcsrf = b.body["csrf"].as_str().unwrap().to_string();
+        let aid = current_id(&sessions_of(&r, &ack).await);
+        let del = send(
+            &r.app,
+            "DELETE",
+            &format!("/v1/auth/sessions/{aid}"),
+            &[("cookie", &bck), ("x-csrf-token", &bcsrf)],
+            None,
+        )
+        .await;
+        assert_eq!(del.status, StatusCode::NOT_FOUND);
+        let all = send(
+            &r.app,
+            "DELETE",
+            "/v1/auth/sessions",
+            &[("cookie", &bck), ("x-csrf-token", &bcsrf)],
+            None,
+        )
+        .await;
+        assert_eq!(all.body["revoked"], 0);
+        assert_eq!(sessions_of(&r, &ack).await.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn sign_out_others_keeps_the_current_session_and_one_can_be_revoked() {
+        let r = rig();
+        let a1 = login(&r.app, "alice", PW, &[]).await;
+        let a2 = login(&r.app, "alice", PW, &[]).await;
+        let a3 = login(&r.app, "alice", PW, &[]).await;
+        let (c1, c2, c3) = (a1.cookie_pair(), a2.cookie_pair(), a3.cookie_pair());
+        let t1 = a1.body["csrf"].as_str().unwrap().to_string();
+        let id2 = current_id(&sessions_of(&r, &c2).await);
+        let one = send(
+            &r.app,
+            "DELETE",
+            &format!("/v1/auth/sessions/{id2}"),
+            &[("cookie", &c1), ("x-csrf-token", &t1)],
+            None,
+        )
+        .await;
+        assert_eq!(one.status, StatusCode::OK);
+        assert_eq!(sessions_of(&r, &c2).await.status, StatusCode::UNAUTHORIZED);
+        let me = current_id(&sessions_of(&r, &c1).await);
+        let own = send(
+            &r.app,
+            "DELETE",
+            &format!("/v1/auth/sessions/{me}"),
+            &[("cookie", &c1), ("x-csrf-token", &t1)],
+            None,
+        )
+        .await;
+        assert_eq!(own.status, StatusCode::CONFLICT);
+        let all = send(
+            &r.app,
+            "DELETE",
+            "/v1/auth/sessions",
+            &[("cookie", &c1), ("x-csrf-token", &t1)],
+            None,
+        )
+        .await;
+        assert_eq!(all.body["revoked"], 1);
+        assert_eq!(sessions_of(&r, &c3).await.status, StatusCode::UNAUTHORIZED);
+        let after = sessions_of(&r, &c1).await;
+        assert_eq!(after.status, StatusCode::OK);
+        assert_eq!(after.body["sessions"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn revoking_sessions_needs_the_csrf_token() {
+        let r = rig();
+        let a1 = login(&r.app, "alice", PW, &[]).await;
+        let a2 = login(&r.app, "alice", PW, &[]).await;
+        let c1 = a1.cookie_pair();
+        let other = sessions_of(&r, &a2.cookie_pair()).await;
+        let id = current_id(&other);
+        let uri_one = format!("/v1/auth/sessions/{id}");
+        for (uri, hdrs) in [
+            ("/v1/auth/sessions", vec![("cookie", c1.as_str())]),
+            (
+                "/v1/auth/sessions",
+                vec![("cookie", c1.as_str()), ("x-csrf-token", "wrong")],
+            ),
+            (uri_one.as_str(), vec![("cookie", c1.as_str())]),
+        ] {
+            let d = send(&r.app, "DELETE", uri, &hdrs, None).await;
+            assert_eq!(d.status, StatusCode::FORBIDDEN, "{uri}");
+        }
+        assert_eq!(
+            sessions_of(&r, &a2.cookie_pair()).await.status,
+            StatusCode::OK,
+            "nothing was revoked"
+        );
+    }
+
+    #[test]
+    fn a_revoked_session_stays_revoked_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = persist_cfg(dir.path(), None);
+        let first = LoginService::new(&cfg);
+        let alice = cfg.auth.users[0].clone();
+        let (keep, _, _) = first.create_session(&alice);
+        let (gone, gone_view, _) = first.create_session(&alice);
+        let id = first.short_id(&gone_view.sid);
+        {
+            let mut g = first.inner.lock().unwrap();
+            let k = g
+                .sessions
+                .keys()
+                .find(|k| first.short_id(k) == id)
+                .cloned()
+                .unwrap();
+            g.sessions.remove(&k);
+            first.persist(&g);
+        }
+        let second = LoginService::new(&cfg);
+        assert!(second.session(&cookie_header(&second, &keep)).is_some());
+        assert!(second.session(&cookie_header(&second, &gone)).is_none());
+        // The short id derives from the persisted key, so it is stable across the restart.
+        assert_eq!(second.short_id(&gone_view.sid), id);
     }
 }

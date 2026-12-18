@@ -6,6 +6,7 @@ import { Copy, Play } from 'lucide-react';
 import { Button, Card, EmptyState, Hero, KV, Pill, Skeleton, Tabs, api, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { GenericTable, flatten, rowsOf } from '../lib/generic';
+import { SessionsCard } from './SessionsCard';
 import { curlFor, filterOps, operationsOf, runnable, type Operation } from '../lib/explorer';
 
 type Tab = 'access' | 'events' | 'api';
@@ -72,6 +73,7 @@ export function AccessPage({ notify }: { notify: Notify }) {
             <Card title="Your quota">{quota.loading && !quota.data ? <Skeleton h={80} /> : qrows.length ? <KV rows={qrows} /> : <p className="fx-muted">No quota applies to this token.</p>}</Card>
             <Card title="Security features">{caps.loading && !caps.data ? <Skeleton h={80} /> : flatten(caps.data).length ? <KV rows={flatten(caps.data)} /> : <p className="fx-muted">Not reported.</p>}</Card>
             <Card title="Runtime">{runtime.loading && !runtime.data ? <Skeleton h={80} /> : flatten(runtime.data).length ? <KV rows={flatten(runtime.data)} /> : <p className="fx-muted">Not reported.</p>}</Card>
+            <SessionsCard notify={notify} />
             <Card title="Tokens and roles"><p className="fx-muted" style={{ margin: 0 }}>Tokens are issued and revoked with <code>fluxctl token</code> on the node, so a secret never travels through a browser. This session's token lives in this tab only and is cleared when you sign out or close it.</p></Card>
           </div>
         ) : tab === 'events' ? (
