@@ -85,7 +85,7 @@ export function BackupsPage({ notify }: { notify: Notify }) {
     <>
       <Hero eyebrow="Backups" title="Copies that" accent="outlive the node." lede="Standalone disk backups, newest first. Restore from a machine's Protect tab." />
       <Card>
-        {list.loading && !rows.length ? <Skeleton h={140} /> : rows.length === 0 ? <EmptyState title="No backups yet" body="Open a machine, choose Protect, and back it up. Backups land here." /> : (
+        {list.loading && !rows.length ? <Skeleton h={140} /> : rows.length === 0 ? <EmptyState title="No backups yet" body="Open a machine, choose Protect, and back it up. Backups land here." action={<a className="fx-btn fx-btn-primary" href="#/machines">Go to Machines</a>} /> : (
           <div className="fx-table-wrap">
             <table className="fx-table">
               <thead><tr><th>Name</th><th>Size</th><th>Mode</th><th>Created</th><th /></tr></thead>

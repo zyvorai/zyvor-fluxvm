@@ -10,6 +10,7 @@
 
 - Studio sign-in now survives a daemon restart or upgrade. The session signing key and open sessions are saved to `<state_dir>/studio-sessions.json` (mode 0600, written atomically); idle and 12-hour limits still apply, and sign-out, a password change or removing the user still end a session. Set `auth.persist_sessions = false` to keep them in memory only, as before.
 
+- **Studio: compact page headers, clearer Home wording.** The big title block on every page is smaller (and drops its icon on short windows) so the table or list starts on the first screen of a laptop. Home's cluster headline now says "host" for a machine that runs a daemon ("1 of 1 host needs attention"), so it no longer contradicts the Machines tile, where a machine is a VM. The empty Backups page has a Go to Machines button.
 - **Studio motion and graphics.** Home tile numbers count up and the sparklines wipe in; a tile pulses once when its colour changes;
   pages fade in on navigation; the status dot of a machine that is starting or stopping breathes; the FluxVM mark on the sign-in card
   slides its blue block in once; the empty-state line art draws itself in, and the Alerts "All clear" page has its own illustration.
