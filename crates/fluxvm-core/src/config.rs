@@ -1133,6 +1133,10 @@ pub struct AuthConfig {
     /// A Studio session ends this many hours after sign-in whatever its activity (default 12).
     #[serde(default)]
     pub session_max_hours: Option<u64>,
+    /// Keep the session signing key and open sessions in `<state_dir>/studio-sessions.json` (mode 0600) so a daemon
+    /// restart does not sign people out (default true). `false` keeps them in memory only.
+    #[serde(default)]
+    pub persist_sessions: Option<bool>,
     /// Failed sign-ins for one user name (or four times as many from one client address) before a lockout
     /// (default 5).
     #[serde(default)]

@@ -6,7 +6,8 @@
 //!
 //! Model, in one paragraph. A user in `[[auth.users]]` (or `auth.users_file`) signs in with a name and a password
 //! checked against an argon2id hash. The daemon answers with an opaque session id, HMAC-signed with a key that is
-//! generated at start (so a restart signs everybody out, and the key is never stored), in an `HttpOnly`,
+//! kept in `<state_dir>/studio-sessions.json` (mode 0600) so a restart keeps people signed in; `auth.persist_sessions =
+//! false` generates it at start instead, in memory only), in an `HttpOnly`,
 //! `SameSite=Strict` cookie (`Secure` when this daemon or a trusted proxy terminates TLS). The id keys a server-side
 //! table, which is the revocation list: logout, expiry, a changed password or a removed user all end a session
 //! immediately. A session has an idle timeout (sliding) and an absolute lifetime. Changing requests made with the
@@ -49,7 +50,7 @@ const MAX_LOCK_SECS: u64 = 3600;
 const CONCURRENT_HASHES: usize = 4;
 const GENERIC_FAILURE: &str = "Incorrect username or password";
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, Deserialize)]
 struct Session {
     user: String,
     fp: String,
@@ -204,6 +205,9 @@ pub struct LoginService {
     blocked: Option<String>,
     secure_cookies: bool,
     trusted_proxy: bool,
+    /// Where sessions and the signing key are kept so a restart does not sign everybody out (`None` = in memory only).
+    store: Option<PathBuf>,
+    saved: AtomicU64,
     idle: u64,
     max_age: u64,
     max_fail: u32,
@@ -214,6 +218,8 @@ pub struct LoginService {
     inner: Mutex<Inner>,
     sem: tokio::sync::Semaphore,
     start: Instant,
+    /// Unix time when this service started; `now()` is wall-clock seconds so saved sessions age across restarts.
+    wall0: u64,
     skew: AtomicU64,
 }
 
@@ -234,27 +240,64 @@ impl LoginService {
         let blocked = (enabled && !loopback && !cfg.tls.enabled() && !a.trusted_proxy).then(|| {
             "Password sign-in is turned off because this daemon is reachable over plain HTTP. Put it behind a TLS proxy (auth.trusted_proxy) or configure [tls].".to_string()
         });
+        let wall0 = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let idle = a.session_idle_minutes.unwrap_or(30).max(1) * 60;
+        let max_age = a.session_max_hours.unwrap_or(12).max(1) * 3600;
+        let store = (enabled && a.persist_sessions.unwrap_or(true))
+            .then(|| cfg.state_dir.join("studio-sessions.json"));
+        let (key, sessions) = store
+            .as_deref()
+            .and_then(|p| load_store(p, wall0, idle, max_age))
+            .unwrap_or_else(|| (passwd::random_bytes(), HashMap::new()));
         Arc::new(Self {
             enabled,
             blocked,
+            store,
+            saved: AtomicU64::new(wall0),
+            wall0,
             secure_cookies: a.secure_cookies(&cfg.tls),
             trusted_proxy: a.trusted_proxy,
-            idle: a.session_idle_minutes.unwrap_or(30).max(1) * 60,
-            max_age: a.session_max_hours.unwrap_or(12).max(1) * 3600,
+            idle,
+            max_age,
             max_fail: a.login_max_failures.unwrap_or(5).max(1),
             lock_base: a.login_lockout_seconds.unwrap_or(300).max(1),
             users: UserStore::new(a),
-            key: passwd::random_bytes(),
+            key,
             dummy: if enabled {
                 passwd::dummy_hash()
             } else {
                 String::new()
             },
-            inner: Mutex::new(Inner::default()),
+            inner: Mutex::new(Inner {
+                sessions,
+                ..Inner::default()
+            }),
             sem: tokio::sync::Semaphore::new(CONCURRENT_HASHES),
             start: Instant::now(),
             skew: AtomicU64::new(0),
         })
+    }
+
+    /// Writes the signing key and live sessions to `studio-sessions.json` (mode 0600, atomic rename). Best effort:
+    /// a failure is logged and sign-in keeps working from memory.
+    fn persist(&self, g: &Inner) {
+        let Some(path) = &self.store else { return };
+        let now = self.now();
+        self.saved.store(now, Ordering::Relaxed);
+        let live: HashMap<&String, &Session> = g
+            .sessions
+            .iter()
+            .filter(|(_, s)| {
+                now.saturating_sub(s.last) < self.idle
+                    && now.saturating_sub(s.created) < self.max_age
+            })
+            .collect();
+        let body = json!({"version": 1, "key": b64(&self.key), "sessions": live}).to_string();
+        if let Err(e) = write_private(path, body.as_bytes()) {
+            tracing::warn!(error = %e, path = %path.display(), "could not save Studio sessions");
+        }
     }
 
     pub fn enabled(&self) -> bool {
@@ -262,7 +305,7 @@ impl LoginService {
     }
 
     fn now(&self) -> u64 {
-        self.start.elapsed().as_secs() + self.skew.load(Ordering::Relaxed)
+        self.wall0 + self.start.elapsed().as_secs() + self.skew.load(Ordering::Relaxed)
     }
 
     /// Test hook: moves this service's clock forward.
@@ -340,11 +383,15 @@ impl LoginService {
         let mut g = self.inner.lock().unwrap();
         if !alive {
             g.sessions.remove(&sid);
+            self.persist(&g);
             return None;
         }
         let user = user?;
         if let Some(e) = g.sessions.get_mut(&sid) {
             e.last = now;
+        }
+        if now.saturating_sub(self.saved.load(Ordering::Relaxed)) >= 60 {
+            self.persist(&g);
         }
         Some(SessionView {
             user: user.name,
@@ -526,6 +573,7 @@ impl LoginService {
                 csrf: csrf.clone(),
             },
         );
+        self.persist(&g);
         let view = SessionView {
             user: u.name.clone(),
             role: u.role,
@@ -545,6 +593,56 @@ impl LoginService {
             .await
             .unwrap_or(false)
     }
+}
+
+/// Reads `studio-sessions.json`: the signing key and the sessions still inside their idle and absolute limits.
+/// `None` when the file is absent, unreadable or malformed (the caller then starts fresh).
+fn load_store(
+    path: &std::path::Path,
+    now: u64,
+    idle: u64,
+    max_age: u64,
+) -> Option<([u8; 32], HashMap<String, Session>)> {
+    #[derive(Deserialize)]
+    struct File {
+        key: String,
+        #[serde(default)]
+        sessions: HashMap<String, Session>,
+    }
+    use base64::Engine as _;
+    let f: File = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let key: [u8; 32] = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(f.key)
+        .ok()?
+        .try_into()
+        .ok()?;
+    let sessions = f
+        .sessions
+        .into_iter()
+        .filter(|(_, s)| {
+            now.saturating_sub(s.last) < idle && now.saturating_sub(s.created) < max_age
+        })
+        .collect();
+    Some((key, sessions))
+}
+
+fn write_private(path: &std::path::Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        o.mode(0o600);
+    }
+    let mut f = o.open(&tmp)?;
+    f.write_all(body)?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, path)
 }
 
 fn audit(event: &str, user: &str, ip: &str, status: u16) {
@@ -780,7 +878,11 @@ pub async fn logout(Extension(svc): Extension<Arc<LoginService>>, req: Request) 
             "missing or wrong X-CSRF-Token",
         );
     }
-    svc.inner.lock().unwrap().sessions.remove(&s.sid);
+    {
+        let mut g = svc.inner.lock().unwrap();
+        g.sessions.remove(&s.sid);
+        svc.persist(&g);
+    }
     audit("auth.logout", &s.user, &ip, 200);
     let mut r = Json(json!({"ok": true})).into_response();
     r.headers_mut()
@@ -1628,5 +1730,99 @@ mod tests {
     fn audit_lines_never_carry_the_password() {
         // `audit` takes no password at all; this pins the signature so a change has to think about it.
         let _: fn(&str, &str, &str, u16) = audit;
+    }
+
+    fn persist_cfg(dir: &std::path::Path, persist: Option<bool>) -> Config {
+        let mut cfg = Config {
+            state_dir: dir.join("state"),
+            run_dir: dir.join("run"),
+            ..Config::default()
+        };
+        cfg.auth.users = vec![user("alice", Role::Admin, PW)];
+        cfg.auth.persist_sessions = persist;
+        cfg
+    }
+
+    fn cookie_header(svc: &LoginService, value: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_str(&format!("{}={value}", svc.cookie_name())).unwrap(),
+        );
+        h
+    }
+
+    #[test]
+    fn a_restart_keeps_sessions_until_they_expire_or_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = persist_cfg(dir.path(), None);
+        let first = LoginService::new(&cfg);
+        let alice = cfg.auth.users[0].clone();
+        let (cookie, view, _) = first.create_session(&alice);
+        assert!(first.session(&cookie_header(&first, &cookie)).is_some());
+
+        let second = LoginService::new(&cfg);
+        let again = second
+            .session(&cookie_header(&second, &cookie))
+            .expect("session survives a restart");
+        assert_eq!(again.user, "alice");
+        assert_eq!(again.csrf, view.csrf);
+
+        // Ending it persists too.
+        {
+            let mut g = second.inner.lock().unwrap();
+            g.sessions.remove(&view.sid);
+            second.persist(&g);
+        }
+        let third = LoginService::new(&cfg);
+        assert!(third.session(&cookie_header(&third, &cookie)).is_none());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(cfg.state_dir.join("studio-sessions.json"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn persist_sessions_false_signs_everyone_out_on_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = persist_cfg(dir.path(), Some(false));
+        let first = LoginService::new(&cfg);
+        let (cookie, _, _) = first.create_session(&cfg.auth.users[0].clone());
+        let second = LoginService::new(&cfg);
+        assert!(second.session(&cookie_header(&second, &cookie)).is_none());
+        assert!(!cfg.state_dir.join("studio-sessions.json").exists());
+    }
+
+    #[test]
+    fn a_saved_session_past_its_lifetime_or_a_corrupt_file_is_not_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = persist_cfg(dir.path(), None);
+        cfg.auth.session_idle_minutes = Some(1);
+        let first = LoginService::new(&cfg);
+        let (cookie, _, _) = first.create_session(&cfg.auth.users[0].clone());
+        let path = cfg.state_dir.join("studio-sessions.json");
+        // Pretend the restart came after the idle limit: rewrite `last` into the past.
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for (_, s) in v["sessions"].as_object_mut().unwrap() {
+            s["last"] = json!(1);
+            s["created"] = json!(1);
+        }
+        std::fs::write(&path, v.to_string()).unwrap();
+        let second = LoginService::new(&cfg);
+        assert!(second.session(&cookie_header(&second, &cookie)).is_none());
+
+        std::fs::write(&path, b"not json").unwrap();
+        let third = LoginService::new(&cfg);
+        assert!(third.session(&cookie_header(&third, &cookie)).is_none());
+        // And it still works from a fresh start.
+        let (c2, _, _) = third.create_session(&cfg.auth.users[0].clone());
+        assert!(third.session(&cookie_header(&third, &c2)).is_some());
     }
 }
