@@ -48,6 +48,7 @@ export const NAV: NavGroup[] = [
       { to: '/events', label: 'Events', desc: 'Everything that happened, live' },
       { to: '/access', label: 'Access and audit', desc: 'Quota, events and the API', section: 'Govern' },
       { to: '/audit', label: 'Audit log', desc: 'Who changed what, and when' },
+      { to: '/setup', label: 'Setup guide', desc: 'Sign-in, reaching Studio, what is left to do' },
       { to: '/studio-test', label: 'Self-test', desc: 'Does Studio work against this daemon?' },
       { to: '/cheatsheet', label: 'Cheatsheet', desc: 'The commands you will want' },
     ],

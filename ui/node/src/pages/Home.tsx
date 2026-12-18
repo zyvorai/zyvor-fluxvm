@@ -7,6 +7,7 @@ import { Button, Card, EmptyState, Hero, Pill, Reveal, Skeleton, ago, api, usePo
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
 import { HomeHostCards } from './HostDetails';
+import { SetupHomeCard } from './Setup';
 import { MacHomeCard } from './Mac';
 import { HomeDashboard, NextBestAction } from './HomeDashboard';
 import { BackupsCard } from './Backups';
@@ -307,6 +308,7 @@ export function HomePage({ notify }: { notify: Notify }) {
       <Reveal>
         <NextBestAction d={d} notify={notify} />
       </Reveal>
+      <SetupHomeCard />
       <HomeDashboard d={d} notify={notify} />
       {d.items.length ? <div className="fx-section"><Card title="Across the cluster"><ul className="fx-feed">{d.items.map((i) => <ItemRow key={i.id} i={i} notify={notify} />)}</ul></Card></div> : null}
       <div className="fx-grid cols-2 fx-section">

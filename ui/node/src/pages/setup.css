@@ -1,0 +1,6 @@
+/* Copyright 2026 Zyvor AI Labs · https://zyvor.dev */
+/* SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0 */
+.su-cmd { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.su-cmd code { padding: 6px 10px; border-radius: 8px; background: var(--fx-surface-2, rgba(127, 127, 127, 0.12)); overflow-wrap: anywhere; }
+.su-note { flex-basis: 100%; }
+.su-h { font-size: 0.95rem; margin: 14px 0 4px; }

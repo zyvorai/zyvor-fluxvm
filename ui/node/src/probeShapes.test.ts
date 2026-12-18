@@ -27,6 +27,7 @@ const SOURCES: Record<string, { handler: string; struct?: [string, string] }> = 
   health: { handler: 'cluster_health', struct: ['fluxvm-core/src/health.rs', 'ClusterHealth'] },
   environment: { handler: 'get_environment', struct: ['fluxvm-api/src/environment_api.rs', 'EnvironmentResponse'] },
   'host-details': { handler: 'get_host_details', struct: ['fluxvm-core/src/host_details.rs', 'HostDetails'] },
+  'setup-status': { handler: 'get_setup_status', struct: ['fluxvm-api/src/setup_api.rs', 'SetupStatus'] },
   events: { handler: 'list_events' },
   alerts: { handler: 'list', struct: ['fluxvm-scheduler/src/alerts.rs', 'Report'] },
   egress: { handler: 'get_qemu_egress_defaults' },

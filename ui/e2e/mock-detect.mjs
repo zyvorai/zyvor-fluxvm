@@ -32,7 +32,20 @@ export function detectMock(req, res, u, j, state) {
     req.on('end', () => { Object.assign(s, JSON.parse(b || '{}')); j({ ok: true, ...s }); });
     return true;
   }
+  // The first-run wizard: POST /v1/__mock/setup {session, status} picks what GET /v1/auth/session and GET /v1/setup/status answer.
+  if (u.pathname === '/v1/__mock/setup' && req.method === 'POST') {
+    let b = '';
+    req.on('data', (d) => (b += d));
+    req.on('end', () => { state.setup = JSON.parse(b || '{}'); j({ ok: true }); });
+    return true;
+  }
   if (req.headers.authorization !== 'Bearer demo') return false;
+  if (u.pathname === '/v1/setup/status') {
+    const st = state.setup?.status;
+    if (st === 404) j({ error: 'not found' }, 404);
+    else j(st ?? fx('setup-status-linux.json'));
+    return true;
+  }
   if (u.pathname === '/v1/environment') {
     if (s.variant === 'error') j({ error: 'scan exploded', code: 'INTERNAL' }, 500);
     else if (s.variant === 'old') j({ error: 'not found' }, 404);

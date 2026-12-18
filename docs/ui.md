@@ -132,6 +132,18 @@ are sized like what replaces them, so nothing shifts.
 (dark, light, 360 px) of Home, Machines, the drawer, Network, the open menu, the palette and the shortcuts. `ui/e2e/run.sh nav`
 (`npm run e2e:nav`) checks the menus in Chrome: click, hover, keyboard, Escape, navigation and the 360 px menu.
 
+### Setup guide (Platform, Setup guide; Home card "Finish setting up")
+
+`#/setup` is the first-run wizard. It is read-only and has no form field: it never asks for or shows a password or a token. Four
+steps, each with a Done / To do / Optional badge: **Is this machine ready** (the readiness card of Node details, `GET /v1/host/details`),
+**What was found** (`GET /v1/environment`), **Sign-in** (`GET /v1/auth/session`: `setup_required` means the users file is named but
+empty), and **How to reach Studio** (`GET /v1/setup/status`: listen address, loopback, TLS, trusted proxy). Each missing step shows the
+exact command to copy: `fluxctl user add admin --role admin` (the password is typed at a hidden prompt on the host; with
+`sudo fluxctl --config /etc/fluxvm.toml` on Linux), the restart for the platform (`sudo systemctl restart fluxvm`, or
+`launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm` on a Mac), the ssh tunnel for a laptop and `fluxctl studio publish` (plan, then
+`--apply`) for HTTPS. An older daemon without `/v1/setup/status` still gets the tunnel and a note. Home shows a short card linking
+here until the host is ready and sign-in is on; the X hides it in this browser. See [studio-access.md](studio-access.md).
+
 ### Self-test (Platform, Govern, Self-test; palette: "Run the Studio self-test")
 
 `#/studio-test` checks that Studio works against the daemon it is talking to. **Run self-test** sends read-only requests for

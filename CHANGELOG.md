@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Studio first-run wizard: `#/setup` (Setup guide), linked from Home while setup is unfinished.** After an install a user had to read
+  `docs/studio-access.md`, run `fluxctl user add`, restart the daemon and work out how to reach it. The new page reads what the
+  daemon already reports and shows, read-only: the host readiness verdict (`/v1/host/details`), what was detected (`/v1/environment`),
+  whether sign-in exists (`/v1/auth/session`: `login_enabled`, `setup_required`), and the listen address and TLS state; then the exact
+  copy-paste commands for each missing step: the first user (`fluxctl user add admin --role admin`, password at a hidden prompt), the
+  restart for your platform (`sudo systemctl restart fluxvm` or `launchctl kickstart -k gui/$(id -u)/dev.zyvor.fluxvm`), the ssh
+  tunnel for a laptop, and `fluxctl studio publish` (plan, then `--apply`) for HTTPS. It never asks for or shows a password or a
+  token and has no form field; creating users stays a CLI action. Home shows a "Finish setting up" card until the host is ready and
+  sign-in is on (it can be hidden per browser). New read-only route `GET /v1/setup/status` (any role, refused for a tenant token):
+  `listen`, whether it is loopback, TLS / mTLS / trusted proxy, the number of API tokens (never the tokens), OIDC and whether password
+  login is configured; no paths or secrets. It has a golden fixture (`ui/dev/fixture/setup-status-linux.json`), a self-test probe and
+  an entry in `docs/studio-coverage.md`.
 - **Detection says the real reason a version is unknown; the Docker page finds the docker CLI that detection finds.** (1) The
   `--version` probe now reports why it got nothing (not executable or writable by others, could not be started with the OS
   error, no answer within 5 s, exit status with the first stderr line, or output without a version) instead of a fixed list of
