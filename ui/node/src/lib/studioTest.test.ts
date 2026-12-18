@@ -12,6 +12,7 @@ const fixture = (n: string): unknown => JSON.parse(fs.readFileSync(path.resolve(
 const good = (path: string): unknown => {
   if (path === '/v1/environment') return fixture('environment-linux.json');
   if (path === '/v1/host/details') return fixture('host-details-linux.json');
+  if (path === '/v1/setup/status') return fixture('setup-status-linux.json');
   if (path.startsWith('/v1/vms') && !/\/(disks|snapshots)$/.test(path)) return vmsReply;
   if (/disks$/.test(path)) return { items: [] };
   if (path === '/v1/stats') return { host: {}, vms: [] };

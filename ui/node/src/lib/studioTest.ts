@@ -46,6 +46,7 @@ export const PROBES: Probe[] = [
   { id: 'health', area: 'Home', path: '/v1/cluster/health', shape: { keys: { headline: 'string', light: 'string' } } },
   { id: 'environment', area: 'Home', path: '/v1/environment', shape: { keys: { schema: 'number', platform: 'string', kubernetes: 'array', runtimes: 'array', summary: 'array' } }, optional: true },
   { id: 'host-details', area: 'Host', path: '/v1/host/details', shape: { keys: { schema: 'number', platform: 'string', readiness: 'object', memory: 'object', cpu: 'object', storage: 'object' } }, optional: true },
+  { id: 'setup-status', area: 'Home', path: '/v1/setup/status', shape: { keys: { schema: 'number', platform: 'string', service_manager: 'string', version: 'string', listen: 'string', listen_loopback: 'boolean', tls: 'object', auth: 'object' } }, optional: true },
   { id: 'events', area: 'Home', path: '/v1/events?source=all&limit=12', shape: list() },
   { id: 'alerts', area: 'Home', path: '/v1/alerts', shape: { keys: { items: 'array' } } },
   { id: 'egress', area: 'Network', path: '/v1/network/egress/defaults', shape: { keys: { policy: 'object' } } },

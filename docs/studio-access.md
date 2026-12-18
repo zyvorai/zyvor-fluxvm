@@ -9,6 +9,11 @@ sign in as an admin can do all of that. Treat every way of reaching it as a way 
 
 ## Quick start
 
+**New install? Open the setup guide.** Studio has a first-run page at `#/setup` (`/console/#/setup`; Home links to it while setup is
+unfinished). It shows, read-only, whether this machine is ready, what was detected, whether anyone can sign in yet, the listen
+address and TLS state, and the exact commands below for the steps that are left. It never asks for a password or a token: creating
+a user stays a `fluxctl user add` at a hidden prompt on the host.
+
 Pick one. All three assume the daemon is already running (`curl -s http://127.0.0.1:7788/healthz` answers `{"ok":true}`).
 
 **1. Only me, on this machine (nothing to set up)**

@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**479 routes**: 395 wired in Studio, 46 CLI-only (reason given), 37 intentionally not in the UI (reason given), 1 not yet wired.
+**480 routes**: 396 wired in Studio, 46 CLI-only (reason given), 37 intentionally not in the UI (reason given), 1 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -101,7 +101,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/audit` | read-only | wired | `lib/audit.ts`, `lib/studioTest.ts` |
 | POST | `/v1/auth/login` | admin | wired | `login.html` (the sign-in page; Studio itself only redirects to it) |
 | POST | `/v1/auth/logout` | admin | wired | `core/src/api.ts` |
-| GET | `/v1/auth/session` | read-only | wired | `core/src/api.ts` |
+| GET | `/v1/auth/session` | read-only | wired | `pages/Setup.tsx`, `core/src/api.ts` |
 | GET | `/v1/backups` | read-only | wired | `lib/studioTest.ts`, `pages/MachineProtect.tsx`, `pages/NodePages.tsx` +1 |
 | DELETE | `/v1/backups/{name}` | admin | wired | `pages/NodePages.tsx` |
 | GET | `/v1/backups/{name}/root` | read-only | not-in-ui | Streams the backup's whole root disk image (many GiB) as a binary download; fetch it with curl or copy the file on the host |
@@ -128,7 +128,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/doctor` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/egress/check` | admin | wired | `lib/role.ts`, `pages/StudioTest.tsx` |
 | GET | `/v1/egress/nftables` | read-only | wired | `pages/NetworkMore.tsx` |
-| GET | `/v1/environment` | read-only | wired | `lib/studioTest.ts`, `pages/Detected.tsx` |
+| GET | `/v1/environment` | read-only | wired | `lib/studioTest.ts`, `pages/Detected.tsx`, `pages/Setup.tsx` |
 | GET | `/v1/events` | read-only | wired | `lib/events.ts`, `lib/shared.ts`, `lib/studioTest.ts` +2 |
 | GET | `/v1/events/stream` | read-only | wired | `pages/MachineDetail.tsx`, `pages/Overview.tsx` |
 | GET | `/v1/host/apple` | read-only | wired | `pages/CreateMachine.tsx`, `pages/HostHw.tsx` |
@@ -136,7 +136,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/host/apple/ipsw` | read-only | wired | `pages/HostHw.tsx` |
 | POST | `/v1/host/apple/ipsw` | admin | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/confidential` | read-only | wired | `pages/Host.tsx` |
-| GET | `/v1/host/details` | read-only | wired | `lib/studioTest.ts`, `pages/HostDetails.tsx` |
+| GET | `/v1/host/details` | read-only | wired | `lib/studioTest.ts`, `pages/HostDetails.tsx`, `pages/Setup.tsx` |
 | GET | `/v1/host/gpus` | read-only | wired | `pages/HostHw.tsx` |
 | POST | `/v1/host/gpus/bind` | admin | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/gpus/health` | read-only | wired | `pages/HostHw.tsx` |
@@ -328,6 +328,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/security/capabilities` | read-only | wired | `pages/Access.tsx` |
 | GET | `/v1/self-test` | read-only | wired | `pages/Home.tsx` |
 | POST | `/v1/self-test` | admin | wired | `pages/Home.tsx` |
+| GET | `/v1/setup/status` | read-only | wired | `lib/studioTest.ts`, `pages/Setup.tsx` |
 | POST | `/v1/snapshots/delete` | admin | not-yet-wired | Deletes a sandbox snapshot directory by its filesystem path, which only the sandbox snapshot call returns; it belongs on the sandbox workbench page next to taking a snapshot, not on a machine page |
 | GET | `/v1/stack-templates` | read-only | wired | `lib/studioTest.ts`, `lib/templates.ts` |
 | GET | `/v1/stack-templates/{name}` | read-only | wired | `pages/Templates.tsx` |

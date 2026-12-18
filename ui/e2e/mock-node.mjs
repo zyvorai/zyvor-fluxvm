@@ -22,7 +22,7 @@ const machinesMock = createMachinesMock(vms);
 let tick = 0; const state = {};
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
-  if (u.pathname === '/v1/auth/session') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"login_enabled":false,"authenticated":false,"version":"0.4.41"}'); }
+  if (u.pathname === '/v1/auth/session') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(state.setup?.session ?? { login_enabled: false, authenticated: false, version: '0.4.41' })); }
   if (u.pathname.startsWith('/v1/')) {
     const viewer = req.headers.authorization === 'Bearer viewer';
     if (req.headers.authorization !== 'Bearer demo' && !viewer) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end('{"error":"nope","code":"UNAUTHORIZED"}'); }

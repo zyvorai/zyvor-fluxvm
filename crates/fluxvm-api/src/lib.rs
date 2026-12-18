@@ -89,6 +89,7 @@ mod mac_schedule_api;
 mod mac_view;
 mod macos_pool_api;
 mod self_test_api;
+mod setup_api;
 mod setup_doctor;
 mod speculate_api;
 mod studio;
@@ -1172,6 +1173,7 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
         .merge(cluster_health::routes())
         .merge(k3s_backups::routes())
         .merge(environment_api::routes())
+        .merge(setup_api::routes())
         .merge(kube_ops_api::routes())
         .merge(self_test_api::routes())
         .merge(agents_api::routes())

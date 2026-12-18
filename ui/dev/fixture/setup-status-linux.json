@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "service_manager": "systemd",
+  "version": "0.0.0",
+  "listen": "127.0.0.1:7788",
+  "listen_loopback": true,
+  "tls": {
+    "enabled": false,
+    "mtls": false,
+    "trusted_proxy": false
+  },
+  "auth": {
+    "tokens": 0,
+    "oidc": false,
+    "login_configured": true,
+    "require": false
+  }
+}
