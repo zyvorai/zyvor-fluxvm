@@ -361,16 +361,11 @@ pub fn uninstall(dir: &Path) -> Result<Uninstalled, CtxError> {
     })
 }
 
-/// The first `docker` executable on `path` (a `PATH` value), as `which` would find it.
+/// The `docker` executable the scan would find: the standard directories (`/opt/homebrew/bin` on a Mac), then `path`
+/// (a `PATH` value). One lookup with `/v1/environment` (`fluxvm_core::detect::find_executable`), so the Docker page
+/// and the detection agree even when the daemon runs with a minimal `PATH`.
 pub fn docker_cli_in(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(path?)
-        .map(|d| d.join("docker"))
-        .find(|p| {
-            fs::metadata(p)
-                .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                .unwrap_or(false)
-        })
+    fluxvm_core::detect::find_executable("docker", path, fluxvm_core::detect::Os::current())
 }
 
 /// How to get the Docker CLI on this OS.
@@ -712,16 +707,18 @@ mod tests {
         assert_eq!(state(&st(None, sock, true, true)), "not-installed");
     }
 
+    /// The Docker page asks the same lookup the scan uses: an empty `PATH` (launchd) still finds a Homebrew docker.
     #[test]
-    fn finds_the_docker_cli_on_a_path() {
-        use std::os::unix::fs::PermissionsExt;
-        let t = tempfile::tempdir().unwrap();
-        assert!(docker_cli_in(Some(t.path().as_os_str())).is_none());
-        let p = t.path().join("docker");
-        fs::write(&p, "#!/bin/sh\n").unwrap();
-        assert!(docker_cli_in(Some(t.path().as_os_str())).is_none());
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(docker_cli_in(Some(t.path().as_os_str())), Some(p));
-        assert!(docker_cli_in(None).is_none());
+    fn docker_cli_lookup_is_the_scans_lookup() {
+        let os = fluxvm_core::detect::Os::current();
+        let empty = std::ffi::OsStr::new("");
+        assert_eq!(
+            docker_cli_in(Some(empty)),
+            fluxvm_core::detect::find_executable("docker", Some(empty), os)
+        );
+        assert_eq!(
+            docker_cli_in(None),
+            fluxvm_core::detect::find_executable("docker", None, os)
+        );
     }
 }

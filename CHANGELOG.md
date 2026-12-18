@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Detection says the real reason a version is unknown; the Docker page finds the docker CLI that detection finds.** (1) The
+  `--version` probe now reports why it got nothing (not executable or writable by others, could not be started with the OS
+  error, no answer within 5 s, exit status with the first stderr line, or output without a version) instead of a fixed list of
+  guesses, runs from `/` with a clean environment plus a standard `PATH`, captures stderr, waits 5 s instead of 2 s, and no longer
+  lets a background child holding the pipe stall the scan. The cause of the demo host's podman/k3s "version unknown" was not
+  reproduced by hand (the same command works under the unit's sandbox settings), so the new note will name it after the next
+  deploy. (2) On a Mac the daemon runs under launchd with no `/opt/homebrew/bin` on its `PATH`, so Studio's Docker page said
+  the docker command was not installed while detection listed docker 29.10.1. One helper, `detect::find_executable`
+  (standard directories first, then `PATH`), now serves the scan, the Docker page, `fluxctl docker context` and `fluxctl doctor`.
+
 - **Fix CI: the AppArmor-enforced build-image smoke passes again (reverts the `version_probe` child profile).** With the
   `Cx -> version_probe` rules and the `fluxctl//version_probe` child profile from #1153 loaded, `fluxctl build-image` under the
   enforced profile ran `apt-get install tree` in the guest and failed with `E: Unable to locate package tree` (the guest package

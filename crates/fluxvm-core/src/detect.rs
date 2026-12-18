@@ -119,9 +119,21 @@ pub const SCHEMA: u32 = 1;
 /// How the module learns a binary's version. Real: runs `--version`. Tests: a table.
 pub trait Probes {
     fn version_of(&self, bin: &Path) -> Option<String>;
+
+    /// Like [`Probes::version_of`], and when there is no version, the real reason in a few words (exit status,
+    /// first line of stderr, timeout, refused file). The default only knows that nothing came back.
+    fn probe_version(&self, bin: &Path) -> Result<String, String> {
+        self.version_of(bin)
+            .ok_or_else(|| "gave no version".to_owned())
+    }
 }
 
 pub struct ExecProbes;
+
+/// How long `--version` may take. A cold start of a large Go binary (k3s, podman) can need a second or two.
+const PROBE_DEADLINE: Duration = Duration::from_secs(5);
+/// `PATH` for the probe: only the standard system directories, never the daemon's own.
+const PROBE_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// File names whose `--version` may be run. Anything else found in a unit's `ExecStart` is left alone.
 const RUNNABLE: &[&str] = &[
@@ -162,46 +174,121 @@ const UNIT_DIRS: &[&str] = &[
 
 impl Probes for ExecProbes {
     fn version_of(&self, bin: &Path) -> Option<String> {
-        let name = bin.file_name()?.to_str()?;
+        self.probe_version(bin).ok()
+    }
+
+    fn probe_version(&self, bin: &Path) -> Result<String, String> {
+        let name = bin.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if !RUNNABLE.contains(&name) || !bin.is_absolute() {
-            return None;
+            return Err("is not a program FluxVM runs to ask for a version".to_owned());
         }
-        let md = std::fs::metadata(bin).ok()?;
+        let md = std::fs::metadata(bin).map_err(|e| format!("cannot be read: {e}"))?;
+        let mode = md.permissions().mode();
         // A regular, executable file nobody but its owner can write.
-        if !md.is_file()
-            || md.permissions().mode() & 0o111 == 0
-            || md.permissions().mode() & 0o022 != 0
-        {
-            return None;
+        if !md.is_file() {
+            return Err("is not a regular file".to_owned());
+        }
+        if mode & 0o111 == 0 {
+            return Err(format!("is not executable (mode {:o})", mode & 0o7777));
+        }
+        if mode & 0o022 != 0 {
+            return Err(format!(
+                "is writable by group or others (mode {:o}), so FluxVM does not run it",
+                mode & 0o7777
+            ));
         }
         let mut child = Command::new(bin)
             .arg("--version")
             .env_clear()
+            .env("PATH", PROBE_PATH)
+            .env("LC_ALL", "C")
+            .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
-            .ok()?;
-        let mut out = child.stdout.take()?;
-        let reader = std::thread::spawn(move || {
-            let mut buf = vec![];
-            let _ = (&mut out).take(4096).read_to_end(&mut buf);
-            buf
-        });
-        let end = Instant::now() + Duration::from_secs(2);
-        loop {
+            .map_err(|e| format!("could not be started: {e}"))?;
+        // Both pipes are drained on their own threads so a chatty tool cannot fill one and stall. Bytes land in a
+        // shared buffer as they arrive, so a background child that keeps the pipe open costs nothing already read.
+        type Pipe = (
+            std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+            std::sync::mpsc::Receiver<()>,
+        );
+        let drain = |r: Option<Box<dyn Read + Send>>| -> Pipe {
+            let buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let (tx, rx) = std::sync::mpsc::channel();
+            let shared = buf.clone();
+            std::thread::spawn(move || {
+                if let Some(mut r) = r {
+                    let mut chunk = [0u8; 1024];
+                    while let Ok(n) = r.read(&mut chunk) {
+                        let mut g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        if n == 0 || g.len() >= 4096 {
+                            break;
+                        }
+                        g.extend_from_slice(&chunk[..n]);
+                    }
+                }
+                let _ = tx.send(());
+            });
+            (buf, rx)
+        };
+        let out_pipe = drain(
+            child
+                .stdout
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let err_pipe = drain(
+            child
+                .stderr
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let end = Instant::now() + PROBE_DEADLINE;
+        let status = loop {
             match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(15)),
-                _ => {
+                Ok(Some(s)) => break Ok(s),
+                Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    break;
+                    return Err(format!(
+                        "gave no answer within {} s and was stopped",
+                        PROBE_DEADLINE.as_secs()
+                    ));
                 }
+                Err(e) => break Err(e),
             }
+        };
+        // A grandchild that keeps a pipe open must not hold the scan: take what has arrived after a short grace.
+        let collect = |(buf, done): Pipe| {
+            let _ = done.recv_timeout(Duration::from_millis(500));
+            let g = buf.lock().unwrap_or_else(|e| e.into_inner());
+            String::from_utf8_lossy(&g).into_owned()
+        };
+        let stdout = collect(out_pipe);
+        let stderr = collect(err_pipe);
+        if let Some(v) = parse_version(&stdout).or_else(|| parse_version(&stderr)) {
+            return Ok(v);
         }
-        let buf = reader.join().ok()?;
-        parse_version(&String::from_utf8_lossy(&buf))
+        let first = |t: &str| {
+            t.lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(|l| l.chars().take(160).collect::<String>())
+        };
+        match status {
+            Ok(s) if !s.success() => Err(match first(&stderr).or_else(|| first(&stdout)) {
+                Some(l) => format!("exited with {s}: {l}"),
+                None => format!("exited with {s} and printed nothing"),
+            }),
+            Ok(_) => Err(match first(&stdout).or_else(|| first(&stderr)) {
+                Some(l) => format!("printed no version number (first line: \"{l}\")"),
+                None => "exited 0 but printed nothing".to_owned(),
+            }),
+            Err(e) => Err(format!("could not be waited for: {e}")),
+        }
     }
 }
 
@@ -449,6 +536,41 @@ fn unit_state(root: &Root, name: &str) -> String {
     }
 }
 
+/// The directories searched for a program on `os`, in order: the same list `scan` uses, so a daemon started with a
+/// minimal `PATH` (launchd, systemd) finds what the scan finds (`/opt/homebrew/bin` on a Mac).
+pub fn standard_bin_dirs(os: Os) -> &'static [&'static str] {
+    match os {
+        Os::Linux => BIN_DIRS,
+        Os::Macos => MAC_BIN_DIRS,
+    }
+}
+
+/// The first executable regular file called `name` in the standard directories of `os`, then in the directories of
+/// `path` (a `PATH` value). The one lookup for "is this program installed", shared by the scan and the Docker page.
+pub fn find_executable(name: &str, path: Option<&std::ffi::OsStr>, os: Os) -> Option<PathBuf> {
+    find_executable_in(name, standard_bin_dirs(os), path)
+}
+
+fn find_executable_in(
+    name: &str,
+    standard: &[&str],
+    path: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    let usable = |p: &Path| {
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    standard
+        .iter()
+        .map(|d| Path::new(d).join(name))
+        .chain(
+            path.into_iter()
+                .flat_map(std::env::split_paths)
+                .filter(|d| d.is_absolute())
+                .map(|d| d.join(name)),
+        )
+        .find(|p| usable(p))
+}
+
 fn find_bin(root: &Root, names: &[&str], exec_hints: &[PathBuf]) -> Option<PathBuf> {
     for h in exec_hints {
         if h.file_name()
@@ -460,7 +582,7 @@ fn find_bin(root: &Root, names: &[&str], exec_hints: &[PathBuf]) -> Option<PathB
         }
     }
     for n in names {
-        for d in BIN_DIRS {
+        for d in standard_bin_dirs(Os::Linux) {
             let p = format!("{d}/{n}");
             if root.p(&p).is_file() {
                 return Some(PathBuf::from(p));
@@ -583,7 +705,7 @@ fn scan_macos(root: &Root, home: Option<&Path>, probes: &dyn Probes, env: &mut E
         }
         let mut bin = None;
         'b: for n in it.bins {
-            for d in MAC_BIN_DIRS {
+            for d in standard_bin_dirs(Os::Macos) {
                 let abs = format!("{d}/{n}");
                 if root.p(&abs).is_file() {
                     bin = Some(PathBuf::from(abs));
@@ -659,18 +781,16 @@ fn scan_macos(root: &Root, home: Option<&Path>, probes: &dyn Probes, env: &mut E
     }
 }
 
-/// Why a finding has no version, in words for Studio. A binary was found but could not be asked (refused by a
-/// confining profile such as AppArmor, writable by others, too slow); or there is no binary to ask.
-fn no_version_note(bin: Option<&Path>, missing: bool) -> Option<String> {
-    if !missing {
+/// Why a finding has no version, in words for Studio: the real reason the probe gave for the binary it found, or that
+/// there is no binary to ask.
+fn no_version_note(bin: Option<&Path>, probed: Option<&Result<String, String>>) -> Option<String> {
+    if matches!(probed, Some(Ok(_))) {
         return None;
     }
-    Some(match bin {
-        Some(b) => format!(
-            "Version unknown: `{}` could not be run for `--version` by the daemon (a confining profile such as AppArmor, a file others can write, or no answer within 2 s).",
-            b.display()
-        ),
-        None => {
+    Some(match (bin, probed) {
+        (Some(b), Some(Err(why))) => format!("Version unknown: `{} --version` {why}.", b.display()),
+        (Some(b), _) => format!("Version unknown: `{}` gave no version.", b.display()),
+        (None, _) => {
             "Version unknown: no binary to ask was found in the standard directories.".to_owned()
         }
     })
@@ -788,11 +908,8 @@ pub fn scan(
                         .as_deref()
                         .is_some_and(|x| x.to_lowercase().contains("kubeza"))
             });
-        let version = if state == "running" || state == "stopped" || state == "installed" {
-            bin.as_ref().and_then(|b| probes.version_of(b))
-        } else {
-            None
-        };
+        let probed = bin.as_ref().map(|b| probes.probe_version(b));
+        let version = probed.clone().and_then(Result::ok);
         let mut paths = kcs;
         paths.extend(dirs);
         if let Some(b) = &bin
@@ -805,7 +922,7 @@ pub fn scan(
         } else {
             d.name.to_owned()
         };
-        let vnote = no_version_note(bin.as_deref(), version.is_none());
+        let vnote = no_version_note(bin.as_deref(), probed.as_ref());
         env.kubernetes.push(Finding {
             kind: "kubernetes".into(),
             id: d.id.into(),
@@ -879,7 +996,8 @@ pub fn scan(
             detected.push("binary on disk".to_owned());
         }
         let mut paths = socks;
-        let version = bin.as_ref().and_then(|b| probes.version_of(b));
+        let probed = bin.as_ref().map(|b| probes.probe_version(b));
+        let version = probed.clone().and_then(Result::ok);
         if let Some(b) = &bin
             && let Some(pi) = path_info(&root, "binary", &b.to_string_lossy())
         {
@@ -891,7 +1009,7 @@ pub fn scan(
                     .to_owned(),
             )
         } else {
-            no_version_note(bin.as_deref(), version.is_none())
+            no_version_note(bin.as_deref(), probed.as_ref())
         };
         env.runtimes.push(Finding {
             kind: "container-runtime".into(),
@@ -1297,7 +1415,7 @@ mod tests {
         assert_eq!(k.version, None);
         let n = k.note.as_deref().unwrap();
         assert!(
-            n.contains("/usr/local/bin/k3s") && n.contains("AppArmor"),
+            n.contains("/usr/local/bin/k3s --version") && n.contains("gave no version"),
             "{n}"
         );
         let by = |id: &str| env.runtimes.iter().find(|r| r.id == id).unwrap();
@@ -1454,5 +1572,209 @@ mod tests {
         assert_eq!(ExecProbes.version_of(&p), None, "group/world writable");
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(ExecProbes.version_of(&p).as_deref(), Some("9.9.9"));
+    }
+
+    /// One lookup for the scan and the Docker page: standard directories first (a launchd daemon's `PATH` has no
+    /// `/opt/homebrew/bin`), then `PATH`; plain files without the execute bit and relative `PATH` entries do not count.
+    #[test]
+    fn find_executable_searches_standard_dirs_then_path() {
+        let t = tempfile::tempdir().unwrap();
+        let std_dir = t.path().join("homebrew");
+        let path_dir = t.path().join("onpath");
+        std::fs::create_dir_all(&std_dir).unwrap();
+        std::fs::create_dir_all(&path_dir).unwrap();
+        let std_s = std_dir.to_str().unwrap();
+        let path = std::env::join_paths([&path_dir]).unwrap();
+        // Nothing anywhere.
+        assert_eq!(find_executable_in("docker", &[std_s], Some(&path)), None);
+        // A file without the execute bit is not a command.
+        put(&std_dir, "docker", "#!/bin/sh\n");
+        assert_eq!(find_executable_in("docker", &[std_s], None), None);
+        // Only in a standard directory, with an empty PATH (the launchd case).
+        std::fs::set_permissions(
+            std_dir.join("docker"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert_eq!(
+            find_executable_in("docker", &[std_s], Some(std::ffi::OsStr::new(""))),
+            Some(std_dir.join("docker"))
+        );
+        assert_eq!(
+            find_executable_in("docker", &[std_s], None),
+            Some(std_dir.join("docker"))
+        );
+        // Standard directories win over PATH.
+        put(&path_dir, "docker", "#!/bin/sh\n");
+        std::fs::set_permissions(
+            path_dir.join("docker"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert_eq!(
+            find_executable_in("docker", &[std_s], Some(&path)),
+            Some(std_dir.join("docker"))
+        );
+        // Only on PATH.
+        assert_eq!(
+            find_executable_in("docker", &[], Some(&path)),
+            Some(path_dir.join("docker"))
+        );
+        // A relative PATH entry is ignored.
+        let rel = std::ffi::OsStr::new("onpath");
+        assert_eq!(find_executable_in("docker", &[], Some(rel)), None);
+        // The lists the real lookup uses.
+        assert!(standard_bin_dirs(Os::Macos).contains(&"/opt/homebrew/bin"));
+        assert!(standard_bin_dirs(Os::Linux).contains(&"/usr/bin"));
+    }
+
+    /// Script probe helper: a `podman` (or other allow-listed name) file with `body`, mode 0755.
+    fn fake_bin(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, body).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    /// What `podman --version` really prints on the demo host (Ubuntu 26.04, podman 5.7.0): one line on stdout.
+    #[test]
+    fn probe_reads_podman_style_output() {
+        let t = tempfile::tempdir().unwrap();
+        let p = fake_bin(
+            t.path(),
+            "podman",
+            "#!/bin/sh\necho 'podman version 5.7.0'\n",
+        );
+        assert_eq!(ExecProbes.probe_version(&p), Ok("5.7.0".to_owned()));
+        assert_eq!(ExecProbes.version_of(&p).as_deref(), Some("5.7.0"));
+        // A warning first (stderr) does not hide the version on stdout; a non-zero exit with a version still counts.
+        let p = fake_bin(
+            t.path(),
+            "podman",
+            "#!/bin/sh\necho 'WARN[0000] unrelated' >&2\necho 'podman version 5.7.0'\nexit 3\n",
+        );
+        assert_eq!(ExecProbes.probe_version(&p), Ok("5.7.0".to_owned()));
+        // The version on stderr only (some tools) is read too.
+        let p = fake_bin(
+            t.path(),
+            "docker",
+            "#!/bin/sh\necho 'Docker version 29.10.1, build x' >&2\n",
+        );
+        assert_eq!(ExecProbes.probe_version(&p), Ok("29.10.1".to_owned()));
+    }
+
+    /// The probe runs with a cleared environment but a standard `PATH`, from `/`, with stdin closed.
+    #[test]
+    fn probe_runs_with_a_minimal_environment() {
+        let t = tempfile::tempdir().unwrap();
+        let p = fake_bin(
+            t.path(),
+            "podman",
+            "#!/bin/sh\n[ \"$PWD\" = / ] || { echo \"cwd $PWD\" >&2; exit 4; }\n[ -n \"$PATH\" ] || { echo no-path >&2; exit 5; }\n[ -z \"$FLUXVM_SECRET\" ] || { echo leaked >&2; exit 6; }\nread x && { echo stdin-open >&2; exit 7; }\necho 'podman version 5.7.0'\n",
+        );
+        // SAFETY of the test: only this test reads the variable, and it is removed again.
+        unsafe { std::env::set_var("FLUXVM_SECRET", "x") };
+        let r = ExecProbes.probe_version(&p);
+        unsafe { std::env::remove_var("FLUXVM_SECRET") };
+        assert_eq!(r, Ok("5.7.0".to_owned()));
+    }
+
+    #[test]
+    fn probe_says_why_there_is_no_version() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        // Not a program the probe runs.
+        let evil = fake_bin(d, "evil", "#!/bin/sh\necho 1.2.3\n");
+        let e = ExecProbes.probe_version(&evil).unwrap_err();
+        assert!(e.contains("not a program FluxVM runs"), "{e}");
+        // Missing.
+        let e = ExecProbes.probe_version(&d.join("podman")).unwrap_err();
+        assert!(e.contains("cannot be read"), "{e}");
+        // Not executable.
+        let p = d.join("podman");
+        std::fs::write(&p, "#!/bin/sh\necho 1.2.3\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(e.contains("not executable (mode 644)"), "{e}");
+        // Writable by others.
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(e.contains("writable by group or others (mode 775)"), "{e}");
+        // Cannot be started (no interpreter: what a refusing profile also looks like to the caller).
+        let p = fake_bin(d, "podman", "#!/nonexistent/interp\n");
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(e.contains("could not be started"), "{e}");
+        // Exit status and the first line of stderr.
+        let p = fake_bin(
+            d,
+            "podman",
+            "#!/bin/sh\necho >&2\necho 'Error: cannot re-exec' >&2\necho 'second line' >&2\nexit 125\n",
+        );
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(
+            e.contains("exited with exit status: 125") && e.contains("Error: cannot re-exec"),
+            "{e}"
+        );
+        assert!(!e.contains("second line"), "{e}");
+        // Non-zero and silent.
+        let p = fake_bin(d, "podman", "#!/bin/sh\nexit 1\n");
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(
+            e.contains("exited with exit status: 1 and printed nothing"),
+            "{e}"
+        );
+        // Output that is not a version.
+        let p = fake_bin(d, "podman", "#!/bin/sh\necho 'podman is great'\n");
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(
+            e.contains("printed no version number") && e.contains("podman is great"),
+            "{e}"
+        );
+        // Exit 0, nothing printed.
+        let p = fake_bin(d, "podman", "#!/bin/sh\nexit 0\n");
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(e.contains("exited 0 but printed nothing"), "{e}");
+    }
+
+    #[test]
+    fn probe_times_out_and_does_not_wait_for_a_grandchild() {
+        let t = tempfile::tempdir().unwrap();
+        // A hang is stopped at the deadline (kept short here by killing the sleeper through the script's own exit).
+        let p = fake_bin(t.path(), "podman", "#!/bin/sh\nexec sleep 30\n");
+        let started = Instant::now();
+        let e = ExecProbes.probe_version(&p).unwrap_err();
+        assert!(e.contains("no answer within 5 s and was stopped"), "{e}");
+        assert!(started.elapsed() < Duration::from_secs(9));
+        // The tool prints the version and leaves a background child holding the pipe: the version still comes back.
+        let p = fake_bin(
+            t.path(),
+            "podman",
+            "#!/bin/sh\necho 'podman version 5.7.0'\nsleep 20 &\n",
+        );
+        let started = Instant::now();
+        assert_eq!(ExecProbes.probe_version(&p), Ok("5.7.0".to_owned()));
+        assert!(started.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn the_note_carries_the_real_reason() {
+        let b = Path::new("/usr/bin/podman");
+        assert_eq!(no_version_note(Some(b), Some(&Ok("5.7.0".into()))), None);
+        assert_eq!(
+            no_version_note(
+                Some(b),
+                Some(&Err("exited with exit status: 125: boom".into()))
+            )
+            .unwrap(),
+            "Version unknown: `/usr/bin/podman --version` exited with exit status: 125: boom."
+        );
+        assert_eq!(
+            no_version_note(Some(b), None).unwrap(),
+            "Version unknown: `/usr/bin/podman` gave no version."
+        );
+        assert_eq!(
+            no_version_note(None, None).unwrap(),
+            "Version unknown: no binary to ask was found in the standard directories."
+        );
     }
 }
