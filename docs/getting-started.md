@@ -13,9 +13,9 @@ The one path from nothing to a running VM, on Linux or on a Mac. Pick your platf
 
 Words used on this page ("daemon", "node", "egress policy", "tenant") are explained in the [glossary](glossary.md).
 
-> **Version note.** The published Linux release is [v0.4.35](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.35).
-> Some commands in these docs (`fluxctl user`, `fluxctl token`, Studio password sign-in) exist only on `main` and need
-> **FluxVM 0.4.36 or newer (not yet released; on main)**. Each place says so. The table is in
+> **Version note.** The newest Linux release is [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36).
+> Some commands in these docs (`fluxctl user`, `fluxctl token`, Studio password sign-in) need
+> **FluxVM 0.4.36 or newer** and are missing from 0.4.35. Each place says so. The table is in
 > [install.md](install.md#which-version-has-what).
 
 ## Linux
@@ -23,14 +23,14 @@ Words used on this page ("daemon", "node", "egress policy", "tenant") are explai
 What you need: x86_64, `/dev/kvm`, glibc 2.35 or newer, root (`sudo`). The full table (RAM, disk, ports, aarch64) is in
 [install.md#requirements](install.md#requirements).
 
-The steps below are the ones a clean-room run on a fresh Ubuntu 24.04 VM followed (FluxVM 0.4.35, nested KVM). Where a
+The steps below are the ones a clean-room run on a fresh Ubuntu 24.04 VM followed (FluxVM 0.4.36, nested KVM). Where a
 step needed a workaround, it is written down here. Commands marked *not verified* were not part of that run.
 
 ### 1. Install
 
 ```bash
 sudo apt-get update                    # a fresh cloud image has no package lists yet
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.35
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.36
 ```
 
 (`https://zyvorai.github.io/zyvor-fluxvm/install.sh` is the documented short URL, but it returned HTTP 404 in the

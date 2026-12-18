@@ -40,7 +40,7 @@ page in this repository).
 
 Notes:
 
-- **Version gates.** `fluxctl token ... --kube-secret` and `fluxctl user` need FluxVM 0.4.36 or newer (not yet released; on main).
+- **Version gates.** `fluxctl token ... --kube-secret` and `fluxctl user` need FluxVM 0.4.36 or newer.
 - Where this table says "not stated", the linked page was searched for words like *verified*, *tested*, *live* and *mock*
   and none described a run. That is not a statement that it does not work.
 - The whole picture of what is verified on which hardware: [proof-and-status.md](proof-and-status.md), the README's

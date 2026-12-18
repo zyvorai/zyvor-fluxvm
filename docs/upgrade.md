@@ -19,7 +19,7 @@ must do by hand on a Linux service, and how to go back.
 
 ```bash
 # 1. the installer (idempotent: the old version stays on disk, nothing is overwritten except the links)
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version 0.4.35   # or the newer one
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version 0.4.36   # or the newer one
 fluxctl --version
 ```
 
@@ -60,7 +60,7 @@ fluxctl ps                                    # the VMs you noted are still ther
 ```
 
 Sign-in survives a restart by default: open sessions and the signing key are in `<state_dir>/studio-sessions.json`
-(`auth.persist_sessions`; needs FluxVM 0.4.36 or newer, not yet released; on main). Lockouts are in memory and are cleared by a restart.
+(`auth.persist_sessions`; needs FluxVM 0.4.36 or newer). Lockouts are in memory and are cleared by a restart.
 
 ### What is kept
 

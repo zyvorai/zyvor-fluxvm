@@ -13,7 +13,7 @@ paths the docs name. Check each path against your own config before relying on i
 | What | Default path (Linux) | Notes |
 |---|---|---|
 | The host config | `/etc/fluxvm.toml` | Holds `[[auth.tokens]]` in plain text once you add tokens, so keep it **mode 0600** and treat the backup like a secret. A backup of this file is the only record of a token value: the daemon stores no hashed form |
-| The users file (`auth.users_file`) | `/etc/fluxvm-users.toml` (mode 0600) | Studio logins: names, roles, tenants, argon2id hashes. Written by `fluxctl user` (needs FluxVM 0.4.36 or newer; not yet released; on main). Without it, nobody can sign in with a password |
+| The users file (`auth.users_file`) | `/etc/fluxvm-users.toml` (mode 0600) | Studio logins: names, roles, tenants, argon2id hashes. Written by `fluxctl user` (needs FluxVM 0.4.36 or newer). Without it, nobody can sign in with a password |
 | The state directory (`state_dir`) | `/var/lib/fluxvm` | VM records and disks, images, volumes, templates, the audit log, scheduled-backup state. Large. See below |
 | `studio-sessions.json` | `<state_dir>/studio-sessions.json` (mode 0600) | The Studio session signing key and open sessions (`auth.persist_sessions`). Not needed for a restore (people sign in again), but **protect any copy**: whoever can read it can forge a session |
 | TLS certificates and keys | the `[tls] cert` / `key` / `client_ca` paths, for example `/etc/fluxvm/tls.crt`, `tls.key` (0600) | Needed if the daemon terminates TLS itself. A proxy has its own (Caddy: its data dir) |
@@ -52,5 +52,4 @@ Restoring only the config and users file gives you the same sign-ins on an empty
 ## Not in the backup, on purpose
 
 Passwords are never stored in clear text, and token values appear only in the config. If a backup could have leaked, rotate
-the tokens (`fluxctl token rotate NAME`) and reset passwords (`fluxctl user passwd NAME`); both need FluxVM 0.4.36 or newer
-(not yet released; on main).
+the tokens (`fluxctl token rotate NAME`) and reset passwords (`fluxctl user passwd NAME`); both need FluxVM 0.4.36 or newer.

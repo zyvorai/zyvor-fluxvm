@@ -6,7 +6,7 @@ change faster than this text. For getting in and signing in, read [Studio access
 page calls, [Studio coverage](studio-coverage.md); for a shorter reference, [ui.md](ui.md).
 
 Studio signs in with a password (a user from `fluxctl user add`) or an API token. Password sign-in, "Your sessions" and the
-setup guide need **FluxVM 0.4.36 or newer (not yet released; on main)**; on the published 0.4.35 use a token or, on a loopback daemon with
+setup guide need **FluxVM 0.4.36 or newer**; on the published 0.4.35 use a token or, on a loopback daemon with
 no token configured, no sign-in at all. A signed-in **read-only** user sees the same pages with the changing buttons disabled and
 a reason on hover; the daemon enforces it either way.
 
@@ -20,7 +20,7 @@ a reason on hover; the daemon enforces it either way.
 - **Connection pill:** shows whether Studio can reach the daemon.
 - **"FluxVM is restarting, retrying...":** shown on the sign-in page and on an open page while the daemon is briefly
   unreachable, for example during `systemctl restart fluxvm`. Studio reconnects by itself; you do not need to reload
-  (this banner is in 0.4.36 or newer; not yet released; on main).
+  (this banner is in 0.4.36 or newer).
 - **"This daemon is older than Studio":** a page asked for a route the daemon does not have. Upgrade the daemon; the rest of the page works.
 
 ## Home
@@ -87,7 +87,7 @@ Some pages (Mac, Mac fleet, Kubernetes, Docker) only have content on hosts that 
 - **Access:** *Your quota*, *Security features* (what this node can enforce), *Runtime*, **Your sessions** and a note on tokens.
   - **Your sessions** lists your own sign-ins: when each started, when it was last active, and which one is **This device**. **Sign out**
     ends one other session; **Sign out other devices** ends all but the current one. Only your own sessions are listed, and
-    the session in use is never ended from here. It is hidden for a token sign-in (a token has no sessions). Needs 0.4.36 or newer; not yet released; on main.
+    the session in use is never ended from here. It is hidden for a token sign-in (a token has no sessions). Needs 0.4.36 or newer.
   - **Tokens and roles:** tokens are issued and revoked with `fluxctl token` on the node, never in the browser.
 - **Events:** recent events as a table.
 - **API explorer:** every route the daemon serves (from `/v1/openapi.json`), filterable; read-only routes without parameters can be run

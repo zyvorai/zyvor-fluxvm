@@ -3,14 +3,14 @@
 The Linux install guide, from a fresh host to a first VM, plus the installer reference. On a Mac, see
 [Getting started: Mac](getting-started.md#mac). Short path: [Getting started](getting-started.md).
 
-> **Linux release:** [v0.4.35](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.35) is the newest published
+> **Linux release:** [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36) (x86_64 and aarch64) is the newest published
 > engine release. Name the version when you install:
-> `--version 0.4.35`. Without `--version` the installer resolves GitHub's "latest" release, which can be
+> `--version 0.4.36`. Without `--version` the installer resolves GitHub's "latest" release, which can be
 > [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a separate app (the installer
 > falls back to the newest `vX.Y.Z` release when that happens). Other version numbers in the examples on this page have no package.
 
-> **Requires FluxVM 0.4.36 or newer (not yet released; on main)** for `fluxctl user`, `fluxctl token` and Studio password
-> sign-in. The published v0.4.35 fails with `unrecognized subcommand 'user'` (clean-room run, 2026-12). See
+> **Requires FluxVM 0.4.36 or newer** for `fluxctl user`, `fluxctl token` and Studio password
+> sign-in. The older v0.4.35 fails with `unrecognized subcommand 'user'` (clean-room run, 2026-12). See
 > [Which version has what](#which-version-has-what).
 
 > **The install URL.** The documented short URL, `https://zyvorai.github.io/zyvor-fluxvm/install.sh`, returned HTTP 404
@@ -20,7 +20,7 @@ The Linux install guide, from a fresh host to a first VM, plus the installer ref
 > curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash
 > ```
 >
-> Use the Pages URL once the site is published. The script served from `main` can be newer than the v0.4.35 release;
+> Use the Pages URL once the site is published. The script served from `main` can be newer than the v0.4.36 release;
 > read it first (`curl -fsSL ... | less`).
 
 ## Contents
@@ -68,7 +68,7 @@ Nothing other than the daemon's own port is opened by the installer.
 
 ## Install on a fresh Linux host
 
-These are the steps a stranger followed on a **fresh Ubuntu 24.04 VM** (FluxVM 0.4.35, 4 vCPU, 10 GB, nested KVM),
+These are the steps a stranger followed on a **fresh Ubuntu 24.04 VM** (FluxVM 0.4.36, 4 vCPU, 10 GB, nested KVM),
 with what went wrong and what fixed it. Where the installer from `main` already does a step, it is a no-op.
 
 ```bash
@@ -76,7 +76,7 @@ with what went wrong and what fixed it. Where the installer from `main` already 
 sudo apt-get update
 
 # 2. The installer, as root, with the systemd service
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.35
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.36
 ```
 
 Check the result:
@@ -94,10 +94,9 @@ QEMU until it was installed. That is the next section.
 
 ### If doctor or readyz complains
 
-> **Until the installer fixes them (vNEXT).** In the 0.4.35-era installer, `--service` copied only the binary, the
-> config and the unit; it did not copy the eBPF objects and did not install QEMU, and it ran no `apt-get update`.
-> Another change to `install.sh` is fixing these, so a newer installer may not need this block. If `doctor` and
-> `/readyz` are already green, skip it.
+> **You should not need this block.** The installer from `main` (used with 0.4.36 in a second clean-room run) runs
+> `apt-get update`, installs QEMU, copies the eBPF objects and fetches the base image. The older 0.4.35-era installer
+> copied only the binary, the config and the unit. If `doctor` and `/readyz` are green, skip it.
 
 | You see | Fix (verified in the clean-room run) |
 |---|---|
@@ -186,7 +185,7 @@ is present) is enforced for `sudo fluxctl`.
 
 ## First admin, TLS and publishing, tokens
 
-> **Requires FluxVM 0.4.36 or newer (not yet released; on main)** for everything in this section that uses
+> **Requires FluxVM 0.4.36 or newer** for everything in this section that uses
 > `fluxctl user` or `fluxctl token`. Published v0.4.35 has neither.
 
 **First admin.** There is no default user or password. On the host that runs the daemon:
@@ -341,15 +340,13 @@ there with a `linux-*` tarball.
 
 | You run | What it has | What it lacks |
 |---|---|---|
-| **0.4.35** (published 2026-12-16, newest release) | the daemon, `fluxctl run/create/exec`, `doctor`, `/readyz`, Network Fabric, QEMU egress filter, Studio (token sign-in), agent sessions, MCP | `fluxctl user`, `fluxctl token`, `token create --kube-secret`: `unrecognized subcommand 'user'` (clean-room run). The Studio changes listed under *Unreleased* in the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) (password sign-in, persistent sessions, "Your sessions", the setup guide, Home tiles) |
-| **0.4.36 or newer** (not yet released; on `main`, 31 commits after 0.4.35 when this was written) | everything above, plus `fluxctl user add/list/remove/passwd`, `fluxctl token list/create/rotate/revoke` (with `--kube-secret`), Studio password sign-in, sessions that survive a restart (`auth.persist_sessions`), "Your sessions" / "Sign out other devices", the first-run setup guide, the "FluxVM is restarting, retrying..." banner | |
-| building `main` yourself | the same as 0.4.36 as of the day you build; the crate still says 0.4.35 | may change before release |
+| **0.4.35** (published 2026-12-16) | the daemon, `fluxctl run/create/exec`, `doctor`, `/readyz`, Network Fabric, QEMU egress filter, Studio (token sign-in), agent sessions, MCP | `fluxctl user`, `fluxctl token`, `token create --kube-secret`: `unrecognized subcommand 'user'` (clean-room run). The Studio changes listed under *Unreleased* in the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) (password sign-in, persistent sessions, "Your sessions", the setup guide, Home tiles) |
+| **0.4.36 or newer** (published 2026-12-18) | everything above, plus `fluxctl user add/list/remove/passwd`, `fluxctl token list/create/rotate/revoke` (with `--kube-secret`), Studio password sign-in, sessions that survive a restart (`auth.persist_sessions`), "Your sessions" / "Sign out other devices", the first-run setup guide, the "FluxVM is restarting, retrying..." banner | |
+| building `main` yourself | the same as the newest release plus whatever came after it | may change before release |
 | 0.4.22 to 0.4.34 | see the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md); the tags `v0.4.26` to `v0.4.34` exist; which of them carry a Linux tarball was not checked | |
 | 0.4.21 | last release with `.deb` and `.rpm`; last Homebrew package; the engine bundled in FluxVM for Mac 0.1.1 | |
 
-Everything in these docs that needs a feature from the second row says **Requires FluxVM 0.4.36 or newer (not yet
-released; on main)**. The row for 0.4.36 is what `main` contained when the clean-room run found the gap; it is not a
-promise about the release contents.
+Everything in these docs that needs a feature from the second row says **Requires FluxVM 0.4.36 or newer**.
 
 History up to 0.4.21:
 
@@ -381,7 +378,7 @@ Full pages: [Upgrade](upgrade.md) and [Uninstall](uninstall.md). The short versi
 # upgrade: run the installer again (idempotent; the old version is kept)
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash
 # pin or roll back: --version X (a relink if X is already on disk)
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.35
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.36
 # uninstall (VM images and state are kept)
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --uninstall
 ```
@@ -492,7 +489,7 @@ On a Mac the build also builds and ad hoc signs the `vz` runner.
 | The macOS daemon does not answer on `7788` | `fluxctl service status`; `tail ~/Library/Logs/fluxvm.log` (under Homebrew: `/opt/homebrew/var/log/fluxvm.log`); make sure only one of `brew services` and `fluxctl service install` is in use. |
 | VMs will not start on a Mac | Virtualization needs a logged-in, unlocked session for some features; see [install-macos.md](install-macos.md#troubleshooting). |
 | `curl: (22) ... 404` on `zyvorai.github.io/zyvor-fluxvm/install.sh` | The Pages site is not published. Use the `raw.githubusercontent.com` URL at the top of this page. |
-| `unrecognized subcommand 'user'` (or `'token'`) | Published 0.4.35 does not have them. They need FluxVM 0.4.36 or newer (not yet released; on main): build from source, or wait for the release. |
+| `unrecognized subcommand 'user'` (or `'token'`) | Published 0.4.35 does not have them. They need FluxVM 0.4.36 or newer: build from source, or wait for the release. |
 | `/readyz` is `ok:false`: `missing BPF object ...` | [Copy the eBPF objects](#if-doctor-or-readyz-complains). |
 | `doctor` red for QEMU or cloud-image-utils | [Install them](#if-doctor-or-readyz-complains). |
 | `create --spec` as root: `Permission denied` on a file under `/home` | The AppArmor `fluxctl` profile: [move the spec to /var/lib/fluxvm](#apparmor). |
