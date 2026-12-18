@@ -35,6 +35,22 @@
   with the cgroup's `memory.current` (what `GET /v1/vms/{id}/stats` reports), so a restore that shows a few MiB for a guest of GiB
   can be told from a restore that is still loading. Unit-tested with fakes; **not yet verified on a host**. README Known issues
   updated: the restore memory issue was already fixed by #1084 (0.4.33), the power one is only partly mitigated.
+- **A default install can get a Firecracker guest kernel with one command: `sudo fluxctl kernel fetch`.** Agent sandboxes and
+  Firecracker need a guest kernel that a default install does not ship, and the installer downloads none on its own. The new command
+  downloads the pinned Firecracker CI `vmlinux` 5.10.225 (the same file and SHA-256 as `scripts/install-guest-kernel.sh`; a unit test
+  keeps the two lists equal), refuses and deletes it if the digest differs, and installs it as `/var/lib/fluxvm/kernels/vmlinux`
+  without overwriting a `vmlinux` you put there. `--dry-run` prints the URL and digest, `--from-file F` verifies a local file with no
+  network, `--dir D` installs elsewhere. It runs only when you run it; no test or daemon path downloads anything. **Behaviour
+  change:** when `firecracker_kernel` is unset and `/var/lib/fluxvm/kernels/vmlinux` is a file, the daemon now uses it (so a fetched
+  kernel works without editing the config, and `backend: "auto"` then chooses Firecracker); a configured path is never replaced.
+  `fluxctl doctor` gains a `guest kernel` line (a warning when Firecracker is installed and there is no kernel, with the command to
+  run), the create refusal names the command, and `install.sh` lists it under Next. Verified: unit tests; no real Firecracker VM was
+  started with a fetched kernel yet.
+- **`scripts/live-test-linux-backends.sh`: a repeatable qemu / Cloud Hypervisor / Firecracker check against a running daemon.**
+  For each backend it creates one `nc-<backend>-<pid>` machine, runs stop, start, pause, resume, snapshot, restore and delete, prints
+  PASS or FAIL per check, and skips a backend (with the reason) when the daemon reports it unavailable or no image is given. It acts only
+  on machines it created, checking the `nc-` prefix before each change, starts no daemon and downloads nothing.
+  `scripts/test-live-linux-backends-logic.sh` runs it against a stub daemon in CI (offline). **Not yet run on a host.**
 - **Fix CI: the AppArmor-enforced build-image smoke passes again (reverts the `version_probe` child profile).** With the
   `Cx -> version_probe` rules and the `fluxctl//version_probe` child profile from #1153 loaded, `fluxctl build-image` under the
   enforced profile ran `apt-get install tree` in the guest and failed with `E: Unable to locate package tree` (the guest package

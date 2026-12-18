@@ -64,10 +64,24 @@ verify it against the SHA-256 digest GitHub records for that release asset befor
 For Firecracker, provide a compatible uncompressed guest kernel (`vmlinux`) and a Linux rootfs.
 
 ```bash
-sudo ./scripts/install-guest-kernel.sh           # /var/lib/fluxvm/kernels/vmlinux, pinned SHA-256
-# then in /etc/fluxvm.toml, and restart FluxVM:
-#   firecracker_kernel = "/var/lib/fluxvm/kernels/vmlinux"
+sudo fluxctl kernel fetch                        # /var/lib/fluxvm/kernels/vmlinux, pinned SHA-256 (any install)
+sudo ./scripts/install-guest-kernel.sh           # the same from a source checkout
+sudo systemctl restart fluxvm                    # the daemon reads the kernel at start
+fluxctl doctor                                   # "guest kernel" turns ok
 ```
+
+Neither runs on its own: a default install downloads no kernel, `fluxctl doctor` warns ("guest kernel: none") when
+Firecracker is installed and a create without one says to run `fluxctl kernel fetch`. The kernel is Firecracker's CI
+`vmlinux` 5.10.225 (`x86_64` the `-no-acpi` build), and the command installs it only if its SHA-256 equals the digest
+pinned in the binary (the bucket publishes no digests; they were computed over the downloaded files). `--dry-run` prints
+the URL and digest, `--from-file F` verifies a file you already have without any network, and `--dir D` installs elsewhere.
+When `firecracker_kernel` is unset and `/var/lib/fluxvm/kernels/vmlinux` is a file, FluxVM uses it, which also makes
+`backend: "auto"` choose Firecracker; set `firecracker_kernel` to use a different kernel.
+
+To check the Linux backends on a host with a running daemon, run
+`NC_QEMU_IMAGE=... NC_FC_IMAGE=... scripts/live-test-linux-backends.sh` (see the script header). It makes only machines
+named `nc-<backend>-<pid>`, touches no others, and skips a backend that is unavailable, saying why.
+`scripts/test-live-linux-backends-logic.sh` checks the script's own logic offline against a stub daemon.
 
 Without a kernel, `firecracker` and `flux-vm` creates are refused and `GET /v1/runtime/capabilities` reports the
 backend unavailable. Setting `firecracker_kernel` also makes `backend: "auto"` choose Firecracker.

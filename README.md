@@ -123,7 +123,7 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 
 - `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have. Use an agent-ready image (Debian 12/13, Ubuntu 24.04/26.04, Fedora 45; build one or pull a published one, see [docs/guest-images.md](docs/guest-images.md)), or use SSH as above.
 - The release tarballs do not cover hosts older than glibc 2.35 (Rocky or Alma 9), and aarch64 packaging is marked experimental.
-- Agent sandboxes and Firecracker do not work on a default install: no guest kernel is present ([known issues](#known-issues)).
+- Agent sandboxes and Firecracker need a guest kernel that a default install does not download: run `sudo fluxctl kernel fetch` once ([known issues](#known-issues)).
 
 ## Quickstart on a Mac
 
@@ -311,7 +311,7 @@ One host (k3s, Ubuntu 26.04, KVM), **QEMU backend only**. It is not a production
 
 | Issue | State |
 |---|---|
-| Agent sandboxes and Firecracker fail on a default install: no guest kernel is present | Open. Set `firecracker_kernel` to a kernel you supply (see [`config.example.toml`](config.example.toml)); not tested here |
+| Agent sandboxes and Firecracker fail on a default install: no guest kernel is present | Open on a default install by design: nothing is downloaded without you asking. On `main`, `sudo fluxctl kernel fetch` installs a pinned, SHA-256-verified kernel, `fluxctl doctor` warns when it is missing, and a create without one says so ([docs](docs/operations.md)). Verified so far: unit tests and the checksum logic only. **Not yet run on a host with a real Firecracker VM.** `scripts/live-test-linux-backends.sh` (qemu, Cloud Hypervisor, Firecracker: start, stop, pause, snapshot, restore) is added but **not yet run on a host** |
 | A create slower than the client's timeout was cancelled and rolled back | Fixed on `main` by [#1082](https://github.com/zyvorai/zyvor-fluxvm/pull/1082), after 0.4.32; not yet re-tested on a host |
 | Power actions can take tens of seconds | Partly mitigated, cause not yet measured on a host. Stopping a **paused** QEMU VM always waited the full 10 s for a guest that cannot answer; fixed on `main` (unit-tested with fakes). Every stop now logs `vm stop timing` (lock wait, ask, grace wait, kill, teardown) and counts `fluxvm_vm_stop_*`, so the remaining delay can be attributed after a deploy; no host re-test yet |
 | Memory use is under-reported after a restore | Cause found in code and fixed on `main` by [#1084](https://github.com/zyvorai/zyvor-fluxvm/pull/1084) (0.4.33): the VMM was moved into its cgroup after it had loaded the saved memory, and `/stats` reads that cgroup. The VMM now starts inside it (unit and cgroup tests prove the join before exec); **not yet re-tested on a host**, and a VM started before the fix needs one stop and start. Each start now logs the cgroup's memory (`vm start timing`) |

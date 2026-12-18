@@ -16,6 +16,8 @@ cloud_hypervisor_binary = "cloud-hypervisor"
 # ch_remote_binary = "ch-remote"
 cloud_localds_binary = "cloud-localds"
 firecracker_binary = "firecracker"
+# Guest kernel for the firecracker and flux-vm backends. `sudo fluxctl kernel fetch` installs a pinned, SHA-256-verified one at
+# the path below, and when this key is unset FluxVM uses that file if it exists; set the key only to use another kernel.
 # firecracker_kernel = "/var/lib/fluxvm/kernels/vmlinux"
 # In-tree microVMM for the agent-sandbox track (`backend = "flux-vm"`).
 fluxvm_hypervisor_binary = "fluxvm-hypervisor"

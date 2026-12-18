@@ -1469,7 +1469,7 @@ impl Config {
             _ => self.firecracker_kernel.as_deref(),
         };
         let fix = format!(
-            "set {settings} in the FluxVM config to an uncompressed vmlinux (`sudo scripts/install-guest-kernel.sh` installs one) and restart FluxVM, send `kernel` in the request, or use backend qemu"
+            "set {settings} in the FluxVM config to an uncompressed vmlinux (`sudo fluxctl kernel fetch` downloads a pinned, SHA-256-verified one; `sudo scripts/install-guest-kernel.sh` does the same from a checkout) and restart FluxVM, send `kernel` in the request, or use backend qemu"
         );
         match requested.or(configured) {
             None => Err(format!(
@@ -1513,7 +1513,17 @@ impl Config {
         {
             cfg.use_packaged_bpf(Path::new(SYSTEM_BPF_DIR), &packaged);
         }
+        cfg.use_default_kernel(Path::new(DEFAULT_GUEST_KERNEL));
         Ok(cfg)
+    }
+
+    /// When `firecracker_kernel` is not set and `default` is a file, use it: `fluxctl kernel fetch` and
+    /// `scripts/install-guest-kernel.sh` install there, so a fetched kernel works without editing the config. A kernel
+    /// the operator named (even a missing one) is never replaced.
+    fn use_default_kernel(&mut self, default: &Path) {
+        if self.firecracker_kernel.is_none() && default.is_file() {
+            self.firecracker_kernel = Some(default.to_path_buf());
+        }
     }
 
     /// Points each eBPF object that is expected in `system` but is not there at the copy in `packaged`, if that has one.
@@ -1563,6 +1573,9 @@ impl Config {
 }
 
 /// Where a system install keeps the eBPF objects (the defaults name files in it).
+/// Where `fluxctl kernel fetch` and `scripts/install-guest-kernel.sh` put the guest kernel (a symlink to the pinned file).
+pub const DEFAULT_GUEST_KERNEL: &str = "/var/lib/fluxvm/kernels/vmlinux";
+
 const SYSTEM_BPF_DIR: &str = "/usr/lib/fluxvm/bpf";
 
 /// The error for a directory the daemon cannot create. The defaults (`/var/lib/fluxvm`, `/run/fluxvm`) belong to root, so a
@@ -1926,5 +1939,46 @@ mod auth_exposure_tests {
         let a = user_cfg("");
         assert!(a.has_credentials() && a.must_authenticate("127.0.0.1:7788"));
         assert!(!format!("{a:?}").contains("argon2id"));
+    }
+}
+
+#[cfg(test)]
+mod default_kernel_tests {
+    use super::*;
+
+    #[test]
+    fn a_kernel_at_the_default_path_is_used_when_none_is_configured() {
+        let d = tempfile::tempdir().unwrap();
+        let k = d.path().join("vmlinux");
+        let mut c = Config::default();
+        c.use_default_kernel(&k);
+        assert!(c.firecracker_kernel.is_none(), "no file, nothing to use");
+        std::fs::write(&k, b"k").unwrap();
+        c.use_default_kernel(&k);
+        assert_eq!(c.firecracker_kernel.as_deref(), Some(k.as_path()));
+    }
+
+    #[test]
+    fn a_kernel_the_operator_named_is_never_replaced() {
+        let d = tempfile::tempdir().unwrap();
+        let k = d.path().join("vmlinux");
+        std::fs::write(&k, b"k").unwrap();
+        let mut c = Config {
+            firecracker_kernel: Some("/operator/missing".into()),
+            ..Config::default()
+        };
+        c.use_default_kernel(&k);
+        assert_eq!(
+            c.firecracker_kernel.as_deref(),
+            Some(Path::new("/operator/missing"))
+        );
+    }
+
+    #[test]
+    fn the_refusal_names_the_fetch_command() {
+        let e = Config::default()
+            .guest_kernel(crate::model::BackendKind::Firecracker, None)
+            .unwrap_err();
+        assert!(e.contains("fluxctl kernel fetch"), "{e}");
     }
 }

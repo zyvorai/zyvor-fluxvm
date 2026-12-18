@@ -74,6 +74,26 @@ impl Check {
     }
 }
 
+/// Firecracker and agent sandboxes boot a guest kernel that a default install does not ship. Only worth a line when
+/// Firecracker is installed; a warning, not a failure, because the qemu backend does not need one.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn check_guest_kernel(firecracker_on_path: bool, kernel: Option<&Path>) -> Check {
+    match (firecracker_on_path, kernel) {
+        (_, Some(k)) if k.is_file() => Check::ok("guest kernel", k.display().to_string()),
+        (false, _) => Check::skip("guest kernel", "firecracker is not installed"),
+        (true, Some(k)) => Check::warn(
+            "guest kernel",
+            format!("{} is configured but is not a file", k.display()),
+            "sudo fluxctl kernel fetch   (or fix firecracker_kernel in /etc/fluxvm.toml), then restart FluxVM",
+        ),
+        (true, None) => Check::warn(
+            "guest kernel",
+            "none: Firecracker and agent-sandbox creates will be refused",
+            "sudo fluxctl kernel fetch   (pinned and SHA-256-verified), then restart FluxVM; qemu VMs do not need one",
+        ),
+    }
+}
+
 /// Exit code for a finished report: 0 all good (warnings allowed), 1 at least one failure.
 pub fn exit_code(checks: &[Check]) -> i32 {
     if checks.iter().any(|c| c.level == Level::Fail) {
@@ -763,6 +783,14 @@ pub async fn gather(listen: &str, state_dir: &Path, host_only: bool) -> Vec<Chec
                 .map(|t| t.trim() == "1"),
         ));
         out.push(check_open_files(open_files_soft()));
+        let cfg_file = Path::new("/etc/fluxvm.toml");
+        let kernel = fluxvm_core::config::Config::load(cfg_file.exists().then_some(cfg_file))
+            .ok()
+            .and_then(|c| c.firecracker_kernel.or(c.fluxvm_kernel));
+        out.push(check_guest_kernel(
+            which("firecracker").is_some(),
+            kernel.as_deref(),
+        ));
         for l in fluxvm_ctr::probe::probe().doctor() {
             out.push(match l.level {
                 "ok" => Check::ok(l.name, l.detail),
@@ -783,6 +811,19 @@ mod tests {
 
     fn level(c: &Check) -> Level {
         c.level
+    }
+
+    #[test]
+    fn guest_kernel_check_names_the_fetch_command() {
+        let d = tempfile::tempdir().unwrap();
+        let k = d.path().join("vmlinux");
+        assert_eq!(level(&check_guest_kernel(false, None)), Level::Skip);
+        let c = check_guest_kernel(true, None);
+        assert_eq!(level(&c), Level::Warn);
+        assert!(c.fix.unwrap().contains("fluxctl kernel fetch"));
+        assert_eq!(level(&check_guest_kernel(true, Some(&k))), Level::Warn);
+        std::fs::write(&k, b"k").unwrap();
+        assert_eq!(level(&check_guest_kernel(true, Some(&k))), Level::Ok);
     }
 
     #[test]
