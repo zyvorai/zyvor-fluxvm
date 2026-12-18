@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { Copy } from 'lucide-react';
-import { Button, Card, EmptyState, Hint, LineChart, MiniSpark, Pill, Ring, Skeleton, StackBar, ago, api, fmtPct, usePoll, useTelemetry } from '@fluxvm/ui-core';
+import { Button, Card, EmptyState, Hint, LineChart, MiniSpark, Pill, Ring, Skeleton, StackBar, ago, api, fmtPct, useCountUp, usePoll, useTelemetry } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import type { ClusterHealth } from '../lib/health';
 import { capacityGauge, cpuGauge, diskGauge, eventTone, fleetCounts, memoryGauge, nextAction } from '../lib/dash';
 import { useRecentEvents, useVms } from '../lib/shared';
 import type { AlertsReply } from '../lib/alerts';
-import { alertsTile, backupsTile, diskTile, machinesTile, memoryTile } from '../lib/tiles';
+import { alertsTile, backupsTile, diskTile, machinesTile, memoryTile, splitCount, type Tile } from '../lib/tiles';
+import { useEffect, useRef, useState } from 'react';
 
 /** A command in a terminal-style line with a copy button. */
 export function CmdBlock({ cmd, notify }: { cmd: string; notify: Notify }) {
@@ -76,6 +77,40 @@ export function NextActionBar({ d, notify }: { d: ClusterHealth; notify: Notify 
   );
 }
 
+
+/** A tile value that counts up from zero on load (and between samples); words such as "OK" are shown as they are. */
+function TileValue({ value }: { value: string }) {
+  const parts = splitCount(value);
+  const shown = useCountUp(parts?.n ?? 0, 600);
+  return <span className="fx-tile-value">{parts ? `${Math.round(shown)}${parts.rest}` : value}</span>;
+}
+
+/** Adds `is-changed` for a moment when the tile's colour changes (for example green to yellow), so a change is noticed without staring. */
+function useToneFlash(tone: string): boolean {
+  const prev = useRef(tone);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (prev.current === tone) return;
+    prev.current = tone;
+    setOn(true);
+    const id = window.setTimeout(() => setOn(false), 1400);
+    return () => window.clearTimeout(id);
+  }, [tone]);
+  return on;
+}
+
+function SummaryTile({ x, loading, spark }: { x: Tile; loading: boolean; spark: React.ReactNode }) {
+  const flash = useToneFlash(x.tone);
+  return (
+    <a href={x.href} className={`fx-tile fx-tone-${x.tone}${flash ? ' is-changed' : ''}`} aria-label={`${x.label}: ${x.value}. ${x.sub}`}>
+      <span className="fx-tile-label">{x.label}</span>
+      {loading ? <Skeleton h={30} w={64} /> : <TileValue value={x.value} />}
+      <span className="fx-tile-sub">{x.sub}</span>
+      {spark}
+    </a>
+  );
+}
+
 /** Five numbers that answer "is everything fine?" before any scrolling: machines, memory, disk, backups, alerts. Each opens its page. */
 export function HomeTiles({ d }: { d: ClusterHealth }) {
   const t = useTelemetry();
@@ -94,12 +129,12 @@ export function HomeTiles({ d }: { d: ClusterHealth }) {
   return (
     <section className="fx-tiles" aria-label="Summary">
       {tiles.map((x) => (
-        <a key={x.key} href={x.href} className={`fx-tile fx-tone-${x.tone}`} aria-label={`${x.label}: ${x.value}. ${x.sub}`}>
-          <span className="fx-tile-label">{x.label}</span>
-          {loading(x.key) ? <Skeleton h={30} w={64} /> : <span className="fx-tile-value">{x.value}</span>}
-          <span className="fx-tile-sub">{x.sub}</span>
-          {x.spark ? <MiniSpark points={x.spark === 'running' ? t.running : t.hostMem} tone={x.tone} width={120} height={26} max={x.spark === 'mem' ? 100 : undefined} /> : null}
-        </a>
+        <SummaryTile
+          key={x.key}
+          x={x}
+          loading={loading(x.key)}
+          spark={x.spark ? <MiniSpark points={x.spark === 'running' ? t.running : t.hostMem} tone={x.tone} width={120} height={26} max={x.spark === 'mem' ? 100 : undefined} /> : null}
+        />
       ))}
     </section>
   );

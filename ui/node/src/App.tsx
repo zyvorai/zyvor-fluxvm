@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Archive, Bell, BookOpen, Layers, Bot, BarChart3, Boxes, Container, Cpu, Disc3, GitBranch, HardDrive, Home, LayoutDashboard, LogOut, Network, Laptop, Package, Rocket, ScrollText, SlidersHorizontal } from 'lucide-react';
 import {
-  GlobalNav, LoginCard, MachineIcon, Toasts, api, authSession, cookieSignOut, getToken, navigate, onUnauthorized, setToken, toggleTheme,
+  FluxMark, GlobalNav, LoginCard, MachineIcon, Toasts, api, authSession, cookieSignOut, getToken, navigate, onUnauthorized, setToken, toggleTheme,
   useCapabilities, useRoute, type NavGroup, type ToastItem, type Vm,
 } from '@fluxvm/ui-core';
 import { NAV } from './nav';
@@ -99,7 +99,7 @@ export function App() {
   if (auth === 'out')
     return (
       <LoginCard
-        logo={<span className="fx-logo lg" />}
+        logo={<FluxMark size={56} animate />}
         product="FluxVM Studio"
         blurb="Every machine, sandbox and agent on this node — in one calm place."
         help={<div className="fx-login-help-body"><p>It is a bearer token from the daemon's config: an <code>[[auth.tokens]]</code> entry (its <code>token</code> value). Read it on the machine running the daemon:</p><pre>grep -A3 'auth.tokens' /etc/fluxvm.toml</pre><p>No <code>[[auth.tokens]]</code> at all? Then the daemon is open on loopback, so leave the field empty if Continue is enabled, or add an entry and restart the daemon.</p></div>}
@@ -120,7 +120,7 @@ export function App() {
         onPalette={() => setPalette(true)}
         right={<><ConnectionPill /><QuietSelfTest notify={notify} /><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></>}
       />
-      <main className="fx-page"><Crumbs path={route.path} groups={groups} />{page}</main>
+      <main className="fx-page"><Crumbs path={route.path} groups={groups} /><div key={route.path} className="fx-page-in">{page}</div></main>
       <Shortcuts help={help} setHelp={setHelp} onSearch={() => setPalette(true)} />
       <GlobalSearch open={palette} onClose={() => setPalette(false)} vms={vms} groups={groups} onTheme={() => void toggleTheme()} onShortcuts={() => setHelp(true)} onCopy={(cmd) => navigator.clipboard.writeText(cmd).then(() => notify('Copied: ' + cmd), () => notify('Copy blocked by the browser', 'bad'))} onSignOut={signOut} />
       <Toasts items={toasts} />

@@ -251,7 +251,7 @@ export function StackBar({ parts, label, emptyText = 'Nothing here yet' }: { par
 }
 
 /** Inline-SVG pictures for empty states (no external assets). */
-export function Art({ kind }: { kind: 'machines' | 'chart' | 'network' | 'events' | 'generic' }) {
+export function Art({ kind }: { kind: 'machines' | 'chart' | 'network' | 'events' | 'alerts' | 'generic' }) {
   const common = { viewBox: '0 0 160 110', width: 160, height: 110, 'aria-hidden': true, className: 'fx-art' } as const;
   if (kind === 'machines')
     return (
@@ -259,7 +259,7 @@ export function Art({ kind }: { kind: 'machines' | 'chart' | 'network' | 'events
         <rect className="a1" x="26" y="18" width="108" height="64" rx="10" />
         <rect className="a2" x="38" y="30" width="84" height="40" rx="5" />
         <path className="a3" d="M60 92h40M80 82v10" />
-        <path className="a4" d="M52 50l10 8-10 8M70 66h18" />
+        <path className="a4" pathLength={1} d="M52 50l10 8-10 8M70 66h18" />
       </svg>
     );
   if (kind === 'chart')
@@ -267,7 +267,7 @@ export function Art({ kind }: { kind: 'machines' | 'chart' | 'network' | 'events
       <svg {...common}>
         <rect className="a1" x="20" y="14" width="120" height="78" rx="10" />
         <path className="a3" d="M34 78h92M34 56h92M34 34h92" opacity=".35" />
-        <path className="a4" d="M36 74c14-4 18-22 32-20s16 14 30 8 18-28 28-30" />
+        <path className="a4" pathLength={1} d="M36 74c14-4 18-22 32-20s16 14 30 8 18-28 28-30" />
         <circle className="a2" cx="126" cy="32" r="4" />
       </svg>
     );
@@ -278,7 +278,15 @@ export function Art({ kind }: { kind: 'machines' | 'chart' | 'network' | 'events
         <circle className="a2" cx="130" cy="30" r="12" />
         <circle className="a2" cx="130" cy="80" r="12" />
         <rect className="a1" x="62" y="38" width="36" height="34" rx="8" />
-        <path className="a4" d="M42 55h20M98 48l20-14M98 62l20 14" />
+        <path className="a4" pathLength={1} d="M42 55h20M98 48l20-14M98 62l20 14" />
+      </svg>
+    );
+  if (kind === 'alerts')
+    return (
+      <svg {...common}>
+        <path className="a1" d="M80 14l46 16v30c0 26-19 40-46 50-27-10-46-24-46-50V30z" />
+        <circle className="a2" cx="80" cy="56" r="18" />
+        <path className="a4" pathLength={1} d="M70 57l8 8 15-17" />
       </svg>
     );
   if (kind === 'events')
@@ -297,7 +305,7 @@ export function Art({ kind }: { kind: 'machines' | 'chart' | 'network' | 'events
     <svg {...common}>
       <circle className="a1" cx="80" cy="55" r="38" />
       <circle className="a2" cx="80" cy="55" r="18" />
-      <path className="a4" d="M80 33v-12M80 89v12M58 55H46M114 55h-12" />
+      <path className="a4" pathLength={1} d="M80 33v-12M80 89v12M58 55H46M114 55h-12" />
     </svg>
   );
 }

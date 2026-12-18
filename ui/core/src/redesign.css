@@ -274,3 +274,20 @@ body { background-image: radial-gradient(1200px 520px at 12% -10%, color-mix(in 
 .fx-nbabar-copy { position: absolute; top: 6px; right: 8px; }
 @media (max-width: 640px) { .fx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fx-nbabar > summary { padding-right: 14px; } .fx-nbabar-copy { position: static; margin: 0 14px 10px; } .fx-nbabar-more { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .fx-tile { transition: none; } .fx-tile:hover { transform: none; } }
+
+/* Motion (slice 3). All of it is off under prefers-reduced-motion. */
+.fx-page-in { animation: fxPageIn 0.22s var(--ease-out, ease-out) both; }
+@keyframes fxPageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fxWipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.fx-tile .fx-mini { animation: fxWipe 0.9s 0.15s var(--ease-out, ease-out) both; }
+@keyframes fxTileFlash { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fx-tone) 60%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+.fx-tile.is-changed { animation: fxTileFlash 1.2s ease-out 1; }
+.fx-status .fx-pill.fx-tone-info i { animation: fxBreathe 1.4s ease-in-out infinite; }
+@keyframes fxDraw { to { stroke-dashoffset: 0; } }
+.fx-art .a4 { stroke-dasharray: 1; stroke-dashoffset: 1; animation: fxDraw 0.9s 0.15s ease-out forwards; }
+@keyframes fxMarkSlide { from { transform: translateX(-16px); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+.fx-mark.is-animated .fx-mark-block { transform-box: fill-box; animation: fxMarkSlide 0.9s 0.45s var(--ease-out, ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .fx-page-in, .fx-tile .fx-mini, .fx-tile.is-changed, .fx-status .fx-pill i, .fx-mark.is-animated .fx-mark-block { animation: none !important; }
+  .fx-art .a4 { animation: none !important; stroke-dasharray: none; stroke-dashoffset: 0; }
+}

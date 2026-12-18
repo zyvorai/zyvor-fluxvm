@@ -114,7 +114,7 @@ export function AlertsPage({ notify }: { notify: Notify }) {
         ) : !reply ? (
           <Skeleton h={140} />
         ) : items.length === 0 ? (
-          <EmptyState title="All clear" body={emptyWords(reply)} />
+          <EmptyState art="alerts" title="All clear" body={emptyWords(reply)} />
         ) : (
           <div className="fx-table-wrap"><table className="fx-table">
             <thead><tr><th /><th>What is wrong</th><th>What to do</th><th /></tr></thead>
