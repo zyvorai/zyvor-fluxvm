@@ -4,8 +4,8 @@
 #
 # Install FluxVM from a GitHub release, in one command, with no sudo and no package manager:
 #
-#   curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash
-#   curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.11 --client claude-code
+#   curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.11 --client claude-code
 #
 # What it does: finds the release (the latest published one unless --version), downloads the package for this
 # machine and its .sha256, REFUSES TO CONTINUE if the checksum differs, unpacks it under PREFIX/share/fluxvm/<version>,
@@ -38,8 +38,8 @@
 #
 # A cluster in two commands, like k3s but with FluxVM's own fleet (no Kubernetes needed; docs/cluster-quickstart.md):
 #
-#   curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --server
-#   curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | FLUXVM_TOKEN=fvjt_... bash -s -- --join http://HOST:7799
+#   curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --server
+#   curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | FLUXVM_TOKEN=fvjt_... bash -s -- --join http://HOST:7799
 #
 #   --server             (alias --central, when no URL follows) install FluxVM, run the fleet central (`fluxvm-agent central`)
 #                        as a service next to the daemon, make a short-lived join token, print ONE join command and the
@@ -193,6 +193,38 @@ linux_dep_command() { # FAMILY PKGMGR: the command that installs the runtime lib
     arch) echo "$2 -S --needed --noconfirm hivex systemd-libs" ;;
     suse) echo "$2 --non-interactive install libhivex0 libsystemd0" ;;
   esac
+}
+
+pkg_refresh_words() { # FAMILY PKGMGR: the command that refreshes the package lists (empty when there is none to run)
+  case "$1" in
+    debian) echo "$2 update -qq" ;;
+    rhel) echo "$2 makecache -q" ;;
+    suse) echo "$2 --non-interactive --quiet refresh" ;;
+    alpine) echo "$2 update -q" ;;
+  esac
+}
+
+pkg_lists_empty() { # FAMILY: true when the package lists are known to be empty (a fresh cloud image has none until `apt-get update`)
+  local d="$ROOTFS/var/lib/apt/lists"
+  [ "$1" = debian ] && [ -d "$d" ] || return 1
+  [ -z "$(find "$d" -maxdepth 1 -type f ! -name lock 2>/dev/null | head -n1)" ]
+}
+
+install_with_refresh() { # FAMILY PKGMGR COMMAND...: run a package install; refresh the lists first when they are empty, or once after a failure
+  local fam="$1" pm="$2" rw refreshed=0; shift 2
+  rw="$(pkg_refresh_words "$fam" "$pm")"
+  if [ -n "$rw" ] && pkg_lists_empty "$fam"; then
+    say "No package lists yet: refreshing them ($rw)"
+    # shellcheck disable=SC2086  # a fixed word list built above
+    svc $rw || return 1
+    refreshed=1
+  fi
+  svc "$@" && return 0
+  { [ -n "$rw" ] && [ "$refreshed" = 0 ]; } || return 1
+  say "That failed: refreshing the package lists and trying once more"
+  # shellcheck disable=SC2086
+  svc $rw || return 1
+  svc "$@"
 }
 
 linux_init() { # systemd | openrc | none
@@ -410,6 +442,11 @@ ensure_prereqs() { # Linux: install what VM creation needs, after printing exact
     else
       confirm "Install $pkgs with $pm (uses sudo)?" || die "Not installing prerequisites. Install them yourself, then run again with --no-deps." 1
       setup_sudo
+      if pkg_lists_empty "$fam"; then
+        say "No package lists yet: running $(pkg_refresh_words "$fam" "$pm")"
+        # shellcheck disable=SC2046
+        svc $(pkg_refresh_words "$fam" "$pm") || die "Refreshing the package lists failed. Fix this machine's package sources, then run this again." 1
+      fi
       # shellcheck disable=SC2086
       words="$(pkg_simulate_words "$fam" "$pm" $pkgs)"
       # shellcheck disable=SC2086
@@ -427,7 +464,7 @@ ensure_prereqs() { # Linux: install what VM creation needs, after printing exact
       # shellcheck disable=SC2086
       words="$(pkg_install_words "$fam" "$pm" $pkgs)"
       # shellcheck disable=SC2086
-      svc $words || die "Installing $pkgs failed. Manual command: sudo $words" 1
+      install_with_refresh "$fam" "$pm" $words || die "Installing $pkgs failed. Manual command: sudo $words" 1
       miss="$(prereq_missing_binaries)"
       if [ -n "$miss" ]; then die "Still missing after the install: $miss. $note" 1; fi
     fi
@@ -494,6 +531,19 @@ ensure_base_image() { # the Debian 13 cloud image for this machine's architectur
   mkdir -p "$dir"
   if fetch_verified "$base/$name" "$dir/$name" "$base/SHA512SUMS" 512 "$name"; then IMAGE_PATH="$dir/$name"
   else printf 'warning: no base image: pass one to fluxctl run IMAGE, or run this again with a network.\n' >&2; fi
+}
+
+image_step() { # Linux: fetch the Debian 13 base image for a cluster install or a root --service install; otherwise say that none was fetched
+  [ "$OS" = Linux ] || return 0
+  if [ "$IMAGE" = 1 ] && { [ "$CLUSTER" = 1 ] || { [ "$SERVICE" = 1 ] && [ "$IS_ROOT" = 1 ]; }; }; then ensure_base_image; return 0; fi
+  local base="${FLUXVM_IMAGE_BASE:-https://cloud.debian.org/images/cloud/trixie/latest}" arch why dir
+  base="${base%/}"; dir="$(image_dir)"
+  if [ "$(host_arch)" = arm64 ]; then arch=arm64; else arch=amd64; fi
+  if [ "$IMAGE" = 0 ]; then why="--no-image"
+  elif [ "$SERVICE" = 1 ]; then why="this was not run as root, and the image is fetched into /var/lib/fluxvm/images only by root"
+  else why="the image is fetched with --service as root, or --server / --join"; fi
+  printf 'No base image was fetched (%s). Download one before fluxctl run, and check it against %s/SHA512SUMS:\n  curl -fL --create-dirs -o %s/debian-13-genericcloud-%s.qcow2 %s/debian-13-genericcloud-%s.qcow2\n' \
+    "$why" "$base" "$dir" "$arch" "$base" "$arch"
 }
 
 ensure_engine_image() { # a pre-baked Docker engine image, when a URL is configured; digest from URL.sha256, optional Ed25519 .sig
@@ -904,7 +954,8 @@ else
   say "FluxVM $VERSION for $PLATFORM"
   say "from $ASSET_URL"
 fi
-if [ "$CLUSTER" = 1 ] && [ "$OS" = Linux ]; then ensure_prereqs; fi
+# a root --service --yes install also installs the VM prerequisites (qemu, qemu-utils, cloud-image-utils), so the host is ready
+if [ "$OS" = Linux ] && { [ "$CLUSTER" = 1 ] || { [ "$SERVICE" = 1 ] && [ "$YES" = 1 ] && [ "$IS_ROOT" = 1 ]; }; }; then ensure_prereqs; fi
 
 if [ "$DRY" = 1 ]; then
   if [ "$SKIP_DOWNLOAD" = 0 ]; then printf '    would download: %s\n    would download: %s.sha256\n' "$ASSET_URL" "$ASSET_URL"; fi
@@ -922,9 +973,12 @@ if [ "$DRY" = 1 ]; then
     # shellcheck disable=SC2016
     printf '    would enroll this machine as %s with %s (token from a file, $FLUXVM_TOKEN or stdin), wait until it is Ready\n' "$NODE_NAME" "$JOIN_URL"
   fi
+  if [ "$SERVICE" = 1 ] && [ "$OS" = Linux ]; then
+    printf '    would copy the eBPF objects (lib/bpf/*.o) to %s/usr/lib/fluxvm/bpf\n' "$ROOTFS"
+  fi
+  if [ "$CLUSTER" = 1 ]; then write_user_config; fi
+  image_step
   if [ "$CLUSTER" = 1 ]; then
-    write_user_config
-    if [ "$IMAGE" = 1 ]; then ensure_base_image; fi
     ensure_engine_image
     run_selftest
     if [ "$WITH_K3S" = 1 ]; then printf '    would then set up the k3s add-on: fluxctl kube up\n'; fi
@@ -1045,7 +1099,7 @@ elif [ "$OS" = Linux ]; then
       elif [ "$IS_ROOT" = 1 ] && [ "$DEPS" = 1 ]; then
         say "Installing the runtime libraries ($DEPCMD)"
         # shellcheck disable=SC2086  # the command is a fixed word list built above
-        $DEPCMD || printf 'warning: that failed; fluxctl may not start until the libraries are installed\n' >&2
+        install_with_refresh "$FAMILY" "$(linux_pkg_manager "$FAMILY")" $DEPCMD || printf 'warning: that failed; fluxctl may not start until the libraries are installed\n' >&2
       else
         printf 'Install them with: sudo %s\n' "$DEPCMD" >&2
       fi
@@ -1142,7 +1196,7 @@ server_finish() { # central is installed and running: make the join token and sa
 
     Add a machine (Linux or macOS), one command, token valid for $((TOKEN_TTL / 60)) minutes:
 
-      curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | $printed bash -s -- ${pin}--join $public
+      curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | $printed bash -s -- ${pin}--join $public
 
     The token is also in $tokfile (mode 0600): use it on another machine with --token-file.
     $([ "$printed" = "FLUXVM_TOKEN=$tok" ] || echo "(stdout is not a terminal, so the token was not printed here: replace PASTE_THE_TOKEN with the contents of that file.)")
@@ -1186,6 +1240,14 @@ if [ "$SERVICE" = 1 ]; then
     if [ -n "$FLUXCTL_OVERRIDE" ] && [ "$CUR" = "$ROOTFS/opt/fluxvm/current" ]; then :
     else svc install -m 0755 "$CUR/bin/fluxctl" "$ROOTFS/usr/local/bin/fluxctl"; fi
     if [ -e "$ROOTFS/etc/fluxvm.toml" ]; then say "/etc/fluxvm.toml already exists; leaving it"; else svc install -m 0644 "$CUR/share/config.example.toml" "$ROOTFS/etc/fluxvm.toml"; fi
+    # the default config needs the dataplane, and the daemon looks for its eBPF objects here
+    BPF_OBJS=("$CUR"/lib/bpf/*.o)
+    if [ -e "${BPF_OBJS[0]}" ]; then
+      svc install -d -m 0755 "$ROOTFS/usr/lib/fluxvm/bpf"
+      svc install -m 0644 "${BPF_OBJS[@]}" "$ROOTFS/usr/lib/fluxvm/bpf/"
+    else
+      say "This package has no eBPF objects (lib/bpf); the dataplane will report them missing"
+    fi
     case "$INIT" in
       systemd|openrc) install_unit fluxvm "$INIT" ;;
       *) say "No systemd or OpenRC found. Run the daemon yourself: fluxctl --config /etc/fluxvm.toml serve" ;;
@@ -1259,8 +1321,8 @@ if [ -n "$CLIENT" ]; then
   "$FLUXCTL" mcp status || true
 fi
 
+image_step
 if [ "$CLUSTER" = 1 ] && [ "$OS" = Linux ]; then
-  if [ "$IMAGE" = 1 ]; then ensure_base_image; fi
   ensure_engine_image
   if [ "$SERVER" = 1 ]; then server_finish; fi
   if [ -n "$JOIN_URL" ]; then
@@ -1301,16 +1363,28 @@ case "${SHELL##*/}" in
   *)    COMPLETE='fluxctl completions bash|zsh|fish   # prints the script for your shell' ;;
 esac
 
+if [ "$OS" = Linux ]; then
+  MISS="$(prereq_missing_binaries)"
+  if [ -n "$MISS" ]; then
+    NFAM="$(linux_family)"; NPM="$(linux_pkg_manager "$NFAM")"; NPKGS="$(prereq_packages "$NFAM" "$MISS")"
+    # shellcheck disable=SC2086
+    NCMD="$([ "$NPM" != none ] && [ -n "$NPKGS" ] && pkg_install_words "$NFAM" "$NPM" $NPKGS || true)"
+    if [ -n "$NCMD" ]; then printf '\nNext: install the VM prerequisites (missing: %s):\n  %s%s\n' "$MISS" "$([ "$IS_ROOT" = 1 ] || printf 'sudo ')" "$NCMD"
+    else printf '\nNext: install the VM prerequisites with your package manager (missing: %s; this script lists the packages with --print-deps).\n' "$MISS"; fi
+  fi
+fi
+
 cat <<EONEXT
 
 Next:
   fluxctl doctor                                      # is this host ready? (every failure prints its fix)
   fluxctl run                                         # a throwaway VM and a shell
+  sudo fluxctl kernel fetch                           # only for Firecracker and agent sandboxes: a pinned, checksum-verified guest kernel
   fluxctl mcp install claude-code --allow-write       # let an agent drive it
   fluxctl agent run --policy developer-safe           # an agent session (releases that include it)
 Tab completion:  $COMPLETE
 Upgrade: run the same command again. Pin or roll back: --version X. Remove: --uninstall.
-Docs: https://zyvorai.github.io/zyvor-fluxvm/docs/install
+Docs: https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/install.md
 EONEXT
 if [ "$SELFTEST_FAILED" = 1 ]; then printf 'The install finished, but the self-test failed (see above).\n'; fi
 if [ "$JOIN_FAILED" = 1 ]; then exit 1; fi
