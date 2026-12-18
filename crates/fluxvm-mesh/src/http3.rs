@@ -308,8 +308,7 @@ fn authorize_route(route: &IngressRoute, path: &mut String, share_secret: &Path)
 }
 
 fn quic_server_config(cert_path: &Path, key_path: &Path) -> Result<ServerConfig> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let cert_data = fs::read(cert_path)?;
     let mut cert_reader = BufReader::new(Cursor::new(cert_data));
     let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
@@ -320,7 +319,8 @@ fn quic_server_config(cert_path: &Path, key_path: &Path) -> Result<ServerConfig>
     let key: PrivateKeyDer<'static> = rustls_pemfile::private_key(&mut key_reader)
         .map_err(|e| MeshError::InvalidState(format!("parse HTTP/3 private key: {e}")))?
         .ok_or_else(|| MeshError::InvalidState("HTTP/3 private key contained no key".into()))?;
-    let mut tls = rustls::ServerConfig::builder()
+    let mut tls = crate::tls_provider::server_builder()
+        .map_err(|e| MeshError::InvalidState(format!("HTTP/3 TLS provider: {e}")))?
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| MeshError::InvalidState(format!("build HTTP/3 TLS config: {e}")))?;

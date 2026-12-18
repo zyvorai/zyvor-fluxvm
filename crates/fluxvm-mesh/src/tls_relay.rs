@@ -33,8 +33,7 @@ pub async fn serve_tls(
     key_path: PathBuf,
     credentials: BTreeMap<String, String>,
 ) -> io::Result<()> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let listener = TcpListener::bind(addr).await?;
     let credentials = Arc::new(credentials);
     let sessions: Sessions = Arc::new(RwLock::new(BTreeMap::new()));
@@ -182,8 +181,7 @@ pub async fn run_tls_client(
             "at least one relay peer binding is required",
         ));
     }
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let config = load_client_config(ca_path)?;
     let connector = TlsConnector::from(config);
     let name = ServerName::try_from(server_name.to_owned())
@@ -286,7 +284,8 @@ fn load_server_config(cert_path: &Path, key_path: &Path) -> io::Result<Arc<Serve
         rustls_pemfile::private_key(&mut key_reader)?.ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "TLS key file contains no key")
         })?;
-    let config = ServerConfig::builder()
+    let config = crate::tls_provider::server_builder()
+        .map_err(io_other)?
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(io_other)?;
@@ -308,7 +307,8 @@ fn load_client_config(ca_path: &Path) -> io::Result<Arc<ClientConfig>> {
         roots.add(cert).map_err(io_other)?;
     }
     Ok(Arc::new(
-        ClientConfig::builder()
+        crate::tls_provider::client_builder()
+            .map_err(io_other)?
             .with_root_certificates(roots)
             .with_no_client_auth(),
     ))

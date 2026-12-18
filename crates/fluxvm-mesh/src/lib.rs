@@ -47,6 +47,7 @@ pub mod service;
 pub mod share;
 pub mod stun;
 pub mod telemetry;
+mod tls_provider;
 pub mod tls_relay;
 pub mod trace;
 pub mod wan;
