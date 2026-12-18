@@ -9,7 +9,7 @@ import { CopyCmd } from './Images';
 import { HomeHostCards } from './HostDetails';
 import { SetupHomeCard } from './Setup';
 import { MacHomeCard } from './Mac';
-import { HomeDashboard, NextBestAction } from './HomeDashboard';
+import { HomeDashboard, HomeTiles, NextActionBar } from './HomeDashboard';
 import { BackupsCard } from './Backups';
 import { KubeOpsCard } from './KubeOps';
 import { useAct } from '../lib/act';
@@ -305,8 +305,9 @@ export function HomePage({ notify }: { notify: Notify }) {
         <Button onClick={() => setStart((v) => !v)}><Rocket size={14} /> Get started</Button>
       </Hero>
       {start ? <Reveal><GetStarted notify={notify} /></Reveal> : null}
+      <HomeTiles d={d} />
       <Reveal>
-        <NextBestAction d={d} notify={notify} />
+        <NextActionBar d={d} notify={notify} />
       </Reveal>
       <SetupHomeCard />
       <HomeDashboard d={d} notify={notify} />

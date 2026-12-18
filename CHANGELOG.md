@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Studio Home: five summary tiles and a one-line next action.** Home now opens with Machines, Memory, Disk, Backups and Alerts as
+  coloured tiles (each links to its page; machines and memory carry a sparkline) so the state of the host is readable without
+  scrolling. The "Next best action" card became one line with the severity, the action and a copy button; "Why and how" opens the
+  reasons and the command. Memory and disk turn yellow at 80 % and red at 92 %; a host that reports nothing shows "-" instead of 0 %.
+  No daemon change. `docs/studio-coverage.md` regenerated (Home now reads `/v1/alerts`).
 - **FluxVM has its own logo: a white F on a dark squircle with one blue block, in the same family as the Velora mark.** The old icon was a
   blue-gradient square with an F. The new mark is used for the Studio and Fleet favicons, the sign-in page, the header, the FluxVM for
   Mac page (favicon and apple-touch icon) and `docs/social/fluxvm-logo.svg` / `-1024.png`. The header and sign-in logo are now one CSS

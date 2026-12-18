@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { Copy } from 'lucide-react';
-import { Button, Card, EmptyState, Hint, LineChart, Pill, Ring, Skeleton, StackBar, ago, fmtPct, useTelemetry } from '@fluxvm/ui-core';
+import { Button, Card, EmptyState, Hint, LineChart, MiniSpark, Pill, Ring, Skeleton, StackBar, ago, api, fmtPct, usePoll, useTelemetry } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import type { ClusterHealth } from '../lib/health';
 import { capacityGauge, cpuGauge, diskGauge, eventTone, fleetCounts, memoryGauge, nextAction } from '../lib/dash';
 import { useRecentEvents, useVms } from '../lib/shared';
+import type { AlertsReply } from '../lib/alerts';
+import { alertsTile, backupsTile, diskTile, machinesTile, memoryTile } from '../lib/tiles';
 
 /** A command in a terminal-style line with a copy button. */
 export function CmdBlock({ cmd, notify }: { cmd: string; notify: Notify }) {
@@ -44,6 +46,62 @@ export function NextBestAction({ d, notify }: { d: ClusterHealth; notify: Notify
         {n.more ? <> {n.more} more item{n.more === 1 ? '' : 's'} below.</> : null}
       </p>
     </Card>
+  );
+}
+
+
+/** The next best action as one line: how serious, what to do, the copy button. The reasons open underneath. */
+export function NextActionBar({ d, notify }: { d: ClusterHealth; notify: Notify }) {
+  const n = nextAction(d);
+  const copy = () => (n.command ? navigator.clipboard.writeText(n.command).then(() => notify('Copied: ' + n.command), () => notify('Copy blocked by the browser', 'bad')) : undefined);
+  return (
+    <details className={`fx-nbabar fx-tone-${n.tone}`}>
+      <summary>
+        <Pill tone={n.tone} raw>{n.severity}</Pill>
+        <span className="fx-nbabar-title">{n.title}</span>
+        {n.machine ? <span className="fx-chip">on {n.machine}</span> : null}
+        <span className="fx-nbabar-more">Why and how</span>
+      </summary>
+      <div className="fx-nbabar-body">
+        <p className="fx-nba-why"><b>Why it matters:</b> {n.why}</p>
+        {n.command ? <CmdBlock cmd={n.command} notify={notify} /> : <p className="fx-muted">Nothing to run.</p>}
+        <p className="fx-muted" style={{ fontSize: 13, marginBottom: 0 }}>
+          {n.command ? (n.safe ? 'Safe to apply automatically; ' : '') + 'Studio shows and explains. Run the command in a terminal on the machine named' : ''}
+          {n.safe ? <>; <code className="fx-mono">fluxctl fix --dry-run</code> shows what it would do first.</> : n.command ? '.' : ''}
+          {n.more ? <> {n.more} more item{n.more === 1 ? '' : 's'} below.</> : null}
+        </p>
+      </div>
+      {n.command ? <Button size="sm" variant="ghost" className="fx-nbabar-copy" onClick={() => void copy()} aria-label={`Copy command: ${n.command}`}><Copy size={14} /> Copy</Button> : null}
+    </details>
+  );
+}
+
+/** Five numbers that answer "is everything fine?" before any scrolling: machines, memory, disk, backups, alerts. Each opens its page. */
+export function HomeTiles({ d }: { d: ClusterHealth }) {
+  const t = useTelemetry();
+  const vms = useVms();
+  const al = usePoll(() => api.get<AlertsReply>('/v1/alerts'), 15000);
+  const host = t.last?.host;
+  const counts = fleetCounts(vms.data?.items ?? []);
+  const tiles = [
+    machinesTile(counts),
+    memoryTile(memoryGauge(host)),
+    diskTile(diskGauge(host)),
+    backupsTile(d.machines),
+    alertsTile(al.data),
+  ];
+  const loading = (k: string) => (k === 'machines' ? vms.loading && !vms.data : k === 'memory' || k === 'disk' ? t.state === 'loading' : k === 'alerts' ? al.loading && !al.data : false);
+  return (
+    <section className="fx-tiles" aria-label="Summary">
+      {tiles.map((x) => (
+        <a key={x.key} href={x.href} className={`fx-tile fx-tone-${x.tone}`} aria-label={`${x.label}: ${x.value}. ${x.sub}`}>
+          <span className="fx-tile-label">{x.label}</span>
+          {loading(x.key) ? <Skeleton h={30} w={64} /> : <span className="fx-tile-value">{x.value}</span>}
+          <span className="fx-tile-sub">{x.sub}</span>
+          {x.spark ? <MiniSpark points={x.spark === 'running' ? t.running : t.hostMem} tone={x.tone} width={120} height={26} max={x.spark === 'mem' ? 100 : undefined} /> : null}
+        </a>
+      ))}
+    </section>
   );
 }
 
