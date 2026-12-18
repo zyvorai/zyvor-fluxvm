@@ -29,8 +29,7 @@ pub async fn serve(
     secret_path: PathBuf,
     nonce_path: PathBuf,
 ) -> Result<()> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let listener = TcpListener::bind(addr).await.map_err(MeshError::Io)?;
     let acceptor = TlsAcceptor::from(load_server_config(cert_path, key_path)?);
     loop {
@@ -108,8 +107,7 @@ pub async fn join(
             "invalid WireGuard public key".into(),
         ));
     }
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let connector = TlsConnector::from(load_client_config(ca_path)?);
     let name = ServerName::try_from(server_name.to_owned())
         .map_err(|_| MeshError::InvalidState("invalid enrollment TLS server name".into()))?;
@@ -191,7 +189,8 @@ fn load_server_config(cert_path: &Path, key_path: &Path) -> Result<Arc<ServerCon
         .ok_or_else(|| {
             MeshError::InvalidState("enrollment TLS key contains no private key".into())
         })?;
-    let config = ServerConfig::builder()
+    let config = crate::tls_provider::server_builder()
+        .map_err(|e| MeshError::InvalidState(format!("enrollment TLS provider: {e}")))?
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| MeshError::InvalidState(format!("enrollment TLS certificate: {e}")))?;
@@ -215,7 +214,8 @@ fn load_client_config(ca_path: &Path) -> Result<Arc<ClientConfig>> {
             .map_err(|e| MeshError::InvalidState(format!("enrollment CA: {e}")))?;
     }
     Ok(Arc::new(
-        ClientConfig::builder()
+        crate::tls_provider::client_builder()
+            .map_err(|e| MeshError::InvalidState(format!("enrollment TLS provider: {e}")))?
             .with_root_certificates(roots)
             .with_no_client_auth(),
     ))

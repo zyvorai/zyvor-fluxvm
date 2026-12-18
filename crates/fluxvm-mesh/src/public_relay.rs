@@ -12,8 +12,8 @@
 use crate::{MeshError, Result};
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use ring::hmac;
+use rustls::RootCertStore;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
-use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -695,9 +695,9 @@ async fn pump_tcp_quic(
 }
 
 fn quic_server_config(cert: &Path, key: &Path) -> Result<quinn::ServerConfig> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut tls = ServerConfig::builder()
+    crate::tls_provider::install_default();
+    let mut tls = crate::tls_provider::server_builder()
+        .map_err(|e| MeshError::InvalidState(format!("relay TLS provider: {e}")))?
         .with_no_client_auth()
         .with_single_cert(load_certs(cert)?, load_key(key)?)
         .map_err(|e| MeshError::InvalidState(format!("relay QUIC TLS server config: {e}")))?;
@@ -708,15 +708,15 @@ fn quic_server_config(cert: &Path, key: &Path) -> Result<quinn::ServerConfig> {
 }
 
 fn quic_client_endpoint(cfg: &RelayClientConfig, remote: SocketAddr) -> Result<quinn::Endpoint> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let mut roots = RootCertStore::empty();
     for cert in load_certs(&cfg.ca_file)? {
         roots
             .add(cert)
             .map_err(|e| MeshError::InvalidState(format!("relay QUIC CA: {e}")))?;
     }
-    let mut tls = ClientConfig::builder()
+    let mut tls = crate::tls_provider::client_builder()
+        .map_err(|e| MeshError::InvalidState(format!("relay TLS provider: {e}")))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     tls.alpn_protocols = vec![RELAY_QUIC_ALPN.to_vec()];
@@ -955,26 +955,26 @@ async fn read_line_bounded<R: tokio::io::AsyncBufRead + Unpin>(
 }
 
 fn tls_acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let certs = load_certs(cert)?;
     let key = load_key(key)?;
-    let config = ServerConfig::builder()
+    let config = crate::tls_provider::server_builder()
+        .map_err(|e| MeshError::InvalidState(format!("relay TLS provider: {e}")))?
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| MeshError::InvalidState(format!("relay TLS server config: {e}")))?;
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
 fn tls_connector(ca: &Path) -> Result<TlsConnector> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let mut roots = RootCertStore::empty();
     for cert in load_certs(ca)? {
         roots
             .add(cert)
             .map_err(|e| MeshError::InvalidState(format!("relay CA: {e}")))?;
     }
-    let config = ClientConfig::builder()
+    let config = crate::tls_provider::client_builder()
+        .map_err(|e| MeshError::InvalidState(format!("relay TLS provider: {e}")))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(config)))

@@ -15,7 +15,6 @@ use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder as HyperBuilder;
-use rustls::ServerConfig;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::convert::Infallible;
 use std::fs;
@@ -436,8 +435,7 @@ fn find_double_crlf(bytes: &[u8]) -> Option<usize> {
 }
 
 fn tls_acceptor(cert_path: &Path, key_path: &Path) -> Result<TlsAcceptor> {
-    #[allow(deprecated)] // ring on purpose: changing the TLS provider is not a lint fix
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install_default();
     let cert_data = fs::read(cert_path)?;
     let mut reader = BufReader::new(Cursor::new(cert_data));
     let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
@@ -448,7 +446,8 @@ fn tls_acceptor(cert_path: &Path, key_path: &Path) -> Result<TlsAcceptor> {
     let key: PrivateKeyDer<'static> = rustls_pemfile::private_key(&mut reader)
         .map_err(|e| MeshError::InvalidState(format!("parse TLS private key: {e}")))?
         .ok_or_else(|| MeshError::InvalidState("TLS private key file contained no key".into()))?;
-    let mut config = ServerConfig::builder()
+    let mut config = crate::tls_provider::server_builder()
+        .map_err(|e| MeshError::InvalidState(format!("TLS provider: {e}")))?
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| MeshError::InvalidState(format!("build TLS server: {e}")))?;
