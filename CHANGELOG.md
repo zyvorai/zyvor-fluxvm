@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **AppArmor: let the daemon run `--version` on the container and Kubernetes tools it detects.** On a host with the enforced `fluxctl`
+  profile (the demo host), Studio showed "version unknown" for Podman and k3s because the profile had no exec rule for them: the kernel
+  logged `apparmor="DENIED" operation="exec" profile="fluxctl" name="/usr/bin/podman"` (and `/usr/local/bin/k3s`) and the probe got
+  `Permission denied`. `deploy/apparmor/fluxvm` now allows `rix` (run inside the same profile, no new privileges) for k3s, rke2, k0s,
+  kubelet, kubectl, k3d, kind, colima, docker, dockerd, podman, containerd and crio in the standard bin directories. No child profile,
+  so none of the build-image behaviour reverted in #1157 is touched.
 - **Studio first-run wizard: `#/setup` (Setup guide), linked from Home while setup is unfinished.** After an install a user had to read
   `docs/studio-access.md`, run `fluxctl user add`, restart the daemon and work out how to reach it. The new page reads what the
   daemon already reports and shows, read-only: the host readiness verdict (`/v1/host/details`), what was detected (`/v1/environment`),

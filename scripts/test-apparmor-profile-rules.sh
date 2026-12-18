@@ -27,6 +27,15 @@ for prof in fluxctl fluxvm; do
     fi
 done
 
+# Detection runs `<tool> --version`; the enforced profile must let the daemon exec those tools.
+b="$(body fluxctl)"
+for t in podman k3s kubectl docker; do
+    if grep -qE "^\s*/usr/(local/)?bin/\{[^}]*\b$t\b[^}]*\} rix," <<<"$b"; then
+        echo "ok:   fluxctl may exec $t for its version probe"
+    else
+        echo "FAIL: fluxctl lacks an exec rule for $t (Studio would say version unknown)"; fail=1
+    fi
+done
 # The daemon stops a VM by signalling its hypervisor; the hypervisor profile has to accept it.
 hv="$(body fluxvm-hypervisor)"
 [ -n "$hv" ] || { echo "FAIL: profile fluxvm-hypervisor not found"; fail=1; }
