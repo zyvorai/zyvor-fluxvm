@@ -6,6 +6,7 @@ import './studio.css';
 import './redesign.css';
 export * from './api';
 export * from './sse';
+export * from './restart';
 export * from './capabilities';
 export * from './router';
 export * from './hooks';

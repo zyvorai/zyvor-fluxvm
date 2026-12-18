@@ -1,6 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { isUnreachable, markDaemonDown, markDaemonUp, setProbeUrl } from './restart';
+
 // Typed fetch wrapper for the FluxVM REST API. The UI is served by the daemon itself (same origin), so there
 // is no CORS; the bearer lives in sessionStorage (never in a URL) exactly like the legacy console.
 const TOKEN_KEY = 'fluxvm.token';
@@ -38,6 +40,8 @@ export const setToken = (t: string): void => {
 
 /** `/console/...` → ''; behind a reverse proxy at `/flux/console/...` → '/flux'. */
 export const apiBase = (): string => location.pathname.replace(/\/console(\/.*)?$/, '').replace(/\/+$/, '');
+
+setProbeUrl(() => apiBase() + '/healthz');
 
 type Listener = () => void;
 const authListeners = new Set<Listener>();
@@ -114,7 +118,16 @@ export async function request<T = unknown>(method: string, path: string, opts: R
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(opts.body);
   }
-  const res = await fetch(apiBase() + path, { method, headers, body, signal: opts.signal, cache: 'no-store' });
+  let res: Response;
+  try {
+    res = await fetch(apiBase() + path, { method, headers, body, signal: opts.signal, cache: 'no-store' });
+  } catch (e) {
+    // A refused or reset connection is what a restarting daemon looks like (an aborted request is not).
+    if (!opts.signal?.aborted && isUnreachable(e)) markDaemonDown();
+    throw e;
+  }
+  if (isUnreachable({ status: res.status })) markDaemonDown();
+  else markDaemonUp();
   if (res.status === 401) {
     authListeners.forEach((f) => f());
     throw new Unauthorized();

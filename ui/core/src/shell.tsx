@@ -4,6 +4,7 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { SHORTCUTS } from './shortcuts';
+import { RESTARTING_TEXT, useDaemonRestarting } from './restart';
 
 export interface Crumb {
   label: string;
@@ -24,6 +25,18 @@ export function Breadcrumb({ items }: { items: Crumb[] }) {
         ))}
       </ol>
     </nav>
+  );
+}
+
+/** Shown across the top while the daemon is briefly unreachable (a restart). The page reconnects by itself. */
+export function RestartBanner() {
+  const down = useDaemonRestarting();
+  if (!down) return null;
+  return (
+    <div className="fx-restart" role="status" aria-live="polite">
+      <i aria-hidden />
+      <span>{RESTARTING_TEXT}</span>
+    </div>
   );
 }
 

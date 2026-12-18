@@ -205,8 +205,11 @@ Consumers read a Secret at start, so give each one the Secret and roll it before
 fluxctl token list                       # names, roles, tenants; never values
 fluxctl token create ci --role admin     # prints the new value once on stdout
 NEW=$(fluxctl token rotate ci)           # new value for an existing name; role, tenant and comments are kept
+fluxctl token rotate ci --keep-old       # same, and the old value stays valid as ci-previous
 fluxctl token revoke old-ci              # remove an entry
 ```
+
+Rotating the only credential works without `--yes`: it replaces the value, so the daemon is never left without one.
 
 The config is rewritten atomically and left at mode 0600. The value is printed once, alone on stdout (everything else goes to
 stderr), and is never an argument, a log line or part of an error. The config has to hold the value itself: the daemon compares
@@ -217,9 +220,10 @@ pass `--yes` (with none left, a loopback daemon treats every caller as an anonym
 `create` and `rotate` take `--kube-secret NS/NAME[:KEY]` (key defaults to `token`) to also store the value in a Kubernetes Secret
 with `kubectl apply` (the manifest goes on stdin; other keys in the Secret are kept). Nothing touches Kubernetes unless you pass it.
 
-There is no `--grace` window: entries have no expiry and the daemon reads them only at start, so the old value works until the
-restart and the new one only from it. For a zero-downtime change, overlap two tokens: `fluxctl token create ci-next`, restart,
-move every client (and Secret) to `ci-next`, then `fluxctl token revoke ci` and restart again. By hand: add a second `[[auth.tokens]]` entry, restart, move
+By default the old value works until the restart and the new one only from it. For a zero-downtime change use
+`fluxctl token rotate ci --keep-old`: the old value is kept as an entry `ci-previous` (same role and tenant), so after one restart
+both work; move every client (and Secret) to the new value, then `fluxctl token revoke ci-previous` and restart again (entries have
+no expiry, so nothing ends the overlap by itself). `create ci-next` instead of rotating gives the same overlap under a new name. By hand: add a second `[[auth.tokens]]` entry, restart, move
 the clients, delete the old entry, restart. With publish: `sudo fluxctl studio publish --apply --rotate-service-token` makes a new
 service token; then roll its consumers.
 

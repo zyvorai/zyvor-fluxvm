@@ -16,6 +16,11 @@
     return loc.pathname.replace(/\/console(\/.*)?$/, '').replace(/\/+$/, '');
   }
 
+  var RESTARTING = 'FluxVM is restarting, retrying...';
+
+  /** What a restarting daemon looks like: the connection fails, or a proxy in front answers 502/503/504. */
+  function unreachable(status) { return status === 502 || status === 503 || status === 504; }
+
   /** 272 -> "4:32". */
   function clock(total) {
     var s = Math.max(0, Math.ceil(total));
@@ -39,6 +44,7 @@
     var busy = false;
     var timer = 0;
     var until = 0;
+    var retryMs = opts.retryMs || 1500;
     var go = opts.go || function (url) { win.location.replace(url); };
 
     function setStep(s) {
@@ -135,8 +141,16 @@
         try { body = await res.json(); } catch (e) { body = {}; }
       } catch (e) {
         busy = false;
-        say('Can’t reach FluxVM. Check your connection and try again.', { shake: true });
+        say(RESTARTING, { shake: true });
         sync();
+        watchDaemon();
+        return;
+      }
+      if (unreachable(res.status)) {
+        busy = false;
+        say(RESTARTING, { shake: true });
+        sync();
+        watchDaemon();
         return;
       }
       if (res.ok) {
@@ -160,6 +174,28 @@
         say('Something went wrong. Try again.', { shake: true });
       }
       sync();
+    }
+
+    // After a failed sign-in because the daemon is down: ask the session endpoint until it answers, then clear the message so
+    // the user can press Sign in again. The password is never sent twice on its own.
+    var watching = false;
+    function watchDaemon() {
+      if (watching) return;
+      watching = true;
+      var delay = retryMs;
+      var tryOnce = function () {
+        doFetch(base + '/v1/auth/session', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+          .then(function (r) {
+            if (unreachable(r.status)) throw new Error('down');
+            watching = false;
+            if (msgText.textContent === RESTARTING) say('Back online. Press Sign in to continue.');
+          })
+          .catch(function () {
+            delay = Math.min(Math.round(delay * 1.5), 5000);
+            win.setTimeout(tryOnce, delay);
+          });
+      };
+      win.setTimeout(tryOnce, delay);
     }
 
     form.addEventListener('submit', function (e) {
@@ -216,10 +252,16 @@
     });
 
     // What does this daemon offer? Decides between the form, an explanation, and the token page.
-    function learn() {
+    function learn(delay) {
+      delay = delay || retryMs;
       return doFetch(base + '/v1/auth/session', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
-        .then(function (r) { return r.json(); })
+        .then(function (r) {
+          if (unreachable(r.status)) throw new Error('daemon unreachable');
+          return r.json();
+        })
         .then(function (s) {
+          notice.hidden = true;
+          notice.textContent = '';
           if (s && s.version) version.textContent = 'FluxVM ' + s.version;
           if (s && s.authenticated) { go('./'); return; }
           card.setAttribute('data-state', 'ready');
@@ -248,10 +290,13 @@
           go('./#/token');
         })
         .catch(function () {
+          // Most often the daemon is restarting for a few seconds: say so and keep trying on our own.
           card.setAttribute('data-state', 'error');
-          sub.textContent = '';
           notice.hidden = false;
-          notice.textContent = 'Can’t reach FluxVM right now. Check that the service is running, then reload this page.';
+          notice.textContent = RESTARTING;
+          return new Promise(function (resolve) {
+            win.setTimeout(function () { resolve(learn(Math.min(Math.round(delay * 1.5), 5000))); }, delay);
+          });
         });
     }
 
@@ -259,5 +304,5 @@
     return { ready: ready, state: function () { return { step: step, busy: busy, locked: locked() }; }, toUser: toUser };
   }
 
-  return { init: init, clock: clock, apiBase: apiBase };
+  return { init: init, clock: clock, apiBase: apiBase, RESTARTING: RESTARTING };
 });
