@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Restart hint on a headless Mac.** `fluxctl token ...` and `fluxctl studio publish` looked for the daemon's launchd job only in the console user's domain, and `/dev/console` is owned by root when nobody is at the screen (a Mac reached over ssh), so they said "no FluxVM launchd job is loaded" while `sh.brew.fluxvm` was running. They now also try the shell user's own domain and the user behind `sudo`, never root.
 - **AppArmor: let the daemon run `--version` on the container and Kubernetes tools it detects.** On a host with the enforced `fluxctl`
   profile (the demo host), Studio showed "version unknown" for Podman and k3s because the profile had no exec rule for them: the kernel
   logged `apparmor="DENIED" operation="exec" profile="fluxctl" name="/usr/bin/podman"` (and `/usr/local/bin/k3s`) and the probe got
