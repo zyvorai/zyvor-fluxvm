@@ -47,6 +47,6 @@ little more care.
 ## More reference
 
 [Getting started](../../getting-started.md), [Install](../../install.md), [Operations](../../operations.md),
-[REST API](../../api.md), [Troubleshooting](../../troubleshooting.md), [Changelog](../../../CHANGELOG.md).
+[REST API](../../api.md), [Troubleshooting](../../troubleshooting.md), [Changelog](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md).
 Deeper series: [MicroVMs on Kubernetes](../microvm/README.md), [Network policy](../network-policy/README.md),
 [Production readiness](../production/README.md), [Service Fabric](../service-fabric/README.md).

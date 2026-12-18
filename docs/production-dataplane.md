@@ -11,8 +11,8 @@ the dataplane), start with [PRODUCTION.md](PRODUCTION.md) and
 
 Prefer the one-command enable (builds/installs BPF objects, merges the GA
 profile, optional restart). Dataplane knobs match
-[`configs/network-fabric-ga.toml`](../configs/network-fabric-ga.toml) /
-[`configs/network-fabric-prod.toml`](../configs/network-fabric-prod.toml);
+[`configs/network-fabric-ga.toml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/network-fabric-ga.toml) /
+[`configs/network-fabric-prod.toml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/network-fabric-prod.toml);
 "prod" here means the operator loop below, not a different `mode`.
 
 1. `./scripts/network-fabric-preflight.sh` (bpffs, `bpftool`/`tc`, optional BPF object).

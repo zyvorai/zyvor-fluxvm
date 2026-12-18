@@ -59,8 +59,8 @@ memory and picks the tightest fit, so small hosts fill first and large ones stay
 ## What Kairon sends
 
 A Kairon `Machine` ends up as a FluxVM create request. For a tiny agent sandbox that is
-[examples/sandbox-agent-micro.json](../examples/sandbox-agent-micro.json) (`POST /v1/sandboxes`) or, for a plain VM, a create request
-with `"backend": "vz"`, `"vcpus": 1`, `"memory_mib": 512`. [examples/machine-tiny-agent.yaml](../examples/machine-tiny-agent.yaml)
+[examples/sandbox-agent-micro.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/sandbox-agent-micro.json) (`POST /v1/sandboxes`) or, for a plain VM, a create request
+with `"backend": "vz"`, `"vcpus": 1`, `"memory_mib": 512`. [examples/machine-tiny-agent.yaml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/machine-tiny-agent.yaml)
 shows the Kairon side; its field names belong to Kairon and are not validated here.
 
 ## One Mac

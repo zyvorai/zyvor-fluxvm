@@ -53,8 +53,8 @@ Maps Firecracker’s host-integration and threat-containment figures onto FluxVM
 | Cgroups | Per-microVM quota/cpuset | `fluxvm-cgroup` on every VM |
 | Serial / logs | Disable 8250 in prod; bound stdout | Jailed FC default boot args; journald/logrotate checklist |
 
-**Config profile:** [configs/production-hardening.toml](../configs/production-hardening.toml)
-(merge with your listen/auth/dataplane settings). Checklist: [PRODUCTION.md](PRODUCTION.md).
+**Config profile:** [configs/production-hardening.toml](../../configs/production-hardening.toml)
+(merge with your listen/auth/dataplane settings). Checklist: [PRODUCTION.md](../PRODUCTION.md).
 
 ---
 
@@ -62,14 +62,14 @@ Maps Firecracker’s host-integration and threat-containment figures onto FluxVM
 
 Lab measurement targets only — **not** FluxVM SLAs and **not** the product pitch.
 Engine SoT: Firecracker (`fluxvm_engine` unset / `firecracker`). In-tree KVM is lab
-comparison ([kvm-density.md](kvm-density.md)).
+comparison ([kvm-density.md](../kvm-density.md)).
 
 | Figure | Firecracker SPEC / design | FluxVM measurement |
 |---|---|---|
 | VMM RSS overhead | ≤ 5 MiB (1 vCPU / 128 MiB) | `bench-sandbox.sh` + `REPORT_RSS=1` |
 | Boot to guest ready | ≤ 125 ms InstanceStart → init | `boot_to_ready_ms` (includes control plane) |
 | Mutation rate | 5 microVMs / host-core / sec | `bench-density.sh` → `mutation_per_core_sec` |
-| CPU oversubscription | Operator-controlled | cgroup v2 + warm pools + `[policy] default_cpu_quota_percent` / `memory_max_equals_guest` — [oversubscription.md](oversubscription.md) |
+| CPU oversubscription | Operator-controlled | cgroup v2 + warm pools + `[policy] default_cpu_quota_percent` / `memory_max_equals_guest` — [oversubscription.md](../oversubscription.md) |
 | IO Gbps / GiB/s | FC SPEC | **Not claimed** |
 
 ```bash
@@ -90,10 +90,10 @@ BENCH_N=8 DENSITY_MEMORY_MIB=128 ./scripts/bench-density.sh
 | CPU templates | **Adopted (static)** — `cpu_template` on Firecracker + FluxVm firecracker-engine; rejected elsewhere |
 | FC Gbps claims | **Defer** — need pinned emulation cores |
 | Plain Firecracker + FluxVm `/v1/vms` snapshots | **Adopted** — FC `/snapshot/*`; FluxVm control SnapshotSave/Restore; CH/QEMU unchanged |
-| Explicit oversubscription knobs | **Adopted** — policy defaults + [oversubscription.md](oversubscription.md) |
+| Explicit oversubscription knobs | **Adopted** — policy defaults + [oversubscription.md](../oversubscription.md) |
 | Replace QEMU Secure Containers with FC device model | **Skip** — SC stays QEMU SoT |
 
-Ranked follow-ups historically FC1–FC3 (now done): [NEXT-FEATURES.md](NEXT-FEATURES.md).
+Ranked follow-ups historically FC1–FC3 (now done): [NEXT-FEATURES.md](../NEXT-FEATURES.md).
 
 ---
 

@@ -17,7 +17,7 @@ sudo usermod -aG kvm "$USER"      # then log out and in again
 ## Option A: the prebuilt release
 
 ```bash
-curl -fsSL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --version 0.4.35
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.35
 ```
 
 `--version` is required today. GitHub's "latest" release is the Mac app, and the installer published on the website is
@@ -133,7 +133,7 @@ From the v0.4.34 release notes. Read these if the host already holds VMs you car
 - **A jailed Firecracker VM could take ownership of a shared kernel file.** Reset it with `chown root:root` and verify
   its contents.
 
-See also the [changelog](../../../CHANGELOG.md).
+See also the [changelog](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md).
 
 ## What can go wrong
 

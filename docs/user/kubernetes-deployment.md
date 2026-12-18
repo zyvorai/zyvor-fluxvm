@@ -13,9 +13,9 @@ For the separate **Secure Containers** path (containerd RuntimeClass `fluxvm` /
 `io.containerd.fluxvm.v2` for OCI workloads inside a FluxVM; Sets 2–5: CNI/cgroups,
 events/OCI hardening, Pod-UID volumes + guest seccomp/paths, VSOCK stdio/TTY), see
 [Secure Containers](../secure-containers.md),
-[Set 3](../secure-containers-set3.md),
-[Set 4](../secure-containers-set4.md),
-[Set 5](../secure-containers-set5.md), and
+[Set 3](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set3.md),
+[Set 4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set4.md),
+[Set 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set5.md), and
 [`deploy/containerd/`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/deploy/containerd).
 That path is GA (with documented scope boundaries) and is not what this DaemonSet deploys.
 

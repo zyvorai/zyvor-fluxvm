@@ -9,8 +9,13 @@ Every feature area and every document, in one place.
 | You have | Go to |
 |---|---|
 | Time to learn it properly | [Step-by-step tutorials](tutorials/README.md) for Linux and Mac |
-| A Mac with Apple silicon | Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)), then [macos.md](macos.md); there is no prebuilt engine package or Homebrew formula |
-| A Linux x86_64 host with KVM | [getting-started.md](getting-started.md) (install the pre-release, or build from source) |
+| A Mac with Apple silicon | [Getting started: Mac](getting-started.md#mac): build from source, then [macos.md](macos.md); there is no prebuilt engine package or Homebrew formula (the separate FluxVM for Mac app bundles engine 0.4.21) |
+| A Linux x86_64 host with KVM | [getting-started.md](getting-started.md), then the step-by-step [install guide](install.md) |
+| A running daemon and you want to see what Studio shows | [Studio guide](studio-guide.md) |
+| New FluxVM release, or time to remove it | [Upgrade](upgrade.md) · [Uninstall](uninstall.md) · [Back up the daemon](backup-daemon.md) |
+| A word you do not know | [Glossary](glossary.md) |
+| Every command and flag | [CLI reference](cli-reference.md) (generated) |
+| What connects to FluxVM, and how well each link is proven | [Integrations](integrations.md) · [FluxVM + Kairon + Veyron on one host](stack-guide.md) |
 | FluxVM built and you want a working cluster with one command | `fluxctl up` ([up.md](up.md)) |
 | A ready-made development VM, build box or KVM guest with one command | `fluxctl templates run NAME` ([vm-templates.md](vm-templates.md)) |
 | Back up, verify and restore the k3s cluster | `fluxctl kube backup`, `kube restore` ([kube-backups.md](kube-backups.md)) |
@@ -70,7 +75,7 @@ Eleven use cases map onto what is implemented today — nothing below is aspirat
 
 | Topic | Doc |
 |-------|-----|
-| Product positioning (who/why/when-not) | [docs/POSITIONING.md](POSITIONING.md) |
+| Product positioning (who/why/when-not) | [docs/POSITIONING.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/POSITIONING.md) |
 | Homebrew installs made before the formula was withdrawn; uninstalling FluxVM for Mac | [docs/install-macos.md](install-macos.md) |
 | **Cluster guide**: 1, 4 and 10 Mac minis and Linux hosts, day two, backup, power loss, what has been tested | [docs/cluster-guide.md](cluster-guide.md) |
 | `apple status` and `mac-fleet init` | [docs/mac-ux.md](mac-ux.md) |
@@ -106,7 +111,7 @@ Eleven use cases map onto what is implemented today — nothing below is aspirat
 | Day-2 operations (jailer, cgroups, pools, catalog, storage, fleet, state layout) | [docs/operations.md](operations.md) |
 | Building custom images (per-distro + Windows) | [docs/build-image-tutorials.md](build-image-tutorials.md) |
 | Secure Containers (containerd runtime-v2) | [docs/secure-containers.md](secure-containers.md) |
-| Security profiles (Phase 6) — measured + confidential control plane | [docs/security-profiles.md](security-profiles.md) · [howto + how to test](guides/security-profiles-howto.md) · [CI](../.github/workflows/security-profiles.yml) |
+| Security profiles (Phase 6) — measured + confidential control plane | [docs/security-profiles.md](security-profiles.md) · [howto + how to test](guides/security-profiles-howto.md) · [CI](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/security-profiles.yml) |
 | MicroVM (Kubernetes-native) | [docs/microvm.md](microvm.md) |
 | Whole-project production checklist | [docs/PRODUCTION.md](PRODUCTION.md) |
 | DevOps / CI / readiness probes | [docs/DEVOPS.md](DEVOPS.md) |
@@ -150,8 +155,8 @@ Eleven use cases map onto what is implemented today — nothing below is aspirat
 | Sandbox file change-set (baseline / changes) | [docs/sandbox-changes.md](sandbox-changes.md) |
 | procbox: rootless Landlock + seccomp sandbox, and as a `/v1/sandboxes` kind | [docs/procbox.md](procbox.md) · [docs/procbox-backend.md](procbox-backend.md) |
 | Python, Go and TypeScript SDKs | [python/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/python/README.md) · [go/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/go/README.md) · [typescript/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/typescript/README.md) |
-| CI for these features (portable lane, hosted KVM smokes, lab gate) | [agent-sandbox.yml](../.github/workflows/agent-sandbox.yml) · [native-kvm.yml](../.github/workflows/native-kvm.yml) · [all-features.yml](../.github/workflows/all-features.yml) |
-| Ranked backlog / next features | [docs/NEXT-FEATURES.md](NEXT-FEATURES.md) |
+| CI for these features (portable lane, hosted KVM smokes, lab gate) | [agent-sandbox.yml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/agent-sandbox.yml) · [native-kvm.yml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/native-kvm.yml) · [all-features.yml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/all-features.yml) |
+| Ranked backlog / next features | [docs/NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md) |
 
 Hands-on tutorials: [FluxVM on Linux](tutorials/linux/README.md) ·
 [FluxVM on a Mac](tutorials/mac/README.md) ·

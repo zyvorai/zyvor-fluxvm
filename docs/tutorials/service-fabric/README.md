@@ -83,6 +83,6 @@ curl -sf -X DELETE "${AUTH[@]}" "$API/v1/network/services/$NAME"
 
 ## Next
 
-- [service-fabric-phase6.md](../../service-fabric-phase6.md) — shipped vs remaining
+- [service-fabric-phase6.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) — shipped vs remaining
 - [Network policy tutorials](../network-policy/README.md) — orthogonal per-VM edge
 - Fabric: Edge Dataplane → **Services** + `zyvorctl dataplane service …`

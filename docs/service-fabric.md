@@ -8,9 +8,9 @@ ELF selection, map pressure control, and offload/XDP mode status (still schema
 
 Related: [Fabric contract](https://github.com/zyvorai/fabric/blob/main/docs/ebpf-service-fabric.md) ·
 [ownership boundary](https://github.com/zyvorai/fabric/blob/main/docs/FLUXVM-FABRIC-BOUNDARY.md) ·
-[phase 4](service-fabric-phase4.md) ·
-[phase 5](service-fabric-phase5.md) ·
-[phase 6 (shipped + remaining)](service-fabric-phase6.md).
+[phase 4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase4.md) ·
+[phase 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) ·
+[phase 6 (shipped + remaining)](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md).
 
 ## Dataplane
 
@@ -272,11 +272,11 @@ Production readiness (control + Network Fabric health + Service Fabric pins; opt
 | Phase | Status | Doc |
 |-------|--------|-----|
 | v1 east-west Maglev | shipped | — |
-| v2 dual-stack DSR/SNAT/XDP | shipped | [phase-2 archive](service-fabric-phase-2.md) |
+| v2 dual-stack DSR/SNAT/XDP | shipped | [phase-2 archive](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase-2.md) |
 | v3 affinity/health/drain/HA ads | shipped | — |
-| v4 EDT / FluxScope / host-routing | shipped | [phase4](service-fabric-phase4.md) |
-| v5 HA deltas / durable leases / incremental reconcile | shipped | [phase5](service-fabric-phase5.md) |
-| v6 identity policy / Envoy L7 / HA mutation queue | shipped | [phase6](service-fabric-phase6.md) · [v6 notes](service-fabric-v6-phase6.md) |
-| gen7 connect / pressure / offload / site fencing | shipped | [phase6](service-fabric-phase6.md) |
-| gen8 connect6 + map-tier ELFs + SLO gates | **current** | [phase6](service-fabric-phase6.md) |
-| Later | candidates | remaining bullets in [phase6](service-fabric-phase6.md) |
+| v4 EDT / FluxScope / host-routing | shipped | [phase4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase4.md) |
+| v5 HA deltas / durable leases / incremental reconcile | shipped | [phase5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) |
+| v6 identity policy / Envoy L7 / HA mutation queue | shipped | [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) · [v6 notes](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-v6-phase6.md) |
+| gen7 connect / pressure / offload / site fencing | shipped | [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) |
+| gen8 connect6 + map-tier ELFs + SLO gates | **current** | [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) |
+| Later | candidates | remaining bullets in [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) |

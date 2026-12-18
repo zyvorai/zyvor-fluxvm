@@ -3,7 +3,7 @@
 This page is historical. Dual-stack DSR/SNAT/north-south XDP and the items below
 shipped in Service Fabric **v2**, then were carried into later schemas.
 
-**Current docs:** [service-fabric.md](service-fabric.md) (v6) ·
+**Current docs:** [service-fabric.md](../service-fabric.md) (v6) ·
 [phase 4](service-fabric-phase4.md) · [phase 5](service-fabric-phase5.md) ·
 [phase 6 (shipped + remaining)](service-fabric-phase6.md)
 

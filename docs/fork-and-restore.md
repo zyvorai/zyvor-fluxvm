@@ -312,8 +312,8 @@ hypervisor is still staging files for it. `snapshot-delete <tag>` removes a left
   pages; restore applies it over its parent.
 
 Both are unit-tested but not yet run under a real guest; details and limits in
-[ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+[ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).
 
 ## Not implemented
 
-Fork-backed warm pools are a design only; see [ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+Fork-backed warm pools are a design only; see [ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).

@@ -33,11 +33,11 @@ The daemon starts the adapter only when `FLUXVM_DOCKER_API` is set when it start
 
 ```bash
 # unix socket (created with mode 0600)
-FLUXVM_DOCKER_API=unix:///run/fluxvm/docker-api.sock fluxctl daemon …
+FLUXVM_DOCKER_API=unix:///run/fluxvm/docker-api.sock fluxctl serve …
 export DOCKER_HOST=unix:///run/fluxvm/docker-api.sock
 
 # or loopback TCP
-FLUXVM_DOCKER_API=tcp://127.0.0.1:2375 fluxctl daemon …
+FLUXVM_DOCKER_API=tcp://127.0.0.1:2375 fluxctl serve …
 export DOCKER_HOST=tcp://127.0.0.1:2375
 ```
 

@@ -118,7 +118,7 @@ node-local layers:
 | Host egress filter | Network Fabric or `network.mode=none` (required outside the VMM) |
 
 Capability numbers (Track A isolation vs optional Track B density):
-[capability-figures.md](capability-figures.md).
+[capability-figures.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/capability-figures.md).
 
 ## Target receiver
 

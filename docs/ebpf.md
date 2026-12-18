@@ -66,7 +66,7 @@ See [direct-datapath.md](direct-datapath.md).
 
 | What | Result | Conditions |
 |---|---|---|
-| Direct datapath vs bridge chain, Pod path | **-31% latency, +60% 64-byte packet rate** | Same policy program on both. Median of 6 interleaved rounds. Host forwarding only (a veth stands in for the TAP, no virtio or QEMU). Bulk TCP was within noise, so no TCP claim ([evidence](benchmarks/evidence/direct-datapath-interleaved-20260919T191854Z.txt)) |
+| Direct datapath vs bridge chain, Pod path | **-31% latency, +60% 64-byte packet rate** | Same policy program on both. Median of 6 interleaved rounds. Host forwarding only (a veth stands in for the TAP, no virtio or QEMU). Bulk TCP was within noise, so no TCP claim ([evidence](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/direct-datapath-interleaved-20260919T191854Z.txt)) |
 | Live policy change | **About 100-120 ms p50** end to end | `POST /v1/vms/{id}/network/policy` on attached VMs, n=45. Control-plane round trip (HTTP plus map rewrite), not NIC throughput ([network-fabric.md](network-fabric.md)) |
 | Conntrack restore | **One map open, then direct kernel updates** | Previously one helper process per entry: 10,000 for a 10,000-entry table ([native-conntrack-restore.md](native-conntrack-restore.md)) |
 | Verifier headroom | **`fluxvm_tc` about 17%** of the 1,000,000-instruction limit | Linux 7.0. `scripts/test-verifier-budget.sh` fails CI above 50%, so a kernel or compiler regression shows up early |

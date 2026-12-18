@@ -5,12 +5,12 @@ images — not only the dataplane.
 
 ## 1. Control plane
 
-- [x] `listen` is loopback **or** `auth.require = true` with real tokens and/or OIDC — see [tutorials/production/01-readyz-tenant-auth.md](tutorials/production/01-readyz-tenant-auth.md); merge [configs/production-hardening.toml](../configs/production-hardening.toml)
+- [x] `listen` is loopback **or** `auth.require = true` with real tokens and/or OIDC — see [tutorials/production/01-readyz-tenant-auth.md](tutorials/production/01-readyz-tenant-auth.md); merge [configs/production-hardening.toml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/production-hardening.toml)
 - [x] Per-token `max_vms_per_token` / `max_memory_mib_per_token` — production-hardening + admission policy
 - [x] Tokens carry optional `tenant`; VM specs set `tenant` — same tutorial
 - [x] Token/OIDC tenant is authoritative on create (inherited when omitted; mismatch → 403)
 - [x] Token tenant auto-scopes list / get / mutate (other tenants → 404)
-- [x] `GET /readyz` returns HTTP 503 when `"ok": false` — DaemonSet probes in [deploy/k8s/daemonset.yaml](../deploy/k8s/daemonset.yaml); [deploy/k8s/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/README.md)
+- [x] `GET /readyz` returns HTTP 503 when `"ok": false` — DaemonSet probes in [deploy/k8s/daemonset.yaml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/daemonset.yaml); [deploy/k8s/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/README.md)
 - [x] `GET /v1/vms?tenant=<id>` filters the fleet
 - [x] `GET /readyz` returns `"ok": true` (state dir + dataplane if required)
 - [x] `GET /healthz` for liveness; `/readyz` for readiness probes — DaemonSet wiring above
@@ -19,7 +19,7 @@ images — not only the dataplane.
 - [ ] Optional `[tls]` / `tls.client_ca` when terminating TLS on FluxVM itself. With `client_ca`, issue admin client certificates with `OU=fluxvm-role=admin` only to admins (0.4.21+); keep at least one token or OIDC configured; leave `tls.trust_proxy_headers = false` unless a proxy that strips the headers is the only way in ([auth-oidc-mtls.md](auth-oidc-mtls.md))
 - [ ] JSON audit target `fluxvm_audit` shipped to your collector
 - [x] Tutorials: [production/01-readyz-tenant-auth.md](tutorials/production/01-readyz-tenant-auth.md)
-- [x] Example: [examples/create-vm-prod.json](../examples/create-vm-prod.json)
+- [x] Example: [examples/create-vm-prod.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/create-vm-prod.json)
 - [x] DevOps gates: [DEVOPS.md](DEVOPS.md) + `scripts/devops-gate.sh` / `scripts/upgrade-snapshot.sh`
 - [ ] **Ship stack:** `./scripts/ship USER@HOST` (or from Fabric repo) then confirm done card
 - [ ] **Production readiness script:** `FABRIC_URL=… FLUXVM_URL=… ./scripts/test-production-readiness.sh`
@@ -28,7 +28,7 @@ images — not only the dataplane.
 ## 2. Compute
 
 - [ ] `/dev/kvm` present; cgroup v2 delegated
-- [x] Firecracker jailer on for untrusted guests (`[jailer] enabled = true`; set `enforce = true` or use `auth.require` + non-loopback listen so serve/launch fail closed) — merge [configs/production-hardening.toml](../configs/production-hardening.toml); multi-tenant remains **opt-in, not a public-cloud boundary** ([README](proof-and-status.md#maturity-whats-real-today))
+- [x] Firecracker jailer on for untrusted guests (`[jailer] enabled = true`; set `enforce = true` or use `auth.require` + non-loopback listen so serve/launch fail closed) — merge [configs/production-hardening.toml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/configs/production-hardening.toml); multi-tenant remains **opt-in, not a public-cloud boundary** ([README](proof-and-status.md#maturity-whats-real-today))
 - [x] Jailed FC boots use serial-off defaults (`8250.nr_uarts=0`) unless you override `kernel_args`
 - [ ] VMM logs bounded (journald/logrotate or redirect) — guest can influence FC stdout/log volume
 - [ ] `allowed_backends` pinned
@@ -39,7 +39,7 @@ images — not only the dataplane.
 - [ ] Optional `FLUXVM_VMM_SECCOMP=1` for QEMU/Cloud Hypervisor children (log mode by default; set kill mode only after validating the allowlist) — Firecracker/jailer is not covered yet
 - [ ] AppArmor (`deploy/apparmor`) or SELinux reference module (`deploy/selinux`) loaded for the `fluxvm` unit when you want MAC confinement
 - [ ] Windows + QGA on QEMU or Cloud Hypervisor (CH QGA over `--serial socket=qga.sock`; named virtio-serial stays QEMU-only — [ch-windows-qga.md](ch-windows-qga.md)); `fluxvm_engine=kvm` lab-only (H2 virtio-win boot unproven)
-- [x] Capability figures: Track A isolation checklist done; Track B density archive productized next to SC sizing — [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) capacity table + [benchmarks/evidence/density-20260918-192.0.2.10.txt](benchmarks/evidence/density-20260918-192.0.2.10.txt) (not an FC Track B SLA)
+- [x] Capability figures: Track A isolation checklist done; Track B density archive productized next to SC sizing — [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) capacity table + [benchmarks/evidence/density-20260918-192.0.2.10.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/density-20260918-192.0.2.10.txt) (not an FC Track B SLA)
 
 ## 3. Images & storage
 
@@ -63,7 +63,7 @@ images — not only the dataplane.
 
 ## 5. Kubernetes
 
-- [x] DaemonSet readiness → `/readyz`; liveness → `/healthz` — [deploy/k8s/daemonset.yaml](../deploy/k8s/daemonset.yaml)
+- [x] DaemonSet readiness → `/readyz`; liveness → `/healthz` — [deploy/k8s/daemonset.yaml](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/daemonset.yaml)
 - [x] Privileged DaemonSet + hostNetwork as in `deploy/k8s/` — [deploy/k8s/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/README.md)
 - [x] Host `nbd` module loaded if GuestKit customize runs on-node — documented in [deploy/k8s/README.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/README.md) (`modprobe nbd`)
 - [ ] Operator talks to an already-healthy fabricd/FluxVM API
@@ -78,7 +78,7 @@ images — not only the dataplane.
       inject, `FLUXVM_USERNS_MODE=k8s` Succeeded, k8s-multi
       `distinct_user_ns=2`, finish pass `pass=7 skip=3 fail=0`
       (`SC_LIVE_FINISH=COMPLETE`) —
-      [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](benchmarks/evidence/sc-hotcake-bundle-20260926.txt)) —
+      [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt)) —
       [secure-containers.md](secure-containers.md),
       [secure-containers-supported-profile.md](secure-containers-supported-profile.md),
       [secure-containers-15min-lab.md](secure-containers-15min-lab.md),
@@ -109,7 +109,7 @@ components, unrelated to `fluxvm-agent`'s VM-placement fleet.
       transactions wrapping the real `fluxctl dataplane migration-*` CLI —
       real CLI integration and real failure/rollback proven; live attached
       migration (schema-11 cilium-mode fabric) cleared on the lab —
-      [sc-live-s11-migration-20260926.txt](benchmarks/evidence/sc-live-s11-migration-20260926.txt)
+      [sc-live-s11-migration-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-live-s11-migration-20260926.txt)
       ([sentinel-migration-orchestrator.md](sentinel-migration-orchestrator.md))
 - [ ] `fluxvm-upgrade` (Set 14E): crash-resumable per-node component
       upgrades with eBPF map snapshot/restore across a reload — a real
@@ -177,49 +177,49 @@ shared-map `fluxvm_pod_ingress.bpf.o` object in real network namespaces
 against the real kernel verifier, and the rewritten
 `scripts/test-networkpolicy-live.sh` proves the new schema-v2 wire shape
 against a real single-node k3s cluster — see
-[secure-containers-set14.md](secure-containers-set14.md) for specifics,
+[secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md) for specifics,
 including the four eBPF verifier bugs found and fixed in the process. Set 15
 adds directional `fluxvm_pod_ingress` attachment health and the read-only
 Sentinel Policy Observer (`tools/fluxvm-policy-observer`) —
-[secure-containers-set15.md](secure-containers-set15.md). Set 16's schema-v9
+[secure-containers-set15.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set15.md). Set 16's schema-v9
 conntrack revocation-safety was verifier-loaded and its `ct_state` write
 confirmed for real (a real ping's learned entry decodes as a plausible
 `last_seen_ns` timestamp via bpftool's BTF-aware dump), and VM-level
 `allow_ports` now also accepts `sctp/PORT` — see
-[secure-containers-set16.md](secure-containers-set16.md). Set 17 adds optional
+[secure-containers-set16.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set16.md). Set 17 adds optional
 `fluxvm_prhit` rule-attributed directional telemetry (no schema-v8 ABI bump;
 Policy Observer prefers it when present and keeps Set 15's shared-counter
 fallback otherwise) —
-[secure-containers-set17.md](secure-containers-set17.md). Set 18 tightens
+[secure-containers-set17.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set17.md). Set 18 tightens
 opt-in Service ClusterIP inclusion with EndpointSlice routing proof
-([secure-containers-set18.md](secure-containers-set18.md)). Set 19 is the
+([secure-containers-set18.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set18.md)). Set 19 is the
 code-side GA completion candidate (schema-v10, `fluxvm_pridx`, IPv6 extension
 walk, guest policy mirror, Observer sizing) —
-[secure-containers-set19.md](secure-containers-set19.md). Still open: the live
+[secure-containers-set19.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set19.md). Still open: the live
 stateful-conntrack-bypass path between the egress and Pod-ingress programs,
 and Set 16's own timeout expiry/anti-replay behavior, are implemented but not
 yet proven with a live TCP handshake or wall-clock timing test; the per-VM
 rule cap is 64 (kernel verifier limit); multi-node Pod-to-Pod dataplane
 conformance is still missing; Set 17/19 production Prometheus scrape evidence
 and fleet/migration lab gates remain open — see
-[NEXT-FEATURES.md](NEXT-FEATURES.md),
-[secure-containers-set14.md](secure-containers-set14.md),
-[secure-containers-set16.md](secure-containers-set16.md),
-[secure-containers-set17.md](secure-containers-set17.md),
-[secure-containers-set18.md](secure-containers-set18.md), and
-[secure-containers-set19.md](secure-containers-set19.md). Sentinel
+[NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md),
+[secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md),
+[secure-containers-set16.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set16.md),
+[secure-containers-set17.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set17.md),
+[secure-containers-set18.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set18.md), and
+[secure-containers-set19.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set19.md). Sentinel
 in-guest per-container network policy (Set 8S) inherits a Pod's Set 6S
 policy automatically as of Set 19 — every container is enforced fail-closed
 by default, and the shim now fetches and forwards Pod policy content per
 container at create time, kept in sync afterward via a continuous watch
-(see [secure-containers-set8s.md](secure-containers-set8s.md)); still open
+(see [secure-containers-set8s.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set8s.md)); still open
 is a live multi-container Pod e2e proof against a real Kubernetes cluster
 with the `fluxvm` RuntimeClass installed. Sentinel
 in-guest eBPF LSM MAC (Set 9S) is off by default
 (`FLUXVM_CONTAINER_LSM=1`) and audit-only unless
 `FLUXVM_CONTAINER_LSM_ENFORCE=1` is also set; the guest-embedded `aya`
 loader has a known intermittent "error parsing ELF data" load failure on at
-least one validation host (see [secure-containers-set9s.md](secure-containers-set9s.md)),
+least one validation host (see [secure-containers-set9s.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set9s.md)),
 not yet root-caused to a fix.
 
 ## MVP-era roadmap notes (mostly resolved)
@@ -229,7 +229,7 @@ items below are now implemented; kept here for the reasoning/context behind each
 and to flag the few genuinely still-open follow-ups.
 
 1. **Firecracker jailer's own `--cgroup`/`--resource-limit` flags** — superseded: every VM already gets cgroup v2 resource control independent of the jailer (see [operations.md](operations.md#resource-control-cgroup-v2)). Wiring jailer-native limits remains optional hardening only.
-2. **Network namespace / Fabric** — nftables NAT + IPAM are implemented; native TC/eBPF Network Fabric (schema **v4**: L3+L4, rate limits, groups/CNP, observe/health/ipcache, FQDN refresh, optional XDP) is implemented and is the default dataplane (`mode = "ebpf"`, `required = true`; nftables only via explicit `mode = "legacy"` — see [primary-ebpf.md](primary-ebpf.md), [ebpf-cilium.md](ebpf-cilium.md), [network-fabric.md](network-fabric.md), [network-policy.md](network-policy.md), [production-dataplane.md](production-dataplane.md)). Follow-ups: Cilium-native VM endpoints / first-class Hubble attribution — see [ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+2. **Network namespace / Fabric** — nftables NAT + IPAM are implemented; native TC/eBPF Network Fabric (schema **v4**: L3+L4, rate limits, groups/CNP, observe/health/ipcache, FQDN refresh, optional XDP) is implemented and is the default dataplane (`mode = "ebpf"`, `required = true`; nftables only via explicit `mode = "legacy"` — see [primary-ebpf.md](primary-ebpf.md), [ebpf-cilium.md](ebpf-cilium.md), [network-fabric.md](network-fabric.md), [network-policy.md](network-policy.md), [production-dataplane.md](production-dataplane.md)). Follow-ups: Cilium-native VM endpoints / first-class Hubble attribution — see [ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).
 3. **Snapshots on QEMU/CH** — QEMU `savevm` + `POST /v1/vms/{id}/snapshot` and Cloud Hypervisor `ch-remote snapshot` are implemented (pair with `POST /v1/vms/{id}/start-from-snapshot`). FluxVm memory+disk snapshots remain on the agent-sandbox track.
 4. **Storage abstraction** — already implemented and fully verified (qcow2/raw, LVM thin, NBD, Ceph RBD). NVMe-local as a distinct backend remains unnecessary. See [operations.md](operations.md#storage-backends).
 5. **Image catalog** — Ed25519 signing shipped; optional `catalog.cosign_identities` shells out to `cosign verify-blob`. See [operations.md](operations.md#image-catalog--signing).
@@ -239,7 +239,7 @@ and to flag the few genuinely still-open follow-ups.
 9. **Kubernetes CRD/operator** — DaemonSet packaging, tap/macvtap CR fields, and optional `--enable-placement` are implemented; see the [Kubernetes CRD/operator](kubernetes-operator.md#kubernetes-crdoperator) section and `deploy/k8s/`.
 10. **Distributed node-agent** — TLS/auth, persisted registry, and residual-capacity placement are implemented; see [operations.md](operations.md#distributed-node-agent).
 11. **Scheduler placement** — `CreateVmRequest` accepts optional `numa` (guest nodes bound to host nodes, vCPU threads pinned), `numa_node`, `cpuset`, `hugepages`, and `vfio_devices` (PCI addresses or mdev UUIDs, QEMU backend only); `GET /v1/host/topology` reports the hardware graph. See [host-topology.md](host-topology.md) and [vgpu.md](vgpu.md).
-12. **Windows path** — Offline `windows{}` (incl. `unattend_path`/`sysprep`) and live QGA on QEMU are implemented; Cloud Hypervisor Windows boot + QGA over serial socket are also done (named virtio-serial remains QEMU-only) — see [ROADMAP-DENSITY.md](ROADMAP-DENSITY.md).
+12. **Windows path** — Offline `windows{}` (incl. `unattend_path`/`sysprep`) and live QGA on QEMU are implemented; Cloud Hypervisor Windows boot + QGA over serial socket are also done (named virtio-serial remains QEMU-only) — see [ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).
 13. **AI-agent sandbox hardening** (see [agent-sandbox-gaps.md](agent-sandbox-gaps.md)) — `fluxvm_engine=kvm`, multi-port proxy, native TC/eBPF + Cilium coexistence, benchmarks. Optional: Cilium-native identities / Hubble; published density numbers.
 
 "auto" backend selection is already implemented — see [operations.md](operations.md#auto-backend-selection).

@@ -4,6 +4,10 @@ This is the one page to read if you want to open FluxVM Studio, sign in, let som
 machine. It covers Linux (systemd) and macOS (launchd). The details of publishing behind TLS are in
 [public-access.md](public-access.md); the Studio pages themselves are in [ui.md](ui.md).
 
+> **Requires FluxVM 0.4.36 or newer (not yet released; on main)** for `fluxctl user`, `fluxctl token`, Studio password sign-in,
+> persistent sessions and "Your sessions". The published v0.4.35 has none of them (`unrecognized subcommand 'user'`). Token
+> sign-in with `[[auth.tokens]]` written by hand works on older releases. [Which version has what](install.md#which-version-has-what).
+
 **Studio controls virtual machines**: it creates and deletes them, opens shells in them and reads their disks. Anyone who can
 sign in as an admin can do all of that. Treat every way of reaching it as a way into the host.
 
@@ -452,7 +456,7 @@ the proxy's 443, not 7788.
 ### macOS
 
 - The daemon is `fluxctl serve` as your own user, so VMs, Keychain access and the unlocked login session are yours. A
-  LaunchAgent starts at login; it needs a logged-in session ([install-macos.md](install-macos.md), [deploy/launchd-notes.md](../deploy/launchd-notes.md)).
+  LaunchAgent starts at login; it needs a logged-in session ([install-macos.md](install-macos.md), [deploy/launchd-notes.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/launchd-notes.md)).
 - **The default config file is `~/.config/fluxvm/config.toml`.** One path, used by everything when you pass neither `--config`
   nor `FLUXVM_CONFIG` (precedence: `--config`, then `FLUXVM_CONFIG`, then this file): `fluxctl serve`, `fluxctl config
   check|path|ls|get|set|unset`, `fluxctl user ...`, `fluxctl studio ...` and `fluxctl service install`. The daemon reads it only
@@ -505,7 +509,7 @@ print gui/<console uid>/<label>`, so it is right under `sudo` too). The dependab
 | Sign-in returns `400 HTTPS_REQUIRED` | `trusted_proxy` is on and the request had no `X-Forwarded-Proto: https`. Open the `https://` address; make the proxy set the header. |
 | Direct HTTPS (`[tls]`, no proxy): sign-in returns 403 `CSRF` "cross-site sign-in request refused" although the `Origin` is the address you opened, on versions before this fix | browsers speak HTTP/2 over TLS, which has no `Host` header, and older daemons only compared `Origin` with `Host`. Upgrade; until then put a proxy in front (it speaks HTTP/1.1 to the daemon) or use the ssh tunnel. `curl --http1.1` works either way, which is how to recognise it. |
 | Cookie not set or sign-in loops over plain `http://` on a LAN address | by design: beyond loopback a cookie is only set with TLS (`[tls]` or `trusted_proxy` behind HTTPS). Use the HTTPS address or the tunnel. |
-| Signed out after a while | idle timeout 30 min, total 12 h, or the daemon restarted (sessions are in memory). Raise `auth.session_idle_minutes` / `session_max_hours` if needed. |
+| Signed out after a while | idle timeout 30 min, total 12 h (`auth.session_idle_minutes` / `session_max_hours`), the user was removed or changed password, or you set `auth.persist_sessions = false` and the daemon restarted. By default sessions persist in `<state_dir>/studio-sessions.json`, so a restart or upgrade does not sign anyone out. |
 | Browser certificate warning | a self-signed certificate. [Trust it](#c-fluxctl-studio-publish) after comparing the fingerprint, or use a real certificate. |
 | `Address already in use` starting an ssh tunnel | something already uses local port 7788 (often your own daemon). Use `-L 17788:127.0.0.1:7788`. |
 | `502`/`404` from a gateway or proxy | the upstream is wrong or the daemon is down: `curl -s http://127.0.0.1:7788/healthz` on the host, then `fluxctl studio status`. |

@@ -32,7 +32,7 @@ runner registration without a VM.
      "Administration: write" on the repositories, or "Self-hosted runners: write" on the organization.
    - `FLUXVM_AGENT_TOKEN`: a fleet tenant token, so runner VMs land on that tenant's leased Macs and count against its
      quota.
-3. **Config.** See [examples/gha-runners.json](../examples/gha-runners.json).
+3. **Config.** See [examples/gha-runners.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/gha-runners.json).
 
 ```bash
 export GITHUB_TOKEN=github_pat_… FLUXVM_AGENT_TOKEN=fvt_…

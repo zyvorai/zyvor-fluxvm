@@ -8,8 +8,8 @@ under `/sys/fs/bpf/fluxvm`.
 > Containers Sets 13–15 compile `networking.k8s.io/v1 NetworkPolicy` into
 > Pod-scoped VM-edge policy (schema v2 / `fluxvm_prules`) via
 > `fluxvm-networkpolicy-controller` — see
-> [secure-containers-set14.md](secure-containers-set14.md) and
-> [secure-containers-set15.md](secure-containers-set15.md). This file covers
+> [secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md) and
+> [secure-containers-set15.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set15.md). This file covers
 > Fabric CNP/group policy for disposable VMs, not that controller.
 
 Coexistence with a node CNI (`mode=cilium`) is separate — see

@@ -2,7 +2,7 @@
 
 [Convex](https://www.convex.dev) backends can drive FluxVM sandboxes from actions and show their activity live,
 because Convex queries re-run when a table changes. FluxVM has no Convex component; this page shows the pattern with
-the [TypeScript client](../typescript/README.md).
+the [TypeScript client](https://github.com/zyvorai/zyvor-fluxvm/blob/main/typescript/README.md).
 
 > **Not run against a Convex deployment.** The FluxVM calls are covered by the client's tests (against the in-memory
 > `FakeFluxVM`); the Convex glue below is a sketch to adapt, not a tested package.

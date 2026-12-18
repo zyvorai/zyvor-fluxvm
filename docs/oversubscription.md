@@ -32,7 +32,7 @@ and the host may overcommit guest RAM — same as Firecracker’s default demand
 paging story. Set it true when you want hard per-VM memory caps.
 
 Warm pools and dense microVM packing still use Firecracker Track B benches
-([capability-figures.md](capability-figures.md)); oversub knobs do not change
+([capability-figures.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/capability-figures.md)); oversub knobs do not change
 product identity.
 
 ## Recipes

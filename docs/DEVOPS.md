@@ -16,7 +16,7 @@ FluxVM is the sibling engine under [zyvorai/fabric](https://github.com/zyvorai/f
 
 Fabric `GET /readyz` nests this body under `fluxvm` and will stay 503 until this endpoint is 200.
 
-See [contracts/fabric-fluxvm-readyz.json](contracts/fabric-fluxvm-readyz.json).
+See [contracts/fabric-fluxvm-readyz.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/contracts/fabric-fluxvm-readyz.json).
 
 ## CI
 
@@ -24,14 +24,14 @@ Portable gates (GitHub-hosted runners, no nested KVM):
 
 | Workflow | When | What |
 |---|---|---|
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | every PR + `main` | workspace build/test, explicit virtio-vsock CSM units, MicroVM gates, image-customize matrix (runs on `ubuntu-24.04`: it needs `sudo modprobe nbd`, which the `zyvor-build` runners refuse), container-image build from a stub release tree (the Dockerfile copies a staged release tree and compiles nothing) |
-| [`.github/workflows/cargo-update.yml`](../.github/workflows/cargo-update.yml) | Mondays 06:00 UTC + **workflow_dispatch** | `cargo update`, guestkit pin gate, `cargo check --locked`, `cargo audit`; opens a `Cargo.lock` PR. Add a `CARGO_UPDATE_TOKEN` secret so that PR gets CI (PRs from the default `GITHUB_TOKEN` do not trigger workflows) |
-| [`.github/workflows/runner-workspace-cleanup.yml`](../.github/workflows/runner-workspace-cleanup.yml) | **workflow_dispatch** only | repair for a `zyvor-build` runner whose `_work/zyvor-fluxvm` holds root-owned files (checkout fails with `EACCES`): chowns the workspace back to the runner user; run it until the log shows the affected runner |
-| [`.github/workflows/devops-gates.yml`](../.github/workflows/devops-gates.yml) | every PR + `main` | Fabric contract/examples, offline devops-gate, upgrade-snapshot dry-run |
-| [`.github/workflows/network-fabric.yml`](../.github/workflows/network-fabric.yml) | path-filtered | eBPF build, fabric preflight/enable dry-run, workspace tests; opt-in TC/XDP smoke |
-| [`.github/workflows/all-features.yml`](../.github/workflows/all-features.yml) | `push` to `main` + **workflow_dispatch** | umbrella of portable suites (vsock, fabric, devops, SC units + use-case matrix, Sentinel/intelligence static) |
-| [`.github/workflows/secure-containers.yml`](../.github/workflows/secure-containers.yml) | path-filtered | SC crate fmt/unit/release build |
-| [`.github/workflows/secure-containers-coverage.yml`](../.github/workflows/secure-containers-coverage.yml) | path-filtered | use-case matrix SoT lint + SC/NP/eBPF portable coverage |
+| [`.github/workflows/ci.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/ci.yml) | every PR + `main` | workspace build/test, explicit virtio-vsock CSM units, MicroVM gates, image-customize matrix (runs on `ubuntu-24.04`: it needs `sudo modprobe nbd`, which the `zyvor-build` runners refuse), container-image build from a stub release tree (the Dockerfile copies a staged release tree and compiles nothing) |
+| [`.github/workflows/cargo-update.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/cargo-update.yml) | Mondays 06:00 UTC + **workflow_dispatch** | `cargo update`, guestkit pin gate, `cargo check --locked`, `cargo audit`; opens a `Cargo.lock` PR. Add a `CARGO_UPDATE_TOKEN` secret so that PR gets CI (PRs from the default `GITHUB_TOKEN` do not trigger workflows) |
+| [`.github/workflows/runner-workspace-cleanup.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/runner-workspace-cleanup.yml) | **workflow_dispatch** only | repair for a `zyvor-build` runner whose `_work/zyvor-fluxvm` holds root-owned files (checkout fails with `EACCES`): chowns the workspace back to the runner user; run it until the log shows the affected runner |
+| [`.github/workflows/devops-gates.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/devops-gates.yml) | every PR + `main` | Fabric contract/examples, offline devops-gate, upgrade-snapshot dry-run |
+| [`.github/workflows/network-fabric.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/network-fabric.yml) | path-filtered | eBPF build, fabric preflight/enable dry-run, workspace tests; opt-in TC/XDP smoke |
+| [`.github/workflows/all-features.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/all-features.yml) | `push` to `main` + **workflow_dispatch** | umbrella of portable suites (vsock, fabric, devops, SC units + use-case matrix, Sentinel/intelligence static) |
+| [`.github/workflows/secure-containers.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/secure-containers.yml) | path-filtered | SC crate fmt/unit/release build |
+| [`.github/workflows/secure-containers-coverage.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/secure-containers-coverage.yml) | path-filtered | use-case matrix SoT lint + SC/NP/eBPF portable coverage |
 
 ### Runner prerequisites (`zyvor-build` self-hosted runners)
 
@@ -114,7 +114,7 @@ VIP=10.96.0.10 VIP_PORT=80 SERVICE=payments \
   ./scripts/test-production-readiness.sh
 ```
 
-See [PRODUCTION.md](PRODUCTION.md) and [service-fabric-phase6.md](service-fabric-phase6.md).
+See [PRODUCTION.md](PRODUCTION.md) and [service-fabric-phase6.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md).
 
 ## Kubernetes
 

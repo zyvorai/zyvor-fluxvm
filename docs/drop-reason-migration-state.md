@@ -57,10 +57,10 @@ No existing map's ABI changed. Existing schema-v6 pins are considered incompatib
 > port-range / `fluxvm_prules`), a separate `bpf/fluxvm_pod_ingress.bpf.c`
 > object attached at TC egress pref `49153`/handle `2`, and schema-v2 wire
 > policy from the NetworkPolicy controller. See
-> [secure-containers-set14.md](secure-containers-set14.md) and
-> [secure-containers-set15.md](secure-containers-set15.md) (directional health +
+> [secure-containers-set14.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set14.md) and
+> [secure-containers-set15.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set15.md) (directional health +
 > Policy Observer). Historical Set 13 notes remain in
-> [secure-containers-set13.md](secure-containers-set13.md).
+> [secure-containers-set13.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set13.md).
 
 Schema v8 (as originally written for Set 13 completion) added:
 

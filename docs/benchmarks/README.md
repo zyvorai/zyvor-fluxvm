@@ -37,7 +37,7 @@ IMAGE=/var/lib/fluxvm/images/bionic-fabric-rootfs.ext4 \
 Reports `avg_create_ms` / `boot_to_ready_ms`, `mutation_per_sec`,
 `mutation_per_core_sec`, and with `REPORT_RSS=1` approximate
 `vmm_overhead_mib_approx` for comparison to Firecracker's ≤5 MiB overhead
-target. Full figure map: [capability-figures.md](../capability-figures.md).
+target. Full figure map: [capability-figures.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/capability-figures.md).
 
 ### Engine comparison
 
@@ -93,7 +93,7 @@ BENCH_N=5 ./scripts/bench-secure-containers.sh
 Reports `avg_run_ms` for `ctr run` (containerd task create through completion)
 against the `io.containerd.fluxvm.v2` runtime. There is no warm-pool reuse
 for Secure Containers yet (see
-[docs/secure-containers-set7r.md](../secure-containers-set7r.md)), so every
+[docs/secure-containers-set7r.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set7r.md)), so every
 run cold-boots a fresh Pod VM — this is the number that Set closes.
 
 ## Lab results (2026-09-08)
@@ -133,7 +133,7 @@ serve`.
   faster MicroVM wall time as “QEMU beats Firecracker density.”
 - MicroVM time includes kube-apiserver + shadow Pod bind + agent `POST /v1/vms`.
 - Do **not** treat kvm create latency as a density win over Firecracker warm
-  pools / snapshots — see [ROADMAP-DENSITY.md](../ROADMAP-DENSITY.md).
+  pools / snapshots — see [ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).
 
 ## Earlier lab results (2026-09-07)
 
@@ -149,7 +149,7 @@ serve`.
 `scripts/bench-density.sh` against live `fluxctl serve` (auth token), image
 `bionic-fabric-rootfs.ext4`, kernel `vmlinux`, `network=none`, backend
 `flux-vm` sandboxes. Full transcript:
-[evidence/density-20260918-192.0.2.10.txt](evidence/density-20260918-192.0.2.10.txt).
+[evidence/density-20260918-192.0.2.10.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/density-20260918-192.0.2.10.txt).
 
 | N | wall_ms | avg_create_ms | mutation_per_core_sec | sample_vmm_rss_kib | notes |
 |---|---------|---------------|------------------------|--------------------|-------|

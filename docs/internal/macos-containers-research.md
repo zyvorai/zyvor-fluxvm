@@ -3,7 +3,7 @@
 # Research: macOS guests and containers on Apple silicon, versus `fluxctl mac`
 
 Researched 2026-11-21. This is a survey and a backlog, not a design commitment. It compares the `fluxctl mac` workflow
-([macos-containers.md](macos-containers.md), [macos-containers-design.md](macos-containers-design.md)) with the tools people use today.
+([macos-containers.md](../macos-containers.md), [macos-containers-design.md](../macos-containers-design.md)) with the tools people use today.
 
 **How claims are marked.**
 
@@ -104,7 +104,7 @@ not readable in full, so some rows say "not found" rather than "no".
   and keeps state in Docker volumes; minikube creates VM nodes and supports LoadBalancer via `minikube tunnel`. [S, secondary] https://docs.gitlab.com/charts/development/kind/ ,
   https://www.automq.com/blog/minikube-vs-k3s-vs-kind-comparison-local-kubernetes-development
 - Talos has arm64 ISOs; a Parallels guide uses them on Apple silicon. I found no Talos-on-UTM/Lima guide. [S] https://oneuptime.com/blog/post/2026-03-03-set-up-talos-linux-on-parallels-desktop/view
-- All of these run Linux nodes. FluxVM's own Kubernetes-on-Mac story is in [kubernetes-on-mac.md](kubernetes-on-mac.md). [F, not re-read here]
+- All of these run Linux nodes. FluxVM's own Kubernetes-on-Mac story is in [kubernetes-on-mac.md](../kubernetes-on-mac.md). [F, not re-read here]
 
 ### Apple Virtualization.framework limits
 

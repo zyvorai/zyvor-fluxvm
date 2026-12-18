@@ -71,7 +71,7 @@ The agent then has the `session_*` tools (create, exec, jobs, files, git, checkp
 promote, grants, tokens, approvals, probe, events, artifacts, delete) and the review loop tools `sandbox_speculate`,
 `sandbox_changesets`, `sandbox_changeset_decide`. Write tools exist only with `--allow-write`. For an agent you do not
 fully trust, give the MCP server a scoped session token, not the admin one. The full table is in
-[mcp.md](../mcp.md#agent-session-tools).
+[mcp.md](../mcp.md#tools).
 
 ## From code
 

@@ -32,5 +32,5 @@ FLUXVM_SECURE_CONTAINERS_E2E=1 \
 - Full CNI is the supported profile; `FLUXVM_CONTAINER_CNI=0` / hostNetwork is
   debug-only.
 
-Evidence pack: [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](benchmarks/evidence/sc-hotcake-bundle-20260926.txt)
+Evidence pack: [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt)
 (includes wow demo + CNI churn + S2 nftables re-run on 192.0.2.30).

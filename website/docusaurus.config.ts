@@ -22,7 +22,7 @@ const config: Config = {
   organizationName: 'zyvorai',
   projectName: 'zyvor-fluxvm',
 
-  onBrokenLinks: 'warn',
+  onBrokenLinks: 'throw',
 
   markdown: {
     // The existing docs/ corpus was written as plain Markdown for GitHub
@@ -49,6 +49,20 @@ const config: Config = {
           path: '../docs',
           routeBasePath: 'docs',
           sidebarPath: './sidebars.ts',
+          // Internal notes are not part of the site: research, roadmaps, phase and set reports.
+          // Some stay in docs/ because workflows or scripts read them by path.
+          exclude: [
+            '**/_*.{js,jsx,ts,tsx,md,mdx}',
+            '**/_*/**',
+            '**/*.test.{js,jsx,ts,tsx}',
+            '**/__tests__/**',
+            'internal/**',
+            'secure-containers-set*.md',
+            'fluxmesh-phase*.md',
+            'NEXT-FEATURES.md',
+            'macos-vz-completion.md',
+            'macos-vz27-remaining-complete.md',
+          ],
           editUrl: 'https://github.com/zyvorai/zyvor-fluxvm/tree/main/docs/',
         },
         blog: false,
@@ -116,7 +130,8 @@ const config: Config = {
             {label: 'How it works on a Mac', to: '/docs/macos-architecture'},
             {label: 'Use cases', to: '/docs/use-cases'},
             {label: 'Product overview', to: '/docs/PRODUCT_OVERVIEW'},
-            {label: 'Positioning', to: '/docs/POSITIONING'},
+            {label: 'Upgrade', to: '/docs/upgrade'},
+            {label: 'Troubleshooting', to: '/docs/troubleshooting'},
           ],
         },
         {

@@ -19,7 +19,7 @@ FluxVM is a multi-hypervisor control plane (`docs/architecture.md`). One
 | QEMU/KVM | `fluxvm-qemu` | None. Disks are virtio-blk or SCSI; there is no `qemu-xhci`, `usb-host`, or `usbredir` argument. | None as USB. `CreateVmRequest.vfio_devices` can pass a PCI function or mdev UUID into QEMU as `vfio-pci` (used for GPUs; see [vgpu.md](vgpu.md)). An operator could list a host xHCI controller there today, but FluxVM does not inventory USB, bind a USB function, or hot-plug a device. `spec_lint` treats `vfio_devices` as QEMU-only. |
 | Cloud Hypervisor | `fluxvm-cloud-hypervisor` | None. The CH device model FluxVM uses is virtio (block, net, vsock, fs, balloon). | None. `vfio_devices` is refused for this backend. |
 | Firecracker | `fluxvm-firecracker` | None. Minimal virtio-mmio set (block, net, vsock, balloon, and the usual jailer constraints). | None. Firecracker has no USB or general VFIO surface in this tree. |
-| In-tree KVM (`fluxvm` / `FluxVmBackend`) | `fluxvm-hypervisor` | None. Virtio-mmio (and a limited virtio-pci path) for net, block, vsock, balloon, rng, console, plus optional virtio-fs. | None. [DESIGN.md](../crates/fluxvm-hypervisor/DESIGN.md) lists USB among the things the in-tree VMM will not implement, on purpose: the point of this engine is a tiny device surface. |
+| In-tree KVM (`fluxvm` / `FluxVmBackend`) | `fluxvm-hypervisor` | None. Virtio-mmio (and a limited virtio-pci path) for net, block, vsock, balloon, rng, console, plus optional virtio-fs. | None. [DESIGN.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-hypervisor/DESIGN.md) lists USB among the things the in-tree VMM will not implement, on purpose: the point of this engine is a tiny device surface. |
 | Apple Virtualization (`vz`) | `fluxvm-apple` + `fluxvm-vz-runner` | Yes. One to four XHCI controllers (`apple.usb_controller` / `apple.usb_controllers`, macOS 15+). USB mass-storage disk images at boot or hot-plugged (macOS 15+). The runner also adds an emulated USB keyboard and a USB screen-coordinate pointing device for the console; that is not device passthrough. | Partial. Physical accessories attach as `VZUSBPassthroughDevice` through Apple's Accessory Access API (macOS 27+, runner built with the macOS 27 SDK and `AccessoryAccess`). This path is written and unit-tested; it has **not** been verified on hardware (see [macOS](#macos-host-considerations)). |
 
 Transport on the Linux microVM backends is virtio (virtio-mmio for Firecracker
@@ -520,8 +520,8 @@ implementation inside Firecracker or `fluxvm-hypervisor`.
 - [macos-signing.md](macos-signing.md) — `FluxVMUSBAccess.app` entitlement
 - [vgpu.md](vgpu.md) / [sandbox-gpus.md](sandbox-gpus.md) — VFIO bind,
   migration and balloon constraints to reuse
-- [NATIVE design (in-tree VMM)](../crates/fluxvm-hypervisor/DESIGN.md) —
+- [NATIVE design (in-tree VMM)](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-hypervisor/DESIGN.md) —
   USB is an explicit non-goal of that engine
-- [NEXT-FEATURES.md](NEXT-FEATURES.md) — cross-area backlog pointer
+- [NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md) — cross-area backlog pointer
 - Kiri parity roadmap (branch `feat/kiri-parity-roadmap`,
   `docs/KIRI-PARITY.md`) — P3 USB passthrough

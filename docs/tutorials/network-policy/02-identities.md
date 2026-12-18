@@ -19,8 +19,8 @@ telemetry share one dialect:
 | `1..=0xffff` (VM) | Per-VM hash | `ebpf::identity_for(uuid)` |
 
 Group identities live **above** `0xffff` so flow telemetry can tell a VM id
-from a shared group id. See [`identity.rs`](../../../crates/fluxvm-network/src/identity.rs)
-and [`groups.rs`](../../../crates/fluxvm-network/src/groups.rs).
+from a shared group id. See [`identity.rs`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-network/src/identity.rs)
+and [`groups.rs`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-network/src/groups.rs).
 
 ## Hands-on
 

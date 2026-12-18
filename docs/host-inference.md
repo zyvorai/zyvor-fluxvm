@@ -67,7 +67,7 @@ host_infer_port = 8080   # loopback port of the host model server
 
 ## Demo and live test
 
-[`examples/agent-sandbox-demo/local-model.sh`](../examples/agent-sandbox-demo/local-model.sh)
+[`examples/agent-sandbox-demo/local-model.sh`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/agent-sandbox-demo/local-model.sh)
 (`STAND_IN=1` or a real model on `:8080`) and
-[`scripts/vz-host-gpu-live-test.sh`](../scripts/vz-host-gpu-live-test.sh) exercise the path against a
+[`scripts/vz-host-gpu-live-test.sh`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/scripts/vz-host-gpu-live-test.sh) exercise the path against a
 running daemon. Prefer `host_gpu: true` for new scripts.

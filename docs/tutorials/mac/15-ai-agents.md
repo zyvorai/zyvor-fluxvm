@@ -172,7 +172,7 @@ The fork took 1.2 s. Every restore, including rewind and fork, needs an unlocked
 Not run while writing this: `agent restore`, `promote`, `evaluate`, `rollout`, approvals, tokens, credential grants,
 `shell`, `bg` jobs, previews, and `--host-gpu`. See the [sessions guide](../../agent-sessions-guide.md),
 [agent platform](../../agent-platform/README.md), [host inference](../../host-inference.md) and the
-[fork demo](../../../examples/agent-sandbox-demo/README.md).
+[fork demo](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/agent-sandbox-demo/README.md).
 
 ## What can go wrong
 

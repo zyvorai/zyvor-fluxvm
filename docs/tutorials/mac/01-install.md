@@ -20,7 +20,7 @@ build from source.
 ## Build from source
 
 > **Not run while writing this:** the clone, `brew install` and `cargo build` steps below. They are the
-> [README quickstart](../../../README.md#quickstart-on-a-mac); the later chapters used binaries already built from this
+> [README quickstart](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md#quickstart-on-a-mac); the later chapters used binaries already built from this
 > code.
 
 ```bash

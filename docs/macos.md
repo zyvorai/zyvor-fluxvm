@@ -347,7 +347,7 @@ curl -X POST localhost:7788/v1/vms -H 'Content-Type: application/json' -d @examp
 ### First-boot keys
 
 `apple.firstboot: {"ssh_public_keys": ["ssh-ed25519 …"], "enable_remote_login": true}` shares a read-only folder into the guest at
-`/Volumes/My Shared Files/firstboot` with `authorized_keys` and `firstboot.sh` (also in [`scripts/macos-firstboot-helper.sh`](../scripts/macos-firstboot-helper.sh)).
+`/Volumes/My Shared Files/firstboot` with `authorized_keys` and `firstboot.sh` (also in [`scripts/macos-firstboot-helper.sh`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/scripts/macos-firstboot-helper.sh)).
 Run it once in the template as an admin, or from a LaunchDaemon you bake in: it installs the keys as a root-owned
 `/etc/ssh/fluxvm_authorized_keys` (via `sshd_config.d`), which sshd reads before any home directory is unlocked, so fresh clones accept
 the key on first boot, and turns on Remote Login. FluxVM cannot run it inside the guest for you.

@@ -44,7 +44,7 @@ fluxctl catalog add agent-micro --source /path/agent-micro-arm64.raw --format ra
 ```
 
 `image` (with neither `template` nor `spec`) replaces `debian-13` in the default sandbox spec. See
-[examples/sandbox-agent-micro.json](../examples/sandbox-agent-micro.json). Sandboxes on `agent-micro` cold-boot; the warm pool holds
+[examples/sandbox-agent-micro.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/sandbox-agent-micro.json). Sandboxes on `agent-micro` cold-boot; the warm pool holds
 `debian-13` slots.
 
 ## Not measured yet

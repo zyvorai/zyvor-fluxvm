@@ -7,4 +7,4 @@
 | Bind mounts | feat/sandbox-bind-mounts | Scaffold only (not compiled); named volumes only |
 | Stacks / Compose networking | feat/sandbox-stacks-networking | `fluxctl up` + `import-compose` work; Docker network API refused; helper scaffold not compiled |
 
-Details, workarounds and planned work for each gap: [DOCKER-FREE.md](DOCKER-FREE.md#remaining-gaps).
+Details, workarounds and planned work for each gap: [DOCKER-FREE.md](../DOCKER-FREE.md#remaining-gaps).

@@ -25,13 +25,13 @@ The strongest concrete hook is **a real REST API and a JSON VM spec** on every b
 
 | Persona | Role | What they care about | Where FluxVM fits |
 |---------|------|----------------------|--------------------|
-| **CI/platform engineer building ephemeral infra** | Needs VM-per-job isolation that actually cleans up | TTL-guaranteed cleanup, no network path for untrusted code, cheap CoW cloning | Optional `ttl_seconds`, `network.mode: "none"` + vsock `exec`, qcow2 overlays — see [Use cases](index.md#use-cases) |
-| **Kubernetes platform engineer wanting VMs** | Runs a K8s cluster, needs real VMs for some workloads | A lightweight path that still feels Kubernetes-native | `DisposableVm` CRD + `fluxvm-kube` operator, or `fluxvm-microvm` for scheduler-driven placement — see [docs/microvm.md](../docs/microvm.md) |
+| **CI/platform engineer building ephemeral infra** | Needs VM-per-job isolation that actually cleans up | TTL-guaranteed cleanup, no network path for untrusted code, cheap CoW cloning | Optional `ttl_seconds`, `network.mode: "none"` + vsock `exec`, qcow2 overlays — see [Use cases](../index.md#use-cases) |
+| **Kubernetes platform engineer wanting VMs** | Runs a K8s cluster, needs real VMs for some workloads | A lightweight path that still feels Kubernetes-native | `DisposableVm` CRD + `fluxvm-kube` operator, or `fluxvm-microvm` for scheduler-driven placement — see [docs/microvm.md](../microvm.md) |
 | **AI-agent builder who wants a disposable machine per task, on a Mac** | Runs coding agents (Claude Code, Cursor, Codex) locally or on a few Macs | Code and prompts that never leave the machine, a clean VM per attempt, trying several fixes in parallel | `fluxctl mcp install` plus offline sandboxes that fork into running copies in about 4 s (measured on an M4 mini; [agent-sandbox-demo](https://github.com/zyvorai/zyvor-fluxvm/tree/main/examples/agent-sandbox-demo)) |
-| **Mac team lead with a shelf of Mac minis and Studios** | Runs CI and shared dev machines | One API, tenants and leases, quotas, volumes, SSH without exposing the Macs, graphs | The fleet platform ([mac-cloud-tenancy.md](mac-cloud-tenancy.md)); tested against simulated Macs, not yet a real multi-Mac fleet |
-| **Economic buyer evaluating build-or-adopt for a host-local VM layer** | Deciding whether to build this in-house or adopt FluxVM | Whether the maturity level matches the use case, whether it's a maintained project or a dead end | Zyvor Production Licence v2.0. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order., actively developed, but read the [maturity caveat](proof-and-status.md#maturity-whats-real-today) honestly before committing — this is not yet a finished multi-tenant security boundary |
+| **Mac team lead with a shelf of Mac minis and Studios** | Runs CI and shared dev machines | One API, tenants and leases, quotas, volumes, SSH without exposing the Macs, graphs | The fleet platform ([mac-cloud-tenancy.md](../mac-cloud-tenancy.md)); tested against simulated Macs, not yet a real multi-Mac fleet |
+| **Economic buyer evaluating build-or-adopt for a host-local VM layer** | Deciding whether to build this in-house or adopt FluxVM | Whether the maturity level matches the use case, whether it's a maintained project or a dead end | Zyvor Production Licence v2.0. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order., actively developed, but read the [maturity caveat](../proof-and-status.md#maturity-whats-real-today) honestly before committing — this is not yet a finished multi-tenant security boundary |
 
-The economic-buyer row matters here specifically because FluxVM is explicit about *not* being finished in one dimension (multi-tenant security hardening) while being solid in others (core VM lifecycle, Network Fabric GA, k3s-verified Kubernetes operator). A buyer should read the [maturity caveat](proof-and-status.md#maturity-whats-real-today) as the actual scoping tool, not a boilerplate disclaimer.
+The economic-buyer row matters here specifically because FluxVM is explicit about *not* being finished in one dimension (multi-tenant security hardening) while being solid in others (core VM lifecycle, Network Fabric GA, k3s-verified Kubernetes operator). A buyer should read the [maturity caveat](../proof-and-status.md#maturity-whats-real-today) as the actual scoping tool, not a boilerplate disclaimer.
 
 ---
 
@@ -49,7 +49,7 @@ The economic-buyer row matters here specifically because FluxVM is explicit abou
 
 ## Standalone vs. via another Zyvor product
 
-FluxVM is designed to be adopted **standalone** first. The two other Zyvor products that use it as their VM engine — [zyvor-fabric](../docs/zyvor-fabric.md) and [Ragnarok](../docs/ragnarok.md) — are optional orchestration/UX layers on top of the same REST API, not a requirement for using FluxVM.
+FluxVM is designed to be adopted **standalone** first. The two other Zyvor products that use it as their VM engine — [zyvor-fabric](../zyvor-fabric.md) and [Ragnarok](../ragnarok.md) — are optional orchestration/UX layers on top of the same REST API, not a requirement for using FluxVM.
 
 | | Run FluxVM directly | Run it via Fabric | Run it via Ragnarok |
 |---|---|---|---|
@@ -63,8 +63,8 @@ If you're not sure which layer you need: start with FluxVM directly. Both Fabric
 
 ## When to look elsewhere
 
-- **You need a finished multi-tenant security boundary today** — see the [maturity caveat](proof-and-status.md#maturity-whats-real-today).
-- **You need full CDI or non-QEMU Secure Containers VMM parity** — Secure Containers is GA with documented scope boundaries; see [secure-containers.md](secure-containers.md).
+- **You need a finished multi-tenant security boundary today** — see the [maturity caveat](../proof-and-status.md#maturity-whats-real-today).
+- **You need full CDI or non-QEMU Secure Containers VMM parity** — Secure Containers is GA with documented scope boundaries; see [secure-containers.md](../secure-containers.md).
 - **You need published boot-latency/density/throughput numbers for capacity planning** — measure with [capability-figures.md](capability-figures.md) / benches; don't cite unpublished SPECs as product claims.
 
 ---
@@ -102,7 +102,7 @@ Zyvor Production Licence v2.0 (SPDX `LicenseRef-Zyvor-Production-2.0`), applied 
 
 - Product: [zyvor.dev](https://zyvor.dev)
 - Repository: [github.com/zyvorai/fluxvm](https://github.com/zyvorai/fluxvm)
-- Product overview + metrics: [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md)
+- Product overview + metrics: [PRODUCT_OVERVIEW.md](../PRODUCT_OVERVIEW.md)
 - Exhaustive feature checklist: [../FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FEATURES.md)
-- Use cases: [../docs/use-cases.md](../docs/use-cases.md)
-- Documentation map: [index.md#documentation-map](index.md#documentation-map)
+- Use cases: [../docs/use-cases.md](../use-cases.md)
+- Documentation map: [index.md#documentation-map](../index.md#documentation-map)

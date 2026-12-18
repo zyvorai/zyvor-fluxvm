@@ -1,7 +1,7 @@
 # The Linux package
 
 > **Release carrying this package:** [v0.4.35](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.35).
-> Use that version in the commands below (the `0.4.21` examples show the older layout). Or [build from source](install.md#alternatives-homebrew-source).
+> Use that version in the commands below (the `0.4.21` examples show the older layout). Or [build from source](install.md#alternatives-source).
 
 A release builds one tarball per architecture, `fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz` with a `.sha256`, in the
 ubuntu:22.04 build container (`.github/workflows/release-linux.yml`). Nothing is compiled on a node: the same files are

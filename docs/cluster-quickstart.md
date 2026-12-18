@@ -16,10 +16,10 @@ Kubernetes is not involved. [k3s](#optional-add-ons) is an add-on you can switch
 
 ```bash
 # 1. On the first machine (Linux with systemd or OpenRC; macOS: fluxctl cluster init):
-curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | bash -s -- --server
+curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --server
 
 # 2. It ends by printing exactly this, with your URL and a one-hour token. On every other machine, Linux or Mac:
-curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | FLUXVM_TOKEN=fvjt_... bash -s -- --join http://SERVER:7799
+curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | FLUXVM_TOKEN=fvjt_... bash -s -- --join http://SERVER:7799
 
 # 3. Look at the cluster, from the server:
 fluxctl cluster nodes
@@ -59,7 +59,7 @@ fluxctl cluster add admin@node1 admin@node2 --join http://SERVER:7799
     Dashboard:  http://127.0.0.1:7799/console/   (FluxVM Studio; paste the operator token)
                 from a laptop: ssh -L 7799:127.0.0.1:7799 USER@10.1.2.3, then open http://127.0.0.1:7799/console/
     Add a machine (Linux or macOS), one command, token valid for 60 minutes:
-      curl -sfL https://zyvorai.github.io/zyvor-fluxvm/install.sh | FLUXVM_TOKEN=fvjt_... bash -s -- --version X.Y.Z --join http://10.1.2.3:7799
+      curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | FLUXVM_TOKEN=fvjt_... bash -s -- --version X.Y.Z --join http://10.1.2.3:7799
 ```
 
 Central listens on every interface so that nodes can reach it; **it speaks plain HTTP unless you give it `--tls-cert/--tls-key`**.

@@ -3,7 +3,7 @@
 Tools for packing more sandboxes on a host: a balloon you can drive per VM, create admission that looks
 at real host memory pressure, automatic reclaim from idle sandboxes, and per-VM memory accounting that
 counts shared pages fairly. For the fork and restore side of density see
-[ROADMAP-DENSITY.md](ROADMAP-DENSITY.md) and [kvm-density.md](kvm-density.md).
+[ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md) and [kvm-density.md](kvm-density.md).
 
 ## Roadmap and status
 

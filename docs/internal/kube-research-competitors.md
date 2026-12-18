@@ -1,8 +1,8 @@
 # Kubernetes on a Mac: what other tools offer and what `fluxctl kube` lacks
 
 Research date: 2026-12-02. Facts about other tools come only from the pages listed under "Sources", read on that date through a
-page-summarising fetch tool (so wording may be shortened). Facts about FluxVM come from [kubernetes-on-mac.md](kubernetes-on-mac.md) and
-[FEATURES.md](../FEATURES.md). Pages I did not read in full are listed under "Could not verify".
+page-summarising fetch tool (so wording may be shortened). Facts about FluxVM come from [kubernetes-on-mac.md](../kubernetes-on-mac.md) and
+[FEATURES.md](../../FEATURES.md). Pages I did not read in full are listed under "Could not verify".
 
 ## Sources (all read 2026-12-02)
 
@@ -80,4 +80,4 @@ For FluxVM, "yes (untested)" means the docs say it is built but not run on a liv
 * OrbStack's Kubernetes version, reset command and multi-node: the page I read does not state them [O].
 * Anything from my own memory of these tools was left out on purpose.
 * My FluxVM column comes from two files only. I did not read the other FluxVM docs (gateway, backups, platform) in full, and a gap may be partly covered there.
-  Check gaps 1 and 6 against [gateway.md](gateway.md) and [apple-k3s-platform.md](apple-k3s-platform.md) before acting.
+  Check gaps 1 and 6 against [gateway.md](../gateway.md) and [apple-k3s-platform.md](../apple-k3s-platform.md) before acting.

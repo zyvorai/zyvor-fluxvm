@@ -28,6 +28,6 @@ matrix, treat the workload as lab-only.
 
 ## Evidence
 
-Live lab pack (dated): [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](benchmarks/evidence/sc-hotcake-bundle-20260926.txt)  
+Live lab pack (dated): [benchmarks/evidence/sc-hotcake-bundle-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt)  
 Flip runbook: [secure-containers-flip-runtimeclass.md](secure-containers-flip-runtimeclass.md)  
 Rollup: [secure-containers.md](secure-containers.md)
