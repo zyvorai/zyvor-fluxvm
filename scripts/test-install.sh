@@ -324,6 +324,7 @@ exit 0
 EOS
 printf '#!/bin/sh\necho agent\n' > "$d/bin/fluxvm-agent"; chmod +x "$d/bin/"*
 : > "$d/share/config.example.toml"
+mkdir -p "$d/lib/bpf"; : > "$d/lib/bpf/fluxvm_tc.bpf.o"; : > "$d/lib/bpf/fluxvm_xdp.bpf.o"
 for u in fluxvm fluxvm-agent fluxvm-central; do : > "$d/share/systemd/$u.service"; : > "$d/share/openrc/$u"; done
 tar -czf "$REL/download/v7.7.7/fluxvm-7.7.7-$CPLAT.tar.gz" -C "$ROOT/stage" "fluxvm-7.7.7-$CPLAT"
 printf '%s  fluxvm-7.7.7-%s.tar.gz\n' "$(SUM "$REL/download/v7.7.7/fluxvm-7.7.7-$CPLAT.tar.gz")" "$CPLAT" > "$REL/download/v7.7.7/fluxvm-7.7.7-$CPLAT.tar.gz.sha256"
@@ -559,6 +560,64 @@ check "server: a dead daemon is not reported Ready" bash -c '! grep -q "server i
 cnew 41
 rc=0; out="$(cl env FAKE_APT_NOLISTS=1 bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --server --no-selftest 2>&1)" || rc=$?
 check "no package lists: apt-get update runs and the install succeeds" bash -c 'test "$1" = 0 && grep -q "^apt-get update" "$0/apt.log" && test "$(grep -c "^apt-get install -s" "$0/apt.log")" = 2' "$CR/log" "$rc"
+
+# --- the install URL and docs link are not the unpublished Pages site
+check "no zyvorai.github.io links in install.sh" bash -c '! grep -q "zyvorai.github.io" "$0"' "$INSTALL"
+check "the usage names the raw GitHub URL" grep -q "raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh" "$INSTALL"
+check "the closing Docs line points at the repo" grep -q "^Docs: https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/install.md" "$INSTALL"
+
+# --- retry helpers: package lists are refreshed when empty, or once after a failed install
+check "refresh commands per family" bash -c 'FLUXVM_INSTALL_SOURCE_ONLY=1 . "$0"; [ "$(pkg_refresh_words debian apt-get)" = "apt-get update -qq" ] && [ "$(pkg_refresh_words suse zypper)" = "zypper --non-interactive --quiet refresh" ] && [ "$(pkg_refresh_words alpine apk)" = "apk update -q" ] && [ -n "$(pkg_refresh_words rhel dnf)" ]' "$INSTALL"
+check "empty apt lists are detected" bash -c 'FLUXVM_INSTALL_SOURCE_ONLY=1 . "$0"; ROOTFS="$1"; mkdir -p "$1/var/lib/apt/lists/partial"; : > "$1/var/lib/apt/lists/lock"; pkg_lists_empty debian && : > "$1/var/lib/apt/lists/deb.debian.org_Packages" && ! pkg_lists_empty debian' "$INSTALL" "$ROOT/aptlists"
+check "a missing lists directory is not called empty" bash -c 'FLUXVM_INSTALL_SOURCE_ONLY=1 . "$0"; ROOTFS="$1"; ! pkg_lists_empty debian' "$INSTALL" "$ROOT/nolists"
+
+# --- root --service: bpf objects, prerequisites, base image (the fake id says root; FLUXVM_ROOT keeps it in a temp directory)
+RSHIM="$ROOT/rootshim"; mkdir -p "$RSHIM"
+printf '#!/bin/sh\nif [ "$1" = "-u" ]; then echo 0; else exec /usr/bin/id "$@"; fi\n' > "$RSHIM/id"; chmod +x "$RSHIM/id"
+cl_root() { PATH="$RSHIM:$FB:$LSHIM:$PATH" FB_LOG="$CR/log" FB_DIR="$FB" FLUXVM_ROOT="$CR/root" FLUXVM_FORCE_OS=Linux FLUXVM_FORCE_ARCH=x86_64 \
+    FLUXVM_OS_RELEASE="$ROOT/os-debian" FLUXVM_INIT=systemd FLUXVM_FORCE_MISSING="qemu-system-x86_64 qemu-img cloud-localds" FLUXVM_FORCE_MISSING_DIR="$FB" \
+    FLUXVM_IMAGE_BASE="file://$IMG" FLUXVM_RELEASE_BASE="file://$REL" HOME="$CR/home" XDG_CACHE_HOME="$CR/xdg/cache" TMPDIR="$CR/tmp" "$@"; }
+
+cnew 50
+out="$(cl_root bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --service --dry-run 2>&1)"
+check "root --service dry-run: the eBPF copy is announced" grep -q "would copy the eBPF objects" <<<"$out"
+check "root --service dry-run: the prerequisites are announced" grep -q "Will install (additive only, nothing is removed or upgraded): qemu-system-x86 qemu-utils cloud-image-utils" <<<"$out"
+check "root --service dry-run: the base image fetch is announced" grep -q "would fetch .*debian-13-genericcloud-amd64.qcow2 and verify it against" <<<"$out"
+check "root --service dry-run installs nothing" test ! -e "$CR/root" -a ! -e "$CR/log/apt.log"
+
+cnew 51
+rc=0; out="$(cl_root bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --service 2>&1)" || rc=$?
+check "root --service: exit status 0" test "$rc" = 0
+check "root --service: every eBPF object is in /usr/lib/fluxvm/bpf" test -f "$CR/root/usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o" -a -f "$CR/root/usr/lib/fluxvm/bpf/fluxvm_xdp.bpf.o"
+check "root --service: the eBPF objects are installed before the unit starts" bash -c 'test -e "$0/root/usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o" && grep -q "enable --now fluxvm" "$0/log/systemctl.log"' "$CR"
+check "root --service: the VM prerequisites are installed" grep -q "^apt-get install -y" "$CR/log/apt.log"
+check "root --service: the base image is fetched and verified" grep -q "Verified sha512" <<<"$out"
+check "root --service: the image lands in /var/lib/fluxvm/images" test -f "$CR/root/var/lib/fluxvm/images/debian-13-genericcloud-amd64.qcow2"
+check "root --service: no self-test is run" bash -c '! grep -q "SELF-TEST" <<<"$0"' "$out"
+check "root --service: no Next prerequisite line once they are installed" bash -c '! grep -q "Next: install the VM prerequisites" <<<"$0"' "$out"
+rc=0; out="$(cl_root bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --service 2>&1)" || rc=$?
+check "root --service: a re-run is idempotent" test "$rc" = 0 -a "$(find "$CR/root/usr/lib/fluxvm/bpf" -type f | wc -l | tr -d ' ')" = 2
+
+cnew 52
+out="$(cl_root bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --service --no-deps --no-image 2>&1)"
+check "--no-deps: no packages installed" test ! -e "$CR/log/apt.log"
+check "--no-deps: the Next line names the packages" grep -q "Next: install the VM prerequisites (missing: qemu-system-x86_64 qemu-img cloud-localds)" <<<"$out"
+check "--no-deps: the Next line has the install command" grep -q "apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils" <<<"$out"
+check "--no-image: says no image was fetched and how to get one" grep -q "No base image was fetched (--no-image)" <<<"$out"
+check "--no-image: no image on disk" test ! -e "$CR/root/var/lib/fluxvm/images"
+
+cnew 53
+out="$(cl bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --service 2>&1)"
+check "non-root --service: no image fetched, and it says why" grep -q "No base image was fetched (this was not run as root" <<<"$out"
+check "non-root --service: the eBPF copy is printed with sudo, not run" bash -c 'grep -q "sudo install -m 0644 .*fluxvm_tc.bpf.o" <<<"$0" && test ! -e "$1/root/usr/lib/fluxvm/bpf"' "$out" "$CR"
+check "non-root --service: prerequisites are not installed behind your back" test ! -e "$CR/log/apt.log"
+check "non-root --service: a Next line names the packages" grep -q "Next: install the VM prerequisites" <<<"$out"
+
+# --- fresh image: apt lists are empty, so they are refreshed before the runtime libraries / prerequisites go in
+cnew 54
+mkdir -p "$CR/root/var/lib/apt/lists/partial"; : > "$CR/root/var/lib/apt/lists/lock"
+out="$(cl_root env FAKE_APT_NOLISTS=1 bash "$INSTALL" "${COMMON[@]}" --prefix "$CR/prefix" --service --no-image 2>&1)"
+check "empty lists: apt-get update runs before the first install" bash -c 'grep -n "" "$0/apt.log" | head -n1 | grep -q "apt-get update"' "$CR/log"
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS failed"; exit 1; fi
 echo "all passed"
