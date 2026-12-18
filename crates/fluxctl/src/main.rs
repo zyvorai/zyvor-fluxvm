@@ -232,6 +232,7 @@ mod support_cmd;
 mod templates_cmd;
 #[cfg(test)]
 mod testkit;
+mod token_cmd;
 mod top_cmd;
 mod up;
 mod upgrade_cmd;
@@ -1330,6 +1331,13 @@ enum Command {
     User {
         #[command(subcommand)]
         command: user_cmd::UserCommand,
+    },
+    /// API tokens (`[[auth.tokens]]` in the config): list names, create, rotate, revoke. A new value is printed once to
+    /// stdout and never again; the config is rewritten atomically (mode 0600, comments kept). The daemon reads tokens
+    /// only at start, so restart it afterwards (docs/studio-access.md#api-tokens).
+    Token {
+        #[command(subcommand)]
+        command: token_cmd::TokenCommand,
     },
     /// Make Studio reachable by other people in one idempotent, reversible command: sign-in, TLS, a Gateway API route or
     /// a Caddy/nginx proxy, a persistent firewall table and a service token for machine clients. `publish` prints the
@@ -6972,6 +6980,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             default_config::for_editing(cli.config.as_deref()).as_deref(),
         );
     }
+    if let Command::Token { command } = cli.command {
+        return token_cmd::run(
+            command,
+            default_config::for_editing(cli.config.as_deref()).as_deref(),
+        );
+    }
     if let Command::Studio { command } = cli.command {
         std::process::exit(studio_publish::run(
             command,
@@ -7717,6 +7731,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         | Command::ImportCompose { .. }
         | Command::Service { .. }
         | Command::User { .. }
+        | Command::Token { .. }
         | Command::Studio { .. }
         | Command::NodeAgent { .. }
         | Command::HelperAgent { .. }

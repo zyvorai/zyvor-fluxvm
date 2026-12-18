@@ -1,7 +1,6 @@
 # Changelog
 
 ## Unreleased
-
 - **Studio first-run wizard: `#/setup` (Setup guide), linked from Home while setup is unfinished.** After an install a user had to read
   `docs/studio-access.md`, run `fluxctl user add`, restart the daemon and work out how to reach it. The new page reads what the
   daemon already reports and shows, read-only: the host readiness verdict (`/v1/host/details`), what was detected (`/v1/environment`),
@@ -14,6 +13,7 @@
   `listen`, whether it is loopback, TLS / mTLS / trusted proxy, the number of API tokens (never the tokens), OIDC and whether password
   login is configured; no paths or secrets. It has a golden fixture (`ui/dev/fixture/setup-status-linux.json`), a self-test probe and
   an entry in `docs/studio-coverage.md`.
+  
 - **Detection says the real reason a version is unknown; the Docker page finds the docker CLI that detection finds.** (1) The
   `--version` probe now reports why it got nothing (not executable or writable by others, could not be started with the OS
   error, no answer within 5 s, exit status with the first stderr line, or output without a version) instead of a fixed list of
@@ -35,6 +35,7 @@
   with the cgroup's `memory.current` (what `GET /v1/vms/{id}/stats` reports), so a restore that shows a few MiB for a guest of GiB
   can be told from a restore that is still loading. Unit-tested with fakes; **not yet verified on a host**. README Known issues
   updated: the restore memory issue was already fixed by #1084 (0.4.33), the power one is only partly mitigated.
+
 - **A default install can get a Firecracker guest kernel with one command: `sudo fluxctl kernel fetch`.** Agent sandboxes and
   Firecracker need a guest kernel that a default install does not ship, and the installer downloads none on its own. The new command
   downloads the pinned Firecracker CI `vmlinux` 5.10.225 (the same file and SHA-256 as `scripts/install-guest-kernel.sh`; a unit test
@@ -51,6 +52,15 @@
   PASS or FAIL per check, and skips a backend (with the reason) when the daemon reports it unavailable or no image is given. It acts only
   on machines it created, checking the `nc-` prefix before each change, starts no daemon and downloads nothing.
   `scripts/test-live-linux-backends-logic.sh` runs it against a stub daemon in CI (offline). **Not yet run on a host.**
+
+- **New: `fluxctl token list|create|rotate|revoke` for the static API tokens.** `create NAME` and `rotate NAME` make 256 random bits
+  from `/dev/urandom`, write the `[[auth.tokens]]` entry (comments and other keys kept, written atomically, mode 0600) and print the value
+  once, alone on stdout; `list` shows names, roles and tenants only; `revoke` removes an entry and refuses to remove the last credential
+  without `--yes`. The daemon stores and compares tokens in plain text and reads them only at start, so each command prints the exact
+  restart command, and `rotate` has no `--grace` (an entry has no expiry; overlap two tokens with `create`/`revoke` instead, see
+  docs/studio-access.md). `--kube-secret NS/NAME[:KEY]` also stores the value in a Secret through `kubectl apply` on stdin, only when passed.
+  Tokens never appear in arguments, logs or errors (kubectl output is scrubbed of the value).
+
 - **Fix CI: the AppArmor-enforced build-image smoke passes again (reverts the `version_probe` child profile).** With the
   `Cx -> version_probe` rules and the `fluxctl//version_probe` child profile from #1153 loaded, `fluxctl build-image` under the
   enforced profile ran `apt-get install tree` in the guest and failed with `E: Unable to locate package tree` (the guest package

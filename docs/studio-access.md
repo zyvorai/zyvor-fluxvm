@@ -198,9 +198,29 @@ from `/dev/urandom` in `/etc/fluxvm/studio-service-token-<name>` (mode 0600, roo
 to a file with mode 0600 owned by the consumer and read it from the file or a Kubernetes Secret, never from a command line.
 Consumers read a Secret at start, so give each one the Secret and roll it before the daemon restarts.
 
-**Rotating a token.** Add a second `[[auth.tokens]]` entry with a new value, restart, move every client to it, then delete the
-old entry and restart. With publish: `sudo fluxctl studio publish --apply --rotate-service-token` makes a new service token;
-then roll its consumers.
+**Rotating a token.** `fluxctl token` edits the `[[auth.tokens]]` entries for you:
+
+```bash
+fluxctl token list                       # names, roles, tenants; never values
+fluxctl token create ci --role admin     # prints the new value once on stdout
+NEW=$(fluxctl token rotate ci)           # new value for an existing name; role, tenant and comments are kept
+fluxctl token revoke old-ci              # remove an entry
+```
+
+The config is rewritten atomically and left at mode 0600. The value is printed once, alone on stdout (everything else goes to
+stderr), and is never an argument, a log line or part of an error. The config has to hold the value itself: the daemon compares
+the presented bearer with the stored `token` and has no hashed form. Tokens are read at daemon start, so **every change needs a
+restart**; the command prints the exact restart command. `fluxctl token revoke` refuses to remove the last credential unless you
+pass `--yes` (with none left, a loopback daemon treats every caller as an anonymous admin).
+
+`create` and `rotate` take `--kube-secret NS/NAME[:KEY]` (key defaults to `token`) to also store the value in a Kubernetes Secret
+with `kubectl apply` (the manifest goes on stdin; other keys in the Secret are kept). Nothing touches Kubernetes unless you pass it.
+
+There is no `--grace` window: entries have no expiry and the daemon reads them only at start, so the old value works until the
+restart and the new one only from it. For a zero-downtime change, overlap two tokens: `fluxctl token create ci-next`, restart,
+move every client (and Secret) to `ci-next`, then `fluxctl token revoke ci` and restart again. By hand: add a second `[[auth.tokens]]` entry, restart, move
+the clients, delete the old entry, restart. With publish: `sudo fluxctl studio publish --apply --rotate-service-token` makes a new
+service token; then roll its consumers.
 
 **If a token leaked.** Remove its `[[auth.tokens]]` entry and restart the daemon now (that is what revokes it; there is no
 other list). Create a replacement, give it to the real clients, and read the audit log for what the old name did. A leaked
