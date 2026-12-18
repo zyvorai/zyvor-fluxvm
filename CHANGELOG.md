@@ -1,11 +1,15 @@
 # Changelog
 
 ## Unreleased
+
 - **fluxvm-mesh: clippy-clean TLS setup (no deprecated rustls builders).** All `ServerConfig::builder()` / `ClientConfig::builder()` calls
   now go through `builder_with_provider(ring)` plus the safe default protocol versions (TLS 1.2 and 1.3), so `cargo clippy -p fluxvm-mesh
   --all-targets -- -D warnings` passes. Provider, protocol versions, client-auth and certificate verification are unchanged. The one
   unavoidable `#[allow(deprecated)]` (rustls 0.23.48 deprecates `ring::default_provider()` and offers no other ring provider) now lives in
   `tls_provider.rs` instead of at every call site. No behaviour change.
+
+- Studio sign-in now survives a daemon restart or upgrade. The session signing key and open sessions are saved to `<state_dir>/studio-sessions.json` (mode 0600, written atomically); idle and 12-hour limits still apply, and sign-out, a password change or removing the user still end a session. Set `auth.persist_sessions = false` to keep them in memory only, as before.
+
 - **Studio motion and graphics.** Home tile numbers count up and the sparklines wipe in; a tile pulses once when its colour changes;
   pages fade in on navigation; the status dot of a machine that is starting or stopping breathes; the FluxVM mark on the sign-in card
   slides its blue block in once; the empty-state line art draws itself in, and the Alerts "All clear" page has its own illustration.

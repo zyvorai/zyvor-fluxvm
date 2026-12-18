@@ -144,8 +144,9 @@ daemon enforces it either way.
   `fluxvm_session` on loopback over plain HTTP, and `__Host-fluxvm_session` with `Secure` when the daemon terminates TLS itself
   or `auth.trusted_proxy = true`.
 - A session ends after 30 minutes without a request (`auth.session_idle_minutes`) or 12 hours in all
-  (`auth.session_max_hours`), at sign-out, when the user is removed or changes password, and when the daemon restarts (the
-  signing key is made at start and never stored). At most 8 sessions per user.
+  (`auth.session_max_hours`), at sign-out, when the user is removed or changes password, and when `auth.persist_sessions = false` and the daemon restarts. By default the signing key and open sessions are kept in
+  `<state_dir>/studio-sessions.json` (mode 0600), so a restart or an upgrade does not sign anyone out; whoever can read
+  that file can forge a session, which is the trust level of the config file that already holds the user records. At most 8 sessions per user.
 - **CSRF:** a changing request made with the cookie must carry the session's token in `X-CSRF-Token` (Studio fetches it from
   `GET /v1/auth/session`) and an `Origin`, if the browser sends one, that matches the host. A bearer token needs neither.
 - On plain `http://127.0.0.1` the cookie has no `Secure` flag. Browsers treat `localhost` and `127.0.0.1` as secure; Safari
