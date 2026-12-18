@@ -11,6 +11,9 @@ static VM_CREATE_TOTAL: AtomicU64 = AtomicU64::new(0);
 static VM_CREATE_DURATION_MS_TOTAL: AtomicU64 = AtomicU64::new(0);
 static VM_START_TOTAL: AtomicU64 = AtomicU64::new(0);
 static VM_START_DURATION_MS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static VM_STOP_TOTAL: AtomicU64 = AtomicU64::new(0);
+static VM_STOP_DURATION_MS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static VM_STOP_FORCED_TOTAL: AtomicU64 = AtomicU64::new(0);
 static FORK_TOTAL: AtomicU64 = AtomicU64::new(0);
 static FORK_FAILED_TOTAL: AtomicU64 = AtomicU64::new(0);
 static FORK_CHILDREN_TOTAL: AtomicU64 = AtomicU64::new(0);
@@ -36,6 +39,27 @@ pub fn record_vm_create(duration_ms: u64) {
 pub fn record_vm_start(duration_ms: u64) {
     VM_START_TOTAL.fetch_add(1, Ordering::Relaxed);
     VM_START_DURATION_MS_TOTAL.fetch_add(duration_ms, Ordering::Relaxed);
+}
+
+/// One finished stop: wall time (lock held), and whether the VMM had to be killed because the guest did not exit.
+pub fn record_vm_stop(duration_ms: u64, forced: bool) {
+    VM_STOP_TOTAL.fetch_add(1, Ordering::Relaxed);
+    VM_STOP_DURATION_MS_TOTAL.fetch_add(duration_ms, Ordering::Relaxed);
+    if forced {
+        VM_STOP_FORCED_TOTAL.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub fn vm_stop_total() -> u64 {
+    VM_STOP_TOTAL.load(Ordering::Relaxed)
+}
+
+pub fn vm_stop_duration_ms_total() -> u64 {
+    VM_STOP_DURATION_MS_TOTAL.load(Ordering::Relaxed)
+}
+
+pub fn vm_stop_forced_total() -> u64 {
+    VM_STOP_FORCED_TOTAL.load(Ordering::Relaxed)
 }
 
 pub fn auth_deny_total() -> u64 {

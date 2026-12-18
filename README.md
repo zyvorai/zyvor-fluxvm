@@ -313,8 +313,8 @@ One host (k3s, Ubuntu 26.04, KVM), **QEMU backend only**. It is not a production
 |---|---|
 | Agent sandboxes and Firecracker fail on a default install: no guest kernel is present | Open. Set `firecracker_kernel` to a kernel you supply (see [`config.example.toml`](config.example.toml)); not tested here |
 | A create slower than the client's timeout was cancelled and rolled back | Fixed on `main` by [#1082](https://github.com/zyvorai/zyvor-fluxvm/pull/1082), after 0.4.32; not yet re-tested on a host |
-| Power actions can take tens of seconds | Open |
-| Memory use is under-reported after a restore | Open |
+| Power actions can take tens of seconds | Partly mitigated, cause not yet measured on a host. Stopping a **paused** QEMU VM always waited the full 10 s for a guest that cannot answer; fixed on `main` (unit-tested with fakes). Every stop now logs `vm stop timing` (lock wait, ask, grace wait, kill, teardown) and counts `fluxvm_vm_stop_*`, so the remaining delay can be attributed after a deploy; no host re-test yet |
+| Memory use is under-reported after a restore | Cause found in code and fixed on `main` by [#1084](https://github.com/zyvorai/zyvor-fluxvm/pull/1084) (0.4.33): the VMM was moved into its cgroup after it had loaded the saved memory, and `/stats` reads that cgroup. The VMM now starts inside it (unit and cgroup tests prove the join before exec); **not yet re-tested on a host**, and a VM started before the fix needs one stop and start. Each start now logs the cgroup's memory (`vm start timing`) |
 
 ### Overall status
 

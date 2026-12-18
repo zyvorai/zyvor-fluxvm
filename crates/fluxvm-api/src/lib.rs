@@ -1486,6 +1486,27 @@ fn render_metrics(vms: &[VmRecord]) -> String {
         "fluxvm_vm_start_duration_ms_total {}\n",
         fluxvm_core::metrics::vm_start_duration_ms_total()
     ));
+    for (name, help, v) in [
+        (
+            "fluxvm_vm_stop_total",
+            "VM stop operations completed successfully.",
+            fluxvm_core::metrics::vm_stop_total(),
+        ),
+        (
+            "fluxvm_vm_stop_duration_ms_total",
+            "Cumulative wall time of successful VM stops in milliseconds (the mean is this over fluxvm_vm_stop_total).",
+            fluxvm_core::metrics::vm_stop_duration_ms_total(),
+        ),
+        (
+            "fluxvm_vm_stop_forced_total",
+            "VM stops where the VMM had to be signalled because the guest did not exit in time (or was not asked).",
+            fluxvm_core::metrics::vm_stop_forced_total(),
+        ),
+    ] {
+        out.push_str(&format!(
+            "# HELP {name} {help}\n# TYPE {name} counter\n{name} {v}\n"
+        ));
+    }
 
     let (forks, failed, children, total_ms, snap_ms, restore_ms, identity_ms, identity_failed) =
         fluxvm_core::metrics::fork_totals();

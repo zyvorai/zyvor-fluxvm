@@ -57,6 +57,7 @@ pub mod oci_images;
 mod oci_policy;
 mod oci_pool;
 mod pool_boot;
+mod power_timing;
 pub mod snapshot_delete;
 pub use oci_pool::{WARM_LABEL as OCI_WARM_LABEL, listed as vm_listed};
 pub mod macos_pool;
@@ -377,6 +378,9 @@ fn binary_exists(bin: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|dir| dir.join(bin).is_file()))
 }
+
+/// A wait for the VM lock this long is logged.
+const SLOW_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 const GRACEFUL_SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -4088,7 +4092,18 @@ impl VmManager {
     pub(crate) async fn lock_vm(&self, id: Uuid) -> Result<vm_lock::VmLock> {
         // An unknown id must not leave a lock file behind.
         self.get(id).await?;
-        vm_lock::acquire(&self.cfg.state_dir, id).await
+        let waited = std::time::Instant::now();
+        let lock = vm_lock::acquire(&self.cfg.state_dir, id).await?;
+        let waited = waited.elapsed();
+        // Every power action queues here behind an operation already running on the VM (a snapshot, a start).
+        if waited >= SLOW_LOCK_WAIT {
+            tracing::info!(
+                vm = %id,
+                waited_ms = waited.as_millis() as u64,
+                "waited for another operation on this VM to finish before this one could start"
+            );
+        }
+        Ok(lock)
     }
 
     /// Same as [`Self::start`], but restores from a prior [`Self::create_vm_snapshot`]
@@ -5398,6 +5413,21 @@ impl VmManager {
         }
         self.store.update(vm.clone()).await?;
         metrics::record_vm_start(started.elapsed().as_millis() as u64);
+        // What the VM's cgroup holds right after the start. After a restore this is the number `GET /v1/vms/{id}/stats`
+        // reports: a value of a few MiB for a guest of GiB means the VMM's memory is charged somewhere else (see
+        // `warn_if_outside_scope`, which logs when the VMM did not start in its scope) or is not loaded yet.
+        let charged = self
+            .cgroup_manager(&vm)
+            .ok()
+            .and_then(|m| m.memory().get_current().ok());
+        tracing::info!(
+            vm = %id,
+            restored_from = loadvm_tag.unwrap_or(""),
+            start_ms = started.elapsed().as_millis() as u64,
+            guest_memory_mib = vm.request.memory_mib,
+            cgroup_memory_current_bytes = charged,
+            "vm start timing"
+        );
         let vm_id = id.to_string();
         audit_event(
             "vm.start",
@@ -5434,12 +5464,25 @@ impl VmManager {
 
     /// `graceful` asks the guest to shut down before the VMM is killed.
     pub(crate) async fn stop_with(&self, id: Uuid, graceful: bool) -> Result<VmRecord> {
+        let waited = std::time::Instant::now();
         let _lock = self.lock_vm(id).await?;
-        self.stop_locked(id, graceful).await
+        let lock_wait = waited.elapsed();
+        self.stop_timed(id, graceful, lock_wait).await
     }
 
     /// [`Self::stop_with`] for a caller that holds [`Self::lock_vm`].
     pub(crate) async fn stop_locked(&self, id: Uuid, graceful: bool) -> Result<VmRecord> {
+        self.stop_timed(id, graceful, std::time::Duration::ZERO)
+            .await
+    }
+
+    async fn stop_timed(
+        &self,
+        id: Uuid,
+        graceful: bool,
+        lock_wait: std::time::Duration,
+    ) -> Result<VmRecord> {
+        let mut timing = power_timing::StopTiming::begin();
         let mut vm = self.get(id).await?;
         // A native container has no `pid` on its record: without this, stop only changed the status.
         if let Some(m) = container_sandbox::load(&vm)? {
@@ -5457,19 +5500,37 @@ impl VmManager {
                         "QEMU control socket is missing; stopping the VM without a guest shutdown"
                     );
                 }
+                timing.was_paused = vm.status == VmStatus::Paused;
+                let asking = std::time::Instant::now();
                 let asked_nicely = graceful
                     && match backend(vm.backend) {
-                        Ok(b) => b.graceful_shutdown(&self.cfg, &vm).await.is_ok(),
+                        Ok(b) => {
+                            power_timing::ask_guest_to_power_off(
+                                timing.was_paused,
+                                b.resume(&self.cfg, &vm),
+                                b.graceful_shutdown(&self.cfg, &vm),
+                            )
+                            .await
+                        }
                         Err(_) => false,
                     };
+                timing.asked = asked_nicely;
+                timing.ask = asking.elapsed();
+                let waiting = std::time::Instant::now();
                 let exited = asked_nicely
                     && process::wait_for_exit(
                         pid,
                         (GRACEFUL_SHUTDOWN_WAIT.as_millis() / 100) as u32,
                     )
                     .await;
+                timing.grace_wait = waiting.elapsed();
+                timing.exited_gracefully = exited;
                 if !exited && vmm_alive(&vm, pid).await {
-                    process::terminate_pid(pid).await?;
+                    let terminating = std::time::Instant::now();
+                    timing.forced = true;
+                    let ended = process::terminate_pid(pid).await;
+                    timing.terminate = terminating.elapsed();
+                    ended?;
                 }
             }
         }
@@ -5518,6 +5579,7 @@ impl VmManager {
         forget_lost_qmp_socket(&mut vm);
         self.store.update(vm.clone()).await?;
         audit_event("vm.stop", &[("vm_id", &id.to_string())]);
+        timing.finish(id, lock_wait);
         Ok(vm)
     }
 
