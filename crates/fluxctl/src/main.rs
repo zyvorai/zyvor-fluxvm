@@ -109,6 +109,7 @@ mod kube_prompt;
 mod start_cmd;
 // Not wired to a command yet; only its tests use it.
 mod expose;
+mod kernel_cmd;
 #[allow(dead_code)]
 mod kube_provision;
 mod kube_ps;
@@ -2393,6 +2394,12 @@ enum Command {
     Completion {
         #[command(subcommand)]
         command: completion_cmd::CompletionCommand,
+    },
+    /// The guest kernel Firecracker and agent sandboxes boot: `kernel fetch` downloads the pinned one and checks its
+    /// SHA-256. Runs only when you run it.
+    Kernel {
+        #[command(subcommand)]
+        command: kernel_cmd::KernelCommand,
     },
     /// Replace this binary with the latest release, after checking its SHA-256 (refuses without one). Never runs by itself
     /// and asks first; `--check` only looks. Releases come from `cli.upgrade_url` (see `fluxctl config`).
@@ -6807,6 +6814,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             | Command::Completions { .. }
             | Command::Config { .. }
             | Command::Upgrade(_)
+            | Command::Kernel { .. }
     ) {
         completion_cmd::offer_once(cli.config.as_deref());
     }
@@ -6840,6 +6848,9 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
         };
         std::process::exit(code);
+    }
+    if let Command::Kernel { command } = &cli.command {
+        return kernel_cmd::run(command).await;
     }
     if let Command::Upgrade(a) = &cli.command {
         return upgrade_cmd::run(a, cli.config.as_deref()).await;
@@ -7700,6 +7711,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         | Command::Completions { .. }
         | Command::Completion { .. }
         | Command::Upgrade(_)
+        | Command::Kernel { .. }
         | Command::Templates { .. }
         | Command::Cheatsheet { .. }
         | Command::WhatIf(_)
@@ -12270,6 +12282,10 @@ mod backlog_tier1_cli_tests {
         assert!(matches!(
             cli(&["completions", "zsh"]).command,
             Command::Completions { .. }
+        ));
+        assert!(matches!(
+            cli(&["kernel", "fetch", "--dry-run", "--arch", "aarch64"]).command,
+            Command::Kernel { .. }
         ));
         assert!(matches!(
             cli(&[

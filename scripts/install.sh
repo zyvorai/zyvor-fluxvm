@@ -1306,6 +1306,7 @@ cat <<EONEXT
 Next:
   fluxctl doctor                                      # is this host ready? (every failure prints its fix)
   fluxctl run                                         # a throwaway VM and a shell
+  sudo fluxctl kernel fetch                           # only for Firecracker and agent sandboxes: a pinned, checksum-verified guest kernel
   fluxctl mcp install claude-code --allow-write       # let an agent drive it
   fluxctl agent run --policy developer-safe           # an agent session (releases that include it)
 Tab completion:  $COMPLETE

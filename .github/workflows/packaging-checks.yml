@@ -16,6 +16,8 @@ on:
       - 'scripts/install-firecracker.sh'
       - 'scripts/install-cloud-hypervisor.sh'
       - 'scripts/install-guest-kernel.sh'
+      - 'scripts/live-test-linux-backends.sh'
+      - 'scripts/test-live-linux-backends-logic.sh'
       - 'scripts/install-oci-boot.sh'
       - 'scripts/build-ebpf.sh'
       - 'scripts/e2e/**'
@@ -40,6 +42,8 @@ on:
       - 'scripts/install-firecracker.sh'
       - 'scripts/install-cloud-hypervisor.sh'
       - 'scripts/install-guest-kernel.sh'
+      - 'scripts/live-test-linux-backends.sh'
+      - 'scripts/test-live-linux-backends-logic.sh'
       - 'scripts/install-oci-boot.sh'
       - 'scripts/build-ebpf.sh'
       - 'scripts/e2e/**'
@@ -84,9 +88,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install scripts and the lock file pass shellcheck
-        run: shellcheck scripts/install-firecracker.sh scripts/install-cloud-hypervisor.sh scripts/install-guest-kernel.sh scripts/install-oci-boot.sh scripts/test-vendor-lock.sh
+        run: shellcheck scripts/install-firecracker.sh scripts/install-cloud-hypervisor.sh scripts/install-guest-kernel.sh scripts/install-oci-boot.sh scripts/test-vendor-lock.sh scripts/live-test-linux-backends.sh scripts/test-live-linux-backends-logic.sh
       - name: packaging/vendor.lock is well formed and the install scripts accept the pin flags (offline)
         run: scripts/test-vendor-lock.sh
+      - name: The Linux backend live-test script's logic holds against a stub daemon (offline; runs no VM)
+        run: scripts/test-live-linux-backends-logic.sh
 
   # The suites of scripts/test-release-e2e.sh that need no KVM and no root on the host. docs/release-test-report.md has the rest.
   e2e-scripts:
