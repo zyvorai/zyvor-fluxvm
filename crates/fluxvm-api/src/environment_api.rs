@@ -155,10 +155,16 @@ async fn probe_api(f: &mut Finding) {
             }
             Ok(r) if r.status().as_u16() == 401 || r.status().as_u16() == 403 => {
                 verdict = "needs-login";
+                // Keep the reason the binary gave no version (`detect` set it), when there is one.
+                let why = f.note.take().filter(|_| f.version.is_none());
                 f.note = Some(if f.version.is_some() {
                     "Running. The API server asks for a login, so the node count is unknown: name its kubeconfig under [detect] extra_kubeconfigs to read it.".into()
                 } else {
-                    "Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.".into()
+                    let base = "Running, version unknown: the API server asks for a login. Name its kubeconfig under [detect] extra_kubeconfigs to read the version and node count.";
+                    match why {
+                        Some(w) => format!("{base} {w}"),
+                        None => base.into(),
+                    }
                 });
                 break;
             }
