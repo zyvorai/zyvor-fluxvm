@@ -1,0 +1,13 @@
+# EXAMPLE ONLY, UNVERIFIED: not applied to any cluster, only YAML-parsed offline. Check every annotation against the current controller docs.
+# helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx -n ingress-nginx --create-namespace -f ingress-nginx-azure.yaml
+# AKS: Azure Load Balancer (standard SKU). TLS terminates in ingress-nginx.
+controller:
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    loadBalancerSourceRanges:
+      - 203.0.113.0/24
+    annotations:
+      service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+      # Health probe path expected by ingress-nginx on AKS:
+      service.beta.kubernetes.io/azure-load-balancer-health-probe-request-path: /healthz

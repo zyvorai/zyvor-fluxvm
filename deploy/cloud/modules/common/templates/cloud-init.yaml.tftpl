@@ -1,0 +1,11 @@
+#cloud-config
+# Rendered by deploy/cloud/modules/common. No secrets in here: see deploy/cloud/README.md ("Secrets and first admin").
+package_update: false
+write_files:
+  - path: /usr/local/sbin/zyvor-bootstrap.sh
+    permissions: "0700"
+    owner: root:root
+    encoding: b64
+    content: ${bootstrap_b64}
+runcmd:
+  - [bash, -c, "/usr/local/sbin/zyvor-bootstrap.sh || true"]

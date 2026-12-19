@@ -1,0 +1,17 @@
+# EXAMPLE ONLY, UNVERIFIED: not applied to any cluster, only YAML-parsed offline. Check every annotation against the current controller docs.
+# helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx -n ingress-nginx --create-namespace -f ingress-nginx-aws-nlb.yaml
+# Network Load Balancer in front of ingress-nginx; TLS is terminated by ingress-nginx using cert-manager certificates.
+# ALB alternative: use the AWS Load Balancer Controller with an Ingress of class "alb" and an ACM certificate instead
+# (annotations alb.ingress.kubernetes.io/scheme, certificate-arn, listen-ports, inbound-cidrs); then cert-manager is not needed.
+controller:
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    # Allow-list: only these source ranges may reach the load balancer. Replace before use; never 0.0.0.0/0.
+    loadBalancerSourceRanges:
+      - 203.0.113.0/24
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: external
+      service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+      # "internal" is the safe default; switch to internet-facing only with the allow-list above.
+      service.beta.kubernetes.io/aws-load-balancer-scheme: internal

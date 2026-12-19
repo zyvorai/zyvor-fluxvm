@@ -1,0 +1,26 @@
+# EXAMPLE ONLY, UNVERIFIED: not applied to any cluster, only YAML-parsed offline. Check every annotation against the current controller docs.
+# Fronts the Haven idp Service (<plane.name>-idp, port 8081) with TLS from cert-manager.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: haven-idp
+  namespace: identity
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [auth.example.com]
+      secretName: haven-idp-tls
+  rules:
+    - host: auth.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: platform-idp
+                port:
+                  number: 8081
