@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Docs: stack guide fixes from the 2026-12-19 end-to-end run.** The Veyron image is public (the table said private). The guest-image download in step 1 is gone because the installer already fetches it. The Kairon and Veyron steps now set up the node relay (`console.enabled=true`, VM-socket ACL and `UMask=0002`, `VEYRON_KAIRON_NODE_URL`, `VEYRON_KAIRON_NODE_TLS_INSECURE`, `KAIRON_NODE_CONSOLE_TOKEN`) so logs, snapshots and the console work, and the "console not run" note is replaced by the 2026-12-19 browser result. New "Sign in through Haven" section (Studio has no OIDC login; the role claim is read from the ID token pasted on its token page).
 - **Docs: the whole-stack guide and the 0.4.36 pins.** New `docs/stack-guide.md` puts FluxVM, k3s, Kairon and Veyron on one Linux host in order, with a version table, a verification checklist and a proven/not-proven table (run twice on a fresh Ubuntu 24.04 VM). Install commands now pin 0.4.36 and the "not yet released" notes are gone. `docs/cli-reference.md` is regenerated from 0.4.36.
 
 ## 0.4.36 (2026-12-18)
