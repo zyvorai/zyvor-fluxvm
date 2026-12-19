@@ -1,0 +1,12 @@
+# EXAMPLE ONLY, UNVERIFIED: not applied to any cluster, only YAML-parsed offline. Check every annotation against the current controller docs.
+# helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx -n ingress-nginx --create-namespace -f ingress-nginx-gcp.yaml
+# GKE: a Service of type LoadBalancer creates a passthrough Network Load Balancer. TLS terminates in ingress-nginx.
+controller:
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    loadBalancerSourceRanges:
+      - 203.0.113.0/24
+    annotations:
+      # Internal load balancer (VPC only). Remove for an external one, together with a tight source-range list.
+      networking.gke.io/load-balancer-type: "Internal"

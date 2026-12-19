@@ -1,0 +1,60 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# Offline checks for deploy/cloud (OpenTofu modules and examples): `tofu fmt -check` and `tofu validate` with
+# `init -backend=false`. No cloud credentials, no plan, no apply. Runs on GitHub-hosted runners: nothing here needs the
+# self-hosted fleet. Provider plugins are downloaded from the OpenTofu registry during init.
+name: cloud-iac
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/cloud/**'
+      - '.github/workflows/cloud-iac.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-iac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.1
+          tofu_wrapper: false
+      - run: tofu fmt -check -recursive -diff deploy/cloud
+
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir:
+          - modules/common
+          - modules/aws
+          - modules/gcp
+          - modules/azure
+          - examples/aws
+          - examples/gcp
+          - examples/azure
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.1
+          tofu_wrapper: false
+      - name: init (no backend) and validate
+        working-directory: deploy/cloud/${{ matrix.dir }}
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+      - name: offline tests (mocked providers, no credentials)
+        if: startsWith(matrix.dir, 'modules/')
+        working-directory: deploy/cloud/${{ matrix.dir }}
+        run: tofu test
