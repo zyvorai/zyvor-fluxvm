@@ -19,6 +19,7 @@ pub mod identity;
 pub mod ipam;
 pub mod ipcache;
 pub mod ipv6_ext_walk;
+pub mod metadata_guard;
 pub mod migration_state;
 pub mod netns;
 pub mod netns_scope;

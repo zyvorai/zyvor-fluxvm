@@ -6,6 +6,9 @@ Veyron. Modules for AWS, GCP and Azure, plus Helm values examples for Haven and 
 > **Proof level: validated offline only. Never applied.** No cloud account was available. Nothing here has created a
 > single cloud resource. See [Proof levels](#proof-levels). Read the code before you run it against your account.
 
+> **Running FluxVM on such a VM:** [FluxVM on a cloud VM](fluxvm-on-a-cloud-vm.md) covers cloud detection, the
+> nested-virtualization preflight and the metadata guard in `fluxctl doctor` (unit-tested, never run on a real cloud).
+
 ```
 deploy/cloud/
   modules/common   cloud-init template, variable validation, naming and tags (no cloud resources)

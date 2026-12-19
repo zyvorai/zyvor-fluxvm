@@ -79,6 +79,9 @@ pub struct Config {
     pub storage: StorageConfig,
     /// Agent-sandbox features (AutoPause, egress, templates) — FluxVm backend.
     pub sandbox: SandboxConfig,
+    /// Host networking switches that are not per VM (`[network]`).
+    #[serde(default)]
+    pub network: NetworkConfig,
     /// KVM engine for `BackendKind::FluxVm`: Firecracker child (default) or
     /// in-tree pure KVM via `fluxvm-hypervisor`.
     #[serde(default)]
@@ -346,6 +349,16 @@ impl UsageConfig {
     }
 }
 
+/// `[network]`: host-wide networking switches.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetworkConfig {
+    /// Drop guest traffic to the cloud instance-metadata addresses (169.254.169.254, fd00:ec2::254,
+    /// 168.63.129.16). `auto` (the default) turns it on when the host is detected as an AWS, GCP or Azure VM
+    /// and leaves other hosts unchanged; `true` forces it on, `false` off.
+    pub block_metadata_from_guests: crate::cloud_host::GuardMode,
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -380,6 +393,7 @@ impl Default for Config {
             catalog: CatalogConfig::default(),
             storage: StorageConfig::default(),
             sandbox: SandboxConfig::default(),
+            network: NetworkConfig::default(),
             fluxvm_engine: FluxVmEngine::default(),
             security: SecurityConfig::default(),
             netobs: NetobsConfig::default(),

@@ -43,6 +43,12 @@ swtpm_binary = "swtpm"
 default_bridge = "vmbr0"
 reaper_interval_secs = 5
 
+# Host networking. On an AWS, GCP or Azure VM guests must not reach the instance metadata service through the host
+# (169.254.169.254, fd00:ec2::254, 168.63.129.16): "auto" (default) drops that traffic only when a cloud is detected from
+# DMI, true always, false never. See docs/cloud/fluxvm-on-a-cloud-vm.md.
+# [network]
+# block_metadata_from_guests = "auto"
+
 # Agent-sandbox controls (FluxVm backend). Autopause is off when idle_secs = 0.
 # [sandbox]
 # autopause_idle_secs = 300

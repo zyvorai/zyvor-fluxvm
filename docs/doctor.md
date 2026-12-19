@@ -40,6 +40,7 @@ Every yellow and red line says what to do next, with the exact command. A line t
 | Gateway add-on | the Gateway API items `cluster status` shows for the clusters `fluxctl kube up` made |
 | Docker context | `fluxctl docker context status` |
 | Registry logins | the `fluxctl mac login` file: unreadable or world-readable files are yellow; secrets are never printed |
+| Cloud host, Cloud virtualization, Metadata guard | only on a Linux host recognised as AWS, GCP or Azure from DMI (or with `network.block_metadata_from_guests = true`): provider, KVM readiness with the provider's fix, and whether the guest-to-metadata drop rules are active. `--probe-metadata` also reads the instance type from the metadata service; without it no metadata service is called. See [FluxVM on a cloud VM](cloud/fluxvm-on-a-cloud-vm.md) |
 | Support bundle | always ready; when something is red the line says so and, at a terminal, you are asked whether to create one now (`--bundle` answers yes) |
 
 ## `--fix`
