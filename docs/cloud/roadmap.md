@@ -99,22 +99,45 @@ provisioner gates Kryton's cloud provider, host autoscaling and the hosted offer
 
 ## Decisions needed
 
-| # | Decision | Options | Recommendation | Needed by |
-|---|---|---|---|---|
-| 1 | Which cloud first | AWS, GCP, Azure | AWS: S3 already works with the existing client and the nested-virt feature is documented. GCP second (nested virt flag, S3 interop). Azure last (needs Blob and an extra resource model) | Phase 0 |
-| 2 | Where the provisioner lives | In central; in Veyron; new standalone service | Standalone, with a thin facade in central ([provisioning.md](provisioning.md#where-it-lives)) | Before phase 3 |
-| 3 | Provisioner language | Go, Rust | Go (SDK maturity, matches Kryton, Kairon, Haven). Preference, not a finding | Before phase 3 |
-| 4 | Which hosted isolation rung to sell first | L1 shared, L2 dedicated pools, L3 dedicated clusters or BYOC | L2 or L3 first; L1 only after review | Before phase 4 |
-| 5 | Zyvor operates the hosted service, or customers run it in their own accounts (BYOC) | Hosted, BYOC, both | BYOC first is lower legal and abuse risk and exercises the same federation work | Phase 0 |
-| 6 | Windows on public clouds | Not yet; cloud-licensed; bring-your-own | Not yet. Linux first | Before Kryton cloud provider ships images |
-| 7 | Haven issuer hostname and ownership | Choose domain, public CA, who holds DNS | Decide once; it is pinned by every cloud trust | Phase 0 |
-| 8 | Is a public Haven acceptable for customers' private installs | Yes with a public issuer; no, use GCP JWKS upload or inbound-only | Offer public issuer for the hosted offering; document limits for private installs | Phase 2 |
-| 9 | Kubernetes optional or required for the hosted data plane | FluxVM fleet only; Kairon on k3s; both | Both supported, FluxVM fleet for sandboxes first | Phase 3 |
-| 10 | Spend limits and who approves them for the test accounts | Amounts and alert owners | Small, hard-capped, owner named | Phase 0 |
-| 11 | Licensing of a hosted service (Zyvor Production Licence v2.0) | Zyvor hosts; partners host; customers self-host | Needs your and counsel's call | Before phase 4 |
-| 12 | SLO targets | Numbers | None until phase 1 and 3 measurements exist | Phase 4 |
-| 13 | Is a new service allowed, or must everything land in existing products | New repo or not | New repo for the provisioner is cleanest | Before phase 3 |
-| 14 | Use vendor SDKs in Rust or hand-written clients (FluxVM's SigV4 is hand-written) | SDK, hand-written | Use vetted SDK crates for STS, KMS and Blob if dependency policy allows | Phase 2 |
+| # | Decision | Options | Recommendation | Needed by | Status |
+|---|---|---|---|---|---|
+| 1 | Which cloud first | AWS, GCP, Azure | AWS: S3 already works with the existing client and the nested-virt feature is documented. GCP second (nested virt flag, S3 interop). Azure last (needs Blob and an extra resource model) | Phase 0 | Decided (recommended option adopted, 2026-12-20) |
+| 2 | Where the provisioner lives | In central; in Veyron; new standalone service | Standalone, with a thin facade in central ([provisioning.md](provisioning.md#where-it-lives)) | Before phase 3 | Decided (recommended option adopted, 2026-12-20) |
+| 3 | Provisioner language | Go, Rust | Go (SDK maturity, matches Kryton, Kairon, Haven). Preference, not a finding | Before phase 3 | Decided (recommended option adopted, 2026-12-20) |
+| 4 | Which hosted isolation rung to sell first | L1 shared, L2 dedicated pools, L3 dedicated clusters or BYOC | L2 or L3 first; L1 only after review | Before phase 4 | Decided (recommended option adopted, 2026-12-20) |
+| 5 | Zyvor operates the hosted service, or customers run it in their own accounts (BYOC) | Hosted, BYOC, both | BYOC first is lower legal and abuse risk and exercises the same federation work | Phase 0 | Decided (recommended option adopted, 2026-12-20) |
+| 6 | Windows on public clouds | Not yet; cloud-licensed; bring-your-own | Not yet. Linux first | Before Kryton cloud provider ships images | Decided (recommended option adopted, 2026-12-20) |
+| 7 | Haven issuer hostname and ownership | Choose domain, public CA, who holds DNS | Decide once; it is pinned by every cloud trust | Phase 0 | OPEN |
+| 8 | Is a public Haven acceptable for customers' private installs | Yes with a public issuer; no, use GCP JWKS upload or inbound-only | Offer public issuer for the hosted offering; document limits for private installs | Phase 2 | Decided (recommended option adopted, 2026-12-20) |
+| 9 | Kubernetes optional or required for the hosted data plane | FluxVM fleet only; Kairon on k3s; both | Both supported, FluxVM fleet for sandboxes first | Phase 3 | Decided (recommended option adopted, 2026-12-20) |
+| 10 | Spend limits and who approves them for the test accounts | Amounts and alert owners | Small, hard-capped, owner named | Phase 0 | OPEN |
+| 11 | Licensing of a hosted service (Zyvor Production Licence v2.0) | Zyvor hosts; partners host; customers self-host | Needs your and counsel's call | Before phase 4 | OPEN |
+| 12 | SLO targets | Numbers | None until phase 1 and 3 measurements exist | Phase 4 | OPEN |
+| 13 | Is a new service allowed, or must everything land in existing products | New repo or not | New repo for the provisioner is cleanest | Before phase 3 | Decided (recommended option adopted, 2026-12-20) |
+| 14 | Use vendor SDKs in Rust or hand-written clients (FluxVM's SigV4 is hand-written) | SDK, hand-written | Use vetted SDK crates for STS, KMS and Blob if dependency policy allows | Phase 2 | Decided (recommended option adopted, 2026-12-20) |
+
+On 2026-12-20 the owner answered "go with the recommendations". Every row that has a written recommendation is marked
+Decided with that recommendation unchanged; rows 4 and 5 keep the exact wording of their recommendation. Rows with no
+recommendation, or that need real-world input, stay OPEN: 7 (issuer hostname and ownership), 10 (spend limits and
+approvers), 11 (licensing of a hosted service), 12 (SLO targets).
+
+**Nothing in this roadmap has been built or run against a real cloud.** These are design decisions at L0; no account,
+credential or resource exists yet.
+
+### Next steps (phase 0)
+
+Derived from the decided rows:
+
+1. Start with AWS, then GCP, then Azure (row 1): plan the first throwaway account and the nested-virt host there.
+2. Plan the provisioner as a standalone Go service in a new repo, with a thin facade in central (rows 2, 3, 13). Do not
+   start it before phase 3.
+3. Scope the first hosted offering as BYOC, with L2 or L3 isolation first and L1 only after review (rows 4, 5).
+4. Linux only on public clouds for now; no Windows images (row 6).
+5. Plan a public Haven issuer for the hosted offering and document the limits for private installs (row 8).
+6. Plan both FluxVM fleet and Kairon on k3s, with the FluxVM fleet for sandboxes first (row 9).
+7. Use vetted SDK crates for STS, KMS and Blob if the dependency policy allows (row 14).
+8. Get the OPEN answers that block phase 0: issuer hostname (7) and spend limits with named owners (10). Licensing (11)
+   is needed before phase 4 and SLO targets (12) after phase 1 and 3 measurements.
 
 ## Overall effort by product
 
