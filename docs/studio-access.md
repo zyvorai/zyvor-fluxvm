@@ -147,10 +147,31 @@ daemon enforces it either way.
 - The cookie is `HttpOnly; SameSite=Strict; Path=/`, holding a random session id with an HMAC signature. Its name is
   `fluxvm_session` on loopback over plain HTTP, and `__Host-fluxvm_session` with `Secure` when the daemon terminates TLS itself
   or `auth.trusted_proxy = true`.
-- A session ends after 30 minutes without a request (`auth.session_idle_minutes`) or 12 hours in all
+- A session ends after 4 hours (240 minutes) without a request (`auth.session_idle_minutes`) or 24 hours in all
   (`auth.session_max_hours`), at sign-out, when the user is removed or changes password, and when `auth.persist_sessions = false` and the daemon restarts. By default the signing key and open sessions are kept in
   `<state_dir>/studio-sessions.json` (mode 0600), so a restart or an upgrade does not sign anyone out; whoever can read
   that file can forge a session, which is the trust level of the config file that already holds the user records. At most 8 sessions per user.
+  To change the limits, set them in the `[auth]` table and restart the daemon (the minimum for each is 1):
+
+  ```toml
+  [auth]
+  session_idle_minutes = 240   # default (4 h); lower it on shared machines, e.g. 30
+  session_max_hours = 24       # default; the hard stop, however active the session is
+  ```
+
+  Versions before this change defaulted to 30 minutes and 12 hours; a config that sets either value keeps it.
+- **Warning before it ends:** within 5 minutes of either limit Studio shows a banner. "Stay signed in" makes a request, which
+  moves the idle limit. The 24-hour limit cannot be extended: the banner shows the time and "Sign in again" signs out and returns
+  to the same page. When a session has ended anyway, Studio goes to the sign-in page with the route kept, says why ("Your
+  session ended after 240 minutes of inactivity"), and brings you back to the page you were on after sign-in. The expiry times
+  come from `GET /v1/auth/session` (`idle_seconds`, `max_seconds`, `expires_at`, `now`, all epoch seconds or durations; no ids or tokens).
+- **Opening Studio from a link on another site** (Kairon, chat, email): the cookie is `SameSite=Strict`, so the browser does not
+  send it on that first navigation. For a `GET` of the Studio page that carries no session cookie and is marked
+  `Sec-Fetch-Site: cross-site` with `Sec-Fetch-Mode: navigate`, the daemon answers a tiny page whose script (`/console/hop.js`)
+  re-navigates to the same address with `?_hop=1`, a same-origin navigation the browser sends the cookie on. The fragment (the
+  route) is kept; `?_hop=1` is removed again once Studio loads and is never repeated, so there is no loop. Nothing about CSRF
+  protection changes: API calls still need the cookie, `SameSite=Strict` and the CSRF token, and only the static page is
+  involved. Without JavaScript the page falls back to a reload without the route.
 - **Your sessions:** Studio, Access and audit, lists your own sign-ins (started, last active, which one is this device) and has
   "Sign out other devices". The API is `GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}` (one, by the opaque short `id` the
   list returns) and `DELETE /v1/auth/sessions` (all except the one in use). They need a cookie session, the DELETEs need the CSRF
@@ -509,7 +530,9 @@ print gui/<console uid>/<label>`, so it is right under `sudo` too). The dependab
 | Sign-in returns `400 HTTPS_REQUIRED` | `trusted_proxy` is on and the request had no `X-Forwarded-Proto: https`. Open the `https://` address; make the proxy set the header. |
 | Direct HTTPS (`[tls]`, no proxy): sign-in returns 403 `CSRF` "cross-site sign-in request refused" although the `Origin` is the address you opened, on versions before this fix | browsers speak HTTP/2 over TLS, which has no `Host` header, and older daemons only compared `Origin` with `Host`. Upgrade; until then put a proxy in front (it speaks HTTP/1.1 to the daemon) or use the ssh tunnel. `curl --http1.1` works either way, which is how to recognise it. |
 | Cookie not set or sign-in loops over plain `http://` on a LAN address | by design: beyond loopback a cookie is only set with TLS (`[tls]` or `trusted_proxy` behind HTTPS). Use the HTTPS address or the tunnel. |
-| Signed out after a while | idle timeout 30 min, total 12 h (`auth.session_idle_minutes` / `session_max_hours`), the user was removed or changed password, or you set `auth.persist_sessions = false` and the daemon restarted. By default sessions persist in `<state_dir>/studio-sessions.json`, so a restart or upgrade does not sign anyone out. |
+| Studio keeps signing me out | the limits are 4 h idle and 24 h in all by default (`auth.session_idle_minutes = 240`, `auth.session_max_hours = 24`; daemons older than this change used 30 min and 12 h, and an explicit setting always wins). A laptop that sleeps or a tab left open longer than the idle limit ends the session, because nothing refreshes it while the machine is asleep. Raise the values in `[auth]` and restart, then check `GET /v1/auth/session` (`idle_seconds`, `max_seconds`) after signing in again. Studio warns 5 minutes ahead, and its sign-in page says why you were signed out. |
+| Opening Studio from a link in another app shows the sign-in page, or looks signed out until reload | `SameSite=Strict` withholds the cookie on a cross-site navigation. Current daemons bounce through a one-step same-origin hop (`/console/hop.js`) so it works; on an older daemon reload the page, or open Studio first. Do not loosen the cookie to `Lax`. |
+| Signed out after a while (other causes) | the user was removed or changed password, or you set `auth.persist_sessions = false` and the daemon restarted. By default sessions persist in `<state_dir>/studio-sessions.json`, so a restart or upgrade does not sign anyone out. |
 | Browser certificate warning | a self-signed certificate. [Trust it](#c-fluxctl-studio-publish) after comparing the fingerprint, or use a real certificate. |
 | `Address already in use` starting an ssh tunnel | something already uses local port 7788 (often your own daemon). Use `-L 17788:127.0.0.1:7788`. |
 | `502`/`404` from a gateway or proxy | the upstream is wrong or the daemon is down: `curl -s http://127.0.0.1:7788/healthz` on the host, then `fluxctl studio status`. |
