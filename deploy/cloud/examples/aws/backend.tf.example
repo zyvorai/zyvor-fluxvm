@@ -1,0 +1,11 @@
+# Remote state example. Rename to backend.tf, then `tofu init`. State holds resource ids and the rendered user-data
+# (no secrets by design) but still treat the bucket as sensitive: private, encrypted, versioned, least-privilege access.
+terraform {
+  backend "s3" {
+    bucket       = "my-tofu-state"        # pre-created, versioned, encrypted, private
+    key          = "zyvor/aws/terraform.tfstate"
+    region       = "eu-central-1"
+    encrypt      = true
+    use_lockfile = true                   # S3 native locking (OpenTofu >= 1.10 / Terraform >= 1.10); else dynamodb_table
+  }
+}

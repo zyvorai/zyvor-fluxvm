@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (git-ignored) and edit. Contains NO secrets: only a PUBLIC ssh key and CIDRs.
+region               = "eu-central-1"
+instance_type        = "m8i.xlarge"   # nested virtualisation, VERIFY; costs real money
+nested_virtualization = true          # false for *.metal
+ssh_public_key       = "ssh-ed25519 AAAA... you@laptop"
+ssh_allowed_cidrs    = ["203.0.113.7/32"]   # your address; world-open is refused
+studio_allowed_cidrs = []                   # closed by default; use the ssh tunnel
+enable_k3s_kairon    = false                # true: k3s + Kairon on the host
+enable_veyron        = false                # true: also Veyron 0.7.1 (needs enable_k3s_kairon)

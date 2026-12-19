@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Rendered by deploy/cloud/modules/common. Runs once from cloud-init as root.
+# Contains NO secrets. Every secret used below is generated on this host at first boot and stays on it (root-only files
+# or Kubernetes Secrets). Log: /var/log/zyvor-bootstrap.log. Result marker: /var/lib/zyvor/bootstrap.{ok,failed}.
+set -euo pipefail
+exec > >(tee -a /var/log/zyvor-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+install -d -m 0755 /var/lib/zyvor
+trap 'echo "bootstrap FAILED at line $LINENO"; touch /var/lib/zyvor/bootstrap.failed' ERR
+
+FLUXVM_VERSION="${fluxvm_version}"
+FLUXVM_INSTALL_URL="${fluxvm_install_url}"
+KAIRON_VERSION="${kairon_version}"
+VEYRON_VERSION="${veyron_version}"
+K3S_VERSION="${k3s_version}"
+CLOUD="${cloud}"
+
+echo "== zyvor bootstrap on $CLOUD, $(date -u +%FT%TZ)"
+
+# --- nested virtualisation guard: FluxVM guests need /dev/kvm ---------------------------------------------------------
+if [ ! -e /dev/kvm ]; then
+  echo "WARNING: /dev/kvm is missing. This instance type or image does not expose hardware virtualisation to the guest."
+  echo "         FluxVM will install but VMs cannot start. See deploy/cloud/README.md (nested virtualisation)."
+  touch /var/lib/zyvor/no-kvm
+fi
+
+# --- 1. FluxVM (documented installer, docs/install.md) ----------------------------------------------------------------
+apt-get update -y
+apt-get install -y curl ca-certificates openssl acl
+curl -fsSL "$FLUXVM_INSTALL_URL" | bash -s -- --service --yes --version "$FLUXVM_VERSION"
+systemctl enable --now fluxvm
+for i in $(seq 1 60); do curl -fs http://127.0.0.1:7788/readyz >/dev/null && break; sleep 5; done
+fluxctl --config /etc/fluxvm.toml doctor || echo "doctor reported problems: read the output above"
+
+%{ if enable_k3s_kairon ~}
+# --- 2. k3s (docs/stack-guide.md, step 2) -----------------------------------------------------------------------------
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$K3S_VERSION" INSTALL_K3S_EXEC="--disable traefik" sh -
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+for i in $(seq 1 60); do k3s kubectl get nodes 2>/dev/null | grep -q " Ready" && break; sleep 5; done
+
+# --- 3. Kairon (docs/stack-guide.md, step 3) --------------------------------------------------------------------------
+cd /root
+curl -fsSL -o kaironctl "https://github.com/zyvorai/zyvor-kairon/releases/download/$KAIRON_VERSION/kaironctl-linux-amd64"
+curl -fsSL -o SHA256SUMS "https://github.com/zyvorai/zyvor-kairon/releases/download/$KAIRON_VERSION/SHA256SUMS"
+grep kaironctl-linux-amd64 SHA256SUMS | sed 's/kaironctl-linux-amd64/kaironctl/' | sha256sum -c -
+install -m 755 kaironctl /usr/local/bin/kaironctl
+rm -f kaironctl SHA256SUMS
+
+kubectl create namespace kairon-system
+install -d -o 65532 -g 65532 /var/lib/kairon-node/image-cache
+kubectl label node "$(hostname)" kairon.zyvor.dev/capable=true --overwrite
+# console.enabled=true turns on the node relay that Veyron needs (logs, snapshots, console).
+kaironctl install --set node.imageCacheDir=/var/lib/kairon-node/image-cache \
+  --set console.enabled=true --set console.vmSocketDir=/var/lib/fluxvm/instances --wait --timeout 8m
+# VNC console: give the relay user (UID 65532) access to the VM sockets, make FluxVM create group-writable files.
+setfacl -R -m u:65532:rwX,d:u:65532:rwX /var/lib/fluxvm/instances
+install -d /etc/systemd/system/fluxvm.service.d
+printf '[Service]\nUMask=0002\n' > /etc/systemd/system/fluxvm.service.d/console-acl.conf
+systemctl daemon-reload && systemctl restart fluxvm
+kaironctl doctor || true
+%{ endif ~}
+%{ if enable_veyron ~}
+
+# --- 4. Veyron in the cluster, image ghcr.io/zyvorai/veyron:$VEYRON_VERSION (docs/install.md path 2) -------------------
+# NOT verified end to end by this module: the stack guide ran the release binary, not the Helm chart.
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+install -d -m 0700 /root/veyron
+(
+  umask 077
+  cd /root/veyron
+  git clone --depth 1 --branch "v$VEYRON_VERSION" https://github.com/zyvorai/veyron.git src
+  kubectl create namespace veyron-system
+  kubectl -n kairon-system get secret kairon-console-token -o jsonpath='{.data.token}' | base64 -d > relay-token
+  kubectl -n veyron-system create secret generic veyron-kairon \
+    --from-file=KAIRON_NODE_CONSOLE_TOKEN=relay-token \
+    --from-literal=VEYRON_KAIRON_NODE_URL='https://{node_ip}:8090' \
+    --from-literal=VEYRON_KAIRON_NODE_TLS_INSECURE=1
+  rm -f relay-token
+  # Console credentials are generated here and never leave the host (root-only file; also kept by Helm in the cluster).
+  printf 'auth:\n  apiKey: "%s"\n  adminPassword: "%s"\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 16)" > secrets.yaml
+  cat > values.yaml <<'EOF'
+integrations:
+  existingSecret: veyron-kairon
+networkPolicy:
+  extraEgress:
+    - ports:
+        - {port: 8090, protocol: TCP}
+EOF
+  helm upgrade --install veyron ./src/charts/veyron -n veyron-system \
+    --set image.tag="$VEYRON_VERSION" -f values.yaml -f secrets.yaml --wait --timeout 8m
+)
+echo "Veyron console credentials: /root/veyron/secrets.yaml (root only). Reach it through an ssh tunnel to port 30151."
+%{ endif ~}
+
+echo "== bootstrap finished OK"
+touch /var/lib/zyvor/bootstrap.ok

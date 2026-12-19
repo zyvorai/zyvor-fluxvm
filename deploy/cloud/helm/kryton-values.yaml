@@ -1,0 +1,34 @@
+# EXAMPLE ONLY, UNVERIFIED: not applied to any cluster, only YAML-parsed offline. Check every annotation against the current controller docs.
+# Chart: deploy/helm/kryton in https://github.com/zyvorai/zyvor-kryton (keys checked against its values.yaml on 2026-12-19).
+# helm upgrade --install kryton ./deploy/helm/kryton -n kryton-system --create-namespace -f kryton-values.yaml
+# Pair with one of ingress-nginx-{aws-nlb,gcp,azure}.yaml and cert-manager-clusterissuer.yaml.
+# Create the auth Secret yourself first (name below); never put keys in this file:
+#   kubectl -n kryton-system create secret generic kryton-auth --from-literal=... (see the chart README for key names)
+image:
+  repository: ghcr.io/zyvorai/kryton
+  tag: "latest"          # PIN a released tag before real use
+auth:
+  mode: apikey
+  existingSecret: kryton-auth
+  trustProxy: true       # only because ingress-nginx is the sole path in; see chart docs on clientIPHeader
+  allowInsecure: false
+service:
+  type: ClusterIP
+  port: 80
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # Second layer of allow-listing at the ingress, in addition to the load balancer source ranges:
+    nginx.ingress.kubernetes.io/whitelist-source-range: 203.0.113.0/24
+  hosts:
+    - host: kryton.example.com   # CHANGE
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: kryton-tls
+      hosts:
+        - kryton.example.com
