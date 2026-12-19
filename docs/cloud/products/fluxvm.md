@@ -19,6 +19,8 @@ Repo read: `zyvor-fluxvm` main at `e18ffdf`. Proof levels are defined in the [ov
 
 ## Gaps that matter
 
+> **Update:** gaps 1 and 2 below are addressed in code (credential sources with refresh, GCS interoperability flavor, Azure Blob store) and proven against fake servers only; see [backups-object-storage.md](../backups-object-storage.md).
+
 1. **Backup credentials are static.** `S3Target` carries access keys and an optional session token; there is no
    instance-profile, web-identity or metadata credential source, and no refresh during long uploads.
 2. **Only S3-style stores.** GCS may work through interoperability **[verify]**; Azure Blob cannot.

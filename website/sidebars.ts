@@ -96,6 +96,7 @@ const sidebars: SidebarsConfig = {
         'cloud/fluxvm-on-a-cloud-vm',
         'cloud/provisioning',
         'cloud/integrations',
+        'cloud/backups-object-storage',
         'cloud/identity-federation',
         'cloud/hosted-offering',
         'cloud/security-and-cost',

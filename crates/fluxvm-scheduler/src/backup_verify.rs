@@ -21,6 +21,9 @@
 use crate::audit_event;
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
+use fluxvm_backup_s3::azure::AzureTarget;
+use fluxvm_backup_s3::creds::CredentialSource;
+use fluxvm_backup_s3::s3::S3Flavor;
 use fluxvm_backup_s3::verify::{
     ChainReport, DecryptKey, TestRestoreOptions, VerifyOptions, test_restore_chain, verify_chain,
 };
@@ -60,13 +63,38 @@ pub enum JobTarget {
         region: String,
         #[serde(default = "default_true")]
         path_style: bool,
-        /// Environment variable holding the access key id.
+        /// Environment variable holding the access key id (static credentials only).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         access_key_id_env: String,
-        /// Environment variable holding the secret access key.
+        /// Environment variable holding the secret access key (static credentials only).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         secret_access_key_env: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_token_env: Option<String>,
+        /// Where credentials come from when not static: environment, shared file, web identity,
+        /// instance metadata (see `fluxvm_backup_s3::creds`). Names and paths only, never secrets.
+        #[serde(default, skip_serializing_if = "CredentialSource::is_static")]
+        credentials: CredentialSource,
+        /// `gcs` for Google Cloud Storage's S3 interoperability endpoint.
+        #[serde(default, skip_serializing_if = "is_aws")]
+        flavor: S3Flavor,
     },
+    /// Azure Blob Storage; the account key or SAS token is read from the named variable.
+    #[serde(rename = "azure_blob", rename_all = "camelCase")]
+    AzureBlob {
+        account: String,
+        container: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endpoint: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_key_env: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sas_token_env: Option<String>,
+    },
+}
+
+fn is_aws(f: &S3Flavor) -> bool {
+    *f == S3Flavor::Aws
 }
 
 fn default_region() -> String {
@@ -94,14 +122,43 @@ impl JobTarget {
                 access_key_id_env,
                 secret_access_key_env,
                 session_token_env,
-            } => Target::S3(s3::S3Target {
+                credentials,
+                flavor,
+            } => {
+                let (access_key_id, secret_access_key, session_token) = if credentials.is_static() {
+                    (
+                        env_secret(access_key_id_env)?,
+                        env_secret(secret_access_key_env)?,
+                        session_token_env.as_deref().map(env_secret).transpose()?,
+                    )
+                } else {
+                    (String::new(), String::new(), None)
+                };
+                Target::S3(s3::S3Target {
+                    endpoint: endpoint.clone(),
+                    bucket: bucket.clone(),
+                    region: region.clone(),
+                    access_key_id,
+                    secret_access_key,
+                    session_token,
+                    path_style: *path_style,
+                    credentials: credentials.clone(),
+                    flavor: *flavor,
+                    refresh_margin_secs: None,
+                })
+            }
+            JobTarget::AzureBlob {
+                account,
+                container,
+                endpoint,
+                account_key_env,
+                sas_token_env,
+            } => Target::AzureBlob(AzureTarget {
+                account: account.clone(),
+                container: container.clone(),
                 endpoint: endpoint.clone(),
-                bucket: bucket.clone(),
-                region: region.clone(),
-                access_key_id: env_secret(access_key_id_env)?,
-                secret_access_key: env_secret(secret_access_key_env)?,
-                session_token: session_token_env.as_deref().map(env_secret).transpose()?,
-                path_style: *path_style,
+                account_key: account_key_env.as_deref().map(env_secret).transpose()?,
+                sas_token: sas_token_env.as_deref().map(env_secret).transpose()?,
             }),
         })
     }
@@ -160,14 +217,30 @@ impl VerifyJob {
         if self.ignore_verified && self.outdated_after_secs == 0 {
             bail!("ignore_verified needs outdated_after_secs > 0");
         }
-        if let JobTarget::S3 {
-            access_key_id_env,
-            secret_access_key_env,
-            ..
-        } = &self.target
-            && (access_key_id_env.is_empty() || secret_access_key_env.is_empty())
-        {
-            bail!("an S3 target names the environment variables that hold its credentials");
+        match &self.target {
+            JobTarget::S3 {
+                access_key_id_env,
+                secret_access_key_env,
+                credentials,
+                ..
+            } if credentials.is_static()
+                && (access_key_id_env.is_empty() || secret_access_key_env.is_empty()) =>
+            {
+                bail!(
+                    "an S3 target with static credentials names the environment variables that hold them; \
+                     otherwise give a credentials source"
+                );
+            }
+            JobTarget::AzureBlob {
+                account_key_env,
+                sas_token_env,
+                ..
+            } if account_key_env.is_some() == sas_token_env.is_some() => {
+                bail!(
+                    "an Azure Blob target names exactly one of account_key_env and sas_token_env"
+                );
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -618,6 +691,8 @@ mod tests {
             access_key_id_env: "FX_TEST_AK".into(),
             secret_access_key_env: "FX_TEST_SK".into(),
             session_token_env: None,
+            credentials: CredentialSource::Static,
+            flavor: S3Flavor::Aws,
         };
         j.encryption = Some(JobKey {
             key_id: "k1".into(),
@@ -721,6 +796,8 @@ mod tests {
             access_key_id_env: "FX_DEFINITELY_UNSET_AK".into(),
             secret_access_key_env: "FX_DEFINITELY_UNSET_SK".into(),
             session_token_env: None,
+            credentials: CredentialSource::Static,
+            flavor: S3Flavor::Aws,
         };
         let run = run_job(state.path(), "qemu-img", &j, true).await.unwrap();
         assert!(!run.ok && run.reports.is_empty());
