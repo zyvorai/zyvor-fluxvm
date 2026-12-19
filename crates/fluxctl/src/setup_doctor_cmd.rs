@@ -48,7 +48,12 @@ pub struct More {
     pub accept_new_hostkey: bool,
     /// Also check this backup target (the JSON file `fluxctl backup-verify verify --target` takes: S3, GCS
     /// interoperability, Azure Blob or a directory). Without `--probe` nothing leaves the machine.
-    #[arg(long, value_name = "FILE", env = "FLUXVM_BACKUP_TARGET")]
+    #[arg(
+        long,
+        value_name = "FILE",
+        env = "FLUXVM_BACKUP_TARGET",
+        hide_env_values = true
+    )]
     pub backup_target: Option<PathBuf>,
     /// With `--backup-target`: also put, read back and delete one tiny object, which proves the credentials and the
     /// network path (it contacts the object store, and for web-identity sources the STS endpoint).
