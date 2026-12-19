@@ -93,6 +93,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'cloud/README',
         'cloud/running-on-clouds',
+        'cloud/fluxvm-on-a-cloud-vm',
         'cloud/provisioning',
         'cloud/integrations',
         'cloud/identity-federation',

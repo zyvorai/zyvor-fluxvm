@@ -5074,6 +5074,9 @@ Basic Commands:
   -f, --inventory <FILE>    Also check the Macs of this fleet inventory (YAML or JSON) over ssh,
                             read-only [env: FLUXVM_FLEET_INVENTORY=]
       --bundle              If something is red, write a support bundle without asking
+      --probe-metadata      On a cloud VM, also read the instance type from the cloud's metadata
+                            service (one request, one second, off by default; nothing else depends
+                            on it). Without this flag no metadata service is ever called
   -i, --identity <FILE>     ssh private key for Macs that do not set their own
       --accept-new-hostkey  Trust a fleet host key the first time it is seen
 ```

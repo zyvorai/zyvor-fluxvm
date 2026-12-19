@@ -36,7 +36,9 @@ Practical consequences, regardless of the exact lists:
 - **Instance choice is a product constraint, not a detail.** A provisioner needs a per-cloud, per-region allow-list of
   nested-virt capable sizes, refreshed from the vendor API, not hard-coded.
 - **Preflight on every host.** The existing `fluxctl doctor` ([doctor.md](../doctor.md)) checks the host; a cloud
-  bootstrap step should refuse to register a host in central when `/dev/kvm` is missing.
+  bootstrap step should refuse to register a host in central when `/dev/kvm` is missing. `fluxctl doctor` now recognises
+  AWS, GCP and Azure from DMI and prints a provider-specific nested-virtualization check and the metadata-guard state
+  ([FluxVM on a cloud VM](fluxvm-on-a-cloud-vm.md); unit-tested, never run on a cloud).
 - **Bare metal is the escape hatch** where nested virtualization is unavailable or too slow, at a different price shape.
 - **Windows guests under nested virtualization** are a separate question (Kryton's Windows workloads, see
   [Kryton](products/kryton.md)). We have no measurements.

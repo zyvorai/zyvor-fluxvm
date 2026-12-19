@@ -35,6 +35,7 @@ mod audit_cmd;
 mod backup_verify_cmd;
 mod cli_errors;
 mod cloud;
+mod cloud_doctor;
 mod cluster;
 mod cluster_cmd;
 mod cluster_pair;
@@ -6733,6 +6734,40 @@ async fn remote_name_is_free(r: &remote::Remote, name: &str) -> Result<()> {
     output::name_is_free(&index, name).map_err(anyhow::Error::msg)
 }
 
+/// Install the cloud instance-metadata guard when this host is (or is configured to be treated as) a cloud VM.
+/// `network.block_metadata_from_guests`: `auto` (default) acts only on a recognised AWS/GCP/Azure VM; `true` forces
+/// it and refuses to start without it; `false` leaves it off. Non-cloud hosts are untouched by default.
+fn install_metadata_guard(cfg: &fluxvm_core::config::Config) -> Result<()> {
+    use fluxvm_core::cloud_host::{GuardMode, detect_at};
+    let mode = cfg.network.block_metadata_from_guests;
+    let det = detect_at(std::path::Path::new("/"));
+    if !mode.wanted(det.provider) {
+        if det.provider.is_cloud() {
+            tracing::warn!(
+                provider = det.provider.as_str(),
+                "metadata guard is OFF on a cloud host (network.block_metadata_from_guests = false): guests can reach the instance credentials"
+            );
+        }
+        return Ok(());
+    }
+    match fluxvm_network::metadata_guard::apply() {
+        Ok(a) => {
+            tracing::info!(provider = det.provider.as_str(), "cloud metadata guard installed");
+            if let Err(e) = a.bridge {
+                tracing::warn!(error = %e, "metadata guard: bridge table not installed; frames switched inside a bridge are not covered");
+            }
+            Ok(())
+        }
+        Err(e) if mode == GuardMode::On => Err(e.context(
+            "network.block_metadata_from_guests = true but the metadata guard could not be installed",
+        )),
+        Err(e) => {
+            tracing::error!(error = %format!("{e:#}"), "metadata guard NOT installed on a cloud host: guests may reach the instance metadata service; run the daemon as root with nftables installed");
+            Ok(())
+        }
+    }
+}
+
 fn main() -> Result<()> {
     support_cmd::install_crash_hook();
     tracing_subscriber::fmt()
@@ -7524,7 +7559,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             fixed = mcp_install::repair_stale(false, "fluxvm", &exe)?;
         }
         // After a repair the report is taken again, so it shows the state the user is left with.
-        let checks = doctor::gather(&cfg.listen, &cfg.state_dir, host_only).await;
+        let cloud = cloud_doctor::Opts {
+            probe_metadata: more.probe_metadata,
+            mode: cfg.network.block_metadata_from_guests,
+        };
+        let mut checks = doctor::gather(&cfg.listen, &cfg.state_dir, host_only).await;
+        checks.extend(doctor::cloud_checks(&cloud).await);
         // Readable text unless JSON was asked for (`-o json` or FLUXCTL_OUTPUT); `-o` defaults to json.
         if json || (output_explicit && cli.output == output::OutputFormat::Json) {
             let mut report = doctor::to_json(&checks);
@@ -8243,6 +8283,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     "auth.rate_limit_rps and auth.rate_limit_burst must both be set — rate limiting disabled"
                 );
             }
+            install_metadata_guard(&cfg)?;
             m.start_reaper();
             m.spawn_autopause_loop();
             m.start_autostart_vms().await;

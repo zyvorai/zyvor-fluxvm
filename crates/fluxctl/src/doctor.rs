@@ -524,7 +524,7 @@ pub fn check_session(s: Session) -> Check {
 
 // ---- host probing --------------------------------------------------------------------------
 
-fn which(name: &str) -> Option<PathBuf> {
+pub(crate) fn which(name: &str) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths)
             .map(|d| d.join(name))
@@ -691,6 +691,25 @@ fn client_refs() -> Vec<PathRef> {
         }
     }
     refs
+}
+
+/// The cloud-host lines (provider, nested virtualization, metadata guard) for `fluxctl doctor --classic`. Kept out of
+/// [`gather`] because `cluster status` and `up` reuse that and would show them twice. Empty off Linux, and on a host
+/// that is not a recognised cloud unless the guard is forced on or `--probe-metadata` was given.
+pub async fn cloud_checks(cloud: &crate::cloud_doctor::Opts) -> Vec<Check> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let o = crate::cloud_doctor::observe(Path::new("/"), cloud).await;
+    crate::cloud_doctor::lines(&o)
+        .into_iter()
+        .map(|l| Check {
+            name: l.name,
+            level: l.level,
+            detail: l.detail,
+            fix: l.fix,
+        })
+        .collect()
 }
 
 /// Probe this host and return the report. `host_only` skips the daemon check, for a machine FluxVM is not installed on

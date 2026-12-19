@@ -36,6 +36,10 @@ pub struct More {
     /// If something is red, write a support bundle without asking.
     #[arg(long)]
     pub bundle: bool,
+    /// On a cloud VM, also read the instance type from the cloud's metadata service (one request, one second, off by
+    /// default; nothing else depends on it). Without this flag no metadata service is ever called.
+    #[arg(long)]
+    pub probe_metadata: bool,
     /// ssh private key for Macs that do not set their own.
     #[arg(long, short = 'i', value_name = "FILE")]
     pub identity: Option<PathBuf>,
@@ -174,11 +178,19 @@ struct Snapshot {
     docker_fixable: bool,
 }
 
-async fn snapshot(a: &More, env: &Env) -> Result<Snapshot> {
+async fn snapshot(a: &More, env: &Env, cfg: &Config) -> Result<Snapshot> {
     let nodes = cluster_cmd::gather(env, a.inventory.as_deref(), false, &conn(a)).await?;
     let h = health::assess_with(&nodes, cluster_cmd::gateway_items_now().await, now());
     let (docker, docker_fixable) = docker_line(&docker_status());
-    let extras = vec![docker, registry_line(registry_logins())];
+    let mut extras = vec![docker, registry_line(registry_logins())];
+    if cfg!(target_os = "linux") {
+        let opts = crate::cloud_doctor::Opts {
+            probe_metadata: a.probe_metadata,
+            mode: cfg.network.block_metadata_from_guests,
+        };
+        let o = crate::cloud_doctor::observe(std::path::Path::new("/"), &opts).await;
+        extras.extend(crate::cloud_doctor::setup_checks(&o));
+    }
     let host = HostFacts {
         thermal_limit: tokio::task::spawn_blocking(fluxvm_apple::host_health::probe_thermal_limit)
             .await
@@ -256,13 +268,13 @@ fn color_on() -> bool {
 }
 
 pub async fn run(a: &More, fix: bool, env: &Env, cfg: &Config) -> Result<i32> {
-    let mut snap = snapshot(a, env).await?;
+    let mut snap = snapshot(a, env, cfg).await?;
     let mut done: Vec<Done> = vec![];
     if fix {
         done = apply_safe(&snap, &cfg.state_dir);
         // Look again so the report is the state the user is left with.
         if !done.is_empty() {
-            snap = snapshot(a, env).await?;
+            snap = snapshot(a, env, cfg).await?;
         }
     }
     let r = &snap.report;

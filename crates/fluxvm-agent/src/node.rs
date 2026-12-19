@@ -319,7 +319,7 @@ async fn beat(http: &reqwest::Client, cfg: &NodeConfig, preferred: usize) -> Res
         "vcpus_total": vcpus_total,
         "memory_mib_total": memory_mib_total,
         "vm_count": vm_count,
-        "labels": cfg.labels,
+        "labels": with_host_labels(&cfg.labels, cfg.sim.is_none()),
         "security": security,
         "density": density,
         "apple": apple,
@@ -514,6 +514,23 @@ pub fn apply_overlays(body: &serde_json::Value, path: &std::path::Path) -> Resul
         changed = true;
     }
     Ok(changed)
+}
+
+/// The operator labels plus the host facts the node can read for free: `cloud=aws|gcp|azure` from DMI (no metadata
+/// call), so `nodeSelector` can steer by cloud. An operator-set `cloud` label wins; a simulated host gets none.
+fn with_host_labels(labels: &HashMap<String, String>, real_host: bool) -> HashMap<String, String> {
+    use std::sync::OnceLock;
+    static CLOUD: OnceLock<fluxvm_core::cloud_host::CloudProvider> = OnceLock::new();
+    let mut out = labels.clone();
+    if real_host {
+        let p = *CLOUD
+            .get_or_init(|| fluxvm_core::cloud_host::detect_at(std::path::Path::new("/")).provider);
+        if p.is_cloud() {
+            out.entry("cloud".into())
+                .or_insert_with(|| p.as_str().into());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -991,6 +1008,22 @@ mod macos_guest_count_tests {
         assert_eq!(
             count_active_macos_guests(&[vm("state", "running", "macos")]),
             1
+        );
+    }
+
+    #[test]
+    fn host_labels_keep_operator_labels_and_add_nothing_on_a_simulated_host() {
+        let mut l = std::collections::HashMap::new();
+        l.insert("zone".to_string(), "a".to_string());
+        assert_eq!(super::with_host_labels(&l, false), l);
+        let with = super::with_host_labels(&l, true);
+        assert_eq!(with.get("zone").map(String::as_str), Some("a"));
+        l.insert("cloud".to_string(), "mine".to_string());
+        assert_eq!(
+            super::with_host_labels(&l, true)
+                .get("cloud")
+                .map(String::as_str),
+            Some("mine")
         );
     }
 }
