@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" width="980" height="560" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><title id="t">Identity federation flow with Haven as the identity provider</title><desc id="d">A workload obtains a short-lived Haven JWT with a cloud specific audience, then exchanges it at AWS STS, Google STS, or Microsoft Entra for temporary cloud credentials. Each cloud fetches Haven&#x27;s discovery document and JWKS over public HTTPS.</desc><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a93a3"/></marker></defs><rect width="980" height="560" fill="#ffffff"/><rect x="30" y="60" width="190" height="80" rx="8" fill="#f1f3f6" stroke="#8a93a3" stroke-width="1.5"/>
+<text x="125.0" y="87.0" text-anchor="middle" font-size="13" fill="#1d1d1f" font-weight="700">Workload</text>
+<text x="125.0" y="104.0" text-anchor="middle" font-size="12" fill="#5b6270">FluxVM host, Kairon node,</text>
+<text x="125.0" y="121.0" text-anchor="middle" font-size="12" fill="#5b6270">Kryton, hosted agent</text>
+<rect x="395" y="60" width="190" height="80" rx="8" fill="#e4f6ea" stroke="#2a8a4a" stroke-width="1.5"/>
+<text x="490.0" y="87.0" text-anchor="middle" font-size="13" fill="#1d1d1f" font-weight="700">Haven (issuer)</text>
+<text x="490.0" y="104.0" text-anchor="middle" font-size="12" fill="#5b6270">https://id.example.com/</text>
+<text x="490.0" y="121.0" text-anchor="middle" font-size="12" fill="#5b6270">realms/platform</text>
+<rect x="760" y="60" width="190" height="80" rx="8" fill="#fff4dc" stroke="#b7791f" stroke-width="1.5"/>
+<text x="855.0" y="87.0" text-anchor="middle" font-size="13" fill="#1d1d1f" font-weight="700">Cloud STS</text>
+<text x="855.0" y="104.0" text-anchor="middle" font-size="12" fill="#5b6270">AWS STS / Google STS /</text>
+<text x="855.0" y="121.0" text-anchor="middle" font-size="12" fill="#5b6270">Microsoft Entra</text>
+<rect x="760" y="260" width="190" height="80" rx="8" fill="#fff4dc" stroke="#b7791f" stroke-width="1.5"/>
+<text x="855.0" y="287.0" text-anchor="middle" font-size="13" fill="#1d1d1f" font-weight="700">Cloud resource</text>
+<text x="855.0" y="304.0" text-anchor="middle" font-size="12" fill="#5b6270">S3 / GCS / Blob, KMS,</text>
+<text x="855.0" y="321.0" text-anchor="middle" font-size="12" fill="#5b6270">compute API</text>
+<line x1="220" y1="90" x2="395" y2="90" stroke="#8a93a3" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="307.5" y="84.0" font-size="11.5" fill="#5b6270" text-anchor="middle">1 proof of identity (new work)</text>
+<line x1="395" y1="118" x2="220" y2="118" stroke="#8a93a3" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="307" y="135" font-size="11.5" fill="#5b6270" text-anchor="middle">2 JWT: aud=cloud-specific</text>
+<path d="M125 140 L125 205 L855 205 L855 140" fill="none" stroke="#8a93a3" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="490" y="198" font-size="12" fill="#5b6270" text-anchor="middle">3 present the JWT: AssumeRoleWithWebIdentity / token exchange / federated credential</text>
+<text x="915" y="175" font-size="11.5" fill="#5b6270" text-anchor="middle">4 temporary</text>
+<text x="915" y="189" font-size="11.5" fill="#5b6270" text-anchor="middle">credentials</text>
+<rect x="30" y="250" width="190" height="70" rx="8" fill="#f1f3f6" stroke="#8a93a3" stroke-width="1.5"/>
+<text x="125.0" y="280.5" text-anchor="middle" font-size="13" fill="#1d1d1f" font-weight="700">Workload (holding</text>
+<text x="125.0" y="297.5" text-anchor="middle" font-size="12" fill="#5b6270">temporary credentials)</text>
+<line x1="855" y1="340" x2="855" y2="300" stroke="#8a93a3" stroke-width="1.8" marker-end="url(#a)"/>
+<line x1="760" y1="300" x2="220" y2="290" stroke="#8a93a3" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="490" y="288" font-size="12" fill="#5b6270" text-anchor="middle">5 call the cloud API with the short-lived credential</text>
+<line x1="760" y1="70" x2="585" y2="70" stroke="#8a93a3" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#a)"/>
+<text x="672" y="50" font-size="11.5" fill="#5b6270" text-anchor="middle">A fetch discovery + JWKS (public HTTPS)</text>
+<rect x="30" y="380" width="920" height="150" rx="8" fill="#f1f3f6" stroke="#8a93a3" stroke-width="1.5"/>
+<text x="40" y="426.0" text-anchor="start" font-size="12.5" fill="#1d1d1f" font-weight="700">Facts from vendor docs (verify before relying)</text>
+<text x="40" y="442.5" text-anchor="start" font-size="11.5" fill="#5b6270">AWS: issuer https, no port; aud (or azp) must equal a registered audience; docs list ES256 among accepted algs</text>
+<text x="40" y="459.0" text-anchor="start" font-size="11.5" fill="#5b6270">GCP: issuer must be public https; tokens signed RS256 or ES256; JWKS can be uploaded (max 8 keys) if not reachable</text>
+<text x="40" y="475.5" text-anchor="start" font-size="11.5" fill="#5b6270">Azure: issuer + subject exact match, no wildcards; audience api://AzureADTokenExchange recommended; 20 credentials per app</text>
+<text x="40" y="492.0" text-anchor="start" font-size="11.5" fill="#5b6270">Haven today: ES256 only; workload tokens refuse an audience request; no public-issuer deployment tested</text></svg>
