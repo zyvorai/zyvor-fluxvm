@@ -24,7 +24,7 @@ nested KVM) and the result is in the clean-room log. Everything else is marked *
 | Product | Version to use | Where it comes from | Note |
 |---|---|---|---|
 | FluxVM | **0.4.36** | GitHub release `zyvorai/zyvor-fluxvm` (x86_64 and aarch64 tarballs) | `user` and `token` commands need 0.4.36 or newer; 0.4.35 does not have them |
-| Kairon | **0.10.13** (0.10.12 works only without FluxVM auth) | GitHub release `zyvorai/zyvor-kairon`, `kaironctl` binary with the chart embedded | 0.10.12 cannot authenticate to FluxVM (see below); 0.10.13 can |
+| Kairon | **0.10.14** (0.10.12 works only without FluxVM auth) | GitHub release `zyvorai/zyvor-kairon`, `kaironctl` binary with the chart embedded | 0.10.12 cannot authenticate to FluxVM (see below); 0.10.13 and newer can; 0.10.14 also makes `install --wait` wait for the node agent |
 | Veyron | **0.7.0** | GitHub release `zyvorai/veyron`, binary `veyron-linux-amd64` | The container image `ghcr.io/zyvorai/veyron` is private; use the binary |
 | k3s | tested with v1.37.4 | `get.k3s.io` | "Tested with", not a minimum |
 
@@ -92,10 +92,10 @@ The kubeconfig is root-only, so every `kubectl` and `kaironctl` below runs as
 
 ## 3. Install Kairon
 
-**Verified with kaironctl 0.10.12 and 0.10.13.**
+**Verified with kaironctl 0.10.12, 0.10.13 and 0.10.14.**
 
 ```bash
-V=v0.10.13      # v0.10.12 also works if FluxVM auth stays off
+V=v0.10.14      # v0.10.12 also works if FluxVM auth stays off
 curl -fsSL -o kaironctl https://github.com/zyvorai/zyvor-kairon/releases/download/$V/kaironctl-linux-amd64
 curl -fsSL -o SHA256SUMS  https://github.com/zyvorai/zyvor-kairon/releases/download/$V/SHA256SUMS
 grep kaironctl-linux-amd64 SHA256SUMS | sed 's/kaironctl-linux-amd64/kaironctl/' | sha256sum -c -
@@ -106,7 +106,6 @@ $K kubectl create namespace kairon-system
 sudo install -d -o 65532 -g 65532 /var/lib/kairon-node/image-cache     # kairon-node runs as UID 65532
 $K kubectl label node "$(hostname)" kairon.zyvor.dev/capable=true
 $K kaironctl install --set node.imageCacheDir=/var/lib/kairon-node/image-cache --wait --timeout 8m
-$K kubectl -n kairon-system rollout status ds/kairon-node --timeout=5m   # install --wait can return before this is ready
 $K kaironctl doctor                  # all green: controller and node ready
 $K kaironctl selftest --profile quick   # boots a tiny VM through the whole stack
 ```
@@ -186,7 +185,7 @@ here).
 | Part | Status |
 |---|---|
 | FluxVM 0.4.36 install, first VM, `doctor` | run twice on fresh Ubuntu 24.04 VMs; the second run followed this page unedited |
-| k3s, Kairon 0.10.12, `doctor`, `selftest --profile quick` | run twice, with FluxVM auth off. `doctor` right after `install --wait` reported the node agent 0/1 once: wait for the DaemonSet first (step above) |
+| k3s, Kairon 0.10.12, `doctor`, `selftest --profile quick` | run twice, with FluxVM auth off. `doctor` right after `install --wait` reported the node agent 0/1 on 0.10.12 and 0.10.13 (Helm's wait lets a one-node DaemonSet through); fixed in 0.10.14, where the same command was run and `doctor` was clean straight afterwards. On 0.10.13 or older run `kubectl -n kairon-system rollout status ds/kairon-node` first |
 | Veyron 0.7.0 binary, health call | run twice |
 | FluxVM with a token required, plus Kairon 0.10.13 (`fluxvm.tokenSecretName`) | run: 401 without a token, node authenticates, `selftest` passes. Studio password sign-in itself (`fluxctl user add`) was run on its own in the first clean-room run, not together with Kairon |
 | Veyron console in a browser, AI assistant, multicluster, Helm install | not run |
