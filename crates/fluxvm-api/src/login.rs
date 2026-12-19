@@ -1457,7 +1457,11 @@ mod tests {
     #[tokio::test]
     async fn the_session_endpoint_tells_studio_when_the_session_ends_and_nothing_secret() {
         let r = rig();
+        // The clock follows real elapsed time, so bracket sign-in rather than assume it
+        // landed on one exact second.
+        let before = r.svc.now();
         let l = login(&r.app, "alice", PW, &[]).await;
+        let after = r.svc.now();
         let ck = l.cookie_pair();
         r.svc.advance(3600);
         let s = send(&r.app, "GET", "/v1/auth/session", &[("cookie", &ck)], None).await;
@@ -1468,10 +1472,15 @@ mod tests {
             s.body["now"].as_u64().unwrap(),
             s.body["expires_at"].as_u64().unwrap(),
         );
-        assert_eq!(
-            end - now,
-            23 * 3600,
-            "absolute end is fixed at sign-in + 24 h"
+        assert!(
+            (before + 24 * 3600..=after + 24 * 3600).contains(&end),
+            "absolute end is fixed at sign-in + 24 h: end {end}, sign-in in {before}..={after}"
+        );
+        // One hour of skew was added after sign-in; the end must not have moved with it.
+        assert!(
+            (23 * 3600..=23 * 3600 + 2).contains(&(end - now)),
+            "activity does not slide the end: {} s left",
+            end - now
         );
         let anon = send(&r.app, "GET", "/v1/auth/session", &[], None).await;
         assert!(anon.body.get("expires_at").is_none() && anon.body.get("now").is_none());
