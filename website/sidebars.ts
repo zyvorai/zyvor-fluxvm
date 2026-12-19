@@ -89,6 +89,25 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Cloud (design)',
+      items: [
+        'cloud/README',
+        'cloud/running-on-clouds',
+        'cloud/provisioning',
+        'cloud/integrations',
+        'cloud/identity-federation',
+        'cloud/hosted-offering',
+        'cloud/security-and-cost',
+        'cloud/products/fluxvm',
+        'cloud/products/kairon',
+        'cloud/products/veyron',
+        'cloud/products/kryton',
+        'cloud/products/haven',
+        'cloud/roadmap',
+      ],
+    },
+    {
+      type: 'category',
       label: 'Reference',
       items: [
         'cli-reference',
