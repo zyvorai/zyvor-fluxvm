@@ -225,6 +225,9 @@ fn s3_target(bucket: &str) -> Result<fluxvm_backup_s3::Target> {
                 .context("set AWS_SECRET_ACCESS_KEY to upload to S3")?,
             session_token: env("AWS_SESSION_TOKEN"),
             path_style: env("FLUXVM_S3_VIRTUAL_HOSTED").is_none(),
+            credentials: Default::default(),
+            flavor: Default::default(),
+            refresh_margin_secs: None,
         },
     ))
 }

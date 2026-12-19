@@ -1015,10 +1015,16 @@ fn throttle_schemas() -> Value {
 fn cbt_schemas() -> Value {
     json!({
         "CbtTarget": {"type": "object", "required": ["type"], "description": "Credentials are used for this request only and never stored", "properties": {
-            "type": {"type": "string", "enum": ["s3", "dir"]},
-            "endpoint": {"type": "string"}, "bucket": {"type": "string"}, "region": {"type": "string"},
+            "type": {"type": "string", "enum": ["s3", "azure_blob", "dir"]},
+            "endpoint": {"type": "string", "description": "s3: the S3-compatible endpoint (for GCS, https://storage.googleapis.com); azure_blob: optional blob endpoint"},
+            "bucket": {"type": "string"}, "region": {"type": "string", "description": "GCS interoperability uses auto"},
             "accessKeyId": {"type": "string"}, "secretAccessKey": {"type": "string"},
             "sessionToken": {"type": "string"}, "pathStyle": {"type": "boolean", "default": true},
+            "flavor": {"type": "string", "enum": ["aws", "gcs"], "default": "aws"},
+            "credentials": {"type": "object", "description": "s3 credential source: {type: static|env|shared-file|web-identity|instance-metadata, ...}; static keys when absent"},
+            "refreshMarginSecs": {"type": "integer", "description": "refresh session credentials this long before expiry (default 300)"},
+            "account": {"type": "string", "description": "azure_blob: storage account"}, "container": {"type": "string", "description": "azure_blob: container"},
+            "accountKey": {"type": "string", "description": "azure_blob: base64 account key (SharedKey)"}, "sasToken": {"type": "string", "description": "azure_blob: SAS token"},
             "path": {"type": "string", "description": "dir targets only"}
         }},
         "CbtEncryption": {"type": "object", "required": ["keyId", "key"], "properties": {

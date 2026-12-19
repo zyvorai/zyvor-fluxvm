@@ -5,6 +5,8 @@
 
 ## Object storage
 
+> **Update:** the credential sources, the GCS interoperability flavor and the Azure Blob store described below as gaps now exist, proven only against in-process fake servers. See [backups-object-storage.md](backups-object-storage.md) for the configuration, what does not work on GCS, and the unreviewed IAM sketches. The text below is the design as written before that work.
+
 ### What exists
 
 FluxVM's backup store is `crates/fluxvm-backup-s3`:

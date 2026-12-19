@@ -3,7 +3,7 @@
 
 //! An in-memory object store, for hermetic tests of code that reads backup chains.
 
-use crate::{DeleteOutcome, ObjectStore, PutOptions};
+use crate::{DeleteOutcome, ObjectMeta, ObjectStore, PutOptions};
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
@@ -62,6 +62,31 @@ impl ObjectStore for MemStore {
             Some(d) => Ok(d.clone()),
             None => bail!("object {key} not found"),
         }
+    }
+
+    async fn get_range(&self, key: &str, start: u64, len: u64) -> Result<Vec<u8>> {
+        let d = self.get_bytes(key).await?;
+        let s = (start as usize).min(d.len());
+        Ok(d[s..(s + len as usize).min(d.len())].to_vec())
+    }
+
+    async fn head(&self, key: &str) -> Result<Option<ObjectMeta>> {
+        Ok(self.lock().get(key).map(|d| ObjectMeta {
+            key: key.to_string(),
+            size: d.len() as u64,
+        }))
+    }
+
+    async fn list(&self, prefix: &str) -> Result<Vec<ObjectMeta>> {
+        Ok(self
+            .lock()
+            .iter()
+            .filter(|(k, _)| k.starts_with(prefix))
+            .map(|(k, d)| ObjectMeta {
+                key: k.clone(),
+                size: d.len() as u64,
+            })
+            .collect())
     }
 
     async fn delete(&self, key: &str) -> Result<DeleteOutcome> {

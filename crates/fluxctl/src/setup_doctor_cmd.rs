@@ -46,6 +46,19 @@ pub struct More {
     /// Trust a fleet host key the first time it is seen.
     #[arg(long)]
     pub accept_new_hostkey: bool,
+    /// Also check this backup target (the JSON file `fluxctl backup-verify verify --target` takes: S3, GCS
+    /// interoperability, Azure Blob or a directory). Without `--probe` nothing leaves the machine.
+    #[arg(
+        long,
+        value_name = "FILE",
+        env = "FLUXVM_BACKUP_TARGET",
+        hide_env_values = true
+    )]
+    pub backup_target: Option<PathBuf>,
+    /// With `--backup-target`: also put, read back and delete one tiny object, which proves the credentials and the
+    /// network path (it contacts the object store, and for web-identity sources the STS endpoint).
+    #[arg(long)]
+    pub probe: bool,
 }
 
 // ---- the lines the health model does not have ---------------------------------------------------------------------------
@@ -130,6 +143,76 @@ pub fn registry_line(logins: Result<Vec<(String, String)>, String>) -> SetupChec
     }
 }
 
+/// The backup-target line. `config` is the secret-free description and the problems found without network;
+/// `probe` is the result of the optional put/get/delete.
+pub fn backup_store_line(
+    config: Result<(String, Vec<String>), String>,
+    probe: Option<Result<String, String>>,
+) -> SetupCheck {
+    let title = "Backup target";
+    let (desc, problems) = match config {
+        Ok(c) => c,
+        Err(e) => {
+            return SetupCheck::problem(
+                "backup-target",
+                title,
+                Severity::Fail,
+                format!("The backup target file cannot be read ({e})."),
+                None,
+                "Give a JSON file like {\"type\":\"s3\",\"endpoint\":...} or {\"type\":\"azure_blob\",...}; see docs/cloud/backups-object-storage.md.",
+            );
+        }
+    };
+    if !problems.is_empty() {
+        return SetupCheck::problem(
+            "backup-target",
+            title,
+            Severity::Fail,
+            format!("{desc}: {}.", problems.join("; ")),
+            None,
+            "Fix the backup target configuration; nothing was sent over the network.",
+        );
+    }
+    match probe {
+        None => SetupCheck::ok(
+            "backup-target",
+            title,
+            format!("{desc}: configuration is valid. Not contacted; add --probe to test a write."),
+        ),
+        Some(Ok(what)) => SetupCheck::ok("backup-target", title, format!("{desc}: {what}.")),
+        Some(Err(e)) => SetupCheck::problem(
+            "backup-target",
+            title,
+            Severity::Fail,
+            format!("{desc}: the probe failed ({e})."),
+            None,
+            "Check the credentials, the endpoint and network access from this host, then run `fluxctl doctor --probe` again.",
+        ),
+    }
+}
+
+async fn backup_store_check(path: &std::path::Path, probe: bool) -> SetupCheck {
+    let target =
+        fluxvm_scheduler::backup_verify::target_from_file(path).map_err(|e| format!("{e:#}"));
+    let target = match target {
+        Ok(t) => t,
+        Err(e) => return backup_store_line(Err(e), None),
+    };
+    let config = (target.describe(), target.check_config());
+    let probe = if probe && config.1.is_empty() {
+        Some(
+            target
+                .probe()
+                .await
+                .map(|r| format!("wrote, read back and deleted {} bytes", r.bytes))
+                .map_err(|e| format!("{e:#}")),
+        )
+    } else {
+        None
+    };
+    backup_store_line(Ok(config), probe)
+}
+
 fn docker_status() -> Value {
     let socket = crate::docker_host::default_socket();
     let dir = ctx::config_dir_from_env();
@@ -190,6 +273,9 @@ async fn snapshot(a: &More, env: &Env, cfg: &Config) -> Result<Snapshot> {
         };
         let o = crate::cloud_doctor::observe(std::path::Path::new("/"), &opts).await;
         extras.extend(crate::cloud_doctor::setup_checks(&o));
+    }
+    if let Some(p) = &a.backup_target {
+        extras.push(backup_store_check(p, a.probe).await);
     }
     let host = HostFacts {
         thermal_limit: tokio::task::spawn_blocking(fluxvm_apple::host_health::probe_thermal_limit)
@@ -381,6 +467,65 @@ mod tests {
         assert_eq!(bad.light, Severity::Warn);
         assert!(bad.message.contains("chmod 600"));
         assert!(bad.next.unwrap().contains("fluxctl mac login"));
+    }
+
+    #[test]
+    fn backup_target_lines() {
+        let ok = backup_store_line(Ok(("S3 bucket b at http://m".into(), vec![])), None);
+        assert_eq!(ok.light, Severity::Ok);
+        assert!(ok.message.contains("Not contacted"));
+        let bad = backup_store_line(
+            Ok((
+                "S3 bucket b".into(),
+                vec!["environment variable X is not set".into()],
+            )),
+            None,
+        );
+        assert_eq!(bad.light, Severity::Fail);
+        assert!(bad.message.contains("environment variable X"));
+        let probed = backup_store_line(
+            Ok(("d".into(), vec![])),
+            Some(Err("put: 403 AccessDenied".into())),
+        );
+        assert_eq!(probed.light, Severity::Fail);
+        assert!(probed.message.contains("AccessDenied"));
+        let done = backup_store_line(Ok(("d".into(), vec![])), Some(Ok("wrote".into())));
+        assert_eq!(done.light, Severity::Ok);
+        assert_eq!(
+            backup_store_line(Err("no such file".into()), None).light,
+            Severity::Fail
+        );
+    }
+
+    #[tokio::test]
+    async fn backup_target_check_reads_a_dir_target_file_and_probes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("store");
+        std::fs::create_dir(&store).unwrap();
+        let f = dir.path().join("target.json");
+        std::fs::write(
+            &f,
+            format!(
+                r#"{{"type":"dir","path":{:?}}}"#,
+                store.display().to_string()
+            ),
+        )
+        .unwrap();
+        let c = backup_store_check(&f, false).await;
+        assert_eq!(c.light, Severity::Ok, "{}", c.message);
+        let c = backup_store_check(&f, true).await;
+        assert_eq!(c.light, Severity::Ok, "{}", c.message);
+        assert!(c.message.contains("deleted"));
+        std::fs::write(&f, r#"{"type":"azure_blob","account":"a","container":"c"}"#).unwrap();
+        let c = backup_store_check(&f, true).await;
+        assert_eq!(c.light, Severity::Fail);
+        assert!(c.message.contains("accountKey"), "{}", c.message);
+        assert_eq!(
+            backup_store_check(&dir.path().join("missing"), false)
+                .await
+                .light,
+            Severity::Fail
+        );
     }
 
     #[test]

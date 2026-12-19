@@ -2841,7 +2841,7 @@ async fn runtime_capabilities(
                 backend: BackendKind::Qemu,
                 full: true,
                 incremental: true,
-                targets: vec!["s3".into(), "dir".into()],
+                targets: vec!["s3".into(), "azure_blob".into(), "dir".into()],
                 compression: vec!["zstd".into()],
                 encryption: vec![fluxvm_scheduler::cbt::ENCRYPTION_ALGORITHM.into()],
             }]

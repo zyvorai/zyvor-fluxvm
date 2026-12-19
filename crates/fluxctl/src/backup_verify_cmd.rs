@@ -15,6 +15,8 @@ use crate::output::OutputFormat;
 use anyhow::{Context, Result, bail};
 use chrono::Utc;
 use clap::{Args, Subcommand, ValueEnum};
+use fluxvm_backup_s3::creds::CredentialSource;
+use fluxvm_backup_s3::s3::S3Flavor;
 use fluxvm_backup_s3::verify::DecryptKey;
 use fluxvm_scheduler::backup_verify::{
     self as bv, CheckRequest, JobKey, JobMode, JobTarget, VerifyJob,
@@ -25,6 +27,7 @@ use std::path::{Path, PathBuf};
 /// Exit status when a check ran and found a problem.
 pub const EXIT_VERIFY_FAILED: i32 = 3;
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 pub enum BackupVerifyCommand {
     /// Re-read a backup chain and check digests, manifests and chain completeness, without restoring.
@@ -66,6 +69,15 @@ pub struct CheckArgs {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+pub enum CredentialSourceArg {
+    Static,
+    Env,
+    SharedFile,
+    WebIdentity,
+    InstanceMetadata,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 pub enum ModeArg {
     Verify,
     TestRestore,
@@ -97,11 +109,12 @@ pub struct JobAddArgs {
     /// Backups in this directory.
     #[arg(
         long,
-        conflicts_with = "s3_endpoint",
-        required_unless_present = "s3_endpoint"
+        conflicts_with_all = ["s3_endpoint", "azure_account"],
+        required_unless_present_any = ["s3_endpoint", "azure_account"]
     )]
     dir: Option<PathBuf>,
-    #[arg(long, requires_all = ["s3_bucket", "access_key_id_env", "secret_access_key_env"])]
+    /// An S3-compatible endpoint (AWS, MinIO, or `https://storage.googleapis.com` with `--gcs`).
+    #[arg(long, requires = "s3_bucket", conflicts_with = "azure_account")]
     s3_endpoint: Option<String>,
     #[arg(long)]
     s3_bucket: Option<String>,
@@ -118,6 +131,46 @@ pub struct JobAddArgs {
     secret_access_key_env: Option<String>,
     #[arg(long)]
     session_token_env: Option<String>,
+    /// Where S3 credentials come from. `static` (default) reads the three `--*-env` variables; the others need
+    /// no stored keys.
+    #[arg(long, value_enum, default_value = "static")]
+    credential_source: CredentialSourceArg,
+    /// `shared-file`: profile name in the credentials file.
+    #[arg(long, default_value = "default")]
+    aws_profile: String,
+    /// `shared-file`: the credentials file (default `$AWS_SHARED_CREDENTIALS_FILE`, then `~/.aws/credentials`).
+    #[arg(long)]
+    aws_credentials_file: Option<PathBuf>,
+    /// `web-identity`: the role to assume.
+    #[arg(long)]
+    role_arn: Option<String>,
+    /// `web-identity`: file holding the OIDC token (a projected service-account token or a Haven workload token).
+    #[arg(long)]
+    token_file: Option<PathBuf>,
+    /// `web-identity`: STS endpoint (default `https://sts.<region>.amazonaws.com`).
+    #[arg(long)]
+    sts_endpoint: Option<String>,
+    /// `instance-metadata`: confirm that this host (never a guest) may read instance-profile credentials.
+    #[arg(long)]
+    allow_instance_metadata: bool,
+    /// The endpoint is Google Cloud Storage's S3 interoperability API (use region `auto`, HMAC keys).
+    #[arg(long)]
+    gcs: bool,
+    /// Azure Blob Storage: the storage account name. Needs `--azure-container` and one of
+    /// `--azure-key-env` or `--azure-sas-env`.
+    #[arg(long, requires = "azure_container")]
+    azure_account: Option<String>,
+    #[arg(long)]
+    azure_container: Option<String>,
+    /// Blob endpoint (default `https://<account>.blob.core.windows.net`).
+    #[arg(long)]
+    azure_endpoint: Option<String>,
+    /// Name of the daemon environment variable holding the base64 account key.
+    #[arg(long)]
+    azure_key_env: Option<String>,
+    /// Name of the daemon environment variable holding a SAS token.
+    #[arg(long)]
+    azure_sas_env: Option<String>,
     /// Manifest key of the newest backup of a chain to check (repeatable).
     #[arg(long = "manifest", required = true)]
     manifests: Vec<String>,
@@ -212,19 +265,55 @@ async fn check(a: CheckArgs, mode: JobMode, state_dir: &Path, qemu_img: &str) ->
     Ok(if failed { EXIT_VERIFY_FAILED } else { 0 })
 }
 
-fn job_from_args(a: JobAddArgs) -> Result<VerifyJob> {
-    let target = match (a.dir, a.s3_endpoint) {
-        (Some(path), _) => JobTarget::Dir { path },
-        (None, Some(endpoint)) => JobTarget::S3 {
-            endpoint,
-            bucket: a.s3_bucket.context("--s3-bucket")?,
-            region: a.s3_region,
-            path_style: !a.s3_virtual_hosted,
-            access_key_id_env: a.access_key_id_env.context("--access-key-id-env")?,
-            secret_access_key_env: a.secret_access_key_env.context("--secret-access-key-env")?,
-            session_token_env: a.session_token_env,
+fn credential_source(a: &JobAddArgs) -> Result<CredentialSource> {
+    Ok(match a.credential_source {
+        CredentialSourceArg::Static => CredentialSource::Static,
+        CredentialSourceArg::Env => serde_json::from_value(json!({"type": "env"}))?,
+        CredentialSourceArg::SharedFile => CredentialSource::SharedFile {
+            path: a.aws_credentials_file.clone(),
+            profile: a.aws_profile.clone(),
         },
-        (None, None) => bail!("give --dir or --s3-endpoint"),
+        CredentialSourceArg::WebIdentity => serde_json::from_value(json!({
+            "type": "web-identity",
+            "roleArn": a.role_arn.clone().context("--role-arn")?,
+            "tokenFile": a.token_file.clone().context("--token-file")?,
+            "stsEndpoint": a.sts_endpoint,
+        }))?,
+        CredentialSourceArg::InstanceMetadata => CredentialSource::InstanceMetadata {
+            enabled: a.allow_instance_metadata,
+            endpoint: None,
+            container_credentials_uri: None,
+        },
+    })
+}
+
+fn job_from_args(a: JobAddArgs) -> Result<VerifyJob> {
+    let credentials = credential_source(&a)?;
+    let target = match (
+        a.dir.clone(),
+        a.s3_endpoint.clone(),
+        a.azure_account.clone(),
+    ) {
+        (Some(path), _, _) => JobTarget::Dir { path },
+        (None, Some(endpoint), _) => JobTarget::S3 {
+            endpoint,
+            bucket: a.s3_bucket.clone().context("--s3-bucket")?,
+            region: a.s3_region.clone(),
+            path_style: !a.s3_virtual_hosted,
+            access_key_id_env: a.access_key_id_env.clone().unwrap_or_default(),
+            secret_access_key_env: a.secret_access_key_env.clone().unwrap_or_default(),
+            session_token_env: a.session_token_env.clone(),
+            credentials,
+            flavor: if a.gcs { S3Flavor::Gcs } else { S3Flavor::Aws },
+        },
+        (None, None, Some(account)) => JobTarget::AzureBlob {
+            account,
+            container: a.azure_container.clone().context("--azure-container")?,
+            endpoint: a.azure_endpoint.clone(),
+            account_key_env: a.azure_key_env.clone(),
+            sas_token_env: a.azure_sas_env.clone(),
+        },
+        (None, None, None) => bail!("give --dir, --s3-endpoint or --azure-account"),
     };
     Ok(VerifyJob {
         name: a.name,
