@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { forgetSessionClock, noteActivity, noteSession } from './sessionClock';
 import { isUnreachable, markDaemonDown, markDaemonUp, setProbeUrl } from './restart';
 
 // Typed fetch wrapper for the FluxVM REST API. The UI is served by the daemon itself (same origin), so there
@@ -67,6 +68,14 @@ export interface AuthSession {
   role?: string;
   csrf?: string;
   version?: string;
+  /** Sliding idle limit, seconds (signed-in cookie session only). */
+  idle_seconds?: number;
+  /** Absolute lifetime, seconds. */
+  max_seconds?: number;
+  /** Unix seconds when the session ends whatever its activity. */
+  expires_at?: number;
+  /** The daemon's clock, Unix seconds, to correct for this browser's. */
+  now?: number;
 }
 /** What the daemon offers for signing in, and who is signed in by cookie (public endpoint). */
 export const authSession = async (): Promise<AuthSession | null> => {
@@ -75,6 +84,7 @@ export const authSession = async (): Promise<AuthSession | null> => {
     if (!res.ok) return null;
     const s = (await res.json()) as AuthSession;
     setCsrf(s.authenticated && s.csrf ? s.csrf : '');
+    noteSession(s);
     return s;
   } catch {
     return null;
@@ -88,6 +98,7 @@ export const cookieSignOut = async (): Promise<void> => {
     /* the cookie expires on its own */
   }
   setCsrf('');
+  forgetSessionClock();
 };
 
 /** Headers added to every request (the fleet console sends `X-FluxVM-Console` so cookie sessions may change things). */
@@ -128,6 +139,7 @@ export async function request<T = unknown>(method: string, path: string, opts: R
   }
   if (isUnreachable({ status: res.status })) markDaemonDown();
   else markDaemonUp();
+  if (res.status !== 401 && !isUnreachable({ status: res.status })) noteActivity();
   if (res.status === 401) {
     authListeners.forEach((f) => f());
     throw new Unauthorized();

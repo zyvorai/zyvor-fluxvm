@@ -21,6 +21,29 @@
   /** What a restarting daemon looks like: the connection fails, or a proxy in front answers 502/503/504. */
   function unreachable(status) { return status === 502 || status === 503 || status === 504; }
 
+  /**
+   * The Studio route to return to after signing in: `?next=%23%2Fmachines%2Fweb` -> '#/machines/web'. Only a `#/...`
+   * fragment of this same page is accepted, so it can never send the browser anywhere else.
+   */
+  function nextHash(loc) {
+    var m = /[?&]next=([^&]*)/.exec(loc.search || '');
+    if (!m) return '';
+    var v = '';
+    try { v = decodeURIComponent(m[1]); } catch (e) { return ''; }
+    return /^#\/[A-Za-z0-9\-._~\/?=&%:@,+]{0,300}$/.test(v) && v !== '#/token' ? v : '';
+  }
+
+  /** Why the user is here again: `?ended=idle&n=240` or `?ended=max&n=24`. Plain text only, from numbers. */
+  function endedText(loc) {
+    var q = loc.search || '';
+    var k = /[?&]ended=(idle|max)(&|$)/.exec(q);
+    var n = /[?&]n=(\d{1,5})(&|$)/.exec(q);
+    if (!k) return '';
+    var v = n ? Number(n[1]) : 0;
+    if (k[1] === 'idle') return v ? 'Your session ended after ' + v + ' minute' + (v === 1 ? '' : 's') + ' of inactivity. Sign in to carry on where you were.' : 'Your session ended after a period of inactivity. Sign in to carry on where you were.';
+    return v ? 'Your session reached its ' + v + '-hour limit. Sign in to carry on where you were.' : 'Your session reached its time limit. Sign in to carry on where you were.';
+  }
+
   /** 272 -> "4:32". */
   function clock(total) {
     var s = Math.max(0, Math.ceil(total));
@@ -46,6 +69,10 @@
     var until = 0;
     var retryMs = opts.retryMs || 1500;
     var go = opts.go || function (url) { win.location.replace(url); };
+    var returnTo = './' + nextHash(win.location); // where signing in leads: the page the user was on, else Studio's home
+    var endedEl = $('ended');
+    var endedMsg = endedText(win.location);
+    if (endedEl && endedMsg) { endedEl.textContent = endedMsg; endedEl.hidden = false; }
 
     function setStep(s) {
       step = s;
@@ -157,7 +184,7 @@
         pass.value = '';
         card.setAttribute('data-state', 'done');
         // Keep the spinner up while the console loads.
-        go('./');
+        go(returnTo);
         return;
       }
       busy = false;
@@ -263,7 +290,7 @@
           notice.hidden = true;
           notice.textContent = '';
           if (s && s.version) version.textContent = 'FluxVM ' + s.version;
-          if (s && s.authenticated) { go('./'); return; }
+          if (s && s.authenticated) { go(returnTo); return; }
           card.setAttribute('data-state', 'ready');
           if (s && s.setup_required) {
             // Password login is set up but nobody can sign in yet: say how to create the first account, nothing else.
@@ -304,5 +331,5 @@
     return { ready: ready, state: function () { return { step: step, busy: busy, locked: locked() }; }, toUser: toUser };
   }
 
-  return { init: init, clock: clock, apiBase: apiBase, RESTARTING: RESTARTING };
+  return { init: init, clock: clock, apiBase: apiBase, nextHash: nextHash, endedText: endedText, RESTARTING: RESTARTING };
 });

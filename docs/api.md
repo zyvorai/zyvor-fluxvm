@@ -360,7 +360,7 @@ terminates TLS or `auth.trusted_proxy = true`. Wrong user or wrong password: `40
 the request must carry `X-Forwarded-Proto: https`, else `400 HTTPS_REQUIRED`. The cookie is accepted wherever a bearer token is, when no
 `Authorization` header is sent. Requests that are not GET/HEAD/OPTIONS must carry `X-CSRF-Token` (the `csrf` from login or
 `GET /v1/auth/session`) and, if the browser sends `Origin`, one that matches the host; otherwise `403 {"code":"CSRF"}`.
-A session ends after `session_idle_minutes` (30) idle or `session_max_hours` (12) in all, on `POST /v1/auth/logout`, and when the user is
+A session ends after `session_idle_minutes` (240, i.e. 4 h) idle or `session_max_hours` (24) in all, on `POST /v1/auth/logout`, and when the user is
 removed or their password changes (the users file is re-read when it changes). Sessions live in memory and the signing key is generated
 at start, so a restart signs everyone out. Audit entries: `auth.login_success`, `auth.login_failed`, `auth.login_locked`, `auth.logout`
 (user name, client address; never the password). The rate limiter and MFA rules apply to a session by its actor name `user:NAME`.

@@ -48,6 +48,10 @@ const MAX_TRACKED: usize = 10_000;
 const FAIL_WINDOW_SECS: u64 = 900;
 const MAX_LOCK_SECS: u64 = 3600;
 const CONCURRENT_HASHES: usize = 4;
+/// Defaults for `auth.session_idle_minutes` (4 h: a sleeping laptop or a parked tab keeps its session) and
+/// `auth.session_max_hours`. Both are clamped to at least 1.
+pub const DEFAULT_IDLE_MINUTES: u64 = 240;
+pub const DEFAULT_MAX_HOURS: u64 = 24;
 const GENERIC_FAILURE: &str = "Incorrect username or password";
 
 #[derive(Clone, serde::Serialize, Deserialize)]
@@ -198,6 +202,8 @@ pub struct SessionView {
     pub tenant: Option<String>,
     pub csrf: String,
     pub sid: String,
+    /// Unix seconds when the session was created (its absolute end is this plus the lifetime).
+    pub created: u64,
 }
 
 pub struct LoginService {
@@ -243,8 +249,12 @@ impl LoginService {
         let wall0 = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let idle = a.session_idle_minutes.unwrap_or(30).max(1) * 60;
-        let max_age = a.session_max_hours.unwrap_or(12).max(1) * 3600;
+        let idle = a
+            .session_idle_minutes
+            .unwrap_or(DEFAULT_IDLE_MINUTES)
+            .max(1)
+            * 60;
+        let max_age = a.session_max_hours.unwrap_or(DEFAULT_MAX_HOURS).max(1) * 3600;
         let store = (enabled && a.persist_sessions.unwrap_or(true))
             .then(|| cfg.state_dir.join("studio-sessions.json"));
         let (key, sessions) = store
@@ -399,6 +409,7 @@ impl LoginService {
             tenant: user.tenant,
             csrf: s.csrf,
             sid,
+            created: s.created,
         })
     }
 
@@ -580,6 +591,7 @@ impl LoginService {
             tenant: u.tenant.clone(),
             csrf,
             sid: sid.clone(),
+            created: now,
         };
         (self.cookie_value(&sid), view, self.max_age)
     }
@@ -701,6 +713,11 @@ pub async fn session_info(Extension(svc): Extension<Arc<LoginService>>, req: Req
         body["role"] = json!(role_str(s.role));
         body["csrf"] = json!(s.csrf);
         body["idle_seconds"] = json!(svc.idle);
+        // Lets Studio warn before the session ends. Times only, never an id or token. `now` is the daemon's clock so
+        // the browser can correct for its own skew; idle is sliding (each request moves it), the absolute end is fixed.
+        body["max_seconds"] = json!(svc.max_age);
+        body["expires_at"] = json!(s.created.saturating_add(svc.max_age));
+        body["now"] = json!(svc.now());
     }
     no_store(Json(body).into_response())
 }
@@ -1365,28 +1382,29 @@ mod tests {
                     .status
             }
         };
-        r.svc.advance(29 * 60);
+        // Defaults: 4 h idle, 24 h in all.
+        r.svc.advance(239 * 60);
         assert_eq!(
             get(&r.app, ck.clone()).await,
             StatusCode::OK,
             "activity refreshes the idle timer"
         );
-        r.svc.advance(29 * 60);
+        r.svc.advance(239 * 60);
         assert_eq!(get(&r.app, ck.clone()).await, StatusCode::OK);
-        r.svc.advance(31 * 60);
+        r.svc.advance(241 * 60);
         assert_eq!(
             get(&r.app, ck.clone()).await,
             StatusCode::UNAUTHORIZED,
             "idle expiry"
         );
-        // Absolute lifetime: stay active every 20 minutes and still lose the session at 12 h.
+        // Absolute lifetime: stay active every 2 hours and still lose the session at 24 h.
         let l = login(&r.app, "alice", PW, &[]).await;
         let ck = l.cookie_pair();
-        for _ in 0..35 {
-            r.svc.advance(20 * 60);
+        for _ in 0..11 {
+            r.svc.advance(120 * 60);
             assert_eq!(get(&r.app, ck.clone()).await, StatusCode::OK);
         }
-        r.svc.advance(20 * 60);
+        r.svc.advance(120 * 60);
         assert_eq!(
             get(&r.app, ck.clone()).await,
             StatusCode::UNAUTHORIZED,
@@ -1413,6 +1431,50 @@ mod tests {
         assert_eq!(out.status, StatusCode::OK);
         assert!(out.cookie().unwrap().contains("Max-Age=0"));
         assert_eq!(get(&r.app, ck).await, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_defaults_are_four_hours_idle_and_a_day_in_all_and_keep_their_minimum() {
+        assert_eq!((DEFAULT_IDLE_MINUTES, DEFAULT_MAX_HOURS), (240, 24));
+        let r = rig();
+        assert_eq!((r.svc.idle, r.svc.max_age), (240 * 60, 24 * 3600));
+        let r = rig_with(|c| {
+            c.auth.session_idle_minutes = Some(0);
+            c.auth.session_max_hours = Some(0);
+        });
+        assert_eq!((r.svc.idle, r.svc.max_age), (60, 3600), "clamped to 1");
+        let r = rig_with(|c| {
+            c.auth.session_idle_minutes = Some(30);
+            c.auth.session_max_hours = Some(12);
+        });
+        assert_eq!(
+            (r.svc.idle, r.svc.max_age),
+            (1800, 12 * 3600),
+            "settings still win"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_session_endpoint_tells_studio_when_the_session_ends_and_nothing_secret() {
+        let r = rig();
+        let l = login(&r.app, "alice", PW, &[]).await;
+        let ck = l.cookie_pair();
+        r.svc.advance(3600);
+        let s = send(&r.app, "GET", "/v1/auth/session", &[("cookie", &ck)], None).await;
+        assert_eq!(s.body["authenticated"], true);
+        assert_eq!(s.body["idle_seconds"], 240 * 60);
+        assert_eq!(s.body["max_seconds"], 24 * 3600);
+        let (now, end) = (
+            s.body["now"].as_u64().unwrap(),
+            s.body["expires_at"].as_u64().unwrap(),
+        );
+        assert_eq!(
+            end - now,
+            23 * 3600,
+            "absolute end is fixed at sign-in + 24 h"
+        );
+        let anon = send(&r.app, "GET", "/v1/auth/session", &[], None).await;
+        assert!(anon.body.get("expires_at").is_none() && anon.body.get("now").is_none());
     }
 
     #[tokio::test]

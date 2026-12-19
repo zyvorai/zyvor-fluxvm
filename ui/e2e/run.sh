@@ -9,6 +9,7 @@
 # ./run.sh machines drives the Machine drawer tools (guest command, import hibernated, power reasons, diagnostics bundle) against the node mock.
 # ./run.sh platform drives the Host, Network (observe, capture, details) and Kubernetes (upgrade, backups) changes against the node mock, confirmations included.
 # ./run.sh detect checks Detected on this host and Host details (Linux and Mac shapes, light/dark, 360-1280 px).
+# ./run.sh session checks the session-ending banner, Stay signed in and the 401 redirect that keeps the route (the test answers /v1/auth/session).
 # ./run.sh selftest presses Run self-test in Studio and fails on any failed probe or console error.
 # ./run.sh agents drives the agent session and sandbox pages (files, workbench, history, access, sandbox tools, read-only role) against the node mock.
 # ./run.sh studio checks Home (Self-test, cluster operations), Events, Audit, Usage, Mac, Apps and the Mac fleet against the node mock.
@@ -25,6 +26,7 @@ if [[ "$APP" == detect ]]; then MOCK=node; SCRIPT=detect.cjs; ARGS=(); fi
 if [[ "$APP" == agents ]]; then MOCK=node; SCRIPT=agents.cjs; ARGS=(); fi
 if [[ "$APP" == selftest ]]; then MOCK=node; SCRIPT=selftest.cjs; ARGS=(); fi
 if [[ "$APP" == platform ]]; then MOCK=node; SCRIPT=platform.cjs; ARGS=(); fi
+if [[ "$APP" == session ]]; then MOCK=node; SCRIPT=session.cjs; ARGS=(); fi
 if [[ "$APP" == machines ]]; then MOCK=node; SCRIPT=machines.cjs; ARGS=(); fi
 CACHE="${FLUXVM_E2E_CACHE:-${TMPDIR:-/tmp}/fluxvm-ui-e2e}"
 PW_VERSION="${PW_VERSION:-1.60.0}"

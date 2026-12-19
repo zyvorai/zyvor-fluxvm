@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Archive, Bell, BookOpen, Layers, Bot, BarChart3, Boxes, Container, Cpu, Disc3, GitBranch, HardDrive, Home, LayoutDashboard, LogOut, Network, Laptop, Package, Rocket, ScrollText, SlidersHorizontal } from 'lucide-react';
 import {
-  FluxMark, GlobalNav, RestartBanner, LoginCard, MachineIcon, Toasts, api, authSession, cookieSignOut, getToken, navigate, onUnauthorized, setToken, toggleTheme,
+  FluxMark, GlobalNav, RestartBanner, SessionBanner, endedQuery, signInUrl, LoginCard, MachineIcon, Toasts, api, authSession, cookieSignOut, getToken, navigate, onUnauthorized, setToken, toggleTheme,
   useCapabilities, useRoute, type NavGroup, type ToastItem, type Vm,
 } from '@fluxvm/ui-core';
 import { NAV } from './nav';
@@ -73,10 +73,13 @@ export function App() {
   // Signed out: if this daemon has password logins, the sign-in page is the front door (the token card stays reachable at #/token).
   useEffect(() => {
     if (auth !== 'out') return;
+    // Read why before asking again: the answer forgets the session this browser knew about.
+    const why = endedQuery();
     authSession().then((s) => {
       const offered = !!s && (s.login_enabled || !!s.login_blocked_reason || !!s.setup_required);
       setLoginOffered(offered);
-      if (offered && location.hash !== '#/token') location.replace('./login.html');
+      // Keep the route, and say why when a session ended, so signing in brings the user back to the same page.
+      if (offered && location.hash !== '#/token') location.replace(signInUrl(location, why));
     });
   }, [auth]);
   const signOut = useCallback(() => {
@@ -121,6 +124,7 @@ export function App() {
         right={<><ConnectionPill /><QuietSelfTest notify={notify} /><AlertsBell /><button className="fx-icon-btn" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></>}
       />
       <RestartBanner />
+      <SessionBanner />
       <main className="fx-page"><Crumbs path={route.path} groups={groups} /><div key={route.path} className="fx-page-in">{page}</div></main>
       <Shortcuts help={help} setHelp={setHelp} onSearch={() => setPalette(true)} />
       <GlobalSearch open={palette} onClose={() => setPalette(false)} vms={vms} groups={groups} onTheme={() => void toggleTheme()} onShortcuts={() => setHelp(true)} onCopy={(cmd) => navigator.clipboard.writeText(cmd).then(() => notify('Copied: ' + cmd), () => notify('Copy blocked by the browser', 'bad'))} onSignOut={signOut} />

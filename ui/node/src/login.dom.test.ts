@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 
-type Login = { init: (w: Window, o?: Record<string, unknown>) => { ready: Promise<void> }; clock: (n: number) => string; apiBase: (l: { pathname: string }) => string };
+type Login = { init: (w: Window, o?: Record<string, unknown>) => { ready: Promise<void> }; clock: (n: number) => string; apiBase: (l: { pathname: string }) => string; nextHash: (l: { search: string }) => string; endedText: (l: { search: string }) => string };
 const file = (n: string) => fileURLToPath(new URL('../public/' + n, import.meta.url));
 const html = readFileSync(file('login.html'), 'utf8');
 const css = readFileSync(file('login.css'), 'utf8');
@@ -39,6 +39,47 @@ const loginCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).endsWit
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
+
+const setUrl = (q: string) => window.history.replaceState(null, '', '/console/login.html' + q);
+afterEach(() => setUrl(''));
+
+describe('returning to the page the user was on', () => {
+  it('validates the route to return to: only a same-page #/ fragment', () => {
+    const at = (search: string) => L.nextHash({ search });
+    expect(at('?next=%23%2Fmachines%2Fweb%3Ftab%3Ddisks')).toBe('#/machines/web?tab=disks');
+    expect(at('?ended=idle&n=240&next=%23%2Fhost')).toBe('#/host');
+    for (const bad of ['?next=https%3A%2F%2Fevil.example%2F', '?next=%2F%2Fevil.example', '?next=javascript%3Aalert(1)', '?next=%23%2F%3Cscript%3E', '?next=%23%2Ftoken%00', '?next=%E0%A4%A', '?next=%23%2Ftoken', '']) expect(at(bad)).toBe('');
+  });
+
+  it('says why the session ended, in numbers only', () => {
+    expect(L.endedText({ search: '?ended=idle&n=240' })).toContain('Your session ended after 240 minutes of inactivity');
+    expect(L.endedText({ search: '?ended=idle&n=1' })).toContain('after 1 minute of inactivity');
+    expect(L.endedText({ search: '?ended=max&n=24' })).toContain('24-hour limit');
+    expect(L.endedText({ search: '?ended=%3Cb%3E&n=5' })).toBe('');
+    expect(L.endedText({ search: '' })).toBe('');
+  });
+
+  it('shows the message and, after signing in, goes back to the same route', async () => {
+    setUrl('?next=%23%2Fmachines%2Fweb&ended=idle&n=240');
+    await boot(session, async () => json(200, { ok: true }));
+    expect(el('ended').hidden).toBe(false);
+    expect(el('ended').textContent).toContain('Your session ended after 240 minutes of inactivity');
+    type('username', 'alice');
+    el('next').click();
+    await tick();
+    type('password', 'a long enough password');
+    submit();
+    await tick();
+    expect(go).toHaveBeenCalledWith('./#/machines/web');
+  });
+
+  it('an already signed-in visitor is sent straight back to the route', async () => {
+    setUrl('?next=%23%2Fhost');
+    await boot({ ...session, authenticated: true });
+    expect(go).toHaveBeenCalledWith('./#/host');
+    expect(el('ended').hidden).toBe(true);
+  });
+});
 
 describe('sign-in page', () => {
   it('shows only the username first; the password row is inert and hidden from assistive tech', async () => {

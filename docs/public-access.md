@@ -23,7 +23,7 @@ read their data. **A reachable sign-in page is a high-value target.** Treat this
   it. There is no default or sample password anywhere. Minimum length 12.
 - **Sessions.** A successful login sets an `HttpOnly`, `SameSite=Strict` cookie holding a random session id with an HMAC signature. The id
   keys a table in the daemon's memory, which is also the revocation list. The signing key is generated at start and never stored, so
-  restarting the daemon signs everyone out. A session ends after 30 minutes idle or 12 hours in all, at logout, and when the user is
+  restarting the daemon signs everyone out. A session ends after 4 hours idle or 24 hours in all (`auth.session_idle_minutes` / `auth.session_max_hours`), at logout, and when the user is
   removed or their password changes.
 - **CSRF.** Changing requests made with the cookie need the session's CSRF token in `X-CSRF-Token`, and an `Origin` (if sent) that matches
   the host. `SameSite=Strict` is a second layer. Requests with a bearer token are not affected.

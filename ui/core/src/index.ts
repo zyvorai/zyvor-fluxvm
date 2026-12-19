@@ -7,6 +7,8 @@ import './redesign.css';
 export * from './api';
 export * from './sse';
 export * from './restart';
+export * from './sessionClock';
+export * from './SessionBanner';
 export * from './capabilities';
 export * from './router';
 export * from './hooks';

@@ -1127,10 +1127,10 @@ pub struct AuthConfig {
     /// is required to log in. Without it, password login needs the daemon's own TLS or a loopback listener.
     #[serde(default, alias = "behind_tls_proxy")]
     pub trusted_proxy: bool,
-    /// A Studio session ends after this many minutes without a request (default 30).
+    /// A Studio session ends after this many minutes without a request (default 240, i.e. 4 hours; minimum 1).
     #[serde(default)]
     pub session_idle_minutes: Option<u64>,
-    /// A Studio session ends this many hours after sign-in whatever its activity (default 12).
+    /// A Studio session ends this many hours after sign-in whatever its activity (default 24; minimum 1).
     #[serde(default)]
     pub session_max_hours: Option<u64>,
     /// Keep the session signing key and open sessions in `<state_dir>/studio-sessions.json` (mode 0600) so a daemon

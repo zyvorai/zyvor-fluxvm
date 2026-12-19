@@ -263,8 +263,8 @@ reaper_interval_secs = 5
 # [auth]
 # users_file = "/etc/fluxvm-users.toml"
 # trusted_proxy = true        # a TLS proxy or gateway in front is the only way in: cookies get Secure; X-Forwarded-* trusted
-# session_idle_minutes = 30   # default
-# session_max_hours = 12      # default
+# session_idle_minutes = 240  # default (4 h): a Studio session ends after this long without a request (minimum 1)
+# session_max_hours = 24      # default: and always this long after sign-in, however active (minimum 1)
 # login_max_failures = 5      # per user name; 4x per client address; then a lockout (login_lockout_seconds = 300, doubling)
 # [[auth.users]]
 # name = "alice"
