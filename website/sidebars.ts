@@ -94,6 +94,7 @@ const sidebars: SidebarsConfig = {
         'cloud/README',
         'cloud/running-on-clouds',
         'cloud/fluxvm-on-a-cloud-vm',
+        'cloud/openshift',
         'cloud/provisioning',
         'cloud/integrations',
         'cloud/backups-object-storage',
