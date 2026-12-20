@@ -47,7 +47,8 @@ pub struct More {
     #[arg(long)]
     pub accept_new_hostkey: bool,
     /// Also check this backup target (the JSON file `fluxctl backup-verify verify --target` takes: S3, GCS
-    /// interoperability, Azure Blob or a directory). Without `--probe` nothing leaves the machine.
+    /// interoperability, Azure Blob or a directory). An `"encryption": {"kms": {...}}` block in it is checked too.
+    /// Without `--probe` nothing leaves the machine.
     #[arg(
         long,
         value_name = "FILE",
@@ -56,7 +57,8 @@ pub struct More {
     )]
     pub backup_target: Option<PathBuf>,
     /// With `--backup-target`: also put, read back and delete one tiny object, which proves the credentials and the
-    /// network path (it contacts the object store, and for web-identity sources the STS endpoint).
+    /// network path (it contacts the object store, and for web-identity sources the STS endpoint). With an
+    /// `encryption.kms` block it also wraps and unwraps 32 random bytes under a throwaway context.
     #[arg(long)]
     pub probe: bool,
 }
@@ -213,6 +215,84 @@ async fn backup_store_check(path: &std::path::Path, probe: bool) -> SetupCheck {
     backup_store_line(Ok(config), probe)
 }
 
+/// The backup-encryption line: the `encryption.kms` block of the backup target file. `config` is the secret-free
+/// description and the problems found without network; `probe` is the result of the optional wrap/unwrap round trip.
+pub fn backup_encryption_line(
+    config: Result<(String, Vec<String>), String>,
+    probe: Option<Result<String, String>>,
+) -> SetupCheck {
+    let title = "Backup encryption";
+    let id = "backup-encryption";
+    let (desc, problems) = match config {
+        Ok(c) => c,
+        Err(e) => {
+            return SetupCheck::problem(
+                id,
+                title,
+                Severity::Fail,
+                format!("The encryption block of the backup target file is not valid ({e})."),
+                None,
+                "Use {\"encryption\": {\"kms\": {\"driver\": \"aws-kms\", ...}}}; see docs/cloud/kms-envelope-encryption.md.",
+            );
+        }
+    };
+    if !problems.is_empty() {
+        return SetupCheck::problem(
+            id,
+            title,
+            Severity::Fail,
+            format!("{desc}: {}.", problems.join("; ")),
+            None,
+            "Fix the encryption.kms configuration; nothing was sent over the network.",
+        );
+    }
+    match probe {
+        None => SetupCheck::ok(
+            id,
+            title,
+            format!(
+                "{desc}: configuration is valid. Not contacted; add --probe to test a wrap and unwrap."
+            ),
+        ),
+        Some(Ok(what)) => SetupCheck::ok(id, title, format!("{desc}: {what}.")),
+        Some(Err(e)) => SetupCheck::problem(
+            id,
+            title,
+            Severity::Fail,
+            format!("{desc}: the probe failed ({e})."),
+            None,
+            "Check the key id, the role's permissions on the key, the credentials and network access, then run `fluxctl doctor --probe` again.",
+        ),
+    }
+}
+
+/// `None` when the target file has no `encryption` block (or cannot be read: the backup-target line says so).
+async fn backup_encryption_check(path: &std::path::Path, probe: bool) -> Option<SetupCheck> {
+    let raw = std::fs::read(path).ok()?;
+    let kms = match fluxvm_backup_s3::kms::kms_from_target_json(&raw) {
+        Ok(Some(k)) => k,
+        Ok(None) => return None,
+        Err(e) => return Some(backup_encryption_line(Err(format!("{e:#}")), None)),
+    };
+    let config = (kms.describe(), kms.check_config());
+    let probe = if probe && config.1.is_empty() {
+        Some(
+            kms.probe()
+                .await
+                .map(|r| {
+                    format!(
+                        "wrapped and unwrapped 32 random bytes with {} key {}",
+                        r.provider, r.key_id
+                    )
+                })
+                .map_err(|e| format!("{e:#}")),
+        )
+    } else {
+        None
+    };
+    Some(backup_encryption_line(Ok(config), probe))
+}
+
 fn docker_status() -> Value {
     let socket = crate::docker_host::default_socket();
     let dir = ctx::config_dir_from_env();
@@ -276,6 +356,7 @@ async fn snapshot(a: &More, env: &Env, cfg: &Config) -> Result<Snapshot> {
     }
     if let Some(p) = &a.backup_target {
         extras.push(backup_store_check(p, a.probe).await);
+        extras.extend(backup_encryption_check(p, a.probe).await);
     }
     let host = HostFacts {
         thermal_limit: tokio::task::spawn_blocking(fluxvm_apple::host_health::probe_thermal_limit)
@@ -526,6 +607,83 @@ mod tests {
                 .light,
             Severity::Fail
         );
+    }
+
+    #[test]
+    fn backup_encryption_lines() {
+        let ok = backup_encryption_line(Ok(("local KEK k".into(), vec![])), None);
+        assert_eq!(ok.light, Severity::Ok);
+        assert!(ok.message.contains("Not contacted"));
+        let bad = backup_encryption_line(
+            Ok(("AWS KMS key k".into(), vec!["region is empty".into()])),
+            None,
+        );
+        assert_eq!(bad.light, Severity::Fail);
+        let probed = backup_encryption_line(
+            Ok(("d".into(), vec![])),
+            Some(Err("KMS Decrypt failed: 400 AccessDeniedException".into())),
+        );
+        assert_eq!(probed.light, Severity::Fail);
+        assert!(probed.message.contains("AccessDeniedException"));
+        assert_eq!(
+            backup_encryption_line(Err("bad".into()), None).light,
+            Severity::Fail
+        );
+    }
+
+    #[tokio::test]
+    async fn backup_encryption_check_reads_the_kms_block_and_probes_a_local_kek() {
+        use base64::Engine;
+        let dir = tempfile::tempdir().unwrap();
+        let kek = dir.path().join("kek");
+        std::fs::write(
+            &kek,
+            base64::engine::general_purpose::STANDARD.encode([4u8; 32]),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&kek, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let f = dir.path().join("target.json");
+        let write = |kms: &str| {
+            std::fs::write(
+                &f,
+                format!(
+                    r#"{{"type":"dir","path":{:?},"encryption":{{"kms":{kms}}}}}"#,
+                    dir.path().display().to_string()
+                ),
+            )
+            .unwrap();
+        };
+        write(&format!(
+            r#"{{"driver":"local","keyId":"k1","keyFile":{:?}}}"#,
+            kek.display().to_string()
+        ));
+        let c = backup_encryption_check(&f, false).await.unwrap();
+        assert_eq!(c.light, Severity::Ok, "{}", c.message);
+        assert!(c.message.contains("Not contacted"));
+        let c = backup_encryption_check(&f, true).await.unwrap();
+        assert_eq!(c.light, Severity::Ok, "{}", c.message);
+        assert!(c.message.contains("wrapped and unwrapped"), "{}", c.message);
+        assert!(
+            !c.message.contains("BAQEBAQE"),
+            "no key material in the line"
+        );
+
+        write(r#"{"driver":"aws-kms","keyId":"","region":""}"#);
+        let c = backup_encryption_check(&f, true).await.unwrap();
+        assert_eq!(c.light, Severity::Fail);
+        assert!(c.message.contains("keyId is empty"), "{}", c.message);
+
+        write(r#"{"driver":"nope"}"#);
+        assert_eq!(
+            backup_encryption_check(&f, false).await.unwrap().light,
+            Severity::Fail
+        );
+        std::fs::write(&f, r#"{"type":"dir","path":"/x"}"#).unwrap();
+        assert!(backup_encryption_check(&f, true).await.is_none());
     }
 
     #[test]

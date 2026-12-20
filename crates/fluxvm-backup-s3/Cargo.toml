@@ -24,6 +24,7 @@ serde_json = "1"
 sha2 = "0.11"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
+zeroize = "1"
 
 [dev-dependencies]
 tempfile = "3"

@@ -14,6 +14,7 @@ pub mod creds;
 pub mod crypto;
 pub mod dir;
 mod http;
+pub mod kms;
 pub mod manifest;
 pub mod mem;
 pub mod s3;

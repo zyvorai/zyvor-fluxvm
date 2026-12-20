@@ -30,7 +30,10 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use fluxvm_backup_s3::{
     DiskLayer, LayerEncryption, Manifest, ManifestKind, ObjectStore, ParentRef, PutOptions, Target,
-    crypto, manifest::MANIFEST_FILE, manifest::MANIFEST_VERSION,
+    crypto,
+    kms::{DataKey, KmsConfig, LayerKeys, Opener},
+    manifest::MANIFEST_FILE,
+    manifest::MANIFEST_VERSION,
 };
 use fluxvm_core::model::{BackendKind, BackupQuiesce, VmRecord, VmStatus};
 use fluxvm_qemu::block::{self, BackupSync, Bitmap, DiskBackup};
@@ -64,9 +67,16 @@ pub enum CbtMode {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EncryptionKey {
+    /// A caller-supplied key: its name and base64 of its 32 bytes. Leave both out when using `kms`.
+    #[serde(default)]
     pub key_id: String,
-    /// Base64 of 32 bytes.
+    #[serde(default)]
     pub key: String,
+    /// Envelope encryption: a data key per backup, wrapped by a KMS key
+    /// (see docs/cloud/kms-envelope-encryption.md). Restores need the same block (or one that can
+    /// reach the key ids recorded in the manifests).
+    #[serde(default)]
+    pub kms: Option<KmsConfig>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -664,17 +674,62 @@ async fn create_layer(binary: &str, path: &Path, size: u64) -> Result<()> {
     .map(drop)
 }
 
-fn layer_encryption(key: Option<&EncryptionKey>) -> Result<Option<([u8; 32], LayerEncryption)>> {
-    key.map(|k| {
-        Ok((
-            crypto::parse_key(&k.key)?,
-            LayerEncryption {
-                algorithm: crypto::ALGORITHM.into(),
-                key_id: k.key_id.clone(),
-            },
-        ))
-    })
-    .transpose()
+/// Checks a request's encryption block without any network: exactly one of a raw key and a KMS block.
+fn check_encryption(key: Option<&EncryptionKey>) -> Result<()> {
+    let Some(k) = key else { return Ok(()) };
+    match &k.kms {
+        Some(kms) => {
+            if !k.key.is_empty() || !k.key_id.is_empty() {
+                bail!("encryption: give either keyId and key, or kms, not both");
+            }
+            let problems = kms.check_config();
+            if !problems.is_empty() {
+                bail!("encryption.kms: {}", problems.join("; "));
+            }
+            kms.open().map(drop)
+        }
+        None => {
+            if k.key_id.is_empty() {
+                bail!("encryption needs a keyId, or a kms block");
+            }
+            crypto::parse_key(&k.key).map(drop)
+        }
+    }
+}
+
+/// The data key for a new backup stored under `object_id`, and the manifest entry that describes it.
+/// With a KMS this makes one wrap call per backup, not per layer.
+async fn layer_encryption(
+    key: Option<&EncryptionKey>,
+    object_id: &str,
+) -> Result<Option<(DataKey, LayerEncryption)>> {
+    let Some(k) = key else { return Ok(None) };
+    if let Some(kms) = &k.kms {
+        let kw = kms.open()?;
+        return Ok(Some(
+            fluxvm_backup_s3::kms::seal_new(kw.as_ref(), object_id).await?,
+        ));
+    }
+    Ok(Some((
+        DataKey::from_bytes(&crypto::parse_key(&k.key)?)?,
+        LayerEncryption {
+            algorithm: crypto::ALGORITHM.into(),
+            key_id: k.key_id.clone(),
+            wrapped_key: None,
+        },
+    )))
+}
+
+/// How to find the data key of each encrypted layer of an existing chain.
+fn layer_keys(key: Option<&EncryptionKey>) -> Result<Option<LayerKeys>> {
+    let Some(k) = key else { return Ok(None) };
+    if let Some(kms) = &k.kms {
+        return Ok(Some(LayerKeys::Kms(Opener::new(kms.open()?))));
+    }
+    Ok(Some(LayerKeys::Raw {
+        key_id: k.key_id.clone(),
+        key: DataKey::from_bytes(&crypto::parse_key(&k.key)?)?,
+    }))
 }
 
 /// Uploads `layer` as `key`, encrypted when asked, and describes it.
@@ -682,14 +737,15 @@ async fn upload_layer(
     store: &dyn ObjectStore,
     key: &str,
     layer: &Path,
-    enc: Option<&([u8; 32], LayerEncryption)>,
+    enc: Option<&(DataKey, LayerEncryption)>,
     opts: &PutOptions,
 ) -> Result<(u64, String)> {
     let stored = match enc {
         Some((k, _)) => {
             let out = layer.with_extension("enc");
-            let (src, dst, k) = (layer.to_path_buf(), out.clone(), *k);
-            tokio::task::spawn_blocking(move || crypto::encrypt_file(&src, &dst, &k)).await??;
+            let (src, dst, k) = (layer.to_path_buf(), out.clone(), k.clone());
+            tokio::task::spawn_blocking(move || crypto::encrypt_file(&src, &dst, k.as_bytes()))
+                .await??;
             out
         }
         None => layer.to_path_buf(),
@@ -780,7 +836,7 @@ async fn stack_disk(
     chain: &[(String, Manifest)],
     name: &str,
     work: &Path,
-    key: Option<&EncryptionKey>,
+    keys: Option<&LayerKeys>,
     job: &JobHandle,
 ) -> Result<PathBuf> {
     let mut prev: Option<PathBuf> = None;
@@ -805,23 +861,18 @@ async fn stack_disk(
         let qcow = work.join(format!("{:08}-{name}.qcow2", m.sequence));
         match &layer.encryption {
             Some(e) => {
-                let k = key.with_context(|| {
+                let keys = keys.with_context(|| {
                     format!(
-                        "{} is encrypted with key {:?}; pass that key",
+                        "{} is encrypted with key {:?}; pass that key or a kms block",
                         layer.key, e.key_id
                     )
                 })?;
-                if k.key_id != e.key_id {
-                    bail!(
-                        "{} is encrypted with key {:?}, not {:?}",
-                        layer.key,
-                        e.key_id,
-                        k.key_id
-                    );
-                }
-                let raw = crypto::parse_key(&k.key)?;
+                let k = keys
+                    .data_key(e, fluxvm_backup_s3::kms::object_id_of_manifest(&layer.key))
+                    .await
+                    .with_context(|| format!("opening the key of {}", layer.key))?;
                 let (src, dst) = (stored.clone(), qcow.clone());
-                tokio::task::spawn_blocking(move || crypto::decrypt_file(&src, &dst, &raw))
+                tokio::task::spawn_blocking(move || crypto::decrypt_file(&src, &dst, k.as_bytes()))
                     .await??;
                 let _ = tokio::fs::remove_file(&stored).await;
             }
@@ -902,7 +953,7 @@ impl VmManager {
         if req.mode == CbtMode::Incremental && req.parent.is_none() {
             bail!("an incremental backup needs a parent");
         }
-        layer_encryption(req.encryption.as_ref())?;
+        check_encryption(req.encryption.as_ref())?;
         req.target.open()?;
         let vm = self.get(id).await?;
         if let Some(why) = cbt_refusal(&vm) {
@@ -929,7 +980,11 @@ impl VmManager {
             bail!(why);
         }
         let store = req.target.open()?;
-        let enc = layer_encryption(req.encryption.as_ref())?;
+        let enc = layer_encryption(
+            req.encryption.as_ref(),
+            &fluxvm_backup_s3::backup_dir(&req.prefix, &req.chain_id, req.sequence, &req.backup_id),
+        )
+        .await?;
         let (disks, skipped) = cbt_disks(&vm);
         job.update(|j| j.skipped = skipped);
         let nodes: Vec<String> = disks.iter().map(|(_, n, _)| n.clone()).collect();
@@ -968,7 +1023,7 @@ impl VmManager {
         disks: &[(String, String, PathBuf)],
         nodes: &[String],
         store: &dyn ObjectStore,
-        enc: Option<&([u8; 32], LayerEncryption)>,
+        enc: Option<&(DataKey, LayerEncryption)>,
         job: &JobHandle,
         work: &Path,
     ) -> Result<()> {
@@ -1225,6 +1280,7 @@ impl VmManager {
             plan.push((layer.name.clone(), dst));
         }
         job.update(|j| j.skipped = skipped);
+        let keys = layer_keys(req.encryption.as_ref())?;
         let mut tops = vec![];
         for (name, _) in &plan {
             tops.push(
@@ -1234,7 +1290,7 @@ impl VmManager {
                     &chain,
                     name,
                     work,
-                    req.encryption.as_ref(),
+                    keys.as_ref(),
                     job,
                 )
                 .await?,
@@ -1272,7 +1328,7 @@ impl VmManager {
     pub fn start_cbt_synthesize(self: &Arc<Self>, req: CbtSynthesizeRequest) -> Result<CbtJob> {
         fluxvm_backup_s3::validate_prefix(&req.prefix)?;
         fluxvm_backup_s3::validate_key_segment("backup id", &req.backup_id)?;
-        layer_encryption(req.encryption.as_ref())?;
+        check_encryption(req.encryption.as_ref())?;
         req.target.open()?;
         self.spawn_cbt_job(
             CbtJobKind::Synthesize,
@@ -1289,13 +1345,14 @@ impl VmManager {
         work: &Path,
     ) -> Result<()> {
         let store = req.target.open()?;
-        let enc = layer_encryption(req.encryption.as_ref())?;
+        let keys = layer_keys(req.encryption.as_ref())?;
         job.update(|j| j.phase = "downloading".into());
         let chain = read_chain(store.as_ref(), &req.manifest_key, &req.synthetic_bases).await?;
         let (_, top) = chain.last().context("empty chain")?.clone();
         job.update(|j| j.bytes_total = chain.iter().map(|(_, m)| m.stored_bytes()).sum());
         let dir =
             fluxvm_backup_s3::backup_dir(&req.prefix, &top.chain_id, top.sequence, &req.backup_id);
+        let enc = layer_encryption(req.encryption.as_ref(), &dir).await?;
         let opts = PutOptions {
             retain_until: req.retain_until,
         };
@@ -1309,7 +1366,7 @@ impl VmManager {
                     &chain,
                     &layer.name,
                     work,
-                    req.encryption.as_ref(),
+                    keys.as_ref(),
                     job,
                 )
                 .await?;
@@ -1734,6 +1791,7 @@ mod tests {
         let key = EncryptionKey {
             key_id: "k1".into(),
             key: base64::engine::general_purpose::STANDARD.encode([3u8; 32]),
+            kms: None,
         };
         let backup = |seq: u64, id_: &str, mode, parent: Option<ParentRef>| CbtBackupRequest {
             target: target.clone(),

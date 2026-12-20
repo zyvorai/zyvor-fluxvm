@@ -127,7 +127,7 @@ A host that writes and verifies one prefix, with no Object Lock bypass and no bu
 ```
 
 Add `s3:PutObjectRetention` only if you use `retainUntil`. Drop `s3:DeleteObject` on `fluxvm/*` for a write-only
-host that never deletes old chains (deleting a superseded chain will then fail by design). SSE-KMS is not wired: if the bucket
+host that never deletes old chains (deleting a superseded chain will then fail by design). Client-side KMS envelope encryption is described in [kms-envelope-encryption.md](kms-envelope-encryption.md). Server-side SSE-KMS is not wired: if the bucket
 default encryption names a KMS key, the role also needs `kms:GenerateDataKey` and `kms:Decrypt` on that key, and the
 client does not send encryption headers itself **[verify]**. The probe object lives under `.fluxvm-probe/`; if you do
 not use `doctor --probe` you can drop that statement.
@@ -291,4 +291,4 @@ directory fields only.
 | Real STS and a real Haven-issued token | Haven's outbound federation is not built |
 | IAM, role, SAS and trust-policy snippets | Unreviewed sketches |
 | Throughput and cost of large chains | Not measured |
-| Azure Entra tokens, managed identity, immutability policies, SSE-KMS | Not implemented |
+| Azure Entra tokens for Blob, immutability policies, SSE-KMS headers | Not implemented (KMS envelope encryption: see [kms-envelope-encryption.md](kms-envelope-encryption.md)) |

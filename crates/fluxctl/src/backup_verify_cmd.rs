@@ -237,6 +237,16 @@ async fn check(a: CheckArgs, mode: JobMode, state_dir: &Path, qemu_img: &str) ->
         (None, None) => bail!("give --dir or --target"),
     };
     let key = read_key(&a)?;
+    // `encryption.kms` in the target file: layers wrapped by a KMS are unwrapped with it.
+    let kms = match (&a.dir, &a.target) {
+        (None, Some(t)) => bv::kms_from_file(t)?
+            .map(|c| {
+                c.open()
+                    .map(|kw| std::sync::Arc::new(fluxvm_backup_s3::kms::Opener::new(kw)))
+            })
+            .transpose()?,
+        _ => None,
+    };
     let scratch = a
         .scratch
         .clone()
@@ -251,6 +261,7 @@ async fn check(a: CheckArgs, mode: JobMode, state_dir: &Path, qemu_img: &str) ->
                 mode,
                 synthetic_bases: a.synthetic_bases.clone(),
                 key: key.clone(),
+                kms: kms.clone(),
                 scratch: &scratch,
                 qemu_img,
             },

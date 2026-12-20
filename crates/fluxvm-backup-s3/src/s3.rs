@@ -166,7 +166,7 @@ fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
     m.finalize().into_bytes().to_vec()
 }
 
-fn sha256_hex(data: &[u8]) -> String {
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
 }
 
@@ -185,6 +185,17 @@ pub(crate) struct SignInput<'a> {
 
 /// The SigV4 `Authorization` header value and the `x-amz-date` it signed.
 pub(crate) fn sign(
+    access_key: &str,
+    secret: &str,
+    region: &str,
+    input: &SignInput<'_>,
+) -> (String, String) {
+    sign_service("s3", access_key, secret, region, input)
+}
+
+/// SigV4 for any AWS service (`s3`, `kms`, ...).
+pub(crate) fn sign_service(
+    service: &str,
     access_key: &str,
     secret: &str,
     region: &str,
@@ -221,14 +232,14 @@ pub(crate) fn sign(
         signed,
         input.payload_sha256
     );
-    let scope = format!("{day}/{region}/s3/aws4_request");
+    let scope = format!("{day}/{region}/{service}/aws4_request");
     let to_sign = format!(
         "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}",
         sha256_hex(canonical.as_bytes())
     );
     let k = hmac(format!("AWS4{secret}").as_bytes(), day.as_bytes());
     let k = hmac(&k, region.as_bytes());
-    let k = hmac(&k, b"s3");
+    let k = hmac(&k, service.as_bytes());
     let k = hmac(&k, b"aws4_request");
     let signature = hex::encode(hmac(&k, to_sign.as_bytes()));
     (
@@ -249,7 +260,7 @@ enum Reply {
 }
 
 /// Server codes that mean "these credentials are no longer good".
-fn is_expired_token(body: &str) -> bool {
+pub(crate) fn is_expired_token(body: &str) -> bool {
     ["ExpiredToken", "InvalidToken", "TokenRefreshRequired"]
         .iter()
         .any(|c| body.contains(c))
