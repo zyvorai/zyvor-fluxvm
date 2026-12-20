@@ -97,6 +97,7 @@ const sidebars: SidebarsConfig = {
         'cloud/provisioning',
         'cloud/integrations',
         'cloud/backups-object-storage',
+        'cloud/kms-envelope-encryption',
         'cloud/identity-federation',
         'cloud/hosted-offering',
         'cloud/security-and-cost',

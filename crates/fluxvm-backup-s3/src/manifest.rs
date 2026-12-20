@@ -7,7 +7,11 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+/// The version written for a manifest with no KMS-wrapped keys.
 pub const MANIFEST_VERSION: u32 = 1;
+/// Version 2 adds `wrappedKey` (KMS envelope encryption). It is written only when a layer has one, so
+/// unencrypted and raw-key backups keep producing version 1; this build reads both.
+pub const MANIFEST_VERSION_KMS: u32 = 2;
 pub const MANIFEST_FILE: &str = "manifest.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,8 +45,11 @@ pub struct ParentRef {
 pub struct LayerEncryption {
     /// `aes256-gcm`.
     pub algorithm: String,
-    /// Caller's name for the key, so a restore can ask for the right one.
+    /// Caller's name for the key, so a restore can ask for the right one. With a wrapped key, the KEK id.
     pub key_id: String,
+    /// The data key wrapped by a KMS (manifest version 2). Absent for caller-supplied keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapped_key: Option<crate::kms::WrappedKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,15 +92,48 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// The lowest version that can express this manifest.
+    pub fn required_version(&self) -> u32 {
+        let wrapped = self.disks.iter().any(|d| {
+            d.encryption
+                .as_ref()
+                .is_some_and(|e| e.wrapped_key.is_some())
+        });
+        self.version.max(if wrapped {
+            MANIFEST_VERSION_KMS
+        } else {
+            MANIFEST_VERSION
+        })
+    }
+
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec_pretty(self)?)
+        let v = self.required_version();
+        if v == self.version {
+            return Ok(serde_json::to_vec_pretty(self)?);
+        }
+        let mut m = self.clone();
+        m.version = v;
+        Ok(serde_json::to_vec_pretty(&m)?)
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<Self> {
         let m: Manifest = serde_json::from_slice(data).context("parsing backup manifest")?;
-        if m.version > MANIFEST_VERSION {
+        if m.version > MANIFEST_VERSION_KMS {
             bail!(
-                "backup manifest version {} is newer than this FluxVM understands ({MANIFEST_VERSION})",
+                "backup manifest version {} is newer than this FluxVM understands ({MANIFEST_VERSION_KMS})",
+                m.version
+            );
+        }
+        if m.version < MANIFEST_VERSION_KMS
+            && m.disks.iter().any(|d| {
+                d.encryption
+                    .as_ref()
+                    .is_some_and(|e| e.wrapped_key.is_some())
+            })
+        {
+            bail!(
+                "backup manifest {}: a version {} manifest cannot carry a wrapped key",
+                m.backup_id,
                 m.version
             );
         }
@@ -155,6 +195,38 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_key_makes_version_two_and_only_then() {
+        let mut m = manifest(ManifestKind::Full, None);
+        let plain = String::from_utf8(m.to_bytes().unwrap()).unwrap();
+        assert!(
+            plain.contains("\"version\": 1") && !plain.contains("wrappedKey"),
+            "{plain}"
+        );
+        m.disks[0].encryption = Some(LayerEncryption {
+            algorithm: "aes256-gcm".into(),
+            key_id: "k".into(),
+            wrapped_key: None,
+        });
+        assert_eq!(m.required_version(), 1, "a raw-key layer stays version 1");
+        m.disks[0].encryption.as_mut().unwrap().wrapped_key = Some(crate::kms::WrappedKey {
+            provider: "local".into(),
+            key_id: "k".into(),
+            wrapped: "AAAA".into(),
+            context: Default::default(),
+            algorithm: None,
+        });
+        let v2 = m.to_bytes().unwrap();
+        let back = Manifest::from_bytes(&v2).unwrap();
+        assert_eq!(back.version, 2);
+        assert_eq!(back.disks[0].encryption, m.disks[0].encryption);
+        // A version 1 manifest cannot carry one.
+        let mut forged = back.clone();
+        forged.version = 1;
+        let json = serde_json::to_vec(&forged).unwrap();
+        assert!(Manifest::from_bytes(&json).is_err());
+    }
+
+    #[test]
     fn round_trips_and_checks_the_parent_rule() {
         let parent = ParentRef {
             backup_id: "b1".into(),
@@ -173,7 +245,7 @@ mod tests {
         let full_with_parent = manifest(ManifestKind::Full, Some(parent));
         assert!(Manifest::from_bytes(&full_with_parent.to_bytes().unwrap()).is_err());
         let mut newer = manifest(ManifestKind::Full, None);
-        newer.version = MANIFEST_VERSION + 1;
+        newer.version = MANIFEST_VERSION_KMS + 1;
         assert!(Manifest::from_bytes(&newer.to_bytes().unwrap()).is_err());
     }
 }

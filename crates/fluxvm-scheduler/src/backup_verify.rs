@@ -348,6 +348,8 @@ pub struct CheckRequest<'a> {
     pub mode: JobMode,
     pub synthetic_bases: Vec<String>,
     pub key: Option<DecryptKey>,
+    /// Unwraps KMS-wrapped data keys. Scheduled jobs pass `None` for now: such layers are reported unverified.
+    pub kms: Option<std::sync::Arc<fluxvm_backup_s3::kms::Opener>>,
     pub scratch: &'a Path,
     pub qemu_img: &'a str,
 }
@@ -359,6 +361,7 @@ pub async fn check_chain(req: CheckRequest<'_>, job: &str) -> Result<ChainReport
     let verify = VerifyOptions {
         synthetic_bases: req.synthetic_bases,
         key: req.key,
+        kms: req.kms,
         scratch: req.scratch.to_path_buf(),
     };
     let (event, report) = match req.mode {
@@ -481,6 +484,7 @@ pub async fn run_job(
                         mode: job.mode,
                         synthetic_bases: job.synthetic_bases.clone(),
                         key: dkey.clone(),
+                        kms: None,
                         scratch: &scratch,
                         qemu_img,
                     },
@@ -579,6 +583,13 @@ pub fn spawn(state_dir: PathBuf, qemu_img: String) -> tokio::task::JoinHandle<()
 pub fn target_from_file(path: &Path) -> Result<Target> {
     let raw = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     serde_json::from_slice(&raw).with_context(|| format!("parsing {}", path.display()))
+}
+
+/// The `encryption.kms` block of a target file, if it has one.
+pub fn kms_from_file(path: &Path) -> Result<Option<fluxvm_backup_s3::kms::KmsConfig>> {
+    let raw = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    fluxvm_backup_s3::kms::kms_from_target_json(&raw)
+        .with_context(|| format!("parsing {}", path.display()))
 }
 
 /// A directory store, for `--dir`.

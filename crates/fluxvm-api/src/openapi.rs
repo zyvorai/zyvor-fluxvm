@@ -1027,8 +1027,11 @@ fn cbt_schemas() -> Value {
             "accountKey": {"type": "string", "description": "azure_blob: base64 account key (SharedKey)"}, "sasToken": {"type": "string", "description": "azure_blob: SAS token"},
             "path": {"type": "string", "description": "dir targets only"}
         }},
-        "CbtEncryption": {"type": "object", "required": ["keyId", "key"], "properties": {
-            "keyId": {"type": "string"}, "key": {"type": "string", "description": "base64 of 32 bytes (AES-256-GCM)"}
+        "CbtEncryption": {"type": "object", "description": "Either keyId and key, or kms (envelope encryption: docs/cloud/kms-envelope-encryption.md).", "properties": {
+            "keyId": {"type": "string"}, "key": {"type": "string", "description": "base64 of 32 bytes (AES-256-GCM)"},
+            "kms": {"type": "object", "description": "A data key per backup wrapped by a KMS key; driver is local, aws-kms, gcp-kms or azure-keyvault.", "required": ["driver"], "properties": {
+                "driver": {"type": "string", "enum": ["local", "aws-kms", "gcp-kms", "azure-keyvault"]}
+            }, "additionalProperties": true}
         }},
         "CbtParent": {"type": "object", "required": ["backupId", "sequence", "manifestKey"], "properties": {
             "backupId": {"type": "string"}, "sequence": {"type": "integer"}, "manifestKey": {"type": "string"}

@@ -43,6 +43,8 @@ pub struct VerifyOptions {
     pub synthetic_bases: Vec<String>,
     /// Without it, encrypted layers are only checked for size, and counted as `unverified_layers`.
     pub key: Option<DecryptKey>,
+    /// Unwraps KMS-wrapped data keys (manifest version 2). Without it, such layers count as unverified.
+    pub kms: Option<std::sync::Arc<crate::kms::Opener>>,
     /// Existing directory for temporary downloads; a private subdirectory is made and removed.
     pub scratch: PathBuf,
 }
@@ -463,6 +465,7 @@ async fn fetch_layer(
     m: &Manifest,
     layer: &DiskLayer,
     key: Option<&DecryptKey>,
+    kms: Option<&crate::kms::Opener>,
     dest: &Path,
 ) -> bool {
     let stored = dest.with_extension("stored");
@@ -496,53 +499,84 @@ async fn fetch_layer(
             let _ = tokio::fs::rename(&stored, dest).await;
             Some(dest.to_path_buf())
         }
-        Some(e) => match key {
-            Some(k) if k.key_id == e.key_id => {
-                let (src, dst, raw) = (stored.clone(), dest.to_path_buf(), k.key);
-                let res =
-                    tokio::task::spawn_blocking(move || crypto::decrypt_file(&src, &dst, &raw))
-                        .await;
-                let _ = tokio::fs::remove_file(&stored).await;
-                match res {
-                    Ok(Ok(())) => Some(dest.to_path_buf()),
-                    Ok(Err(err)) => {
-                        ok = false;
-                        r.issue(
-                            IssueKind::DecryptFailed,
-                            Some(m),
-                            &layer.key,
-                            format!("{err:#}"),
-                        );
-                        None
+        Some(e) => {
+            // The data key: a caller-supplied one, or one unwrapped by the KMS the manifest names.
+            let resolved: std::result::Result<Option<zeroize::Zeroizing<[u8; 32]>>, String> =
+                if e.wrapped_key.is_some() {
+                    match kms {
+                        Some(o) => o
+                            .open(e, crate::kms::object_id_of_manifest(&layer.key))
+                            .await
+                            .map(|k| Some(zeroize::Zeroizing::new(*k.as_bytes())))
+                            .map_err(|err| format!("{err:#}")),
+                        None => Ok(None),
                     }
-                    Err(err) => {
-                        ok = false;
-                        r.issue(
-                            IssueKind::DecryptFailed,
-                            Some(m),
-                            &layer.key,
-                            err.to_string(),
-                        );
-                        None
+                } else {
+                    match key {
+                        Some(k) if k.key_id == e.key_id => Ok(Some(zeroize::Zeroizing::new(k.key))),
+                        _ => Ok(None),
+                    }
+                };
+            match resolved {
+                Ok(Some(raw)) => {
+                    let (src, dst) = (stored.clone(), dest.to_path_buf());
+                    let res =
+                        tokio::task::spawn_blocking(move || crypto::decrypt_file(&src, &dst, &raw))
+                            .await;
+                    let _ = tokio::fs::remove_file(&stored).await;
+                    match res {
+                        Ok(Ok(())) => Some(dest.to_path_buf()),
+                        Ok(Err(err)) => {
+                            ok = false;
+                            r.issue(
+                                IssueKind::DecryptFailed,
+                                Some(m),
+                                &layer.key,
+                                format!("{err:#}"),
+                            );
+                            None
+                        }
+                        Err(err) => {
+                            ok = false;
+                            r.issue(
+                                IssueKind::DecryptFailed,
+                                Some(m),
+                                &layer.key,
+                                err.to_string(),
+                            );
+                            None
+                        }
                     }
                 }
+                Err(msg) => {
+                    ok = false;
+                    r.issue(IssueKind::DecryptFailed, Some(m), &layer.key, msg);
+                    let _ = tokio::fs::remove_file(&stored).await;
+                    None
+                }
+                Ok(None) => {
+                    r.unverified_layers += 1;
+                    r.warnings.push(if e.wrapped_key.is_some() {
+                        format!(
+                            "{} is KMS-wrapped (key {:?}) and no KMS was configured: digest not checked",
+                            layer.key, e.key_id
+                        )
+                    } else if let Some(k) = key {
+                        format!(
+                            "{} is encrypted with key {:?}, not {:?}: digest not checked",
+                            layer.key, e.key_id, k.key_id
+                        )
+                    } else {
+                        format!(
+                            "{} is encrypted with key {:?} and no key was given: digest not checked",
+                            layer.key, e.key_id
+                        )
+                    });
+                    let _ = tokio::fs::remove_file(&stored).await;
+                    None
+                }
             }
-            other => {
-                r.unverified_layers += 1;
-                r.warnings.push(match other {
-                    Some(k) => format!(
-                        "{} is encrypted with key {:?}, not {:?}: digest not checked",
-                        layer.key, e.key_id, k.key_id
-                    ),
-                    None => format!(
-                        "{} is encrypted with key {:?} and no key was given: digest not checked",
-                        layer.key, e.key_id
-                    ),
-                });
-                let _ = tokio::fs::remove_file(&stored).await;
-                None
-            }
-        },
+        }
     };
     if let Some(p) = &plain {
         let p2 = p.clone();
@@ -607,7 +641,16 @@ pub async fn verify_chain(
     for l in links.iter().rev() {
         for layer in &l.m.disks {
             let dest = dir.join(format!("{:08}-{}.qcow2", l.m.sequence, layer.name));
-            fetch_layer(store, &mut r, &l.m, layer, opts.key.as_ref(), &dest).await;
+            fetch_layer(
+                store,
+                &mut r,
+                &l.m,
+                layer,
+                opts.key.as_ref(),
+                opts.kms.as_deref(),
+                &dest,
+            )
+            .await;
             let _ = tokio::fs::remove_file(&dest).await;
         }
     }
@@ -685,8 +728,16 @@ pub async fn test_restore_chain(
     for (i, l) in links.iter().enumerate().rev() {
         for layer in &l.m.disks {
             let dest = dir.join(format!("{:08}-{}.qcow2", l.m.sequence, layer.name));
-            let got =
-                fetch_layer(store, &mut r, &l.m, layer, opts.verify.key.as_ref(), &dest).await;
+            let got = fetch_layer(
+                store,
+                &mut r,
+                &l.m,
+                layer,
+                opts.verify.key.as_ref(),
+                opts.verify.kms.as_deref(),
+                &dest,
+            )
+            .await;
             match got {
                 true => {
                     if let Err(e) = check_qcow2_header(&dest, layer.virtual_size) {
@@ -1056,6 +1107,92 @@ mod tests {
         );
     }
 
+    /// A backup whose single layer is encrypted under a data key wrapped by a local KEK.
+    async fn kms_backup(
+        store: &MemStore,
+        tmp: &Path,
+        kw: &dyn crate::kms::KeyWrap,
+    ) -> (Manifest, String) {
+        let plain = fake_qcow2(5);
+        let m = put_backup(store, 1, "b1", ManifestKind::Full, None, plain.clone()).await;
+        let mut m = m;
+        let object = crate::kms::object_id_of_manifest(&m.disks[0].key).to_string();
+        let (key, enc) = crate::kms::seal_new(kw, &object).await.unwrap();
+        let (p, e) = (tmp.join("p"), tmp.join("e"));
+        std::fs::write(&p, &plain).unwrap();
+        crypto::encrypt_file(&p, &e, key.as_bytes()).unwrap();
+        let bytes = std::fs::read(&e).unwrap();
+        m.disks[0].stored_size = bytes.len() as u64;
+        m.disks[0].encryption = Some(enc);
+        store.overwrite(&m.disks[0].key, bytes);
+        store.overwrite(&manifest_key(1, "b1"), m.to_bytes().unwrap());
+        (m, object)
+    }
+
+    #[tokio::test]
+    async fn kms_wrapped_layers_verify_with_the_kms_and_fail_closed_otherwise() {
+        use crate::kms::{KeyWrap, Opener, local};
+        use std::sync::Arc;
+        let (store, tmp) = (MemStore::new(), tempfile::tempdir().unwrap());
+        let kek = tmp.path().join("kek");
+        std::fs::write(&kek, "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").unwrap();
+        let kw: Arc<dyn KeyWrap> = Arc::new(local::LocalWrap::new(local::LocalConfig {
+            key_id: "kek-1".into(),
+            key_file: kek,
+            previous: vec![],
+        }));
+        let (m, _) = kms_backup(&store, tmp.path(), kw.as_ref()).await;
+        let scratch = tempfile::tempdir().unwrap();
+        let raw = std::str::from_utf8(&store.get_bytes(&manifest_key(1, "b1")).await.unwrap())
+            .unwrap()
+            .to_string();
+        assert!(
+            raw.contains("\"version\": 2") && raw.contains("wrappedKey"),
+            "{raw}"
+        );
+
+        // Without a KMS the layer is only size-checked.
+        let r = verify_chain(&store, &manifest_key(1, "b1"), &opts(scratch.path()))
+            .await
+            .unwrap();
+        assert!(r.ok && r.unverified_layers == 1, "{r:?}");
+        assert!(r.warnings[0].contains("no KMS"), "{:?}", r.warnings);
+
+        // With it the digest is checked.
+        let mut o = opts(scratch.path());
+        o.kms = Some(Arc::new(Opener::new(kw.clone())));
+        let r = verify_chain(&store, &manifest_key(1, "b1"), &o)
+            .await
+            .unwrap();
+        assert!(r.ok && r.unverified_layers == 0, "{r:?}");
+
+        // A wrapped key whose context names another object does not open.
+        let mut moved = m.clone();
+        if let Some(w) = moved.disks[0]
+            .encryption
+            .as_mut()
+            .and_then(|e| e.wrapped_key.as_mut())
+        {
+            w.context
+                .insert("fluxvm:object".into(), "ns/vm/other".into());
+        }
+        store.overwrite(&manifest_key(1, "b1"), moved.to_bytes().unwrap());
+        let mut o = opts(scratch.path());
+        o.kms = Some(Arc::new(Opener::new(kw.clone())));
+        let r = verify_chain(&store, &manifest_key(1, "b1"), &o)
+            .await
+            .unwrap();
+        assert!(
+            !r.ok && kinds(&r) == vec![IssueKind::DecryptFailed],
+            "{r:?}"
+        );
+        assert!(
+            r.issues[0].detail.contains("context mismatch"),
+            "{:?}",
+            r.issues
+        );
+    }
+
     #[tokio::test]
     async fn encrypted_layers_need_the_key_to_be_digest_checked() {
         let (store, tmp) = (MemStore::new(), tempfile::tempdir().unwrap());
@@ -1072,6 +1209,7 @@ mod tests {
         m.disks[0].encryption = Some(crate::LayerEncryption {
             algorithm: crypto::ALGORITHM.into(),
             key_id: "k1".into(),
+            wrapped_key: None,
         });
         store.overwrite(&manifest_key(1, "b1"), m.to_bytes().unwrap());
         let scratch = tempfile::tempdir().unwrap();

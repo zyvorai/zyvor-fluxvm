@@ -1753,7 +1753,7 @@ Options:
       --dir <DIR>
           Backups in this directory
       --s3-endpoint <S3_ENDPOINT>
-
+          An S3-compatible endpoint (AWS, MinIO, or `https://storage.googleapis.com` with `--gcs`)
       --s3-bucket <S3_BUCKET>
 
       --s3-region <S3_REGION>
@@ -1767,6 +1767,39 @@ Options:
 
       --session-token-env <SESSION_TOKEN_ENV>
 
+      --credential-source <CREDENTIAL_SOURCE>
+          Where S3 credentials come from. `static` (default) reads the three `--*-env` variables;
+          the others need no stored keys [default: static] [possible values: static, env,
+          shared-file, web-identity, instance-metadata]
+      --aws-profile <AWS_PROFILE>
+          `shared-file`: profile name in the credentials file [default: default]
+      --aws-credentials-file <AWS_CREDENTIALS_FILE>
+          `shared-file`: the credentials file (default `$AWS_SHARED_CREDENTIALS_FILE`, then
+          `~/.aws/credentials`)
+      --role-arn <ROLE_ARN>
+          `web-identity`: the role to assume
+      --token-file <TOKEN_FILE>
+          `web-identity`: file holding the OIDC token (a projected service-account token or a Haven
+          workload token)
+      --sts-endpoint <STS_ENDPOINT>
+          `web-identity`: STS endpoint (default `https://sts.<region>.amazonaws.com`)
+      --allow-instance-metadata
+          `instance-metadata`: confirm that this host (never a guest) may read instance-profile
+          credentials
+      --gcs
+          The endpoint is Google Cloud Storage's S3 interoperability API (use region `auto`, HMAC
+          keys)
+      --azure-account <AZURE_ACCOUNT>
+          Azure Blob Storage: the storage account name. Needs `--azure-container` and one of
+          `--azure-key-env` or `--azure-sas-env`
+      --azure-container <AZURE_CONTAINER>
+
+      --azure-endpoint <AZURE_ENDPOINT>
+          Blob endpoint (default `https://<account>.blob.core.windows.net`)
+      --azure-key-env <AZURE_KEY_ENV>
+          Name of the daemon environment variable holding the base64 account key
+      --azure-sas-env <AZURE_SAS_ENV>
+          Name of the daemon environment variable holding a SAS token
       --manifest <MANIFESTS>
           Manifest key of the newest backup of a chain to check (repeatable)
       --synthetic-base <SYNTHETIC_BASES>
@@ -5062,23 +5095,33 @@ Options:
   -V, --version  Print version
 
 Basic Commands:
-      --host-only           Check only this machine's prerequisites and skip the daemon check, for a
-                            host before FluxVM is installed (what `scripts/preflight.sh` runs)
-      --fix                 Repair what is safe to repair on its own: point MCP client entries whose
-                            `fluxctl` path was removed (a versioned Homebrew path left by `brew
-                            upgrade`) at the current one, keeping their other settings. Nothing else
-                            is changed; without this flag doctor never writes
-      --classic             Print the older per-check report of this host (daemon, binaries, KVM,
-                            disk) instead of the whole-setup list
-      --json                Machine-readable output (what Studio reads from `GET /v1/doctor`)
-  -f, --inventory <FILE>    Also check the Macs of this fleet inventory (YAML or JSON) over ssh,
-                            read-only [env: FLUXVM_FLEET_INVENTORY=]
-      --bundle              If something is red, write a support bundle without asking
-      --probe-metadata      On a cloud VM, also read the instance type from the cloud's metadata
-                            service (one request, one second, off by default; nothing else depends
-                            on it). Without this flag no metadata service is ever called
-  -i, --identity <FILE>     ssh private key for Macs that do not set their own
-      --accept-new-hostkey  Trust a fleet host key the first time it is seen
+      --host-only             Check only this machine's prerequisites and skip the daemon check, for
+                              a host before FluxVM is installed (what `scripts/preflight.sh` runs)
+      --fix                   Repair what is safe to repair on its own: point MCP client entries
+                              whose `fluxctl` path was removed (a versioned Homebrew path left by
+                              `brew upgrade`) at the current one, keeping their other settings.
+                              Nothing else is changed; without this flag doctor never writes
+      --classic               Print the older per-check report of this host (daemon, binaries, KVM,
+                              disk) instead of the whole-setup list
+      --json                  Machine-readable output (what Studio reads from `GET /v1/doctor`)
+  -f, --inventory <FILE>      Also check the Macs of this fleet inventory (YAML or JSON) over ssh,
+                              read-only [env: FLUXVM_FLEET_INVENTORY=]
+      --bundle                If something is red, write a support bundle without asking
+      --probe-metadata        On a cloud VM, also read the instance type from the cloud's metadata
+                              service (one request, one second, off by default; nothing else depends
+                              on it). Without this flag no metadata service is ever called
+  -i, --identity <FILE>       ssh private key for Macs that do not set their own
+      --accept-new-hostkey    Trust a fleet host key the first time it is seen
+      --backup-target <FILE>  Also check this backup target (the JSON file `fluxctl backup-verify
+                              verify --target` takes: S3, GCS interoperability, Azure Blob or a
+                              directory). An `"encryption": {"kms": {...}}` block in it is checked
+                              too. Without `--probe` nothing leaves the machine [env:
+                              FLUXVM_BACKUP_TARGET]
+      --probe                 With `--backup-target`: also put, read back and delete one tiny
+                              object, which proves the credentials and the network path (it contacts
+                              the object store, and for web-identity sources the STS endpoint). With
+                              an `encryption.kms` block it also wraps and unwraps 32 random bytes
+                              under a throwaway context
 ```
 
 ### `fluxctl down`
