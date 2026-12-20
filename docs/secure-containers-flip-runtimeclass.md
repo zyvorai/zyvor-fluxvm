@@ -12,6 +12,10 @@ on RuntimeClass `fluxvm`. For the supported production matrix see
 - `virtiofsd` installed (QEMU/CH shares)
 - Guest image at `/var/lib/fluxvm/images/secure-container.qcow2` (or set
   `FLUXVM_CONTAINER_GUEST_IMAGE`) with `fluxvm-guest-agent` enabled
+- A Rust toolchain (`cargo`): the shim and container agent are built from source and
+  are not in the release downloads. The guest-image build also needs
+  `virt-customize`, `qemu-img` and internet access
+  (see [Installation](secure-containers.md#installation))
 
 ## 1. Install shim + agent
 

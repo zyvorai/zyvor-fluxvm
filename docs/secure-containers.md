@@ -306,11 +306,45 @@ bounds are live e2e gates — not a fourth VMM.
 
 ## Installation
 
+Secure Containers is installed from a source checkout. The release downloads do
+not include `containerd-shim-fluxvm-v2` or `fluxvm-container-agent`; build both
+with a Rust toolchain on every node that will run Pods.
+
+### Requirements
+
+- Linux with `/dev/kvm` and cgroup v2 (a VM needs nested KVM enabled)
+- a running FluxVM daemon on `http://127.0.0.1:7788` (`fluxctl serve`)
+- containerd or k3s
+- a Rust toolchain (`cargo`) and `virtiofsd` on the node
+- a bootable guest image with `fluxvm-guest-agent` enabled. The lab script below
+  builds one from the Ubuntu 24.04 cloud image, which needs `virt-customize`
+  (libguestfs-tools), `qemu-img` and internet access while it runs. It also tries
+  to install `libseccomp2` into the image and only warns if that fails.
+
+### Fastest path: k3s or containerd on one host
+
+```bash
+sudo FLUXVM_SC_RESTART_K3S=1 ./scripts/provision-secure-containers-lab.sh
+```
+
+This builds the shim and agents, installs them under `/usr/local`, bakes the
+guest image at `/var/lib/fluxvm/images/secure-container.qcow2` when it is
+missing, writes the containerd runtime drop-ins with an **absolute**
+`BinaryName` (system containerd, and k3s at
+`/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/99-fluxvm.toml`),
+sets the shim environment in systemd drop-ins and applies the `fluxvm`
+RuntimeClass. k3s is restarted only when `FLUXVM_SC_RESTART_K3S=1` is set.
+Continue with the smoke Pod in
+[secure-containers-flip-runtimeclass.md](secure-containers-flip-runtimeclass.md).
+
+### Manual install
+
 ```bash
 sudo ./scripts/install-secure-containers.sh
 ```
 
-Set the guest image explicitly when needed:
+This only builds and installs the two binaries. It does not create a guest image
+or edit any containerd configuration. Set the guest image explicitly when needed:
 
 ```bash
 export FLUXVM_CONTAINER_GUEST_IMAGE=/var/lib/fluxvm/images/secure-container.qcow2
@@ -321,10 +355,12 @@ export FLUXVM_API_URL=http://127.0.0.1:7788
 # export FLUXVM_CONTAINER_KERNEL=/var/lib/fluxvm/images/vmlinux
 ```
 
-Merge `deploy/containerd/fluxvm-runtime.toml` into containerd configuration,
-restart containerd, and install `deploy/containerd/runtimeclass.yaml`. Prefer
-[secure-containers-flip-runtimeclass.md](secure-containers-flip-runtimeclass.md)
-or `scripts/provision-secure-containers-lab.sh` for Absolute `BinaryName` on k3s.
+Then register the runtime and install `deploy/containerd/runtimeclass.yaml`.
+`deploy/containerd/fluxvm-runtime.toml` uses the containerd 1.x CRI layout
+(`io.containerd.grpc.v1.cri`) and a relative shim name, so it works only where
+the shim is on containerd's `PATH`. Use an absolute `BinaryName`. k3s with
+containerd 2.x reads the `io.containerd.cri.v1.runtime` layout from
+`config-v3.toml.d/`; copy the drop-in that the provision script writes.
 
 ## Test levels
 
