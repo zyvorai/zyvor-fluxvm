@@ -1,5 +1,11 @@
 # Merge into /etc/containerd/config.toml (containerd 1.x/CRI plugin layout).
 # Restart containerd after changing the configuration.
+#
+# BinaryName is relative here, so containerd must have the shim on its PATH. Prefer
+# an absolute path (as scripts/provision-secure-containers-lab.sh writes). k3s with
+# containerd 2.x uses the io.containerd.cri.v1.runtime layout in
+# /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/; see
+# docs/secure-containers.md#installation.
 
 [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.fluxvm]
   runtime_type = "io.containerd.fluxvm.v2"
