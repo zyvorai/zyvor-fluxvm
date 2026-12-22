@@ -14,7 +14,7 @@ type State = 'idle' | 'connecting' | 'open' | 'closed';
  * Binary frames carry data both ways. `resize` also sends text frames on resize: 'flat' is `{cols,rows}` (the VM
  * guest shell), 'nested' is `{resize:{cols,rows}}` (agent-session terminals); the serial port takes none.
  */
-export function TerminalView({ connect, resize = 'none', readOnly = false, hint }: { connect: (cols: number, rows: number) => Promise<string>; resize?: ResizeFormat; readOnly?: boolean; hint?: string }) {
+export function TerminalView({ connect, resize = 'none', readOnly = false, hint, failHint }: { connect: (cols: number, rows: number) => Promise<string>; resize?: ResizeFormat; readOnly?: boolean; hint?: string; failHint?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const ref = useRef<{ dispose: () => void; start: () => Promise<void>; stop: () => void } | null>(null);
   const [state, setState] = useState<State>('idle');
@@ -57,7 +57,7 @@ export function TerminalView({ connect, resize = 'none', readOnly = false, hint 
           ws.binaryType = 'arraybuffer';
           ws.onopen = () => (setState('open'), t.focus());
           ws.onmessage = (e) => t.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer));
-          ws.onclose = () => setState((s) => (s === 'connecting' ? (setErr('Could not open the connection. The ticket may have expired or the machine is not reachable.'), 'closed') : 'closed'));
+          ws.onclose = () => setState((s) => (s === 'connecting' ? (setErr(`Could not open the connection. The ticket may have expired or the machine is not reachable.${failHint ? ` ${failHint}` : ''}`), 'closed') : 'closed'));
           ws.onerror = () => setErr('The connection failed.');
         } catch (e) {
           if ((e as Error).message !== 'closed') setErr((e as Error).message);

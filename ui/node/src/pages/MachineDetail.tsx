@@ -6,6 +6,7 @@ import { ChevronLeft, Copy, Pause, Play, RotateCw, Square, Trash2 } from 'lucide
 import { Button, Card, Field, KV, Meter, Pill, Sheet, Skeleton, Sparkline, Tabs, ago, api, fmtMiB, navigate, statusTone, streamEvents, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { actionsFor } from './Machines';
+import { cloneBlockedReason } from '../lib/clone';
 import { ConsoleTab } from './ConsoleTab';
 import { hasDisplayTab, hasMigrationTab } from '../lib/connect';
 import { ConnectTab } from './ConnectTab';
@@ -91,7 +92,7 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
           {actionsFor(v.status).map((op) => (
             <Button key={op} variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === op} onClick={() => act(op)}>{icon[op]}{op}</Button>
           ))}
-          <Button onClick={() => { setCloneName(`${v.name}-clone`); setClone(true); }}><Copy size={14} />Clone</Button>
+          <Button disabled={cloneBlockedReason(v.status) !== null} title={cloneBlockedReason(v.status) ?? undefined} onClick={() => { setCloneName(`${v.name}-clone`); setClone(true); }}><Copy size={14} />Clone</Button>
           <Button variant="ghost" onClick={() => setDel(true)} aria-label="Delete machine"><Trash2 size={14} /></Button>
         </div>
       </div>
