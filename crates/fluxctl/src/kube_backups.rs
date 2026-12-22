@@ -569,6 +569,9 @@ pub fn enable_default(store: &Store, cluster: &str) {
     }
 }
 
+/// Set by `kube backup run-due` when the poll did nothing, so `main` leaves it out of the audit log.
+pub static SKIP_AUDIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Serialize, Debug)]
 pub struct DueReport {
     pub cluster: String,
@@ -731,6 +734,14 @@ pub async fn cmd_backup<A: crate::run::VmApi>(api: &A, a: BackupArgs, json: bool
     }) = &a.sub
     {
         let r = run_due(&h, &store, cluster.as_deref()).await?;
+        // The daemon polls this every hour. A poll that took no backup and failed nothing is not a change, so it
+        // does not go in the audit log (it used to read "backed up run-due: worked" 24 times a day).
+        if !r
+            .iter()
+            .any(|d| d.action == "backed up" || d.action == "failed")
+        {
+            SKIP_AUDIT.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         if json || *as_json {
             return print_json(&r);
         }
