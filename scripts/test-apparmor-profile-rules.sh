@@ -53,6 +53,40 @@ for daemon in fluxctl fluxvm; do
     fi
 done
 
+# Every VMM and storage tool the daemon starts is named by a `<tool>_binary` default in crates/fluxvm-core/src/config.rs
+# (the code calls them through config, so grepping for `Command::new("...")` misses them: that is how ch-remote slipped
+# through). Each one needs an exec rule in both daemon profiles, or the daemon gets "Permission denied" when it starts it.
+CONFIG="$(cd "$(dirname "$0")/.." && pwd)/crates/fluxvm-core/src/config.rs"
+for prof in fluxctl fluxvm; do
+    python3 -I - "$PROFILE" "$CONFIG" "$prof" <<'PY' || fail=1
+import os, re, sys
+profile, config, name = sys.argv[1:4]
+tools = sorted(set(re.findall(r'^\s*\w+_binary: "([^"/]+)"\.into\(\)', open(config).read(), re.M)))
+if not tools:
+    print("FAIL: found no *_binary defaults in config.rs (the check needs updating)"); sys.exit(1)
+m = re.search(r"^profile %s .*?^}" % re.escape(name), open(profile).read(), re.S | re.M)
+if not m:
+    print("FAIL: profile %s not found" % name); sys.exit(1)
+def expand(p):
+    b = re.search(r"\{([^}]*)\}", p)
+    if not b:
+        return [p]
+    return [r for alt in b.group(1).split(",") for r in expand(p[:b.start()] + alt + p[b.end():])]
+have = set()
+for line in m.group(0).splitlines():
+    r = re.match(r"\s*(/\S+)\s+\w*x,\s*(#.*)?$", line)
+    if r:
+        have.update(os.path.basename(path) for path in expand(r.group(1)))
+bad = [t for t in tools if t not in have]
+for t in tools:
+    if t in bad:
+        print("FAIL: %s has no exec rule for %s (a *_binary default in config.rs; the daemon would be denied)" % (name, t))
+    else:
+        print("ok:   %s may exec %s" % (name, t))
+sys.exit(1 if bad else 0)
+PY
+done
+
 if command -v apparmor_parser >/dev/null 2>&1; then
     # -K: this check runs unprivileged, so it must not try to write the policy cache in /var/cache/apparmor
     apparmor_parser -QK "$PROFILE" && echo "ok:   apparmor_parser accepts the profile" \
