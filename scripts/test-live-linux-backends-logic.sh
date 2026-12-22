@@ -17,7 +17,7 @@ while [ \$# -gt 0 ]; do case "\$1" in -X) m="\$2"; shift 2;; -d|-w|-H) shift 2;;
 p="\${url#http://stub}"; echo "\$m \$p" >> "$T/log"
 S="$T/status"; reply() { printf '%s\n%s' "\$1" "\$2"; exit 0; }
 case "\$m \$p" in
-  "GET /v1/runtime/capabilities") reply '{"backends":[{"backend":"qemu","available":true},{"backend":"cloud-hypervisor","available":false,"reason":"cloud-hypervisor not on PATH"},{"backend":"firecracker","available":false,"reason":"no guest kernel configured"}]}' 200;;
+  "GET /v1/runtime/capabilities") reply "\$(cat "$T/caps")" 200;;
   "POST /v1/vms") echo running > "\$S"; : > "$T/snaps"; reply '{"id":"$NEW"}' 201;;
   "GET /v1/vms/$NEW") [ -f "\$S" ] && reply "{\"id\":\"$NEW\",\"status\":\"\$(cat "\$S")\"}" 200; reply '{}' 404;;
   "GET /v1/vms/$NEW/snapshots") reply "[\$(sed 's/.*/{"tag":"&"}/' "$T/snaps" | paste -sd, -)]" 200;;
@@ -30,6 +30,9 @@ case "\$m \$p" in
 esac
 STUB
 chmod +x "$T/curl"
+cat > "$T/caps" <<'CAPS'
+{"backends":[{"backend":"qemu","available":true},{"backend":"cloud-hypervisor","available":false,"reason":"cloud-hypervisor not on PATH"},{"backend":"firecracker","available":false,"reason":"no guest kernel configured"}]}
+CAPS
 fail() { echo "FAIL: $*"; exit 1; }
 OUT="$(NC_CURL="$T/curl" FLUXVM_URL=http://stub NC_WAIT=4 NC_QEMU_IMAGE=/x/disk.qcow2 NC_FC_IMAGE=/x/root.raw bash scripts/live-test-linux-backends.sh 2>&1)" || { echo "$OUT"; fail "script failed against the stub"; }
 echo "$OUT"
@@ -40,6 +43,16 @@ grep -q '^SKIP firecracker: no guest kernel configured' <<<"$OUT" || fail "firec
 grep -q 'fluxctl kernel fetch' <<<"$OUT" || fail "no kernel fix hint"
 if grep -q "$FRESH" "$T/log"; then fail "the script named a machine it did not create"; fi
 if grep -E '^(POST|DELETE) ' "$T/log" | grep -v "$NEW" | grep -qv '^POST /v1/vms$'; then fail "a change request went to another machine"; fi
+# The daemon's real shape: `backends` lists only the kernel-gated backends; qemu is offered under snapshot/migration and
+# cloud-hypervisor is not reported at all. qemu must run, cloud-hypervisor must skip, firecracker must run once it is available.
+cat > "$T/caps" <<'CAPS'
+{"backends":[{"backend":"firecracker","available":true},{"backend":"flux-vm","available":true}],"snapshot":[{"backend":"qemu"},{"backend":"firecracker"}],"migration":[{"backend":"qemu"}]}
+CAPS
+rm -f "$T/status" "$T/log"
+OUT2="$(NC_CURL="$T/curl" FLUXVM_URL=http://stub NC_WAIT=4 NC_QEMU_IMAGE=/x/disk.qcow2 NC_FC_IMAGE=/x/root.raw bash scripts/live-test-linux-backends.sh 2>&1)" || { echo "$OUT2"; fail "script failed against the real-shape stub"; }
+grep -q '^PASS qemu: create -> running' <<<"$OUT2" || fail "qemu not run when absent from backends but offered under snapshot"
+grep -q '^PASS firecracker: delete' <<<"$OUT2" || fail "firecracker not run when available"
+grep -q '^SKIP cloud-hypervisor: not reported by the daemon' <<<"$OUT2" || fail "unreported cloud-hypervisor not skipped"
 # The guard rejects an id this run did not create, and a machine whose name lacks the nc- prefix.
 bash -c 'source <(sed -n "/^is_ours()/p" scripts/live-test-linux-backends.sh); CREATED=("'"$FRESH"' fresh-1"); is_ours '"$FRESH"'' && fail "guard allowed a machine not named nc-"
 bash -c 'source <(sed -n "/^is_ours()/p" scripts/live-test-linux-backends.sh); CREATED=(); is_ours '"$FRESH"'' && fail "guard allowed a foreign id"
