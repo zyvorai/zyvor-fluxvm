@@ -90,6 +90,9 @@ pub(crate) struct Listing {
 
 /// Clusters with a journal or a backups folder under `store`, each with what is in it. Pure file reads.
 pub(crate) fn collect(store: &std::path::Path, now: u64) -> Listing {
+    // A backups folder counts when its cluster still exists (it has a record next to it) or it holds a backup, which
+    // can rebuild a deleted cluster. A folder with only a schedule (a leftover of a cluster that is gone) is hidden.
+    let mut records: Vec<String> = Vec::new();
     let mut names = kb::clusters(store);
     if let Ok(rd) = std::fs::read_dir(store) {
         for e in rd.flatten() {
@@ -97,15 +100,20 @@ pub(crate) fn collect(store: &std::path::Path, now: u64) -> Listing {
             if p.extension().is_some_and(|x| x == "json")
                 && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
                 && kb::valid_name(stem)
-                && !names.iter().any(|n| n == stem)
             {
-                names.push(stem.to_owned());
+                records.push(stem.to_owned());
+                if !names.iter().any(|n| n == stem) {
+                    names.push(stem.to_owned());
+                }
             }
         }
     }
     names.sort();
     let clusters = names
         .into_iter()
+        .filter(|name| {
+            records.contains(name) || !kb::list(&kb::backups_dir(store, name), name, now).is_empty()
+        })
         .map(|name| {
             let dir = kb::backups_dir(store, &name);
             let backups = kb::list(&dir, &name, now);
@@ -437,6 +445,14 @@ mod tests {
                 .contains("--k3s-cluster lab")
         );
         assert_eq!(l.clusters[1].backups.len(), 1);
+
+        // A folder that holds only a schedule, for a cluster that is gone, is not listed.
+        let orphan = kb::backups_dir(d.path(), "gone");
+        std::fs::create_dir_all(&orphan).unwrap();
+        kb::save_schedule(&orphan, &Schedule::default()).unwrap();
+        let l = collect(d.path(), now());
+        let names: Vec<&str> = l.clusters.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["default", "lab"]);
         assert!(l.clusters[1].schedule.as_ref().unwrap().enabled);
         assert!(l.clusters[0].schedule.is_none() && l.clusters[0].backups.is_empty());
     }

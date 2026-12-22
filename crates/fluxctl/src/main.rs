@@ -6808,7 +6808,9 @@ fn main() -> Result<()> {
         .context("starting the async runtime")?
         .block_on(async move {
             let result = run(cli, output_explicit).await;
-            if let (Some(a), Some(dir)) = (&audit_action, &audit_dir) {
+            if let (Some(a), Some(dir)) = (&audit_action, &audit_dir)
+                && !kube_backups::SKIP_AUDIT.load(std::sync::atomic::Ordering::Relaxed)
+            {
                 audit_cmd::record_cli(dir, a, &result);
             }
             result

@@ -51,7 +51,7 @@ export function backupsTile(machines: { last_backup: string }[]): Tile {
   if (machines.length === 0) return { key: 'backups', label: 'Backups', value: '—', sub: 'Not reported', tone: 'idle', href: '#/backups', spark: null };
   const missing = machines.filter((m) => none(m.last_backup)).length;
   if (missing === 0) return { key: 'backups', label: 'Backups', value: 'OK', sub: `Last backup ${machines[0].last_backup}`, tone: 'ok', href: '#/backups', spark: null };
-  return { key: 'backups', label: 'Backups', value: 'None', sub: machines.length === 1 ? 'Nothing has been backed up yet' : `${missing} of ${machines.length} hosts have no backup`, tone: 'warn', href: '#/backups', spark: null };
+  return { key: 'backups', label: 'Backups', value: 'None', sub: machines.length === 1 ? 'No machine has a disk backup yet' : `${missing} of ${machines.length} hosts have no machine backup`, tone: 'warn', href: '#/backups', spark: null };
 }
 
 export function alertsTile(r: Pick<AlertsReply, 'errors' | 'warnings'> | null | undefined): Tile {

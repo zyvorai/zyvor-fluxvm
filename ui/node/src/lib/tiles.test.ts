@@ -37,9 +37,11 @@ describe('memory and disk tiles', () => {
 describe('backupsTile', () => {
   it('warns when the daemon says never, is ok with a real time, idle with no data', () => {
     expect(backupsTile([{ last_backup: 'never' }]).tone).toBe('warn');
+    expect(backupsTile([{ last_backup: 'never' }]).sub).toBe('No machine has a disk backup yet');
+    expect(backupsTile([{ last_backup: 'never' }, { last_backup: 'never' }]).sub).toBe('2 of 2 hosts have no machine backup');
     expect(backupsTile([{ last_backup: '2 hours ago' }])).toMatchObject({ tone: 'ok', sub: 'Last backup 2 hours ago' });
     expect(backupsTile([]).tone).toBe('idle');
-    expect(backupsTile([{ last_backup: '3 days ago' }, { last_backup: 'never' }]).sub).toBe('1 of 2 hosts have no backup');
+    expect(backupsTile([{ last_backup: '3 days ago' }, { last_backup: 'never' }]).sub).toBe('1 of 2 hosts have no machine backup');
   });
 });
 
