@@ -16,8 +16,8 @@ permissions:
 jobs:
   build:
     # Nothing here needs macOS (Node build, Pages upload and deploy), and the Mac mini runner is often offline, which left deploys queued for days.
-    # Same Linux runner labels as site-check.yml, which builds this site on every docs pull request.
-    runs-on: [self-hosted, Linux, X64, zyvor-build]
+    # Same runner choice as site-check.yml (repository variable ZYVOR_BUILD_RUNNER, see docs/DEVOPS.md), which builds this site on every docs pull request.
+    runs-on: ${{ fromJSON(vars.ZYVOR_BUILD_RUNNER || '["self-hosted","Linux","X64","zyvor-build"]') }}
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-node@v7
@@ -29,8 +29,8 @@ jobs:
   deploy:
     needs: build
     # Nothing here needs macOS (Node build, Pages upload and deploy), and the Mac mini runner is often offline, which left deploys queued for days.
-    # Same Linux runner labels as site-check.yml, which builds this site on every docs pull request.
-    runs-on: [self-hosted, Linux, X64, zyvor-build]
+    # Same runner choice as site-check.yml (repository variable ZYVOR_BUILD_RUNNER, see docs/DEVOPS.md), which builds this site on every docs pull request.
+    runs-on: ${{ fromJSON(vars.ZYVOR_BUILD_RUNNER || '["self-hosted","Linux","X64","zyvor-build"]') }}
     environment: {name: github-pages, url: "${{ steps.deployment.outputs.page_url }}"}
     permissions: {pages: write, id-token: write}
     steps:

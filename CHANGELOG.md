@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Docs site: the deploy workflow follows the runner variable too.** `pages.yml` still asked for the self-hosted `zyvor-build` runners, which do not exist, so the site was never deployed (the Pages URL returned 404). It now reads `ZYVOR_BUILD_RUNNER` like the other build jobs.
 - **Studio: Stop and Restart on a machine's page now ask first.** The Machines list already did; the detail page acted at once. The dialog says everything running in the machine is interrupted.
 - **Studio: three small machine-page fixes.** Clone is greyed out unless the machine is stopped, with a tooltip saying why (it used to be clickable and answer with a toast that vanished). When the Console's Shell tab cannot connect, the error now says the shell needs the guest agent and that the Serial tab works without it. Stopping or starting a machine now clears the Console tab's old terminal output.
 - **CI: a switch to run the build jobs on GitHub-hosted runners.** Set the repository variable `ZYVOR_BUILD_RUNNER` to `"ubuntu-latest"` and `build-and-test`, `container-image`, `website`, `site-check` and `ui-check` leave the `zyvor-build` runners; unset it and nothing changes. Added because those jobs stayed queued for hours when no `zyvor-build` runner was online. See docs/DEVOPS.md.
