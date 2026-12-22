@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Live test of the Linux VM backends (qemu, cloud-hypervisor, firecracker) against a RUNNING FluxVM daemon, modeled on
 # scripts/macos-live-test.sh. For each backend it creates one machine, then start/stop, pause/resume, snapshot/restore, and
-# deletes it, printing PASS or FAIL per check. A backend whose binary or guest kernel is missing, or that has no image, is
-# SKIPPED with the reason, not failed.
+# deletes it, printing PASS or FAIL per check. A backend the daemon reports unavailable (firecracker without a guest kernel),
+# or that has no image, is SKIPPED with the reason, not failed. The daemon does not probe the qemu and cloud-hypervisor
+# binaries, so on a host without one the create is a FAIL that carries the daemon's error.
 #
 #   scripts/live-test-linux-backends.sh [--check] [--only qemu,cloud-hypervisor,firecracker]
 #
@@ -77,11 +78,16 @@ cleanup() {
 trap cleanup EXIT
 
 CAPS="$(api GET /v1/runtime/capabilities)" || { echo "FAIL cannot reach the daemon at $URL (GET /v1/runtime/capabilities): $CAPS"; exit 1; }
+# The daemon lists a backend under `backends` only when it gates it (today firecracker and flux-vm, which need a guest
+# kernel). qemu and cloud-hypervisor have no such gate, so they are absent there; they are still offered by the daemon
+# when it describes their snapshot or migration support, so that counts as available.
 available() { jq_ "
 for b in d.get('backends',[]):
     if b.get('backend')=='$1':
         print('yes' if b.get('available') else 'no: '+str(b.get('reason') or 'unavailable')); break
-else: print('no: not reported by the daemon')" <<<"$CAPS"; }
+else:
+    offered=[e.get('backend') for k in ('snapshot','migration') for e in d.get(k,[])]
+    print('yes' if '$1' in offered else 'no: not reported by the daemon')" <<<"$CAPS"; }
 
 run_backend() { # run_backend BACKEND IMAGE [KERNEL]
   local be="$1" img="$2" kernel="${3:-}" name id body st
