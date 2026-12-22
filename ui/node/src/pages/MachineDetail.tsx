@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, Copy, Pause, Play, RotateCw, Square, Trash2 } from 'lucide-react';
 import { Button, Card, Field, KV, Meter, Pill, Sheet, Skeleton, Sparkline, Tabs, ago, api, fmtMiB, navigate, statusTone, streamEvents, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
-import { actionsFor } from './Machines';
+import { actionsFor, needsConfirm } from './Machines';
 import { cloneBlockedReason } from '../lib/clone';
 import { ConsoleTab } from './ConsoleTab';
 import { hasDisplayTab, hasMigrationTab } from '../lib/connect';
@@ -40,6 +40,8 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
   const [clone, setClone] = useState(false);
   const [cloneName, setCloneName] = useState('');
   const [del, setDel] = useState(false);
+  // Stop and restart interrupt what is running in the guest, so they ask first, as they do on the Machines list.
+  const [ask, setAsk] = useState<'stop' | 'restart' | null>(null);
 
   const v = vm.data;
   const act = async (op: string) => {
@@ -90,7 +92,7 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
         <h1>{v.name} <Pill tone={statusTone(v.status)}>{v.status}</Pill></h1>
         <div className="fx-actions">
           {actionsFor(v.status).map((op) => (
-            <Button key={op} variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === op} onClick={() => act(op)}>{icon[op]}{op}</Button>
+            <Button key={op} variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === op} onClick={() => (op === 'stop' || op === 'restart') && needsConfirm(op) ? setAsk(op) : void act(op)}>{icon[op]}{op}</Button>
           ))}
           <Button disabled={cloneBlockedReason(v.status) !== null} title={cloneBlockedReason(v.status) ?? undefined} onClick={() => { setCloneName(`${v.name}-clone`); setClone(true); }}><Copy size={14} />Clone</Button>
           <Button variant="ghost" onClick={() => setDel(true)} aria-label="Delete machine"><Trash2 size={14} /></Button>
@@ -114,6 +116,10 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
         <p className="fx-muted">Copies the stopped VM's disk into a new machine with a fresh MAC address.</p>
         <Field label="New name">{(i) => <input id={i} className="fx-input" autoFocus value={cloneName} onChange={(e) => setCloneName(e.target.value)} />}</Field>
         <Button variant="primary" busy={busy === 'clone'} disabled={!cloneName.trim()} onClick={doClone}>Clone</Button>
+      </Sheet>
+      <Sheet open={ask !== null} title={ask === 'restart' ? 'Restart machine' : 'Stop machine'} onClose={() => setAsk(null)}>
+        <p>{ask === 'restart' ? 'Restart' : 'Stop'} <b>{v.name}</b>? Everything running in it is interrupted{ask === 'restart' ? ' while it restarts' : ''}.</p>
+        <div className="fx-actions"><Button variant="primary" busy={ask !== null && busy === ask} onClick={async () => { const op = ask; setAsk(null); if (op) await act(op); }}>{ask === 'restart' ? 'Restart' : 'Stop'}</Button><Button onClick={() => setAsk(null)}>Cancel</Button></div>
       </Sheet>
       <Sheet open={del} title="Delete machine" onClose={() => setDel(false)}>
         <p>Delete <b>{v.name}</b>? Its disk is removed and this cannot be undone.</p>
