@@ -19,6 +19,12 @@ for prof in fluxctl fluxvm; do
     else
         echo "FAIL: $prof lacks /var/lib/kairon-node/image-cache/** rk"; fail=1
     fi
+    # pause, resume and snapshot of a Cloud Hypervisor VM run `ch-remote`
+    if grep -qE '^\s*/usr/local/bin/ch-remote Pix,' <<<"$b"; then
+        echo "ok:   $prof may exec ch-remote"
+    else
+        echo "FAIL: $prof lacks an exec rule for /usr/local/bin/ch-remote (Cloud Hypervisor pause/resume fail with Permission denied)"; fail=1
+    fi
     # image lock on a storage=shared disk
     if grep -qE '^\s*owner /\*\* rwk,' <<<"$b"; then
         echo "ok:   $prof allows file locks on owner files"
