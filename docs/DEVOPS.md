@@ -33,6 +33,22 @@ Portable gates (GitHub-hosted runners, no nested KVM):
 | [`.github/workflows/secure-containers.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/secure-containers.yml) | path-filtered | SC crate fmt/unit/release build |
 | [`.github/workflows/secure-containers-coverage.yml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/secure-containers-coverage.yml) | path-filtered | use-case matrix SoT lint + SC/NP/eBPF portable coverage |
 
+### Running the build jobs on GitHub-hosted runners (switch)
+
+The `build-and-test`, `container-image` and `website` jobs in `ci.yml`, and the jobs in `site-check.yml` and `ui-check.yml`, run on the
+self-hosted `zyvor-build` runners (pull requests from forks already use `ubuntu-latest`). When no such runner is online those jobs
+stay queued and the checks never finish. To move them to GitHub-hosted runners without a code change, set the repository **variable**
+`ZYVOR_BUILD_RUNNER` (Settings, Secrets and variables, Actions, Variables) to a JSON runner label:
+
+| Value of `ZYVOR_BUILD_RUNNER` | Where the jobs run |
+|---|---|
+| not set (default) | `["self-hosted","Linux","X64","zyvor-build"]` (and `"docker"` for `build-and-test` and `container-image`) |
+| `"ubuntu-latest"` (with the quotes) | GitHub-hosted, and billed as hosted minutes |
+
+Delete the variable to go back. The value is parsed with `fromJSON`, so a bare `ubuntu-latest` without quotes fails the run.
+Other workflows that name a self-hosted label (`pages.yml`, `runner-workspace-cleanup.yml`, the `fluxvm-mac` and `fluxvm-lab` ones)
+are not affected. This switch is untested on hosted runners for the same-repo path; fork pull requests already take that path.
+
 ### Runner prerequisites (`zyvor-build` self-hosted runners)
 
 `ci.yml` `build-and-test` runs `scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev`.
