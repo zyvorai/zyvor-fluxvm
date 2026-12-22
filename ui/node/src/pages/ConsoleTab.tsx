@@ -17,8 +17,8 @@ export function ConsoleTab({ id, running }: { id: string; running: boolean }) {
   return (
     <Card title="Console" action={<Segmented label="Console type" value={kind} onChange={setKind} options={[{ value: 'console', label: 'Shell' }, { value: 'serial', label: 'Serial' }]} />}>
       {!running ? <p className="fx-muted">Start the machine to open a console.</p> : null}
-      {/* key: switching type remounts, so each connection gets a fresh terminal and ticket */}
-      <TerminalView key={kind} connect={connect} resize={kind === 'console' ? 'flat' : 'none'} hint={kind === 'console' ? 'Interactive shell through the guest agent.' : 'Raw serial port. Works before the guest agent is up; on non-QEMU backends it is a read-only log.'} />
+      {/* key: switching type, or the machine starting or stopping, remounts: a fresh terminal and ticket, and no output left from the last run */}
+      <TerminalView key={`${kind}-${running}`} connect={connect} failHint={kind === 'console' ? 'The shell goes through the guest agent, so a machine without one cannot open it; the Serial tab works without it.' : undefined} resize={kind === 'console' ? 'flat' : 'none'} hint={kind === 'console' ? 'Interactive shell through the guest agent.' : 'Raw serial port. Works before the guest agent is up; on non-QEMU backends it is a read-only log.'} />
     </Card>
   );
 }
