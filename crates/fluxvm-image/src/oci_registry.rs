@@ -192,20 +192,20 @@ pub struct ImageConfig {
 }
 
 #[derive(Debug, Deserialize)]
-struct ConfigDoc {
+pub(crate) struct ConfigDoc {
     #[serde(default)]
-    architecture: String,
+    pub(crate) architecture: String,
     #[serde(default)]
-    os: String,
+    pub(crate) os: String,
     #[serde(default)]
-    config: Option<ImageConfig>,
-    rootfs: RootFs,
+    pub(crate) config: Option<ImageConfig>,
+    pub(crate) rootfs: RootFs,
 }
 
 #[derive(Debug, Deserialize)]
-struct RootFs {
+pub(crate) struct RootFs {
     #[serde(default)]
-    diff_ids: Vec<String>,
+    pub(crate) diff_ids: Vec<String>,
 }
 
 /// Layer compression, as the guest-side unpacker needs to know it.

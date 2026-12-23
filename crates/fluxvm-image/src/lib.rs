@@ -5,6 +5,7 @@ pub mod advisory;
 pub mod builtin;
 pub mod catalog;
 pub mod cloudinit;
+pub mod image_load;
 pub mod import;
 pub mod ipsw;
 pub mod oci;

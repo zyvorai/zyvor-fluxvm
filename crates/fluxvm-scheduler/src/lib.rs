@@ -1519,6 +1519,26 @@ impl VmManager {
         oci_images::find(&self.cfg, &image.manifest_digest)
     }
 
+    /// A folder under the state dir for an uploaded image archive (not `/tmp`, which can be a small tmpfs).
+    pub fn oci_scratch_dir(&self) -> Result<std::path::PathBuf> {
+        let dir = self.cfg.state_dir.join("oci").join("tmp");
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        Ok(dir)
+    }
+
+    /// `docker load`: store the images of a `docker save` archive and index their tags, so creating one by tag needs no registry.
+    pub async fn oci_load(
+        &self,
+        archive: std::path::PathBuf,
+    ) -> Result<Vec<fluxvm_image::image_load::Loaded>> {
+        let store = fluxvm_image::oci_registry::BlobStore::for_state_dir(&self.cfg.state_dir);
+        tokio::task::spawn_blocking(move || {
+            fluxvm_image::image_load::load_archive(&store, &archive)
+        })
+        .await
+        .context("image load worker panicked")?
+    }
+
     pub fn oci_list(&self) -> Result<Vec<oci_images::OciImageEntry>> {
         oci_images::list(&self.cfg)
     }
