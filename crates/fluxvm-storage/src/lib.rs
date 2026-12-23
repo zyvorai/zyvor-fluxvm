@@ -42,6 +42,30 @@ pub fn write_durable(tmp: &Path, dest: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Takes the shared (read) lock on the store's lock file. A reader opens it read-only: `flock` does not need write access,
+/// and the lock file is owned by the daemon's user, so a reader that asked for write access (as this used to) could not
+/// open it as any other user. If the file does not exist no writer has ever run here, so there is nothing to wait for.
+fn shared_lock(lock_path: &Path, what: &str) -> Result<Option<fs::File>> {
+    let file = match fs::OpenOptions::new().read(true).open(lock_path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("opening {what} lock file")),
+    };
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH) } != 0 {
+        bail!("locking {what}: {}", std::io::Error::last_os_error());
+    }
+    Ok(Some(file))
+}
+
+/// An unreadable store reads as empty to callers that return a plain list, so say why. A silent empty list once hid a
+/// permission error: `fluxctl list` run as a non-root user printed `[]` while the daemon had a VM running.
+fn read_or_warn<T: Default>(what: &str, result: Result<T>) -> T {
+    result.unwrap_or_else(|e| {
+        tracing::warn!("reading the {what} state failed, so it reads as empty: {e:#}");
+        T::default()
+    })
+}
+
 pub struct Store {
     path: PathBuf,
     lock_path: PathBuf,
@@ -109,15 +133,7 @@ impl Store {
         let path = self.path.clone();
         let lock_path = self.lock_path.clone();
         tokio::task::spawn_blocking(move || -> Result<T> {
-            let lock_file = fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(&lock_path)
-                .context("opening store lock file")?;
-            if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_SH) } != 0 {
-                bail!("locking store: {}", std::io::Error::last_os_error());
-            }
+            let _lock = shared_lock(&lock_path, "store")?;
             let map = Self::read_map(&path)?;
             Ok(f(&map))
         })
@@ -189,20 +205,19 @@ impl Store {
     }
 
     pub async fn get(&self, id: Uuid) -> Option<VmRecord> {
-        self.with_shared(move |m| m.get(&id).cloned())
-            .await
-            .ok()
-            .flatten()
+        read_or_warn("VM", self.with_shared(move |m| m.get(&id).cloned()).await)
     }
 
     pub async fn list(&self) -> Vec<VmRecord> {
-        self.with_shared(|m| {
-            let mut v: Vec<_> = m.values().cloned().collect();
-            v.sort_by_key(|r| r.created_at);
-            v
-        })
-        .await
-        .unwrap_or_default()
+        read_or_warn(
+            "VM",
+            self.with_shared(|m| {
+                let mut v: Vec<_> = m.values().cloned().collect();
+                v.sort_by_key(|r| r.created_at);
+                v
+            })
+            .await,
+        )
     }
 
     pub async fn remove(&self, id: Uuid) -> Result<Option<VmRecord>> {
@@ -575,15 +590,7 @@ impl PoolStore {
         let path = self.path.clone();
         let lock_path = self.lock_path.clone();
         tokio::task::spawn_blocking(move || -> Result<T> {
-            let lock_file = fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(&lock_path)
-                .context("opening pool store lock file")?;
-            if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_SH) } != 0 {
-                bail!("locking pool store: {}", std::io::Error::last_os_error());
-            }
+            let _lock = shared_lock(&lock_path, "pool store")?;
             let map = Self::read_map(&path)?;
             Ok(f(&map))
         })
@@ -600,20 +607,22 @@ impl PoolStore {
 
     pub async fn get(&self, name: &str) -> Option<PoolRecord> {
         let name = name.to_string();
-        self.with_shared(move |m| m.get(&name).cloned())
-            .await
-            .ok()
-            .flatten()
+        read_or_warn(
+            "pool",
+            self.with_shared(move |m| m.get(&name).cloned()).await,
+        )
     }
 
     pub async fn list(&self) -> Vec<PoolRecord> {
-        self.with_shared(|m| {
-            let mut v: Vec<_> = m.values().cloned().collect();
-            v.sort_by_key(|p| p.name.clone());
-            v
-        })
-        .await
-        .unwrap_or_default()
+        read_or_warn(
+            "pool",
+            self.with_shared(|m| {
+                let mut v: Vec<_> = m.values().cloned().collect();
+                v.sort_by_key(|p| p.name.clone());
+                v
+            })
+            .await,
+        )
     }
 
     pub async fn remove(&self, name: &str) -> Result<Option<PoolRecord>> {
@@ -1241,5 +1250,39 @@ mod tests {
         assert_eq!(released.untracked_host.vcpus, 0);
         assert_eq!(released.untracked_host.memory_mib, 0);
         assert_eq!(released.host.vcpus, 2);
+    }
+
+    /// `fluxctl list` run as a user other than the daemon's printed `[]` while a VM was running: the reader opened the
+    /// root-owned lock file for write, failed, and `list()` turned the error into an empty list.
+    #[tokio::test]
+    async fn readers_do_not_need_write_access_to_the_store_files() {
+        use std::os::unix::fs::PermissionsExt;
+        // root ignores permission bits, so the situation cannot be reproduced as root
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::load(dir.path()).unwrap();
+        let vm = fixture_record("seen-by-a-reader");
+        store.insert(vm.clone()).await.unwrap();
+        for f in ["vms.lock", "vms.json"] {
+            fs::set_permissions(dir.path().join(f), fs::Permissions::from_mode(0o444)).unwrap();
+        }
+
+        let listed = store.list().await;
+        assert_eq!(listed.len(), 1, "a read-only reader must still see the VM");
+        assert_eq!(listed[0].id, vm.id);
+        assert_eq!(store.get(vm.id).await.map(|r| r.id), Some(vm.id));
+    }
+
+    #[tokio::test]
+    async fn a_reader_with_no_lock_file_yet_reads_an_empty_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::load(dir.path()).unwrap();
+        assert!(store.list().await.is_empty());
+        assert!(
+            !dir.path().join("vms.lock").exists(),
+            "a read must not create the lock file"
+        );
     }
 }
