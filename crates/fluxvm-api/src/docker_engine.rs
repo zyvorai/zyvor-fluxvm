@@ -7,7 +7,7 @@
 //! Supported CLI: `docker pull|images|run|ps|rm|logs|exec|stop`.
 //! Also: `restart|kill|pause|unpause|top|stats|rename|events|network ls|volume ls`.
 //! List `filters` are honoured or refused (`filters`), never ignored.
-//! `docker build` is forwarded to the FluxVM Mac builder (`docker_build`). Not supported (a Docker-shaped error says what to do): Compose, bind mounts, user-defined networks, named volumes.
+//! `docker build` is forwarded to the FluxVM Mac builder (`docker_build`). Not supported (a Docker-shaped error says what to do): Compose, user-defined networks, named volumes; bind mounts only for a native Linux container.
 
 use axum::{
     Json, Router,
@@ -519,11 +519,7 @@ fn map_create_request(
     if body.image.trim().is_empty() {
         return Err(DockerError::bad("Image is required"));
     }
-    if !body.host_config.binds.is_empty() || !body.host_config.mounts.is_empty() {
-        return Err(DockerError::bad(
-            "bind mounts are not supported by the FluxVM Docker shim yet (native Linux containers have no mounts; on a Mac use named volumes via fluxctl)",
-        ));
-    }
+    let bind_mounts = parse_bind_mounts(&body.host_config.binds, &body.host_config.mounts)?;
     let ports = port_bindings_to_specs(&body.host_config.port_bindings)?;
     let expose = exposed_ports_to_u16(&body.exposed_ports)?;
     let entrypoint = parse_string_or_vec(body.entrypoint);
@@ -592,7 +588,80 @@ fn map_create_request(
     req.oci = Some(oci);
     req.vcpus = vcpus;
     req.memory_mib = memory_mib;
+    if !bind_mounts.is_empty() {
+        // Whether the runtime can honour them is only known after the choice: see `adjust_for_native`.
+        req.container = Some(
+            serde_json::from_value(json!({ "mounts": bind_mounts }))
+                .map_err(|e| DockerError::bad(format!("internal container options: {e}")))?,
+        );
+    }
     Ok(req)
+}
+
+/// Option words of `-v SRC:DST:OPTS` that mean nothing to a native container (SELinux labels, consistency and propagation hints).
+const IGNORED_BIND_OPTIONS: &[&str] = &[
+    "z",
+    "Z",
+    "delegated",
+    "cached",
+    "consistent",
+    "nocopy",
+    "private",
+    "rprivate",
+    "shared",
+    "rshared",
+    "slave",
+    "rslave",
+];
+
+/// Docker's `HostConfig.Binds` (`SRC:DST[:OPTS]`) and `HostConfig.Mounts` (`Type: bind`) as native bind mounts. A named volume,
+/// a tmpfs or an anonymous volume is refused by name, not turned into something else.
+fn parse_bind_mounts(binds: &[String], mounts: &[Value]) -> DockerResult<Vec<Value>> {
+    let mut out = Vec::new();
+    for b in binds {
+        let parts: Vec<&str> = b.split(':').collect();
+        let (src, dst, opts) = match parts.as_slice() {
+            [src, dst] => (*src, *dst, ""),
+            [src, dst, opts] => (*src, *dst, *opts),
+            _ => return Err(DockerError::bad(format!("bind {b:?}: use SRC:DST[:ro]"))),
+        };
+        if !src.starts_with('/') {
+            return Err(DockerError::bad(format!(
+                "{src:?} is a named volume, which native Linux containers do not have yet; bind a host directory with an absolute path"
+            )));
+        }
+        let mut read_only = false;
+        for o in opts.split(',').filter(|o| !o.is_empty()) {
+            match o {
+                "ro" => read_only = true,
+                "rw" => read_only = false,
+                o if IGNORED_BIND_OPTIONS.contains(&o) => {}
+                o => {
+                    return Err(DockerError::bad(format!(
+                        "bind {b:?}: the option {o:?} is not supported"
+                    )));
+                }
+            }
+        }
+        out.push(json!({ "source": src, "target": dst, "read_only": read_only }));
+    }
+    for m in mounts {
+        let kind = m["Type"].as_str().unwrap_or("volume");
+        if kind != "bind" {
+            return Err(DockerError::bad(format!(
+                "mounts of type {kind:?} are not supported for native Linux containers; use a bind mount of a host directory"
+            )));
+        }
+        let (Some(src), Some(dst)) = (m["Source"].as_str(), m["Target"].as_str()) else {
+            return Err(DockerError::bad("a bind mount needs Source and Target"));
+        };
+        out.push(json!({
+            "source": src,
+            "target": dst,
+            "read_only": m["ReadOnly"].as_bool().unwrap_or(false),
+        }));
+    }
+    Ok(out)
 }
 
 /// Map a Docker `ContainerConfig` JSON body to a sandbox request, exactly as `POST /containers/create` here does
@@ -626,6 +695,11 @@ fn adjust_for_native(
     host_network: bool,
 ) -> DockerResult<()> {
     if !native {
+        if req.container.as_ref().is_some_and(|c| !c.mounts.is_empty()) {
+            return Err(DockerError::bad(
+                "bind mounts are only supported for native Linux containers; on a Mac use named volumes via fluxctl",
+            ));
+        }
         return Ok(());
     }
     if let Some(oci) = req.oci.as_mut() {
@@ -638,8 +712,12 @@ fn adjust_for_native(
         oci.read_only_root = false;
     }
     if host_network {
+        // keep the bind mounts (and anything else) the request already has
+        let mut options = serde_json::to_value(req.container.clone().unwrap_or_default())
+            .map_err(|e| DockerError::bad(format!("internal container options: {e}")))?;
+        options["net"] = json!("host");
         req.container = Some(
-            serde_json::from_value(json!({ "net": "host" }))
+            serde_json::from_value(options)
                 .map_err(|e| DockerError::bad(format!("internal container options: {e}")))?,
         );
     }
@@ -1678,18 +1756,108 @@ mod tests {
         assert!(map_create_request(b, None).is_ok());
     }
 
-    #[test]
-    fn rejects_bind_mounts() {
-        let body = ContainerCreateBody {
-            image: "alpine:3.22".into(),
-            host_config: HostConfigBody {
-                binds: vec!["/tmp:/tmp".into()],
+    fn create_with(binds: &[&str], mounts: Vec<Value>) -> DockerResult<SandboxCreateRequest> {
+        map_create_request(
+            ContainerCreateBody {
+                image: "alpine:3.22".into(),
+                host_config: HostConfigBody {
+                    binds: binds.iter().map(|s| s.to_string()).collect(),
+                    mounts,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
-            ..Default::default()
-        };
-        let err = map_create_request(body, None).unwrap_err();
-        assert!(err.message.contains("bind mounts"));
+            None,
+        )
+    }
+
+    #[test]
+    fn dash_v_and_bind_mounts_become_container_mounts() {
+        let req = create_with(
+            &[
+                "/srv/a:/data",
+                "/srv/b:/etc/b.conf:ro",
+                "/srv/c:/c:rw,z",
+                "/srv/d:/d:ro,rslave,Z",
+            ],
+            vec![json!({"Type": "bind", "Source": "/srv/e", "Target": "/e", "ReadOnly": true})],
+        )
+        .unwrap();
+        let got: Vec<(String, String, bool)> = req
+            .container
+            .unwrap()
+            .mounts
+            .iter()
+            .map(|m| {
+                (
+                    m.source.display().to_string(),
+                    m.target.clone(),
+                    m.read_only,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("/srv/a".into(), "/data".into(), false),
+                ("/srv/b".into(), "/etc/b.conf".into(), true),
+                ("/srv/c".into(), "/c".into(), false),
+                ("/srv/d".into(), "/d".into(), true),
+                ("/srv/e".into(), "/e".into(), true),
+            ]
+        );
+        assert!(create_with(&[], vec![]).unwrap().container.is_none());
+    }
+
+    #[test]
+    fn what_is_not_a_host_bind_is_refused_by_name() {
+        for (binds, mounts, why) in [
+            (vec!["myvol:/data"], vec![], "named volume"),
+            (vec!["/srv"], vec![], "SRC:DST"),
+            (vec!["/a:/b:ro:x"], vec![], "SRC:DST"),
+            (vec!["/a:/b:fast"], vec![], "not supported"),
+            (
+                vec![],
+                vec![json!({"Type": "volume", "Source": "v", "Target": "/v"})],
+                "\"volume\"",
+            ),
+            (
+                vec![],
+                vec![json!({"Type": "tmpfs", "Target": "/t"})],
+                "\"tmpfs\"",
+            ),
+            (
+                vec![],
+                vec![json!({"Type": "bind", "Source": "/a"})],
+                "Source and Target",
+            ),
+        ] {
+            let e = create_with(&binds, mounts).unwrap_err().message;
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn mounts_are_native_only_and_survive_network_host() {
+        // not a native container (a Mac): refused with the way out
+        let mut req = create_with(&["/srv/a:/data"], vec![]).unwrap();
+        let e = adjust_for_native(&mut req, false, false)
+            .unwrap_err()
+            .message;
+        assert!(
+            e.contains("only supported for native Linux containers"),
+            "{e}"
+        );
+        // native: kept, and --network host adds to them instead of replacing them
+        let mut req = create_with(&["/srv/a:/data"], vec![]).unwrap();
+        adjust_for_native(&mut req, true, true).unwrap();
+        let c = req.container.unwrap();
+        assert_eq!(c.mounts.len(), 1);
+        assert_eq!(serde_json::to_value(c.net).unwrap(), json!("host"));
+        assert!(!req.oci.unwrap().read_only_root);
+        // no mounts, not native: nothing to say
+        let mut req = create_with(&[], vec![]).unwrap();
+        adjust_for_native(&mut req, false, false).unwrap();
     }
 
     #[test]

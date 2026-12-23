@@ -42,7 +42,13 @@ What Docker clients get, and how it differs from Docker:
 - **Network.** Loopback only, unless the request says `--network host` (`HostConfig.NetworkMode: "host"`, built-in socket only), which
   uses the host's network. **Published ports (`-p`) are refused** with a 400 that says so: a native container has no network of its own
   yet, so there is nothing to forward to.
-- **Not there yet** (refused, not faked): bind mounts and volumes, health checks, `docker load`, TTY. See "What is not there yet" in
+- **Bind mounts** (`-v /host:/ctr[:ro]`, `--mount type=bind,...`) become native bind mounts on both surfaces. They are **off until the
+  operator lists the allowed host directories in `sandbox.container.mount_roots`** (see `docs/linux-runtime.md`); without it the create
+  answers 400 and names the setting. The source must exist (Docker would create it), may not contain or lie inside FluxVM's state or run
+  directory, and the container user must be able to use it: a container runs as the image's `User`, else root, so files it writes are
+  owned by that user on the host. SELinux and propagation words (`z`, `Z`, `rslave`, ...) are accepted and ignored. Named volumes, tmpfs
+  mounts and anonymous volumes (`-v /data`, or an image `VOLUME`, which is not created) are not there. On a Mac a bind answers 400.
+- **Not there yet** (refused, not faked): named volumes, published ports and TTY for native containers, health checks. See "What is not there yet" in
   `docs/linux-runtime.md`.
 
 ## Turn it on
@@ -148,7 +154,7 @@ message that lists what is supported.
   non-socket" rule.
 - `crates/fluxvm-api/src/docker_adapter.rs`: `FluxvmAdapter` against a **real `VmManager`** over a temporary
   store with sandbox records: list filtering and order, the router over the real control plane, name conflicts,
-  the shared create mapping (bind mounts refused), start/stop no-op transitions, 404s, log tail/follow from a
+  the shared create mapping (bind mounts mapped for native containers, refused otherwise), start/stop no-op transitions, 404s, log tail/follow from a
   console file, and the `docker_sock` collision check.
 - Two tests that boot a real sandbox (`create` and `start` end to end) are `#[ignore]`: they need a host with a
   VM backend. Run them there with `cargo test -p fluxvm-api docker_adapter -- --ignored`.
