@@ -66,7 +66,7 @@ keeps a layer cache, and registers the result in the local image store (`docs/sa
 | Path | Today | What happens |
 |---|---|---|
 | `fluxctl sandbox run -v` / REST `volumes` | **Named volumes only** | Volumes are FluxVM-managed directories under `volumes_dir`; there is no way to name an arbitrary host path. |
-| `docker run -v /host:/guest` on the FluxVM socket | **Refused** | A non-empty `HostConfig.Binds` returns 400 "bind mounts are not supported by the FluxVM Docker shim yet (native Linux containers have no mounts; on a Mac use named volumes via fluxctl)". |
+| `docker run -v /host:/guest[:ro]` on the FluxVM socket | **Linux: native containers only; Mac: refused** | On Linux a bind (`-v`, or `--mount type=bind`) becomes a native bind mount, subject to the operator's `sandbox.container.mount_roots` (empty by default: refused, with the setting named in the error). On a Mac the request answers 400. Named volumes, tmpfs mounts and anonymous volumes are refused by name; SELinux/propagation words (`z`, `Z`, `rslave`, …) are accepted and ignored. Unlike Docker, a missing host path is an error, not created. |
 | Compose bind mounts via `import-compose` | **Dropped with a warning** | `source:target` host paths have no equivalent; use a named volume. |
 | `fluxctl sandbox run --mount type=bind,...` | **Missing (scaffold)** | `crates/fluxctl/src/sandbox_mount.rs` has a parser and an allowlist check but is not compiled (it would not build as is: it calls `.context` without importing `anyhow::Context`). There is no `--mount` flag and no `allow_host_mounts` config key yet, despite what `docs/sandbox-bind-mounts.md` shows as the intended syntax. |
 

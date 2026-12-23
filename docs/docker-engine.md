@@ -31,7 +31,7 @@ Every path also works with a version prefix (`/v1.44/containers/json`; the engin
 |---|---|---|
 | `GET /_ping`, `/version`, `/info` | `docker version`, `docker info` | |
 | `GET /containers/json` | `docker ps` | newest first; `-a` includes stopped containers, `--latest` and `--last N` select recent containers across all states; `--filter` as [below](#filters) |
-| `POST /containers/create` | `docker create`, `docker run` | nothing runs until start; no bind mounts (`-v`, `--mount`); a name already in use answers 409 |
+| `POST /containers/create` | `docker create`, `docker run` | nothing runs until start; bind mounts (`-v`, `--mount type=bind`) only for a native Linux container (see DOCKER-API.md); a name already in use answers 409 |
 | `GET /containers/{id}/json` | `docker inspect` | |
 | `POST /containers/{id}/start`, `stop`, `wait` | `docker start`, `stop`, `wait` | `wait` takes `condition` (`not-running`, `next-exit`, `removed`). `stop -t 0` kills at once; other `-t` values are ignored (10 s grace) |
 | `POST /containers/{id}/restart` | `docker restart` | stop, then start; `t` is ignored |
