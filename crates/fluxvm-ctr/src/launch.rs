@@ -231,6 +231,193 @@ fn mkdir_p(p: &Path) {
     let _ = fs::create_dir_all(p);
 }
 
+/// The flags the kernel locked in on a mount inside a user namespace; a remount must repeat them.
+fn locked_flags(path: &Path) -> libc::c_ulong {
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    let Ok(c) = cstr(path) else { return 0 };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return 0;
+    }
+    let mut flags = 0;
+    for (st_flag, ms_flag) in [
+        (libc::ST_NOSUID, libc::MS_NOSUID),
+        (libc::ST_NODEV, libc::MS_NODEV),
+        (libc::ST_NOEXEC, libc::MS_NOEXEC),
+        (libc::ST_NOATIME, libc::MS_NOATIME),
+        (libc::ST_RELATIME, libc::MS_RELATIME),
+    ] {
+        if st.f_flag & st_flag != 0 {
+            flags |= ms_flag;
+        }
+    }
+    flags
+}
+
+/// Remount the bind mount at `path` read-only (only that mount: mounts stacked on it keep their own flags).
+fn remount_read_only(path: &Path) -> io::Result<()> {
+    let flags = libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY | locked_flags(path);
+    mount("none", path, None, flags, None)
+}
+
+/// An `O_PATH` descriptor for `path` (symlinks followed), its file type bits included.
+fn open_path(path: &Path, nofollow: bool) -> io::Result<(libc::c_int, libc::mode_t)> {
+    let c = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+    let mut flags = libc::O_PATH | libc::O_CLOEXEC;
+    if nofollow {
+        flags |= libc::O_NOFOLLOW;
+    }
+    let fd = unsafe { libc::open(c.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(errno());
+    }
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd, &mut st) } != 0 {
+        let e = errno();
+        unsafe { libc::close(fd) };
+        return Err(e);
+    }
+    Ok((fd, st.st_mode & libc::S_IFMT))
+}
+
+/// Walk `parts` below `root` one component at a time and never through a symlink, creating what is missing
+/// (a directory, or for the last part an empty file when `want_dir` is false). The image decides what is in `root`, and
+/// a link there must not send a mount somewhere else, so a link is an error rather than something to follow.
+/// Returns an `O_PATH` descriptor for the mountpoint.
+fn walk_mountpoint(root: &Path, parts: &[&str], want_dir: bool) -> Result<libc::c_int> {
+    let (mut dir, _) = open_path(root, false).context("opening the container root")?;
+    for (i, part) in parts.iter().enumerate() {
+        let last = i + 1 == parts.len();
+        let name = CString::new(*part).context("NUL in a mount target")?;
+        let step = (|| -> Result<libc::c_int> {
+            let try_open = |dir: libc::c_int| unsafe {
+                libc::openat(
+                    dir,
+                    name.as_ptr(),
+                    libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            let mut fd = try_open(dir);
+            if fd < 0 && errno().raw_os_error() == Some(libc::ENOENT) {
+                let made = if last && !want_dir {
+                    let f = unsafe {
+                        libc::openat(
+                            dir,
+                            name.as_ptr(),
+                            libc::O_CREAT
+                                | libc::O_EXCL
+                                | libc::O_WRONLY
+                                | libc::O_NOFOLLOW
+                                | libc::O_CLOEXEC,
+                            0o644,
+                        )
+                    };
+                    if f >= 0 {
+                        unsafe { libc::close(f) };
+                    }
+                    f >= 0
+                } else {
+                    unsafe { libc::mkdirat(dir, name.as_ptr(), 0o755) == 0 }
+                };
+                if !made {
+                    bail!(
+                        "creating the mountpoint /{}: {}",
+                        parts[..=i].join("/"),
+                        errno()
+                    );
+                }
+                fd = try_open(dir);
+            }
+            if fd < 0 {
+                bail!("opening /{}: {}", parts[..=i].join("/"), errno());
+            }
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstat(fd, &mut st) } != 0 {
+                let e = errno();
+                unsafe { libc::close(fd) };
+                bail!("/{}: {e}", parts[..=i].join("/"));
+            }
+            let kind = st.st_mode & libc::S_IFMT;
+            let ok = if kind == libc::S_IFLNK {
+                unsafe { libc::close(fd) };
+                bail!(
+                    "/{} in the image is a symbolic link; a bind mount will not follow it, give the real path",
+                    parts[..=i].join("/")
+                );
+            } else if last {
+                (kind == libc::S_IFDIR) == want_dir
+            } else {
+                kind == libc::S_IFDIR
+            };
+            if !ok {
+                unsafe { libc::close(fd) };
+                bail!(
+                    "/{} in the image is {} but the mount needs {}",
+                    parts[..=i].join("/"),
+                    if kind == libc::S_IFDIR {
+                        "a directory"
+                    } else {
+                        "not a directory"
+                    },
+                    if last && !want_dir {
+                        "a file"
+                    } else {
+                        "a directory"
+                    }
+                );
+            }
+            Ok(fd)
+        })();
+        unsafe { libc::close(dir) };
+        dir = step?;
+    }
+    Ok(dir)
+}
+
+/// Bind every `spec.mounts` entry into the root, parents before children.
+fn bind_mounts(spec: &ContainerSpec) -> Result<()> {
+    let mut todo: Vec<(Vec<&str>, &crate::spec::Mount)> = Vec::new();
+    for m in &spec.mounts {
+        todo.push((m.target_parts().map_err(anyhow::Error::msg)?, m));
+    }
+    todo.sort_by_key(|(parts, _)| parts.len());
+    for (parts, m) in todo {
+        let (src, kind) = open_path(&m.source, false)
+            .with_context(|| format!("bind mount source {}", m.source.display()))?;
+        let result = (|| -> Result<()> {
+            let want_dir = kind == libc::S_IFDIR;
+            if !want_dir && kind != libc::S_IFREG {
+                bail!(
+                    "bind mount source {} is neither a directory nor a regular file",
+                    m.source.display()
+                );
+            }
+            let dst = walk_mountpoint(&spec.rootfs, &parts, want_dir)
+                .with_context(|| format!("preparing the mountpoint {}", m.target))?;
+            let from = format!("/proc/self/fd/{src}");
+            let onto = format!("/proc/self/fd/{dst}");
+            let r = mount(
+                &from,
+                Path::new(&onto),
+                None,
+                libc::MS_BIND | libc::MS_REC,
+                None,
+            );
+            unsafe { libc::close(dst) };
+            r.with_context(|| format!("bind-mounting {} on {}", m.source.display(), m.target))?;
+            if m.read_only {
+                let real = spec.rootfs.join(parts.join("/"));
+                remount_read_only(&real)
+                    .with_context(|| format!("making {} read-only", m.target))?;
+            }
+            Ok(())
+        })();
+        unsafe { libc::close(src) };
+        result?;
+    }
+    Ok(())
+}
+
 /// Everything between "new mount namespace" and "pivot_root into the image".
 fn setup_root(spec: &ContainerSpec) -> Result<()> {
     let root = &spec.rootfs;
@@ -250,38 +437,6 @@ fn setup_root(spec: &ContainerSpec) -> Result<()> {
         None,
     )
     .with_context(|| format!("bind-mounting the rootfs {}", root.display()))?;
-    if spec.hardening.read_only_root {
-        // A remount of a bind mount must keep the flags the kernel locked in a user namespace.
-        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-        let c = cstr(root)?;
-        let locked = if unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0 {
-            st.f_flag
-                & (libc::ST_NOSUID
-                    | libc::ST_NODEV
-                    | libc::ST_NOEXEC
-                    | libc::ST_NOATIME
-                    | libc::ST_RELATIME)
-        } else {
-            0
-        };
-        let mut flags = libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY;
-        if locked & libc::ST_NOSUID != 0 {
-            flags |= libc::MS_NOSUID;
-        }
-        if locked & libc::ST_NODEV != 0 {
-            flags |= libc::MS_NODEV;
-        }
-        if locked & libc::ST_NOEXEC != 0 {
-            flags |= libc::MS_NOEXEC;
-        }
-        if locked & libc::ST_NOATIME != 0 {
-            flags |= libc::MS_NOATIME;
-        }
-        if locked & libc::ST_RELATIME != 0 {
-            flags |= libc::MS_RELATIME;
-        }
-        mount("none", root, None, flags, None).context("remounting the rootfs read-only")?;
-    }
     let proc_ = root.join("proc");
     mkdir_p(&proc_);
     mount(
@@ -336,6 +491,11 @@ fn setup_root(spec: &ContainerSpec) -> Result<()> {
             Some(mode),
         )
         .with_context(|| format!("mounting /{d}"))?;
+    }
+    // After /tmp and /run so a mount can sit inside them, and before the root goes read-only so a missing mountpoint can be made.
+    bind_mounts(spec)?;
+    if spec.hardening.read_only_root {
+        remount_read_only(root).context("remounting the rootfs read-only")?;
     }
     if spec.net == Net::Host {
         let target = root.join("etc/resolv.conf");
@@ -712,5 +872,64 @@ mod tests {
                 .to_string()
                 .contains("root daemon")
         );
+    }
+
+    fn fd_is(fd: libc::c_int, kind: libc::mode_t) -> bool {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        let ok = unsafe { libc::fstat(fd, &mut st) } == 0 && st.st_mode & libc::S_IFMT == kind;
+        unsafe { libc::close(fd) };
+        ok
+    }
+
+    #[test]
+    fn a_mountpoint_is_made_below_the_root_and_never_through_a_link() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        std::fs::create_dir_all(root.join("srv")).unwrap();
+        let outside = d.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+
+        // missing parents and the last directory are created; an existing one is reused
+        let fd = walk_mountpoint(&root, &["srv", "data", "deep"], true).unwrap();
+        assert!(fd_is(fd, libc::S_IFDIR));
+        assert!(root.join("srv/data/deep").is_dir());
+        assert!(fd_is(
+            walk_mountpoint(&root, &["srv", "data"], true).unwrap(),
+            libc::S_IFDIR
+        ));
+
+        // a file mountpoint is an empty regular file
+        let fd = walk_mountpoint(&root, &["srv", "one.conf"], false).unwrap();
+        assert!(fd_is(fd, libc::S_IFREG));
+        assert!(root.join("srv/one.conf").is_file());
+
+        // a link in the middle, or as the mountpoint itself, is refused and nothing outside is touched
+        std::os::unix::fs::symlink(&outside, root.join("srv/escape")).unwrap();
+        std::os::unix::fs::symlink("/etc", root.join("etc-link")).unwrap();
+        for parts in [
+            vec!["srv", "escape", "x"],
+            vec!["srv", "escape"],
+            vec!["etc-link"],
+        ] {
+            let e = walk_mountpoint(&root, &parts, true)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("symbolic link"), "{parts:?}: {e}");
+        }
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+        // a directory where a file is needed, and the other way round
+        let e = walk_mountpoint(&root, &["srv", "data"], false)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("needs a file"), "{e}");
+        let e = walk_mountpoint(&root, &["srv", "one.conf"], true)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("needs a directory"), "{e}");
+        let e = walk_mountpoint(&root, &["srv", "one.conf", "below"], true)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("needs a directory"), "{e}");
     }
 }

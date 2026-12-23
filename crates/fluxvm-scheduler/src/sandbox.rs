@@ -319,6 +319,12 @@ impl VmManager {
                     .create_container_sandbox(req, decision, token_tenant, created_by_token, launch)
                     .await;
             }
+            if req.container.as_ref().is_some_and(|c| !c.mounts.is_empty()) {
+                bail!(
+                    "container.mounts are bind mounts of the host and only a native container has them; this request runs in a microVM ({})",
+                    decision.reason
+                );
+            }
         }
         crate::oci_sandbox::validate(&req)?;
         if let Some(pb) = req.procbox.clone() {

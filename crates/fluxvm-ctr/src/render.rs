@@ -156,6 +156,16 @@ pub fn container_profile(spec: &ContainerSpec, rootless: bool) -> Vec<(String, S
     if spec.hardening.read_only_root {
         add("ReadOnlyPaths", "/".into());
     }
+    for m in &spec.mounts {
+        add(
+            if m.read_only {
+                "BindReadOnlyPaths"
+            } else {
+                "BindPaths"
+            },
+            format!("{}:{}", m.source.display(), m.target),
+        );
+    }
     add("PrivateTmp", "yes".into());
     add("PrivateDevices", "yes".into());
     add("PrivateIPC", "yes".into());
@@ -403,6 +413,31 @@ Environment=\"A=b c\"
         assert!(u.contains("CapabilityBoundingSet=\n"));
         assert!(u.contains("SystemCallFilter=(none: seccomp unconfined)"));
         assert!(!u.contains("NoNewPrivileges=yes"));
+    }
+
+    #[test]
+    fn mounts_show_up_in_the_exported_profile() {
+        let mut s = spec();
+        s.mounts = vec![
+            crate::spec::Mount {
+                source: "/srv/a".into(),
+                target: "/data".into(),
+                read_only: false,
+            },
+            crate::spec::Mount {
+                source: "/srv/b".into(),
+                target: "/etc/b.conf".into(),
+                read_only: true,
+            },
+        ];
+        let p = container_profile(&s, false);
+        assert!(p.contains(&("BindPaths".into(), "/srv/a:/data".into())));
+        assert!(p.contains(&("BindReadOnlyPaths".into(), "/srv/b:/etc/b.conf".into())));
+        assert!(
+            !container_profile(&spec(), false)
+                .iter()
+                .any(|(k, _)| k.starts_with("Bind"))
+        );
     }
 
     #[test]

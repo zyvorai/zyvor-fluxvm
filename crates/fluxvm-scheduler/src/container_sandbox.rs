@@ -51,6 +51,75 @@ pub struct ContainerOptions {
     /// Units this container starts after / needs (a stack), as `fx-XXXXXXXX.service`.
     pub after: Vec<String>,
     pub requires: Vec<String>,
+    /// Host paths to bind into the container. Needs `sandbox.container.mount_roots`, an operator token and
+    /// `dev`/`trusted` trust; the container then gets its own copy of the image's root so a mountpoint can be made.
+    pub mounts: Vec<fluxvm_ctr::spec::Mount>,
+}
+
+/// Decide whether `mounts` may be granted, and return them with their sources resolved (symlinks followed once, here).
+/// A bind mount hands the container part of the host, so it is off unless the operator named the directories it may come from.
+pub fn check_mounts(
+    mounts: &[fluxvm_ctr::spec::Mount],
+    roots: &[String],
+    protected: &[&Path],
+    trust: Trust,
+    tenant: Option<&str>,
+) -> Result<Vec<fluxvm_ctr::spec::Mount>> {
+    if mounts.is_empty() {
+        return Ok(Vec::new());
+    }
+    if tenant.is_some() {
+        bail!("bind mounts are for the operator: a tenant token cannot mount host paths");
+    }
+    if trust.is_untrusted() {
+        bail!(
+            "bind mounts give a container part of the host; use trust dev or trusted ({} code gets none)",
+            trust.as_str()
+        );
+    }
+    if roots.is_empty() {
+        bail!(
+            "bind mounts are off: list the host directories they may come from in sandbox.container.mount_roots"
+        );
+    }
+    let roots: Vec<PathBuf> = roots
+        .iter()
+        .map(|r| {
+            std::fs::canonicalize(r)
+                .with_context(|| format!("sandbox.container.mount_roots entry {r:?}"))
+        })
+        .collect::<Result<_>>()?;
+    let protected: Vec<PathBuf> = protected
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .collect();
+    let mut out = Vec::new();
+    for m in mounts {
+        m.target_parts().map_err(anyhow::Error::msg)?;
+        let src = std::fs::canonicalize(&m.source)
+            .with_context(|| format!("bind mount source {} does not exist", m.source.display()))?;
+        if !roots.iter().any(|r| src.starts_with(r)) {
+            bail!(
+                "bind mount source {} is not under sandbox.container.mount_roots",
+                src.display()
+            );
+        }
+        if let Some(p) = protected
+            .iter()
+            .find(|p| src.starts_with(p) || p.starts_with(&src))
+        {
+            bail!(
+                "bind mount source {} contains or is inside {}, which holds the daemon's own state",
+                src.display(),
+                p.display()
+            );
+        }
+        out.push(fluxvm_ctr::spec::Mount {
+            source: src,
+            ..m.clone()
+        });
+    }
+    Ok(out)
 }
 
 /// Written to the workspace when the sandbox is created; everything else is derived from it.
@@ -278,6 +347,7 @@ pub fn build_spec(i: &SpecInputs<'_>) -> Result<ContainerSpec> {
         log_path: i.state_dir.join("console.log"),
         cgroup_dir: (i.manager == Manager::Direct).then(|| direct_cgroup(&name)),
         launcher: i.launcher.to_path_buf(),
+        mounts: i.options.mounts.clone(),
     };
     spec.validate().map_err(anyhow::Error::msg)?;
     Ok(spec)
@@ -623,7 +693,7 @@ impl VmManager {
             .clone()
             .context("runtime=container needs oci.image")?;
         refuse_unsupported(&req, &oci)?;
-        let options = req.container.clone().unwrap_or_default();
+        let mut options = req.container.clone().unwrap_or_default();
         let trust = match req.trust {
             Some(t) => t,
             None => self
@@ -634,6 +704,13 @@ impl VmManager {
                 .parse::<Trust>()
                 .map_err(anyhow::Error::msg)?,
         };
+        options.mounts = check_mounts(
+            &options.mounts,
+            &self.cfg.sandbox.container.mount_roots,
+            &[&self.cfg.state_dir, &self.cfg.run_dir],
+            trust,
+            token_tenant,
+        )?;
         let facts = self.runtime_facts();
         let manager = self.container_manager(&facts);
         let launcher = facts
@@ -690,7 +767,9 @@ impl VmManager {
             use std::os::unix::fs::PermissionsExt;
             std::fs::create_dir_all(&workspace)?;
             std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o700))?;
-            let rootfs = if oci.read_only_root {
+            // A shared cache cannot grow mountpoints, so a container with bind mounts gets its own copy of the root
+            // (the launcher still makes it read-only when asked).
+            let rootfs = if oci.read_only_root && options.mounts.is_empty() {
                 cache.clone()
             } else {
                 let r = workspace.join("rootfs");
@@ -1275,6 +1354,130 @@ async fn teardown(spec: &ContainerSpec, manager: Manager) {
 
 #[cfg(test)]
 mod tests {
+    fn bind(src: &Path, target: &str) -> fluxvm_ctr::spec::Mount {
+        fluxvm_ctr::spec::Mount {
+            source: src.to_path_buf(),
+            target: target.into(),
+            read_only: false,
+        }
+    }
+
+    #[test]
+    fn a_bind_mount_needs_an_allowed_root_an_operator_and_trusted_code() {
+        let d = tempfile::tempdir().unwrap();
+        let share = d.path().join("share");
+        let state = d.path().join("state");
+        std::fs::create_dir_all(share.join("app")).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let root = vec![share.display().to_string()];
+        let prot: Vec<&Path> = vec![&state];
+        let m = vec![bind(&share.join("app"), "/data")];
+
+        // nothing asked, nothing checked
+        assert!(
+            check_mounts(&[], &[], &[], Trust::Untrusted, Some("t"))
+                .unwrap()
+                .is_empty()
+        );
+        // the safe defaults
+        let e = check_mounts(&m, &[], &prot, Trust::Trusted, None)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("mount_roots"), "{e}");
+        let e = check_mounts(&m, &root, &prot, Trust::Trusted, Some("tenant-a"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("tenant"), "{e}");
+        let e = check_mounts(&m, &root, &prot, Trust::Untrusted, None)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("dev or trusted"), "{e}");
+        // allowed, and the source comes back resolved
+        let ok = check_mounts(&m, &root, &prot, Trust::Dev, None).unwrap();
+        assert_eq!(
+            ok[0].source,
+            std::fs::canonicalize(share.join("app")).unwrap()
+        );
+        assert_eq!(ok[0].target, "/data");
+
+        // outside the roots, through a link out of the roots, missing, or a bad target
+        let outside = d.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, share.join("link")).unwrap();
+        for src in [outside.clone(), share.join("link"), share.join("absent")] {
+            assert!(
+                check_mounts(&[bind(&src, "/x")], &root, &prot, Trust::Trusted, None).is_err(),
+                "{}",
+                src.display()
+            );
+        }
+        let e = check_mounts(
+            &[bind(&share, "/proc/x")],
+            &root,
+            &prot,
+            Trust::Trusted,
+            None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("provides itself"), "{e}");
+    }
+
+    #[test]
+    fn the_daemons_own_state_can_never_be_mounted_even_under_an_allowed_root() {
+        let d = tempfile::tempdir().unwrap();
+        let state = d.path().join("lib/fluxvm");
+        std::fs::create_dir_all(&state).unwrap();
+        // the root allows all of lib/, which contains the state dir; and a path inside the state dir
+        let root = vec![d.path().join("lib").display().to_string()];
+        let prot: Vec<&Path> = vec![&state];
+        for src in [d.path().join("lib"), state.clone()] {
+            let e = check_mounts(&[bind(&src, "/x")], &root, &prot, Trust::Trusted, None)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("daemon's own state"), "{e}");
+        }
+        std::fs::create_dir(d.path().join("lib/other")).unwrap();
+        check_mounts(
+            &[bind(&d.path().join("lib/other"), "/x")],
+            &root,
+            &prot,
+            Trust::Trusted,
+            None,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn container_options_take_mounts_and_refuse_a_misspelt_key() {
+        let o: ContainerOptions = serde_json::from_value(
+            serde_json::json!({"mounts": [{"source": "/srv/a", "target": "/data", "read_only": true}]}),
+        )
+        .unwrap();
+        assert_eq!(o.mounts.len(), 1);
+        assert!(
+            serde_json::from_value::<ContainerOptions>(serde_json::json!({"mount": []})).is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_request_that_resolves_to_a_microvm_refuses_mounts_instead_of_dropping_them() {
+        let d = tempfile::tempdir().unwrap();
+        let m = crate::VmManager::new(Config {
+            state_dir: d.path().join("state"),
+            run_dir: d.path().join("run"),
+            ..Config::default()
+        })
+        .unwrap();
+        let req: SandboxCreateRequest = serde_json::from_value(serde_json::json!({
+            "oci": {"image": "alpine:3.22"}, "runtime": "vm",
+            "container": {"mounts": [{"source": "/srv/a", "target": "/data"}]}
+        }))
+        .unwrap();
+        let e = format!("{:#}", m.create_sandbox(req, None, None).await.unwrap_err());
+        assert!(e.contains("only a native container has them"), "{e}");
+    }
+
     use super::*;
     use fluxvm_core::config::ContainerRuntimeConfig;
 
