@@ -5,7 +5,7 @@
 # scripts/macos-live-test.sh. For each backend it creates one machine, then start/stop, pause/resume, snapshot/restore, and
 # deletes it, printing PASS or FAIL per check. A backend the daemon reports unavailable (firecracker without a guest kernel),
 # or that has no image, is SKIPPED with the reason, not failed. The daemon does not probe the qemu and cloud-hypervisor
-# binaries, so on a host without one the create is a FAIL that carries the daemon's error.
+# binaries; a host without one answers the create with "spawning <binary>: No such file or directory", which is SKIPPED too.
 #
 #   scripts/live-test-linux-backends.sh [--check] [--only qemu,cloud-hypervisor,firecracker]
 #
@@ -95,7 +95,18 @@ run_backend() { # run_backend BACKEND IMAGE [KERNEL]
   body="{\"name\":\"$name\",\"backend\":\"$be\",\"image\":\"$img\",\"vcpus\":1,\"memory_mib\":512,\"network\":{\"mode\":\"none\"},\"ttl_seconds\":1800"
   [[ -n "$kernel" ]] && body+=",\"kernel\":\"$kernel\""
   body+="}"
-  local resp; resp="$(api POST /v1/vms "$body")" || { fail "$be: create: $resp"; return; }
+  local resp
+  if ! resp="$(api POST /v1/vms "$body")"; then
+    # The daemon does not probe the qemu and cloud-hypervisor binaries, so a host without one answers the create with
+    # "spawning <binary>: No such file or directory". That is a backend this host lacks, not a failed check. Anything else
+    # (a missing image included) stays a FAIL.
+    if [[ "$resp" =~ spawning\ [^:]+:\ No\ such\ file\ or\ directory ]]; then
+      skip "$be: its binary is not installed on this host ($resp)"
+    else
+      fail "$be: create: $resp"
+    fi
+    return
+  fi
   id="$(jq_ "print(d.get('id',''))" <<<"$resp")"
   [[ -n "$id" ]] || { fail "$be: create returned no id: $resp"; return; }
   CREATED+=("$id $name")
