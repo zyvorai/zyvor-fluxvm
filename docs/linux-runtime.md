@@ -211,6 +211,8 @@ read-only as usual. Mounts nest (parents first). Not here yet: named volumes (`-
   image (the same unpack, into ext4) and the vsock agent. The request is refused with that reason; `runtime: vm` without an image creates
   the usual VM sandbox. Next step: build the ext4 rootfs from the shared unpack cache and boot it with the existing Linux backends.
 - **Published ports, private networks, the egress allow-list, named volumes, health checks, secrets** for containers: refused with a reason (host bind mounts exist: see above).
+  Published ports: [design-native-published-ports.md](design-native-published-ports.md) (proposal). Note `lo` is not brought up in the
+  namespace today, so even loopback does not work yet.
   `--offline` (the default) is a network namespace with only loopback. Networking plan: veth + bridge only when the daemon is root and
   configured; rootless user-mode networking (slirp4netns style; `fluxvm-usernet` is the likely base) otherwise; the egress policy
   then applies at the bridge.
