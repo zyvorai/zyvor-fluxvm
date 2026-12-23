@@ -84,6 +84,45 @@ impl Default for Hardening {
     }
 }
 
+/// The most bind mounts one container may have.
+pub const MAX_MOUNTS: usize = 16;
+
+/// A host directory or file made visible inside the container (`docker run -v`, nspawn's `--bind`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mount {
+    /// Absolute path on the host. It must exist when the container starts.
+    pub source: PathBuf,
+    /// Absolute path inside the container, without `.` or `..`.
+    pub target: String,
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+impl Mount {
+    /// The target's path components, or why it is not acceptable.
+    pub fn target_parts(&self) -> Result<Vec<&str>, String> {
+        let t = self.target.as_str();
+        if !t.starts_with('/') || t.contains('\0') {
+            return Err(format!("mount target {t:?} must be an absolute path"));
+        }
+        let parts: Vec<&str> = t.split('/').filter(|p| !p.is_empty()).collect();
+        if parts.is_empty() {
+            return Err("a mount cannot replace the container's root".into());
+        }
+        if parts.iter().any(|p| *p == "." || *p == "..") {
+            return Err(format!("mount target {t:?} must not contain . or .."));
+        }
+        if matches!(parts[0], "proc" | "sys" | "dev") {
+            return Err(format!(
+                "mount target {t:?} is under /{}, which the runtime provides itself",
+                parts[0]
+            ));
+        }
+        Ok(parts)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ContainerSpec {
@@ -116,6 +155,8 @@ pub struct ContainerSpec {
     pub cgroup_dir: Option<PathBuf>,
     /// The launcher binary (absolute) used in `ExecStart=`.
     pub launcher: PathBuf,
+    /// Host paths bound into the container, parents first or in any order (the launcher sorts them).
+    pub mounts: Vec<Mount>,
 }
 
 impl Default for ContainerSpec {
@@ -140,6 +181,7 @@ impl Default for ContainerSpec {
             log_path: PathBuf::new(),
             cgroup_dir: None,
             launcher: PathBuf::from(crate::LAUNCHER),
+            mounts: Vec::new(),
         }
     }
 }
@@ -205,6 +247,21 @@ impl ContainerSpec {
                 return Err(format!("capability {c:?} is not a CAP_* name"));
             }
         }
+        if self.mounts.len() > MAX_MOUNTS {
+            return Err(format!("at most {MAX_MOUNTS} bind mounts per container"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for m in &self.mounts {
+            if !m.source.is_absolute() || m.source.as_os_str().as_encoded_bytes().contains(&0) {
+                return Err(format!(
+                    "mount source {} must be an absolute host path",
+                    m.source.display()
+                ));
+            }
+            if !seen.insert(m.target_parts()?.join("/")) {
+                return Err(format!("two mounts have the target {}", m.target));
+            }
+        }
         for u in self.after.iter().chain(&self.requires) {
             if !u.ends_with(".service") || u.contains(char::is_whitespace) {
                 return Err(format!("dependency {u:?} must be a .service unit name"));
@@ -265,6 +322,46 @@ mod tests {
         let mut s = ok();
         s.workdir = "rel".into();
         assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn mounts_are_checked_before_anything_is_created() {
+        let m = |src: &str, t: &str| Mount {
+            source: src.into(),
+            target: t.into(),
+            read_only: false,
+        };
+        let with = |mounts: Vec<Mount>| ContainerSpec { mounts, ..ok() };
+        with(vec![m("/srv/data", "/data"), m("/srv/x", "/data/x/")])
+            .validate()
+            .unwrap();
+        for (mounts, why) in [
+            (vec![m("srv", "/data")], "absolute host path"),
+            (vec![m("/srv", "data")], "absolute path"),
+            (vec![m("/srv", "/")], "root"),
+            (vec![m("/srv", "/a/../etc")], "not contain"),
+            (vec![m("/srv", "/a/./b")], "not contain"),
+            (vec![m("/srv", "/proc/x")], "provides itself"),
+            (vec![m("/srv", "/dev")], "provides itself"),
+            (vec![m("/a", "/data"), m("/b", "/data//")], "two mounts"),
+        ] {
+            let e = with(mounts).validate().unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+        let many = (0..=MAX_MOUNTS)
+            .map(|i| m("/srv", &format!("/m{i}")))
+            .collect();
+        assert!(with(many).validate().unwrap_err().contains("at most"));
+        // an unknown key is an error, and read_only defaults to false
+        assert!(
+            serde_json::from_str::<Mount>(r#"{"source":"/a","target":"/b","readonly":true}"#)
+                .is_err()
+        );
+        assert!(
+            !serde_json::from_str::<Mount>(r#"{"source":"/a","target":"/b"}"#)
+                .unwrap()
+                .read_only
+        );
     }
 
     #[test]

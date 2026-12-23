@@ -79,6 +79,7 @@ The same fields exist on `POST /v1/sandboxes` (`runtime`, `trust`, `allow_contai
 default_runtime = "auto"       # auto | container | vm
 default_trust = "untrusted"    # a request that does not say gets the safe default
 allow_untrusted = false        # lets callers pass allow_container_untrusted
+mount_roots = []               # host directories a container may bind-mount from; empty = no bind mounts
 ```
 
 `auto` explains itself in every output (stderr of `sandbox run`, the labels `fluxvm.runtime` and `fluxvm.runtime.reason` on the record):
@@ -175,13 +176,41 @@ capabilities, and the launcher cannot mount or pivot. Fix, either:
 `fluxctl doctor` and `fluxctl sandbox runtimes` detect this and print the fix. The launcher itself refuses with the same hint instead of
 failing obscurely.
 
+## Bind mounts
+
+```bash
+fluxctl sandbox run --runtime container --trust dev \
+  --mount /srv/app/data:/data --mount /srv/app/app.conf:/etc/app.conf:ro  alpine:3.22 sh -c 'cat /etc/app.conf; ls /data'
+```
+
+`--mount SRC:DST[:ro]` (repeatable; in the API `container.mounts: [{source, target, read_only}]`) binds a host directory or regular
+file into the container, like `docker run -v` or nspawn's `--bind`/`--bind-ro`; `fluxctl sandbox run --print-unit` shows them as
+`BindPaths=` / `BindReadOnlyPaths=`. Because a bind mount hands the container part of the host, it is **off until the operator names
+the directories it may come from** (`sandbox.container.mount_roots`), and then:
+
+- the source must exist and, after symlinks are resolved, sit under one of those directories (a link that leads out is refused). A
+  source that contains or lies inside the daemon's `state_dir` or `run_dir` is refused even under an allowed root: that is where the API
+  keys and other containers' files are. Keep the roots out of reach of untrusted users (a directory they can swap for a link is not safe);
+- only an operator token may ask: a tenant-scoped token is refused;
+- only `dev` and `trusted` code (not `untrusted`/`agent`), and only a native container: a request that resolves to a microVM with mounts
+  is refused rather than started without them;
+- the target is an absolute path without `.`/`..`, not `/` and not under `/proc`, `/sys`, `/dev`; at most 16 per container.
+
+What the container sees keeps the host's owner and mode, and a native container runs as `nobody` unless the image or `--user` says
+otherwise, so a directory the container user cannot write stays unwritable (`--user 0`, or a directory it may write). The container
+gets its own copy of the image's root (the shared cache cannot grow mountpoints); the launcher makes a missing mountpoint, walking the
+target one component at a time and refusing a symbolic link anywhere in it, then binds from a descriptor opened on the source, so
+nothing inside the image can redirect a mount. `read_only` is a read-only bind (and stays so for a sub-mount); the image root stays
+read-only as usual. Mounts nest (parents first). Not here yet: named volumes (`--volume`), `tmpfs`, mount propagation options, and
+`docker run -v` through the Docker shim (it still refuses `-v` and says so).
+
 ## What is not there yet (refused, never faked)
 
 - **`vm` for an OCI image on Linux.** The one-VM-per-container flow needs the vz kernel/initramfs and a virtiofs meta share. Extending it
   to QEMU/Cloud Hypervisor/Firecracker needs an OCI boot image (kernel, initramfs with `fluxvm-oci-init`), a block device built from the
   image (the same unpack, into ext4) and the vsock agent. The request is refused with that reason; `runtime: vm` without an image creates
   the usual VM sandbox. Next step: build the ext4 rootfs from the shared unpack cache and boot it with the existing Linux backends.
-- **Published ports, private networks, the egress allow-list, volumes, health checks, secrets** for containers: refused with a reason.
+- **Published ports, private networks, the egress allow-list, named volumes, health checks, secrets** for containers: refused with a reason (host bind mounts exist: see above).
   `--offline` (the default) is a network namespace with only loopback. Networking plan: veth + bridge only when the daemon is root and
   configured; rootless user-mode networking (slirp4netns style; `fluxvm-usernet` is the likely base) otherwise; the egress policy
   then applies at the bridge.

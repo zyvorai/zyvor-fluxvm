@@ -21765,6 +21765,10 @@ Options:
           Container block I/O weight, 1-10000 (`IOWeight=`)
       --net <NET>
           Container network: `none` (default, loopback only) or `host` (trust dev/trusted only)
+      --mount <SRC:DST[:ro]>
+          Bind a host path into the container: `SRC:DST` or `SRC:DST:ro` (repeatable). Native
+          containers only, trust dev or trusted, and SRC must sit under the daemon's
+          `sandbox.container.mount_roots` (empty by default: no bind mounts)
       --print-unit
           Print the container as the systemd unit it would be, and the systemd-run command, then
           exit. Runs nothing

@@ -571,6 +571,9 @@ pub struct ContainerRuntimeConfig {
     pub launcher: String,
     /// How containers are managed: `auto` (systemd when it is PID 1, else direct), `systemd` or `direct`.
     pub manager: String,
+    /// Host directories a container may bind-mount from (`container.mounts`). Empty (the default): no bind mounts.
+    /// A source must resolve to one of these or below it; keep them out of reach of untrusted users, and never the state dir.
+    pub mount_roots: Vec<String>,
 }
 
 impl Default for ContainerRuntimeConfig {
@@ -587,6 +590,7 @@ impl Default for ContainerRuntimeConfig {
             max_ttl_seconds: 0,
             launcher: String::new(),
             manager: "auto".to_string(),
+            mount_roots: Vec::new(),
         }
     }
 }

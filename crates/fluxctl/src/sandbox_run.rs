@@ -117,9 +117,28 @@ pub struct RuntimeArgs {
     /// Container network: `none` (default, loopback only) or `host` (trust dev/trusted only).
     #[arg(long)]
     pub net: Option<String>,
+    /// Bind a host path into the container: `SRC:DST` or `SRC:DST:ro` (repeatable). Native containers only, trust dev or
+    /// trusted, and SRC must sit under the daemon's `sandbox.container.mount_roots` (empty by default: no bind mounts).
+    #[arg(long = "mount", value_name = "SRC:DST[:ro]")]
+    pub mounts: Vec<String>,
     /// Print the container as the systemd unit it would be, and the systemd-run command, then exit. Runs nothing.
     #[arg(long)]
     pub print_unit: bool,
+}
+
+/// `SRC:DST` or `SRC:DST:ro` (or `:rw`) as a `container.mounts` entry.
+fn parse_mount(s: &str) -> Result<Value> {
+    let parts: Vec<&str> = s.split(':').collect();
+    let (src, dst, ro) = match parts.as_slice() {
+        [src, dst] => (*src, *dst, false),
+        [src, dst, "ro"] => (*src, *dst, true),
+        [src, dst, "rw"] => (*src, *dst, false),
+        _ => bail!("--mount {s:?}: use SRC:DST or SRC:DST:ro"),
+    };
+    if !src.starts_with('/') || !dst.starts_with('/') {
+        bail!("--mount {s:?}: both paths must be absolute");
+    }
+    Ok(json!({"source": src, "target": dst, "read_only": ro}))
 }
 
 impl RunArgs {
@@ -208,6 +227,14 @@ impl RunArgs {
                 bail!("--net {n:?}: use none or host");
             }
             container.insert("net".into(), json!(n));
+        }
+        if !rt.mounts.is_empty() {
+            let mounts = rt
+                .mounts
+                .iter()
+                .map(|m| parse_mount(m))
+                .collect::<Result<Vec<_>>>()?;
+            container.insert("mounts".into(), json!(mounts));
         }
         if !container.is_empty() {
             req["container"] = Value::Object(container);
@@ -732,5 +759,18 @@ mod tests {
         assert_eq!(req.container.unwrap().pids, Some(64));
         assert!(volumes_json(&["bad".into()]).is_err());
         assert!(volumes_json(&["a:/b:xx".into()]).is_err());
+    }
+
+    #[test]
+    fn mount_flags_become_container_mounts() {
+        assert_eq!(
+            parse_mount("/srv/a:/data").unwrap(),
+            json!({"source": "/srv/a", "target": "/data", "read_only": false})
+        );
+        assert_eq!(parse_mount("/srv/a:/data:ro").unwrap()["read_only"], true);
+        assert_eq!(parse_mount("/srv/a:/data:rw").unwrap()["read_only"], false);
+        for bad in ["/srv/a", "srv:/data", "/srv:data", "/a:/b:ro:x", "/a:/b:wr"] {
+            assert!(parse_mount(bad).is_err(), "{bad}");
+        }
     }
 }
