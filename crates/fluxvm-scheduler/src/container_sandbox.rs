@@ -1554,7 +1554,12 @@ mod tests {
         }))
         .unwrap();
         let e = format!("{:#}", m.create_sandbox(req, None, None).await.unwrap_err());
+        // Never started without the mounts. A Mac resolves `vm` to a microVM and the mounts check refuses it; on Linux there is no
+        // microVM for an image, so the runtime choice refuses first.
+        #[cfg(target_os = "macos")]
         assert!(e.contains("only a native container has them"), "{e}");
+        #[cfg(not(target_os = "macos"))]
+        assert!(e.contains("runtime vm is not available"), "{e}");
     }
 
     use super::*;

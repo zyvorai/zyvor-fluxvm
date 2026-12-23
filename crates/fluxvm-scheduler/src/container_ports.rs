@@ -331,7 +331,10 @@ fn cannot_publish(p: &PublishedPort) -> String {
 
 async fn tcp_proxy(listener: TcpListener, dialer: Arc<dyn Dialer>, container: u16) {
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS_PER_PORT));
+    // Connections belong to this task: releasing the port (aborting it) drops the set, which closes them all.
+    let mut conns = tokio::task::JoinSet::new();
     loop {
+        while conns.try_join_next().is_some() {}
         let Ok((client, _)) = listener.accept().await else {
             // a transient accept failure (out of descriptors) must not spin
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -341,7 +344,7 @@ async fn tcp_proxy(listener: TcpListener, dialer: Arc<dyn Dialer>, container: u1
             continue; // over the cap: dropping `client` closes it
         };
         let dialer = dialer.clone();
-        tokio::spawn(async move {
+        conns.spawn(async move {
             let _permit = permit;
             let mut client = client;
             let upstream = tokio::time::timeout(DIAL_TIMEOUT, dialer.tcp(container)).await;
@@ -376,8 +379,11 @@ fn now_secs(origin: Instant) -> u64 {
 async fn udp_proxy(sock: Arc<UdpSocket>, dialer: Arc<dyn Dialer>, container: u16) {
     let origin = Instant::now();
     let flows: Arc<Mutex<HashMap<SocketAddr, Flow>>> = Arc::default();
+    // The per-client reply tasks hold the listening socket, so they must go when this task does, or the port stays bound.
+    let mut replies = tokio::task::JoinSet::new();
     let mut buf = vec![0u8; 65_535];
     loop {
+        while replies.try_join_next().is_some() {}
         let Ok((n, client)) = sock.recv_from(&mut buf).await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
@@ -407,7 +413,7 @@ async fn udp_proxy(sock: Arc<UdpSocket>, dialer: Arc<dyn Dialer>, container: u16
                 // container -> client, until the flow has been idle for UDP_IDLE
                 let (sock, flows, up2, last2) =
                     (sock.clone(), flows.clone(), up.clone(), last.clone());
-                tokio::spawn(async move {
+                replies.spawn(async move {
                     let mut reply = vec![0u8; 65_535];
                     loop {
                         match tokio::time::timeout(UDP_IDLE, up2.recv(&mut reply)).await {
@@ -587,6 +593,74 @@ mod tests {
             "the port is closed after release"
         );
         assert!(ports.open().is_empty());
+    }
+
+    #[tokio::test]
+    async fn releasing_a_port_frees_it_at_once_even_with_live_flows_and_connections() {
+        // a UDP echo and a TCP server on the "container" side
+        let usrv = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let uport = usrv.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut b = [0u8; 64];
+            loop {
+                let (n, from) = usrv.recv_from(&mut b).await.unwrap();
+                usrv.send_to(&b[..n], from).await.unwrap();
+            }
+        });
+        let tsrv = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tport = tsrv.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = tsrv.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut b = [0u8; 64];
+                    while let Ok(n) = s.read(&mut b).await {
+                        if n == 0 || s.write_all(&b[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        let ports = ContainerPorts::default();
+        let (hudp, htcp) = (free_udp(), free_tcp());
+        let id = Uuid::new_v4();
+        let both = [port(hudp, uport, true), port(htcp, tport, false)];
+        ports
+            .ensure(id, &both, Arc::new(HostLoopback))
+            .await
+            .unwrap();
+        // a live UDP flow and a live TCP connection
+        let c = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        c.send_to(b"x", ("127.0.0.1", hudp)).await.unwrap();
+        let mut buf = [0u8; 8];
+        tokio::time::timeout(Duration::from_secs(3), c.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        let mut t = TcpStream::connect(("127.0.0.1", htcp)).await.unwrap();
+        t.write_all(b"y").await.unwrap();
+        assert_eq!(t.read(&mut buf).await.unwrap(), 1);
+
+        ports.release(id);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // the UDP port can be bound again right away (it used to stay held by the flow's task for the idle timeout)
+        UdpSocket::bind(("127.0.0.1", hudp))
+            .await
+            .expect("the udp port is free after release");
+        // and the open connection was closed, not left running
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), t.read(&mut buf))
+                .await
+                .unwrap()
+                .unwrap_or(0),
+            0
+        );
+        // so a restart can open the same ports again
+        ports
+            .ensure(id, &both, Arc::new(HostLoopback))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
