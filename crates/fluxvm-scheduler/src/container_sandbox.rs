@@ -131,6 +131,17 @@ pub struct ContainerMarker {
     pub rootless: bool,
     pub image: String,
     pub manifest_digest: String,
+    /// Published ports (`-p`), served by the daemon (see `container_ports`). Absent in markers written before they existed.
+    #[serde(default)]
+    pub ports: Vec<crate::container_ports::PublishedPort>,
+}
+
+/// How published ports reach this container: a socket made inside its network namespace.
+fn dialer_for(spec: &ContainerSpec) -> std::sync::Arc<dyn crate::container_ports::Dialer> {
+    std::sync::Arc::new(crate::container_ports::NetnsDialer {
+        state_dir: spec.state_dir.clone(),
+        name: spec.name.clone(),
+    })
 }
 
 pub fn is_container(vm: &VmRecord) -> bool {
@@ -185,12 +196,7 @@ pub fn refuse_unsupported(
     req: &SandboxCreateRequest,
     oci: &crate::oci_sandbox::OciSandboxSpec,
 ) -> Result<()> {
-    let nope: [(bool, &str, &str); 12] = [
-        (
-            !oci.ports.is_empty(),
-            "ports",
-            "published ports need a veth and bridge or a user-mode network, which the native runtime does not have yet (use --runtime vm on a Mac, or reach the container through its host network with container.net = host for trusted code)",
-        ),
+    let nope: [(bool, &str, &str); 11] = [
         (
             !oci.expose.is_empty(),
             "expose",
@@ -576,6 +582,8 @@ pub struct ContainerInspect {
     pub image: String,
     pub manifest_digest: String,
     pub state: ContainerState,
+    /// Published ports: `host_ip:host` on the host reaches `127.0.0.1:container` inside.
+    pub ports: Vec<crate::container_ports::PublishedPort>,
     /// The container as a systemd unit file: read it, copy it, reuse it.
     pub unit: String,
     pub systemd_run: Vec<String>,
@@ -592,6 +600,7 @@ pub fn inspect_marker(id: Uuid, m: &ContainerMarker) -> ContainerInspect {
         image: m.image.clone(),
         manifest_digest: m.manifest_digest.clone(),
         state: state_of(&m.spec.state_dir),
+        ports: m.ports.clone(),
         unit: render::unit_file(&m.spec, m.rootless),
         systemd_run: render::systemd_run_argv(&m.spec, m.manager),
         cgroup_files: render::cgroup_files(&m.spec),
@@ -687,12 +696,19 @@ impl VmManager {
         created_by_token: Option<&str>,
         launch: bool,
     ) -> Result<VmRecord> {
-        crate::oci_sandbox::validate(&req)?;
+        // `validate` holds the Mac relay's port rules (host ports from 1024, offline excludes ports); a native container's ports
+        // are checked by `container_ports::parse_all` below.
+        let mut checked = req.clone();
+        if let Some(o) = checked.oci.as_mut() {
+            o.ports.clear();
+        }
+        crate::oci_sandbox::validate(&checked)?;
         let oci = req
             .oci
             .clone()
             .context("runtime=container needs oci.image")?;
         refuse_unsupported(&req, &oci)?;
+        let ports = crate::container_ports::parse_all(&oci.ports)?;
         let mut options = req.container.clone().unwrap_or_default();
         let trust = match req.trust {
             Some(t) => t,
@@ -711,6 +727,11 @@ impl VmManager {
             trust,
             token_tenant,
         )?;
+        if !ports.is_empty() && options.net == Some(Net::Host) {
+            bail!(
+                "published ports cannot be combined with container.net = host: the container already listens on the host's addresses"
+            );
+        }
         let facts = self.runtime_facts();
         let manager = self.container_manager(&facts);
         let launcher = facts
@@ -718,6 +739,11 @@ impl VmManager {
             .clone()
             .context("the fluxvm-container-run launcher was not found")?;
         let rootless = !facts.root;
+        if !ports.is_empty() && rootless {
+            bail!(
+                "published ports need a root daemon: they are served by entering the container's network namespace, which a rootless daemon cannot do (it would have to join the user namespace first)"
+            );
+        }
         let arch = match oci.platform.as_deref() {
             Some(p) => Arch::parse(p)?,
             None => host_arch(),
@@ -827,6 +853,7 @@ impl VmManager {
                 rootless,
                 image: oci.image.clone(),
                 manifest_digest: image.manifest_digest.clone(),
+                ports: ports.clone(),
             };
             std::fs::write(
                 workspace.join(MARKER_FILE),
@@ -842,7 +869,19 @@ impl VmManager {
             }
         };
 
+        // Listen before launching, so a port that is taken fails the create instead of a container that cannot be reached.
+        if launch
+            && !ports.is_empty()
+            && let Err(e) = self
+                .container_ports
+                .ensure(id, &ports, dialer_for(&spec))
+                .await
+        {
+            let _ = std::fs::remove_dir_all(&workspace);
+            return Err(e);
+        }
         if launch && let Err(e) = launch_and_wait(&spec, manager).await {
+            self.container_ports.release(id);
             let _ = std::fs::remove_dir_all(&workspace);
             return Err(e);
         }
@@ -873,6 +912,7 @@ impl VmManager {
                 .insert(crate::oci_sandbox::CREATED_LABEL.into(), "true".into());
         }
         if let Err(e) = self.store.insert(record.clone()).await {
+            self.container_ports.release(id);
             teardown(&spec, manager).await;
             let _ = std::fs::remove_dir_all(&workspace);
             return Err(e);
@@ -904,6 +944,12 @@ impl VmManager {
             }
             return Ok(vm);
         }
+        // Listen first: a port that is taken fails the start with its name, and the container is left as it was.
+        if !m.ports.is_empty() {
+            self.container_ports
+                .ensure(vm.id, &m.ports, dialer_for(&m.spec))
+                .await?;
+        }
         // Clear the previous run: a failed or still loaded unit would refuse the same name, and its pid and exit
         // files would be read as this run's.
         teardown(&m.spec, m.manager).await;
@@ -915,6 +961,7 @@ impl VmManager {
             }
         }
         if let Err(e) = launch_and_wait(&m.spec, m.manager).await {
+            self.container_ports.release(vm.id);
             vm.status = VmStatus::Failed;
             vm.error = Some(format!("{e:#}"));
             self.store.update(vm).await?;
@@ -965,6 +1012,7 @@ impl VmManager {
             )
             .context("recording the exit code")?;
         }
+        self.container_ports.release(vm.id);
         vm.status = VmStatus::Stopped;
         vm.pid = None;
         vm.error = None;
@@ -1179,8 +1227,39 @@ impl VmManager {
         Ok(inspect_marker(id, &m))
     }
 
+    /// Keep every container's published ports in step with whether it is running: open them for a running container (after a
+    /// daemon restart, or when something else started it), close them once a container has been down past a short grace, and
+    /// drop those of containers that no longer exist. Runs on the reaper's tick; start, stop and delete also act at once.
+    pub(crate) async fn sync_container_ports(&self) {
+        let mut seen = std::collections::HashSet::new();
+        for vm in self.store.list().await {
+            let Ok(Some(m)) = load(&vm) else { continue };
+            if m.ports.is_empty() {
+                continue;
+            }
+            seen.insert(vm.id);
+            if state_of(&m.spec.state_dir).running {
+                if let Err(e) = self
+                    .container_ports
+                    .ensure(vm.id, &m.ports, dialer_for(&m.spec))
+                    .await
+                {
+                    tracing::warn!(vm = %vm.id, error = %format!("{e:#}"), "publishing the container's ports");
+                }
+            } else {
+                self.container_ports.note_down(vm.id);
+            }
+        }
+        for id in self.container_ports.open() {
+            if !seen.contains(&id) {
+                self.container_ports.release(id);
+            }
+        }
+    }
+
     /// Stop the container and remove its transient unit and cgroup. Best effort: delete must always make progress.
     pub(crate) async fn container_teardown(&self, vm: &VmRecord) {
+        self.container_ports.release(vm.id);
         if let Ok(Some(m)) = load(vm) {
             teardown(&m.spec, m.manager).await;
         }
@@ -1235,7 +1314,7 @@ async fn start(spec: &ContainerSpec, manager: Manager) -> Result<()> {
 
 /// Whether host process `pid` is in the cgroup of the container named `name`, so a signal never reaches a process
 /// that merely reuses an old pid.
-fn in_container_cgroup(pid: i32, name: &str) -> bool {
+pub(crate) fn in_container_cgroup(pid: i32, name: &str) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|c| c.contains(name))
 }
 
@@ -1630,10 +1709,6 @@ mod tests {
     fn unsupported_features_are_refused_with_a_reason() {
         let cases = [
             (
-                serde_json::json!({"oci": {"image": "a", "ports": ["8080:80"]}}),
-                "ports",
-            ),
-            (
                 serde_json::json!({"oci": {"image": "a"}, "allow_hosts": ["example.com"]}),
                 "allow_hosts",
             ),
@@ -1701,6 +1776,93 @@ mod tests {
         assert!(resolve_user_str("nginx:ghost", passwd, group).is_err());
     }
 
+    /// A running container's published ports are opened by the periodic sync, kept for a grace period when it is down, and
+    /// dropped when its record is gone. Uses this process as the "container" so liveness comes from /proc.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_sync_opens_ports_for_running_containers_and_drops_them_with_the_record() {
+        use crate::container_ports::PublishedPort;
+        let dir = tempfile::tempdir().unwrap();
+        let m = crate::VmManager::new(Config {
+            state_dir: dir.path().join("state"),
+            run_dir: dir.path().join("run"),
+            ..Config::default()
+        })
+        .unwrap();
+        let hport = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let id = Uuid::new_v4();
+        let workspace = dir.path().join("ws");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(workspace.join("pid"), std::process::id().to_string()).unwrap();
+        let marker = ContainerMarker {
+            spec: ContainerSpec {
+                name: "fx-test".into(),
+                state_dir: workspace.clone(),
+                ..Default::default()
+            },
+            decision: Decision {
+                runtime: Runtime::Container,
+                reason: "test".into(),
+                isolation: "none".into(),
+                warning: None,
+            },
+            manager: Manager::Direct,
+            rootless: false,
+            image: "alpine".into(),
+            manifest_digest: "sha256:0".into(),
+            ports: vec![PublishedPort {
+                host_ip: std::net::Ipv4Addr::LOCALHOST.into(),
+                host: hport,
+                container: 9,
+                udp: false,
+            }],
+        };
+        std::fs::write(
+            workspace.join(MARKER_FILE),
+            serde_json::to_vec(&marker).unwrap(),
+        )
+        .unwrap();
+        let create = crate::procbox_sandbox::minimal_request(
+            Some("ports".into()),
+            &crate::procbox_sandbox::ProcboxSpec {
+                net_ports: vec![],
+                max_memory_mib: 128,
+                max_processes: 0,
+                timeout_seconds: 0,
+                cpu_seconds: None,
+                uid: None,
+            },
+        );
+        let record = crate::procbox_sandbox::make_record(id, &workspace, create, None);
+        m.store.insert(record).await.unwrap();
+
+        let listening = || async {
+            tokio::net::TcpStream::connect(("127.0.0.1", hport))
+                .await
+                .is_ok()
+        };
+        assert!(!listening().await, "nothing listens before the first sync");
+        m.sync_container_ports().await;
+        assert!(listening().await, "a running container's port is open");
+        m.sync_container_ports().await; // idempotent
+        assert!(listening().await);
+
+        // down (the pid file says it exited): kept through the grace period, not dropped at once
+        std::fs::write(workspace.join("exit"), "0").unwrap();
+        m.sync_container_ports().await;
+        assert!(listening().await);
+
+        // the record goes away (deleted elsewhere): the port closes
+        m.store.remove(id).await.unwrap();
+        m.sync_container_ports().await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!listening().await, "no record, no listener");
+        assert!(m.container_ports.open().is_empty());
+    }
+
     // `state_of` decides liveness from /proc, so this runs on Linux only (the container runtime is Linux-only).
     #[cfg(target_os = "linux")]
     #[test]
@@ -1756,6 +1918,7 @@ mod tests {
             rootless: true,
             image: "alpine".into(),
             manifest_digest: "sha256:0".into(),
+            ports: Vec::new(),
         };
         std::fs::write(
             workspace.join(MARKER_FILE),
@@ -1832,6 +1995,7 @@ mod tests {
             rootless: true,
             image: "alpine:3.22".into(),
             manifest_digest: "sha256:abc".into(),
+            ports: Vec::new(),
         };
         let i = inspect_marker(Uuid::nil(), &m);
         assert!(i.unit.contains("[X-FluxVM-Container]") && i.unit.contains("PrivateUsers=yes"));

@@ -21730,8 +21730,9 @@ Options:
           Start the image although the image policy refuses it (`fluxctl image policy`). Logged
           loudly in the audit log
   -p, --publish <PUBLISH>
-          Publish a TCP port, `HOST:CONTAINER` (repeatable): the Mac's 127.0.0.1:HOST reaches the
-          container
+          Publish a port, `[HOSTIP:]HOST:CONTAINER[/udp]` (repeatable). On a Mac, 127.0.0.1:HOST (TCP,
+          or UDP with `/udp`) reaches the container; a native Linux container (root daemon) listens
+          on HOSTIP (default 127.0.0.1), see docs/linux-runtime.md
   -v, --volume <VOLUMES>
           Persistent named volume, `NAME:/path[:ro]` (repeatable); it survives the sandbox
       --restart <RESTART>

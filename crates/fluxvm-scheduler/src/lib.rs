@@ -34,6 +34,7 @@ pub mod cbt;
 pub mod changes;
 mod clone_ports;
 pub mod confidential;
+pub mod container_ports;
 pub mod container_sandbox;
 pub mod density;
 pub mod diagnostics;
@@ -1371,6 +1372,8 @@ pub struct VmManager {
     activity: AsyncMutex<HashMap<Uuid, chrono::DateTime<chrono::Utc>>>,
     /// A scheduled-snapshot pass can outlast a reaper tick (savevm is slow).
     scheduled_snapshots_busy: std::sync::atomic::AtomicBool,
+    /// Listeners of native containers' published ports.
+    pub(crate) container_ports: container_ports::ContainerPorts,
 }
 
 impl VmManager {
@@ -1414,6 +1417,7 @@ impl VmManager {
             vz_overlay_lock: AsyncMutex::new(()),
             activity: AsyncMutex::new(HashMap::new()),
             scheduled_snapshots_busy: std::sync::atomic::AtomicBool::new(false),
+            container_ports: Default::default(),
         }))
     }
 
@@ -7701,6 +7705,7 @@ impl VmManager {
                 me.ensure_crash_watchers().await;
                 me.run_power_schedules().await;
                 me.sweep_captures().await;
+                me.sync_container_ports().await;
                 // Opt-in (`FLUXVM_KEEPAWAKE_WHILE_RUNNING=1`): hold a sleep assertion only while a vz VM runs.
                 {
                     let running = me
