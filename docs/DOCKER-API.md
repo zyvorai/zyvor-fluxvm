@@ -22,10 +22,28 @@ agree.
 | Default | off everywhere | on on macOS (`docker_sock`), off on Linux | off until `fluxctl docker up` |
 | Listener | unix socket or loopback TCP that you pick | `{run_dir}/docker.sock` | a socket forwarded from a VM |
 | Surface | list, create, inspect, start, stop, logs | a larger subset (exec, pull, events, stats, build…) | the full engine (real `dockerd`) |
-| Containers | one microVM each | one microVM each | ordinary containers in one VM |
+| Containers | a microVM each on a Mac; a native FluxVM container each on Linux | same | ordinary containers in one VM |
 
 Use this adapter when you want a minimal, well-tested Docker endpoint, for example on Linux where `docker.sock` is
 off or for an SDK-driven tool, and the bigger surfaces when you need more.
+
+## On Linux: native containers
+
+Both Docker surfaces (this adapter and the built-in `docker.sock`) create **native FluxVM containers** on a Linux host
+(`docs/linux-runtime.md`): the image's process runs under systemd with namespaces, cgroup limits, seccomp and dropped capabilities,
+sharing the host kernel. On a Mac nothing changes: each container is still a microVM.
+
+What Docker clients get, and how it differs from Docker:
+
+- **Trust.** A request is created with trust `trusted`. Both sockets are mode 0600 in a 0700 directory, so whoever can open one already
+  controls the daemon, as with Docker itself. Do not expose them on the network.
+- **User and filesystem.** The image's `User`, else **root** (as Docker; FluxVM's own sandbox default is `nobody`). The root filesystem
+  is writable, each container with its own copy.
+- **Network.** Loopback only, unless the request says `--network host` (`HostConfig.NetworkMode: "host"`, built-in socket only), which
+  uses the host's network. **Published ports (`-p`) are refused** with a 400 that says so: a native container has no network of its own
+  yet, so there is nothing to forward to.
+- **Not there yet** (refused, not faked): bind mounts and volumes, health checks, `docker load`, TTY. See "What is not there yet" in
+  `docs/linux-runtime.md`.
 
 ## Turn it on
 

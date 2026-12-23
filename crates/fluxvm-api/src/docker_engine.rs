@@ -491,6 +491,9 @@ struct HostConfigBody {
     binds: Vec<String>,
     #[serde(rename = "RestartPolicy", deserialize_with = "null_default")]
     restart_policy: RestartPolicyBody,
+    /// `host` is the only mode that changes anything for a native container (the others get its loopback-only network).
+    #[serde(rename = "NetworkMode", deserialize_with = "null_default")]
+    network_mode: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -518,7 +521,7 @@ fn map_create_request(
     }
     if !body.host_config.binds.is_empty() || !body.host_config.mounts.is_empty() {
         return Err(DockerError::bad(
-            "bind mounts are not supported by the FluxVM Docker shim; use named volumes via fluxctl",
+            "bind mounts are not supported by the FluxVM Docker shim yet (native Linux containers have no mounts; on a Mac use named volumes via fluxctl)",
         ));
     }
     let ports = port_bindings_to_specs(&body.host_config.port_bindings)?;
@@ -564,6 +567,8 @@ fn map_create_request(
         } else {
             Some(body.user)
         },
+        // Docker runs as the image's User, else root; the native runtime's own default is nobody.
+        default_user: Some("0".into()),
         read_only_root: true,
         exit_policy,
         ports,
@@ -579,7 +584,9 @@ fn map_create_request(
     };
     // The record's own labels are set by the OCI create path; `containers_create` keeps the Docker ones beside it.
     let _ = body.labels;
-    let mut req: SandboxCreateRequest = serde_json::from_value(json!({}))
+    // `trusted`: whoever can open a Docker socket here (mode 0600 in a 0700 directory) already controls the daemon, as with
+    // Docker itself. It lets `auto` pick a native container on Linux; a Mac has none and keeps its microVM.
+    let mut req: SandboxCreateRequest = serde_json::from_value(json!({ "trust": "trusted" }))
         .map_err(|e| DockerError::bad(format!("internal sandbox request defaults: {e}")))?;
     req.name = name;
     req.oci = Some(oci);
@@ -597,6 +604,46 @@ pub(crate) fn sandbox_request_from_json(
     let body: ContainerCreateBody = serde_json::from_value(body)
         .map_err(|e| DockerError::bad(format!("invalid container config: {e}")))?;
     map_create_request(body, name)
+}
+
+/// What a native container is given or refused to match Docker. The microVM track (a Mac) keeps its read-only root and its port
+/// relay, so a request is changed only here, after the runtime is known.
+/// - Docker's root filesystem is writable.
+/// - `--network host` becomes the native runtime's host network (trusted code only, which a Docker request is).
+/// - Published ports have no network to land on yet: refused with what to do instead, not with a macOS message.
+pub(crate) fn docker_semantics_for_runtime(
+    m: &VmManager,
+    req: &mut SandboxCreateRequest,
+    host_network: bool,
+) -> DockerResult<()> {
+    let native = matches!(m.decide_runtime(req), Ok(Some(d)) if d.runtime.as_str() == "container");
+    adjust_for_native(req, native, host_network)
+}
+
+fn adjust_for_native(
+    req: &mut SandboxCreateRequest,
+    native: bool,
+    host_network: bool,
+) -> DockerResult<()> {
+    if !native {
+        return Ok(());
+    }
+    if let Some(oci) = req.oci.as_mut() {
+        if !oci.ports.is_empty() || !oci.expose.is_empty() {
+            return Err(DockerError::bad(
+                "published ports (-p) are not supported for native Linux containers yet: they have no network of their own. \
+                 Use --network host and listen on the host's address",
+            ));
+        }
+        oci.read_only_root = false;
+    }
+    if host_network {
+        req.container = Some(
+            serde_json::from_value(json!({ "net": "host" }))
+                .map_err(|e| DockerError::bad(format!("internal container options: {e}")))?,
+        );
+    }
+    Ok(())
 }
 
 async fn containers_create(
@@ -646,11 +693,13 @@ async fn containers_create(
         );
     }
     let docker_labels = body.labels.clone();
+    let host_network = body.host_config.network_mode == "host";
     let mut req = map_create_request(body, name)?;
     if let Some(oci) = req.oci.as_mut() {
         // A Docker container ends when its process does.
         oci.exit_policy = ExitPolicy::Poweroff;
     }
+    docker_semantics_for_runtime(&st.manager, &mut req, host_network)?;
     // `docker run` attaches and waits between create and start, so create must not run the process.
     let vm = st
         .manager
@@ -1494,6 +1543,78 @@ mod tests {
             0,
             "a refused upload is removed too"
         );
+    }
+
+    #[test]
+    fn a_docker_create_is_trusted_and_runs_as_root_unless_the_image_says_otherwise() {
+        let req =
+            sandbox_request_from_json(serde_json::json!({"Image": "nginx:1.30"}), None).unwrap();
+        // `auto` resolves a trusted image to a native container where there is one and to a microVM where there is not
+        assert_eq!(
+            serde_json::to_value(&req).unwrap()["trust"],
+            "trusted",
+            "Docker socket access is root-equivalent, so the request is trusted"
+        );
+        let oci = req.oci.as_ref().unwrap();
+        // the Docker default for an image that names no user is root; an explicit User still wins
+        assert_eq!(oci.default_user.as_deref(), Some("0"));
+        assert_eq!(oci.user, None);
+        let req =
+            sandbox_request_from_json(serde_json::json!({"Image": "nginx", "User": "101"}), None)
+                .unwrap();
+        assert_eq!(req.oci.as_ref().unwrap().user.as_deref(), Some("101"));
+        // no runtime is forced: a macOS host keeps its microVM
+        assert_eq!(serde_json::to_value(&req).unwrap().get("runtime"), None);
+    }
+
+    #[test]
+    fn only_a_native_container_is_adjusted_to_dockers_semantics() {
+        let mut vm =
+            sandbox_request_from_json(serde_json::json!({"Image": "alpine"}), None).unwrap();
+        assert!(
+            vm.oci.as_ref().unwrap().read_only_root,
+            "the microVM track keeps its read-only root"
+        );
+        // a microVM (a Mac) is left alone, --network host included
+        adjust_for_native(&mut vm, false, true).unwrap();
+        assert!(vm.oci.as_ref().unwrap().read_only_root);
+        assert!(vm.container.is_none());
+        let mut native = vm.clone();
+        adjust_for_native(&mut native, true, false).unwrap();
+        assert!(
+            !native.oci.as_ref().unwrap().read_only_root,
+            "Docker's root filesystem is writable"
+        );
+        assert!(
+            native.container.is_none(),
+            "loopback only unless --network host"
+        );
+        let mut host = vm.clone();
+        adjust_for_native(&mut host, true, true).unwrap();
+        assert_eq!(
+            serde_json::to_value(&host).unwrap()["container"]["net"],
+            "host"
+        );
+    }
+
+    #[test]
+    fn a_native_container_refuses_published_ports_with_the_linux_way_out() {
+        let body = serde_json::json!({
+            "Image": "nginx", "ExposedPorts": {"8080/tcp": {}},
+            "HostConfig": {"PortBindings": {"8080/tcp": [{"HostPort": "8080"}]}},
+        });
+        let mut req = sandbox_request_from_json(body.clone(), None).unwrap();
+        let e = adjust_for_native(&mut req, true, false).unwrap_err();
+        assert!(e.message.contains("--network host"), "{}", e.message);
+        assert!(
+            !e.message.contains("Mac"),
+            "a Linux user is not told about the Mac: {}",
+            e.message
+        );
+        // a Mac keeps relaying them
+        let mut req = sandbox_request_from_json(body, None).unwrap();
+        adjust_for_native(&mut req, false, false).unwrap();
+        assert!(!req.oci.as_ref().unwrap().ports.is_empty());
     }
 
     #[test]
