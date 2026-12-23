@@ -160,9 +160,11 @@ step_end() {
 }
 
 run_step() {
+    local name="$1"
     step_begin "$1"; shift
     if [ "$DRY_RUN" = true ]; then dry "would run: $*"; step_end; return 0; fi
-    "$@"; step_end
+    "$@" || fail "Step ${STEP_IDX} failed: ${name}"
+    step_end
 }
 
 SSH_OPTS="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 -o ServerAliveInterval=30"
@@ -179,12 +181,19 @@ _ssh_once() {
     fi
 }
 
-_ssh() {
-    local attempt=1 max="${SSH_RETRIES}"
+# _ssh_retry STDIN_FILE|"" COMMAND...: run COMMAND on the target, feeding STDIN_FILE to it when one is given.
+# Only a lost connection is retried. ssh exits 255 when it could not connect (or the connection dropped); any other status is
+# the remote command's own, and running a failed build or install again changes nothing. A retried script must be sent again
+# in full: a heredoc is consumed by the first attempt, so the caller hands it over as a file (see _ssh_script), otherwise the
+# retry would run an empty script and report success (a failed build once printed "done" this way).
+_ssh_retry() {
+    local in="$1" attempt=1 max="${SSH_RETRIES}" rc
+    shift
     while [ "$attempt" -le "$max" ]; do
-        if _ssh_once "$@"; then
-            return 0
-        fi
+        rc=0
+        if [ -n "$in" ]; then _ssh_once "$@" <"$in" || rc=$?; else _ssh_once "$@" || rc=$?; fi
+        [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -ne 255 ] && return "$rc"
         attempt=$((attempt + 1))
         if [ "$attempt" -le "$max" ]; then
             local _d=$(( 2 * (attempt - 1) )); _d=$(( _d < 2 ? 2 : _d > 30 ? 30 : _d ))
@@ -192,6 +201,18 @@ _ssh() {
         fi
     done
     return 1
+}
+
+_ssh() { _ssh_retry "" "$@"; }
+
+# _ssh_script COMMAND... <<'REMOTE' ...: like _ssh, for a script on stdin (a heredoc).
+_ssh_script() {
+    local f rc=0
+    f="$(mktemp)"
+    cat >"$f"
+    _ssh_retry "$f" "$@" || rc=$?
+    rm -f "$f"
+    return "$rc"
 }
 
 _rsync() {
@@ -232,7 +253,7 @@ check_connectivity() {
 preflight_remote() {
     info "Preflight on ${TARGET_HOST}..."
     if [ "$DRY_RUN" = true ]; then return 0; fi
-    _ssh bash <<'REMOTE' || fail "Preflight failed"
+    _ssh_script bash <<'REMOTE' || fail "Preflight failed"
 set -e
 echo "  host: $(hostname -f 2>/dev/null || hostname)"
 echo "  os:   $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME" || uname -s)"
@@ -305,7 +326,13 @@ sync_files() {
         _rsync --exclude '.git' --exclude 'target' "${guestkit_local}/" "${TARGET_USER}@${TARGET_HOST}:${guestkit_remote}/"
         ok "guestkit (sibling path dependency) synced to ${guestkit_remote}"
     else
-        warn "no sibling guestkit checkout found at ${guestkit_local} — the build will fail if fluxvm-image needs it"
+        local guestkit_remote
+        guestkit_remote="$(dirname "$REMOTE_DIR")/guestkit"
+        if _ssh "test -f '${guestkit_remote}/Cargo.toml'"; then
+            info "no local guestkit checkout at ${guestkit_local}; using the one already on the host (${guestkit_remote})"
+        else
+            fail "fluxvm-image needs guestkit next to the repo: no checkout at ${guestkit_local} and none at ${guestkit_remote} on the host. Clone zyvorai/zyvor-guestkit there at the ref in packaging/guestkit.ref ($(cat "${PROJECT_DIR}/packaging/guestkit.ref" 2>/dev/null || echo unknown))."
+        fi
     fi
 }
 
@@ -320,7 +347,7 @@ sync_binary_only() {
 }
 
 install_system_deps() {
-    _ssh bash <<'REMOTE'
+    _ssh_script bash <<'REMOTE'
 set -euo pipefail
 SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO="sudo"
@@ -364,7 +391,7 @@ REMOTE
 }
 
 install_vmms() {
-    _ssh env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
+    _ssh_script env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
 set -e
 cd "${REMOTE_STAGING}"
 bash scripts/install-cloud-hypervisor.sh || echo "  [WARN] Cloud Hypervisor install failed — continuing without it"
@@ -375,7 +402,7 @@ REMOTE
 }
 
 ensure_rust_remote() {
-    _ssh bash <<'REMOTE'
+    _ssh_script bash <<'REMOTE'
 set -e
 if command -v cargo &>/dev/null; then
     echo "Rust: $(rustc --version 2>/dev/null || true)"
@@ -388,7 +415,7 @@ REMOTE
 }
 
 build_install_remote() {
-    _ssh env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
+    _ssh_script env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
 set -e
 SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO="sudo"
@@ -413,7 +440,7 @@ REMOTE
 }
 
 install_binary_quick() {
-    _ssh env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
+    _ssh_script env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
 set -e
 SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO="sudo"
@@ -436,7 +463,7 @@ REMOTE
 # to them by their stored PID on the next `serve` startup, so already
 # -running VMs are not disrupted.
 restart_service() {
-    _ssh env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
+    _ssh_script env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
 set -e
 SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO="sudo"
@@ -489,7 +516,7 @@ verify_remote() {
 }
 
 do_uninstall() {
-    _ssh env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
+    _ssh_script env REMOTE_STAGING="${REMOTE_DIR}" bash <<'REMOTE'
 set -e
 SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO="sudo"

@@ -25,6 +25,7 @@ on:
       - 'ui/**'
       - 'scripts/test-release-e2e.sh'
       - 'scripts/deploy-remote.sh'
+      - 'scripts/test-deploy-remote-retry.sh'
       - 'Dockerfile'
       - 'deploy/k8s/**'
       - 'scripts/render-k8s.sh'
@@ -51,6 +52,7 @@ on:
       - 'ui/**'
       - 'scripts/test-release-e2e.sh'
       - 'scripts/deploy-remote.sh'
+      - 'scripts/test-deploy-remote-retry.sh'
       - 'Dockerfile'
       - 'deploy/k8s/**'
       - 'scripts/render-k8s.sh'
@@ -100,7 +102,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: The e2e scripts and the deploy script pass shellcheck (warnings and above)
-        run: shellcheck -S warning scripts/e2e/*.sh scripts/test-release-e2e.sh scripts/deploy-remote.sh
+        run: shellcheck -S warning scripts/e2e/*.sh scripts/test-release-e2e.sh scripts/deploy-remote.sh scripts/test-deploy-remote-retry.sh
+      - name: deploy-remote.sh retries only a lost connection and stops at a failed step
+        run: scripts/test-deploy-remote-retry.sh
       - name: deploy-remote.sh refuses an unknown option
         run: |
           if scripts/deploy-remote.sh 127.0.0.1 nobody --nonsense --dry-run 2>/dev/null; then echo "accepted an unknown option"; exit 1; fi
