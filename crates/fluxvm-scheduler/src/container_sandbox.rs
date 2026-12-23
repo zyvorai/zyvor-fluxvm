@@ -295,6 +295,20 @@ fn direct_cgroup(name: &str) -> PathBuf {
     ))
 }
 
+/// The user a request that names none gets, when it asked for something other than the sandbox default (`nobody`): only when
+/// neither the request nor the image's `User` names one, so an image that drops privileges still does.
+fn default_user_for(
+    oci: &crate::oci_sandbox::OciSandboxSpec,
+    image_user: Option<&str>,
+) -> Option<String> {
+    let named = oci.user.as_deref().is_some_and(|u| !u.is_empty())
+        || image_user.is_some_and(|u| !u.is_empty());
+    if named {
+        return None;
+    }
+    oci.default_user.clone().filter(|u| !u.is_empty())
+}
+
 /// `uid`, `uid:gid`, `name` or `name:group` to numeric `uid:gid`, using the image's `/etc/passwd` and `/etc/group`.
 pub fn resolve_user_str(user: &str, passwd: &str, group: &str) -> Result<String> {
     let (u, g) = match user.split_once(':') {
@@ -698,6 +712,9 @@ impl VmManager {
                 user: oci.user.clone(),
             };
             let mut process = init::resolve_process(&image_proc, &overrides)?;
+            if let Some(user) = default_user_for(&oci, image.config.user.as_deref()) {
+                process.user = user;
+            }
             if !rootless {
                 process.user = resolve_user_str(
                     &process.user,
@@ -1435,6 +1452,28 @@ mod tests {
         }
         let ok = req(serde_json::json!({"oci": {"image": "a"}, "offline": true}));
         refuse_unsupported(&ok, ok.oci.as_ref().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn default_user_applies_only_when_nothing_names_one() {
+        let mut o = oci();
+        // the sandbox default stays nobody unless the request asked for another default
+        assert_eq!(default_user_for(&o, None), None);
+        o.default_user = Some("0".into());
+        assert_eq!(default_user_for(&o, None).as_deref(), Some("0"));
+        assert_eq!(
+            default_user_for(&o, Some("")).as_deref(),
+            Some("0"),
+            "an empty image User names none"
+        );
+        // the image's own User and the request's win, so an image that drops privileges still does
+        assert_eq!(default_user_for(&o, Some("nginx")), None);
+        o.user = Some("1000".into());
+        assert_eq!(default_user_for(&o, None), None);
+        o.user = Some(String::new());
+        assert_eq!(default_user_for(&o, None).as_deref(), Some("0"));
+        o.default_user = Some(String::new());
+        assert_eq!(default_user_for(&o, None), None);
     }
 
     #[test]

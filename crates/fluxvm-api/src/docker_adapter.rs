@@ -9,8 +9,8 @@
 //! or a loopback address ([`spawn_if_enabled`]). See `docs/DOCKER-API.md`.
 
 use crate::docker_engine::{
-    docker_id, docker_state, docker_status_text, oci_containers, resolve_container,
-    sandbox_request_from_json,
+    docker_id, docker_semantics_for_runtime, docker_state, docker_status_text, oci_containers,
+    resolve_container, sandbox_request_from_json,
 };
 use axum::http::StatusCode;
 use fluxvm_core::model::{VmRecord, VmStatus};
@@ -148,7 +148,9 @@ impl DockerAdapter for FluxvmAdapter {
                 "WorkingDir": req.working_dir,
                 "HostConfig": { "Binds": req.host_config.binds },
             });
-            let sandbox = sandbox_request_from_json(body, name).map_err(from_shim_error)?;
+            let mut sandbox = sandbox_request_from_json(body, name).map_err(from_shim_error)?;
+            docker_semantics_for_runtime(&self.manager, &mut sandbox, false)
+                .map_err(from_shim_error)?;
             let vm = self
                 .manager
                 .create_sandbox(sandbox, None, Some("docker-api"))

@@ -63,6 +63,10 @@ pub struct OciSandboxSpec {
     /// `uid[:gid]` or `name[:group]`. Default: the image's `User`, else 65534 (nobody).
     #[serde(default)]
     pub user: Option<String>,
+    /// Native containers only: the user when neither `user` nor the image's `User` names one. Default: 65534 (nobody), the
+    /// sandbox hardening. The Docker API sets `0` because that is what Docker does. The microVM track ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_user: Option<String>,
     /// Mount the root read-only. `false` mounts the sandbox's own copy of the image read-write (kept until the sandbox is
     /// deleted). `/tmp` and `/run` are tmpfs either way.
     #[serde(default = "default_true")]
