@@ -18,7 +18,8 @@ p="\${url#http://stub}"; echo "\$m \$p" >> "$T/log"
 S="$T/status"; reply() { printf '%s\n%s' "\$1" "\$2"; exit 0; }
 case "\$m \$p" in
   "GET /v1/runtime/capabilities") reply "\$(cat "$T/caps")" 200;;
-  "POST /v1/vms") echo running > "\$S"; : > "$T/snaps"; reply '{"id":"$NEW"}' 201;;
+  "POST /v1/vms") if [ -f "$T/postfail" ]; then reply "\$(cat "$T/postfail")" 500; fi
+                  echo running > "\$S"; : > "$T/snaps"; reply '{"id":"$NEW"}' 201;;
   "GET /v1/vms/$NEW") [ -f "\$S" ] && reply "{\"id\":\"$NEW\",\"status\":\"\$(cat "\$S")\"}" 200; reply '{}' 404;;
   "GET /v1/vms/$NEW/snapshots") reply "[\$(sed 's/.*/{"tag":"&"}/' "$T/snaps" | paste -sd, -)]" 200;;
   "POST /v1/vms/$NEW/stop") echo stopped > "\$S"; reply '{}' 200;;
@@ -53,6 +54,20 @@ OUT2="$(NC_CURL="$T/curl" FLUXVM_URL=http://stub NC_WAIT=4 NC_QEMU_IMAGE=/x/disk
 grep -q '^PASS qemu: create -> running' <<<"$OUT2" || fail "qemu not run when absent from backends but offered under snapshot"
 grep -q '^PASS firecracker: delete' <<<"$OUT2" || fail "firecracker not run when available"
 grep -q '^SKIP cloud-hypervisor: not reported by the daemon' <<<"$OUT2" || fail "unreported cloud-hypervisor not skipped"
+# A create the daemon refuses because the VMM binary is missing is a SKIP (the daemon does not probe qemu or cloud-hypervisor
+# in capabilities); any other failed create, a missing image for one, is still a FAIL.
+cat > "$T/caps" <<'CAPS'
+{"backends":[],"snapshot":[{"backend":"qemu"},{"backend":"cloud-hypervisor"}],"migration":[]}
+CAPS
+rm -f "$T/status" "$T/log"
+echo '{"error":"creating machine: spawning cloud-hypervisor: No such file or directory (os error 2)","code":"INTERNAL"}' > "$T/postfail"
+OUT3="$(NC_CURL="$T/curl" FLUXVM_URL=http://stub NC_WAIT=4 NC_QEMU_IMAGE=/x/disk.qcow2 bash scripts/live-test-linux-backends.sh --only qemu,cloud-hypervisor 2>&1)" || { echo "$OUT3"; fail "a missing VMM binary made the script fail"; }
+grep -q '^SKIP cloud-hypervisor: its binary is not installed on this host' <<<"$OUT3" || fail "missing binary not skipped"
+if grep -q '^FAIL' <<<"$OUT3"; then fail "missing binary reported as FAIL"; fi
+echo '{"error":"opening image /x/disk.qcow2: No such file or directory (os error 2)","code":"NOT_FOUND"}' > "$T/postfail"
+if OUT4="$(NC_CURL="$T/curl" FLUXVM_URL=http://stub NC_WAIT=4 NC_QEMU_IMAGE=/x/disk.qcow2 bash scripts/live-test-linux-backends.sh --only qemu 2>&1)"; then echo "$OUT4"; fail "a missing image passed"; fi
+grep -q '^FAIL qemu: create' <<<"$OUT4" || fail "missing image not reported as FAIL"
+rm -f "$T/postfail" "$T/status" "$T/log"
 # The guard rejects an id this run did not create, and a machine whose name lacks the nc- prefix.
 bash -c 'source <(sed -n "/^is_ours()/p" scripts/live-test-linux-backends.sh); CREATED=("'"$FRESH"' fresh-1"); is_ours '"$FRESH"'' && fail "guard allowed a machine not named nc-"
 bash -c 'source <(sed -n "/^is_ours()/p" scripts/live-test-linux-backends.sh); CREATED=(); is_ours '"$FRESH"'' && fail "guard allowed a foreign id"
