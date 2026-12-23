@@ -4461,6 +4461,11 @@ enum OciCommand {
         #[arg(long)]
         platform: Option<String>,
     },
+    /// Load the images of a `docker save` / `podman save` archive (plain, gzip or zstd), so creating them by tag needs no registry.
+    Load {
+        /// The archive file.
+        file: PathBuf,
+    },
     /// List cached images, most recently used first.
     Ls,
     /// Remove a cached image by digest, 12+ character digest prefix, or the reference it was pulled as.
@@ -9529,6 +9534,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 OciCommand::Pull { image, platform } => {
                     serde_json::to_value(m.oci_pull(&image, platform.as_deref()).await?)?
                 }
+                OciCommand::Load { file } => serde_json::to_value(m.oci_load(file).await?)?,
                 OciCommand::Ls => serde_json::to_value(m.oci_list()?)?,
                 OciCommand::Rm { image } => serde_json::json!({"removed": m.oci_remove(&image)?}),
                 OciCommand::Prune => serde_json::to_value(m.oci_prune().await?)?,

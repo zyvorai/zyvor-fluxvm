@@ -184,7 +184,24 @@ Give the image a tag other than `:latest`, or set `imagePullPolicy` to
 [kubernetes-on-mac.md](kubernetes-on-mac.md#images). Pass images *or*
 `--archive`, not both.
 
-## Compatibility engine only: `docker load`
+## `docker load` and `fluxctl oci load` (the native OCI cache)
+
+A `docker save` or `podman save` archive (plain, gzip or zstd) can be loaded without a registry:
+
+```bash
+docker save myapp:1 -o myapp.tar            # or: podman save --format docker-archive myapp:1 -o myapp.tar
+fluxctl oci load myapp.tar                  # prints the images and tags it indexed
+# or, against the built-in socket (`{run_dir}/docker.sock`, `FLUXVM_DOCKER_API` adapter does not have it):
+docker -H unix://$RUN_DIR/docker.sock load -i myapp.tar
+```
+
+The layers are stored in the same blob store a registry pull uses, and the tags are indexed, so `fluxctl sandbox run myapp:1`, a
+Docker `create` or a Kairon `spec.sandbox.oci.image: myapp:1` finds the image locally and never asks a registry (a loaded tag wins over
+a registry one, as a local tag does for Docker). Only `manifest.json` archives are read; an OCI-layout-only archive (`index.json`, no
+`manifest.json`) is refused with a message. The image must be `linux` and `arm64` or `amd64`; it is used only for that architecture.
+`docker images` does not list a loaded image until something has used it, and `fluxctl oci prune` keeps the blobs of loaded images.
+
+## Compatibility engine: `docker load`
 
 ```bash
 fluxctl docker up
@@ -195,8 +212,7 @@ docker images
 
 This is a real `dockerd`. It is the right path if you only need `docker run` /
 Compose inside that VM. It is not an import into FluxVM sandboxes. The
-built-in `{run_dir}/docker.sock` used by `fluxctl serve` still does not
-implement `docker load`.
+built-in `{run_dir}/docker.sock` used by `fluxctl serve` loads archives too (see above).
 
 ## Multi-arch and platform
 
@@ -256,7 +272,7 @@ confirm the push landed before `oci pull`. After a `kube load`, use
 | Symptom | Likely cause |
 |---|---|
 | `docker save` / `docker images` does not list the image you built in OrbStack or Desktop | Wrong context, or `DOCKER_HOST` still points at FluxVM (`echo $DOCKER_HOST`; `docker context show`). |
-| `docker load` against FluxVM's default `{run_dir}/docker.sock` fails with 501 | The built-in shim has no `/images/load`. Push to a registry and `fluxctl oci pull`, or use `fluxctl docker up` if you wanted the compatibility engine. |
+| `docker load` against FluxVM's default `{run_dir}/docker.sock` answers 400 | The archive is not a `docker save` / `podman save` tar (an OCI layout, a rootfs tarball, or a non-linux image). The message says which. |
 | `invalid image reference` or `invalid repository` on `fluxctl oci pull ./app.tar` | FluxVM only accepts registry references. Push the tar with skopeo or crane first. |
 | `{ref} has no linux/arm64 image` | You saved or pushed an amd64-only image and pulled with the default platform. Pass `--platform linux/amd64` (and have Rosetta, on a Mac), or export the arm64 variant. |
 | HTTPS or certificate errors against a local registry | The registry host is not `localhost` / `127.0.0.1`, or you used `[::1]`. Retag to `localhost:PORT` or give the registry a real certificate. FluxVM cannot skip TLS. |
@@ -268,11 +284,8 @@ confirm the push landed before `oci pull`. After a `kube load`, use
 
 These are missing today; the workarounds above are the supported path.
 
-- No command or API to load a `docker-archive` or an OCI layout into the
-  native OCI cache (`fluxctl oci pull` and `POST /v1/oci/images` are
-  registry-only).
-- The built-in Docker Engine API does not implement `POST /images/load`
-  (`docker load`).
+- No way to load an OCI layout (`index.json` only) archive; `docker-archive` loads with `fluxctl oci load` and `docker load`.
+- A loaded image is not listed by `docker images` until it has been used, and `docker rmi` does not remove it.
 - The puller has no insecure-registry setting, no TLS skip, and no HTTP
   exception for `[::1]` or LAN addresses.
 - `fluxctl oci pull` defaults to `linux/arm64` on every host; it does not

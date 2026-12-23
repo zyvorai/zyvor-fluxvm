@@ -153,6 +153,10 @@ fn routes(state: DockerState) -> Router {
         .route("/exec/{id}/json", get(exec_inspect))
         .route("/images/json", get(images_list))
         .route("/images/create", post(images_create))
+        .route(
+            "/images/load",
+            post(images_load).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         .route("/images/{name}", delete(images_delete))
         .route("/containers/{id}/restart", post(extra::containers_restart))
         .route("/containers/{id}/kill", post(extra::containers_kill))
@@ -898,6 +902,85 @@ async fn images_create(
         .unwrap())
 }
 
+/// An uploaded archive, removed on every way out.
+struct UploadFile(std::path::PathBuf);
+
+impl Drop for UploadFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The largest `docker load` upload accepted.
+const MAX_LOAD_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+
+/// `docker load`: the body is the tar from `docker save` (plain, gzip or zstd). The images are stored and their tags indexed, so
+/// a later create of that tag finds them without a registry. The answer is Docker's stream of `{"stream": "Loaded image: ..."}`.
+async fn images_load(State(st): State<DockerState>, body: Body) -> DockerResult<Response> {
+    use tokio::io::AsyncWriteExt as _;
+    let dir = st
+        .manager
+        .oci_scratch_dir()
+        .map_err(|e| DockerError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")))?;
+    let path = dir.join(format!("load-{}.tar", Uuid::new_v4()));
+    let upload = UploadFile(path.clone());
+    let mut f = tokio::fs::File::create(&path).await.map_err(|e| {
+        DockerError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("could not store the upload ({e}); free some space in the state directory"),
+        )
+    })?;
+    let mut sent: u64 = 0;
+    let mut stream = body.into_data_stream();
+    while let Some(chunk) = futures::StreamExt::next(&mut stream).await {
+        let chunk = chunk.map_err(|e| DockerError::bad(format!("the upload was cut off ({e})")))?;
+        sent += chunk.len() as u64;
+        if sent > MAX_LOAD_BYTES {
+            return Err(DockerError::bad("the archive is larger than 32 GiB"));
+        }
+        f.write_all(&chunk).await.map_err(|e| {
+            DockerError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("could not store the upload ({e}); free some space in the state directory"),
+            )
+        })?;
+    }
+    f.flush().await.ok();
+    drop(f);
+    if sent == 0 {
+        return Err(DockerError::bad(
+            "the request body is empty: send the tar from `docker save`",
+        ));
+    }
+    let loaded = st
+        .manager
+        .oci_load(path)
+        .await
+        .map_err(|e| DockerError::bad(format!("{e:#}")))?;
+    drop(upload);
+    let mut out = String::new();
+    for image in &loaded {
+        let lines: Vec<String> = if image.tags.is_empty() {
+            vec![format!("Loaded image ID: {}\n", image.image_id)]
+        } else {
+            image
+                .tags
+                .iter()
+                .map(|t| format!("Loaded image: {t}\n"))
+                .collect()
+        };
+        for l in lines {
+            out.push_str(&serde_json::to_string(&json!({ "stream": l })).unwrap());
+            out.push('\n');
+        }
+    }
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(out))
+        .unwrap())
+}
+
 #[derive(Deserialize)]
 struct ImageDeleteQuery {
     #[serde(default, deserialize_with = "docker_bool")]
@@ -1356,6 +1439,109 @@ mod tests {
         assert_eq!(
             strip_version_prefix("/v1.24/images/create").as_deref(),
             Some("/images/create")
+        );
+    }
+
+    /// A `docker save` tar of one linux/amd64 image with a single uncompressed layer.
+    fn docker_save_tar(tag: &str) -> Vec<u8> {
+        use sha2::{Digest as _, Sha256};
+        let layer = {
+            let mut b = tar::Builder::new(Vec::new());
+            let mut h = tar::Header::new_gnu();
+            h.set_size(5);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append_data(&mut h, "hello.txt", &b"hello"[..]).unwrap();
+            b.into_inner().unwrap()
+        };
+        let sum: String = Sha256::digest(&layer)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let diff = format!("sha256:{sum}");
+        let cfg = json!({"architecture": "amd64", "os": "linux", "config": {"Cmd": ["cat", "/hello.txt"]},
+            "rootfs": {"type": "layers", "diff_ids": [diff]}})
+        .to_string();
+        let manifest =
+            json!([{"Config": "c.json", "RepoTags": [tag], "Layers": ["l/layer.tar"]}]).to_string();
+        let mut b = tar::Builder::new(Vec::new());
+        for (name, body) in [
+            ("l/layer.tar", layer.as_slice()),
+            ("c.json", cfg.as_bytes()),
+            ("manifest.json", manifest.as_bytes()),
+        ] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(body.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append_data(&mut h, name, body).unwrap();
+        }
+        b.into_inner().unwrap()
+    }
+
+    #[tokio::test]
+    async fn docker_load_stores_the_image_and_a_create_of_its_tag_needs_no_registry() {
+        use tower::ServiceExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = fluxvm_core::config::Config {
+            state_dir: dir.path().join("state"),
+            run_dir: dir.path().join("run"),
+            ..Default::default()
+        };
+        let app = router(VmManager::new(cfg.clone()).unwrap());
+        let post = |body: Vec<u8>| {
+            let req = axum::http::Request::builder()
+                .method("POST")
+                .uri("/v1.43/images/load?quiet=0")
+                .body(Body::from(body))
+                .unwrap();
+            let app = app.clone();
+            async move {
+                let resp = app.oneshot(req).await.unwrap();
+                let status = resp.status().as_u16();
+                let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+                    .await
+                    .unwrap();
+                (status, String::from_utf8_lossy(&bytes).into_owned())
+            }
+        };
+        let (status, body) = post(docker_save_tar("registry.invalid/team/app:1")).await;
+        assert_eq!(status, 200, "{body}");
+        assert!(
+            body.contains(r#"{"stream":"Loaded image: registry.invalid/team/app:1\n"}"#),
+            "{body}"
+        );
+        // the same lookup a create of that tag does: found locally, though the registry host does not exist
+        let image = fluxvm_scheduler::oci_images::pull(
+            &cfg,
+            "registry.invalid/team/app:1",
+            fluxvm_image::oci_registry::Arch::Amd64,
+        )
+        .await
+        .expect("a loaded image is found without a registry");
+        assert_eq!(image.layers.len(), 1);
+        assert_eq!(
+            image.config.cmd.as_deref(),
+            Some(&["cat".to_string(), "/hello.txt".to_string()][..])
+        );
+        // the upload is gone, and a bad body is a 400 that says what was wrong
+        assert_eq!(
+            std::fs::read_dir(cfg.state_dir.join("oci/tmp"))
+                .unwrap()
+                .count(),
+            0
+        );
+        let (status, body) = post(Vec::new()).await;
+        assert_eq!(status, 400);
+        assert!(body.contains("docker save"), "{body}");
+        let (status, body) = post(vec![7u8; 4096]).await;
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(
+            std::fs::read_dir(cfg.state_dir.join("oci/tmp"))
+                .unwrap()
+                .count(),
+            0,
+            "a refused upload is removed too"
         );
     }
 
