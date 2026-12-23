@@ -94,6 +94,38 @@ pub fn check_guest_kernel(firecracker_on_path: bool, kernel: Option<&Path>) -> C
     }
 }
 
+/// [`check_guest_kernel`] for a kernel read from the host config. A config that cannot be loaded says nothing about the
+/// kernel, so it must not read as "none configured": `/etc/fluxvm.toml` is often `0600` root, and a normal user running
+/// the preflight was told Firecracker creates would be refused while a kernel was installed and configured.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn check_guest_kernel_from_config(
+    firecracker_on_path: bool,
+    config: &std::result::Result<Option<PathBuf>, anyhow::Error>,
+) -> Check {
+    match config {
+        Ok(kernel) => check_guest_kernel(firecracker_on_path, kernel.as_deref()),
+        Err(_) if !firecracker_on_path => {
+            Check::skip("guest kernel", "firecracker is not installed")
+        }
+        Err(e)
+            if e.chain().any(|c| {
+                c.downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
+            }) =>
+        {
+            Check::skip(
+                "guest kernel",
+                "the host config is not readable by this user, so the kernel setting cannot be checked",
+            )
+        }
+        Err(e) => Check::warn(
+            "guest kernel",
+            format!("cannot check it: {e:#}"),
+            "fix the config (`fluxctl config check` lints it), then run this again",
+        ),
+    }
+}
+
 /// Exit code for a finished report: 0 all good (warnings allowed), 1 at least one failure.
 pub fn exit_code(checks: &[Check]) -> i32 {
     if checks.iter().any(|c| c.level == Level::Fail) {
@@ -804,11 +836,10 @@ pub async fn gather(listen: &str, state_dir: &Path, host_only: bool) -> Vec<Chec
         out.push(check_open_files(open_files_soft()));
         let cfg_file = Path::new("/etc/fluxvm.toml");
         let kernel = fluxvm_core::config::Config::load(cfg_file.exists().then_some(cfg_file))
-            .ok()
-            .and_then(|c| c.firecracker_kernel.or(c.fluxvm_kernel));
-        out.push(check_guest_kernel(
+            .map(|c| c.firecracker_kernel.or(c.fluxvm_kernel));
+        out.push(check_guest_kernel_from_config(
             which("firecracker").is_some(),
-            kernel.as_deref(),
+            &kernel,
         ));
         for l in fluxvm_ctr::probe::probe().doctor() {
             out.push(match l.level {
@@ -843,6 +874,40 @@ mod tests {
         assert_eq!(level(&check_guest_kernel(true, Some(&k))), Level::Warn);
         std::fs::write(&k, b"k").unwrap();
         assert_eq!(level(&check_guest_kernel(true, Some(&k))), Level::Ok);
+    }
+
+    #[test]
+    fn an_unreadable_config_is_not_reported_as_no_kernel() {
+        use std::io::{Error, ErrorKind};
+        let denied: std::result::Result<Option<PathBuf>, anyhow::Error> =
+            Err(anyhow::Error::new(Error::from(ErrorKind::PermissionDenied))
+                .context("reading config /etc/fluxvm.toml"));
+        // the host has a kernel configured, but this user cannot read the config: not a warning, and no claim of "none"
+        let c = check_guest_kernel_from_config(true, &denied);
+        assert_eq!(level(&c), Level::Skip);
+        assert!(!c.detail.contains("none"), "{}", c.detail);
+        assert!(c.detail.contains("not readable"), "{}", c.detail);
+        // a config that does not parse is a real problem, with its own reason
+        let bad: std::result::Result<Option<PathBuf>, anyhow::Error> =
+            Err(anyhow::anyhow!("parsing config /etc/fluxvm.toml"));
+        let c = check_guest_kernel_from_config(true, &bad);
+        assert_eq!(level(&c), Level::Warn);
+        assert!(c.detail.contains("parsing config"), "{}", c.detail);
+        // without Firecracker neither matters
+        assert_eq!(
+            level(&check_guest_kernel_from_config(false, &denied)),
+            Level::Skip
+        );
+        // a loaded config behaves as before
+        let none: std::result::Result<Option<PathBuf>, anyhow::Error> = Ok(None);
+        assert_eq!(
+            level(&check_guest_kernel_from_config(true, &none)),
+            Level::Warn
+        );
+        assert_eq!(
+            level(&check_guest_kernel_from_config(false, &none)),
+            Level::Skip
+        );
     }
 
     #[test]
