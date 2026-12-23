@@ -51,7 +51,7 @@ So Linux had microVMs for VM sandboxes and a weak process tier, but **no way to 
 | Rootless | yes, with an unprivileged user namespace (uid 0 inside = your uid; see AppArmor note) | needs `/dev/kvm` access, no root | engine VM needs `/dev/kvm` |
 | Kernel features | cgroup v2, seccomp, mount/pid/ipc/uts/net namespaces; user namespaces for rootless; systemd >= 240 for `append:` logs | `/dev/kvm` (KVM), a backend (QEMU/Cloud Hypervisor/Firecracker) | `/dev/kvm` |
 | Limits | memory, cpu, pids, io weight (cgroup v2 via systemd or direct) | vcpus, memory | engine VM |
-| Network | none (loopback) by default, or the host namespace for trusted code. **No published ports, no egress policy yet** | NIC with the egress policy (vz) | docker networks |
+| Network | none (loopback) by default, or the host namespace for trusted code. Published ports (`-p`, TCP and UDP, root daemon) through the daemon, **no egress policy yet** | NIC with the egress policy (vz) | docker networks |
 | exec / files / logs / TTL / delete | yes (same sandbox API) | yes | docker CLI |
 
 ### Which one should I pick
@@ -204,16 +204,40 @@ nothing inside the image can redirect a mount. `read_only` is a read-only bind (
 read-only as usual. Mounts nest (parents first). Not here yet: named volumes (`--volume`), `tmpfs`, mount propagation options, and
 `docker run -v` through the Docker shim (it still refuses `-v` and says so).
 
+## Published ports
+
+```bash
+fluxctl sandbox run --runtime container --trust dev -p 8080:80 -p 127.0.0.1:5353:53/udp  nginx:alpine
+```
+
+`-p [HOSTIP:]HOST:CONTAINER[/udp]` (repeatable, at most 32; `container.net = none` containers only; the same as `ports` on
+`POST /v1/sandboxes` and `-p` on the Docker surfaces). The **daemon** listens on `HOSTIP:HOST` in the host's network namespace
+(`127.0.0.1` when no address is given; `0.0.0.0` or another address only if you say so) and, for each TCP connection or UDP client,
+creates a socket **inside the container's network namespace** and connects it to `127.0.0.1:CONTAINER` there, then copies bytes both
+ways. The container is not given an interface, an address or a route, and nothing on the host's network changes (no veth, bridge, NAT
+or firewall rule, so it coexists with Cilium, kube-proxy, libvirt and ufw). What follows from that:
+
+- Needs a **root daemon** (it enters the container's namespace). A rootless daemon refuses a published port with that reason.
+- The app inside sees every client as `127.0.0.1`; a service bound to `127.0.0.1` inside is reachable through the port (Docker would
+  not reach it). Throughput is a userspace copy, up to 256 concurrent connections per TCP port and 1024 client flows per UDP port; a
+  UDP flow expires after 60 s without a datagram.
+- The ports belong to the daemon, not to the container: they open before the container is launched (a port that is taken fails the
+  create or start and names the port), close on stop and delete, are reopened after a daemon restart for every running container, and
+  are released 10 s after a container goes down (a restart policy brings it back in time). `fluxctl sandbox run` against no daemon serves
+  them only while that command runs.
+- `container.net = host` and `-p` are refused together on the sandbox API (the container is already on the host's addresses); the Docker
+  surface drops `-p` there, as Docker does. `fluxctl sandbox inspect` lists the published ports.
+
 ## What is not there yet (refused, never faked)
 
 - **`vm` for an OCI image on Linux.** The one-VM-per-container flow needs the vz kernel/initramfs and a virtiofs meta share. Extending it
   to QEMU/Cloud Hypervisor/Firecracker needs an OCI boot image (kernel, initramfs with `fluxvm-oci-init`), a block device built from the
   image (the same unpack, into ext4) and the vsock agent. The request is refused with that reason; `runtime: vm` without an image creates
   the usual VM sandbox. Next step: build the ext4 rootfs from the shared unpack cache and boot it with the existing Linux backends.
-- **Published ports, private networks, the egress allow-list, named volumes, health checks, secrets** for containers: refused with a reason (host bind mounts exist: see above).
-  `--offline` (the default) is a network namespace with only loopback. Networking plan: veth + bridge only when the daemon is root and
-  configured; rootless user-mode networking (slirp4netns style; `fluxvm-usernet` is the likely base) otherwise; the egress policy
-  then applies at the bridge.
+- **Private networks, the egress allow-list, named volumes, health checks, secrets** for containers: refused with a reason (host bind
+  mounts and published ports exist: see above). `--offline` (the default) is a network namespace with only loopback. Networking plan:
+  veth + bridge only when the daemon is root and configured; rootless user-mode networking (slirp4netns style; `fluxvm-usernet` is the
+  likely base) otherwise; the egress policy then applies at the bridge. Published ports need none of it (below).
 - Non-root image users under a rootless daemon; user *names* are resolved from the image's `/etc/passwd` for a root daemon.
 - Stacks (`after`/`requires` exist on the spec and in the unit; the stack file format does not drive them yet).
 - A status update when a container exits (the record stays `running`; `sandbox logs` reports the exit code and `stopped`).

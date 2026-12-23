@@ -121,16 +121,37 @@ pub struct PortSpec {
     pub host: u16,
     pub guest: u16,
     pub udp: bool,
+    /// `HOSTIP:` of a `-p` spec. The Mac relay always listens on 127.0.0.1 and takes only 0.0.0.0 or 127.0.0.1 here
+    /// (see [`validate`]); a native Linux container honours any address.
+    pub host_ip: Option<std::net::IpAddr>,
 }
 
-/// `HOST:CONTAINER`, `HOST:CONTAINER/tcp`, `HOST:CONTAINER/udp`, or `PORT` (TCP; with `/udp` too).
-pub fn parse_port_spec(spec: &str) -> Result<PortSpec> {
+/// `[HOSTIP:]HOST:CONTAINER[/tcp|/udp]` or `PORT` (the same number on both sides), without any rule about which ports a
+/// platform may publish. `HOSTIP` is an IPv4 address or a bracketed IPv6 one (`[::1]:8080:80`).
+pub fn split_port_spec(spec: &str) -> Result<PortSpec> {
     let s = spec.trim();
     let (s, udp) = match s.split_once('/') {
         Some((p, proto)) if proto.eq_ignore_ascii_case("tcp") => (p, false),
         Some((p, proto)) if proto.eq_ignore_ascii_case("udp") => (p, true),
         Some((_, proto)) => bail!("port {spec:?}: only tcp and udp can be published, not {proto}"),
         None => (s, false),
+    };
+    let (host_ip, s) = if let Some(rest) = s.strip_prefix('[') {
+        let (ip, rest) = rest.split_once("]:").with_context(|| {
+            format!("port {spec:?}: an IPv6 host address is written [::1]:HOST:CONTAINER")
+        })?;
+        let ip: std::net::Ipv6Addr = ip
+            .parse()
+            .with_context(|| format!("port {spec:?}: {ip:?} is not an IPv6 address"))?;
+        (Some(std::net::IpAddr::V6(ip)), rest)
+    } else if s.matches(':').count() == 2 {
+        let (ip, rest) = s.split_once(':').expect("two colons");
+        let ip: std::net::Ipv4Addr = ip
+            .parse()
+            .with_context(|| format!("port {spec:?}: {ip:?} is not an IPv4 address"))?;
+        (Some(std::net::IpAddr::V4(ip)), rest)
+    } else {
+        (None, s)
     };
     let num = |p: &str| -> Result<u16> {
         match p.trim().parse::<u16>() {
@@ -145,10 +166,26 @@ pub fn parse_port_spec(spec: &str) -> Result<PortSpec> {
             (p, p)
         }
     };
-    if host < 1024 {
+    Ok(PortSpec {
+        host,
+        guest,
+        udp,
+        host_ip,
+    })
+}
+
+/// [`split_port_spec`] with the Mac relay's rules: host ports from 1024, and a host address only 0.0.0.0 or 127.0.0.1.
+pub fn parse_port_spec(spec: &str) -> Result<PortSpec> {
+    let p = split_port_spec(spec)?;
+    if let Some(ip) = p.host_ip
+        && !(ip == std::net::Ipv4Addr::UNSPECIFIED || ip == std::net::Ipv4Addr::LOCALHOST)
+    {
+        bail!("port {spec:?}: only the host address 0.0.0.0 or 127.0.0.1 is supported here");
+    }
+    if p.host < 1024 {
         bail!("port {spec:?}: host ports below 1024 cannot be published on the Mac");
     }
-    Ok(PortSpec { host, guest, udp })
+    Ok(p)
 }
 
 /// A TCP-only port: the same as [`parse_port_spec`], refusing `/udp`.
@@ -1230,6 +1267,7 @@ mod tests {
         assert_eq!(
             parse_port_spec("5353:53/UDP").unwrap(),
             PortSpec {
+                host_ip: None,
                 host: 5353,
                 guest: 53,
                 udp: true

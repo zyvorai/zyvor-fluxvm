@@ -703,11 +703,11 @@ fn adjust_for_native(
         return Ok(());
     }
     if let Some(oci) = req.oci.as_mut() {
-        if !oci.ports.is_empty() || !oci.expose.is_empty() {
-            return Err(DockerError::bad(
-                "published ports (-p) are not supported for native Linux containers yet: they have no network of their own. \
-                 Use --network host and listen on the host's address",
-            ));
+        // `EXPOSE` / `ExposedPorts` only documents a port in Docker; `-p` is what publishes it (and the CLI sends both).
+        oci.expose.clear();
+        if host_network {
+            // Docker drops published ports in host network mode: the container already listens on the host's addresses.
+            oci.ports.clear();
         }
         oci.read_only_root = false;
     }
@@ -1392,15 +1392,19 @@ fn port_bindings_to_specs(
                     .parse()
                     .map_err(|_| DockerError::bad(format!("invalid HostPort {}", b.host_port)))?
             };
-            if !b.host_ip.is_empty() && b.host_ip != "0.0.0.0" && b.host_ip != "127.0.0.1" {
-                return Err(DockerError::bad(
-                    "only HostIp 0.0.0.0 or 127.0.0.1 is supported",
-                ));
-            }
-            out.push(if proto.eq_ignore_ascii_case("udp") {
-                format!("{host}:{guest}/udp")
+            // A host address is kept: a native container binds it, and the Mac relay accepts 0.0.0.0 and 127.0.0.1 only
+            // (its own check says so when the request reaches it).
+            let at = if b.host_ip.is_empty() {
+                String::new()
+            } else if b.host_ip.contains(':') {
+                format!("[{}]:", b.host_ip)
             } else {
-                format!("{host}:{guest}")
+                format!("{}:", b.host_ip)
+            };
+            out.push(if proto.eq_ignore_ascii_case("udp") {
+                format!("{at}{host}:{guest}/udp")
+            } else {
+                format!("{at}{host}:{guest}")
             });
         }
     }
@@ -1676,23 +1680,34 @@ mod tests {
     }
 
     #[test]
-    fn a_native_container_refuses_published_ports_with_the_linux_way_out() {
+    fn a_native_container_publishes_ports_and_ignores_expose() {
         let body = serde_json::json!({
-            "Image": "nginx", "ExposedPorts": {"8080/tcp": {}},
-            "HostConfig": {"PortBindings": {"8080/tcp": [{"HostPort": "8080"}]}},
+            "Image": "nginx", "ExposedPorts": {"8080/tcp": {}, "9090/udp": {}},
+            "HostConfig": {"PortBindings": {
+                "8080/tcp": [{"HostPort": "8080"}],
+                "9090/udp": [{"HostIp": "0.0.0.0", "HostPort": "9091"}],
+                "7000/tcp": [{"HostIp": "::1", "HostPort": "7001"}],
+            }},
         });
         let mut req = sandbox_request_from_json(body.clone(), None).unwrap();
-        let e = adjust_for_native(&mut req, true, false).unwrap_err();
-        assert!(e.message.contains("--network host"), "{}", e.message);
+        adjust_for_native(&mut req, true, false).unwrap();
+        let oci = req.oci.as_ref().unwrap();
         assert!(
-            !e.message.contains("Mac"),
-            "a Linux user is not told about the Mac: {}",
-            e.message
+            oci.expose.is_empty(),
+            "ExposedPorts does not publish anything"
         );
-        // a Mac keeps relaying them
+        assert_eq!(
+            oci.ports,
+            vec!["[::1]:7001:7000", "8080:8080", "0.0.0.0:9091:9090/udp"]
+        );
+        // --network host: Docker drops the published ports, the container is on the host's network
+        let mut req = sandbox_request_from_json(body.clone(), None).unwrap();
+        adjust_for_native(&mut req, true, true).unwrap();
+        assert!(req.oci.as_ref().unwrap().ports.is_empty());
+        // a Mac keeps relaying them, with its own rules
         let mut req = sandbox_request_from_json(body, None).unwrap();
         adjust_for_native(&mut req, false, false).unwrap();
-        assert!(!req.oci.as_ref().unwrap().ports.is_empty());
+        assert_eq!(req.oci.as_ref().unwrap().ports.len(), 3);
     }
 
     #[test]
@@ -1714,7 +1729,10 @@ mod tests {
         );
         let ports = port_bindings_to_specs(&bindings).unwrap();
         assert!(ports.contains(&"8080:80".into()));
-        assert!(ports.contains(&"5353:53/udp".into()));
+        assert!(
+            ports.contains(&"127.0.0.1:5353:53/udp".into()),
+            "a host address is kept: {ports:?}"
+        );
     }
 
     #[test]

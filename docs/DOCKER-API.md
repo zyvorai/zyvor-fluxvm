@@ -40,15 +40,18 @@ What Docker clients get, and how it differs from Docker:
 - **User and filesystem.** The image's `User`, else **root** (as Docker; FluxVM's own sandbox default is `nobody`). The root filesystem
   is writable, each container with its own copy.
 - **Network.** Loopback only, unless the request says `--network host` (`HostConfig.NetworkMode: "host"`, built-in socket only), which
-  uses the host's network. **Published ports (`-p`) are refused** with a 400 that says so: a native container has no network of its own
-  yet, so there is nothing to forward to.
+  uses the host's network (Docker drops `-p` then, and so does FluxVM). **Published ports (`-p [HOSTIP:]HOST:CTR[/udp]`) work** for a root
+  daemon: the daemon listens on the host address (default `127.0.0.1`, unlike Docker's `0.0.0.0`; give `HostIp` for another) and
+  connects each client to `127.0.0.1:CTR` inside the container's own network namespace, TCP and UDP. The container is given no network
+  for it, no veth and no firewall rule. The app inside sees every client as `127.0.0.1`. A port in use fails the `start`. An empty
+  `HostPort` (a random port) is not assigned yet: it uses the container port. See `docs/design-native-published-ports.md`.
 - **Bind mounts** (`-v /host:/ctr[:ro]`, `--mount type=bind,...`) become native bind mounts on both surfaces. They are **off until the
   operator lists the allowed host directories in `sandbox.container.mount_roots`** (see `docs/linux-runtime.md`); without it the create
   answers 400 and names the setting. The source must exist (Docker would create it), may not contain or lie inside FluxVM's state or run
   directory, and the container user must be able to use it: a container runs as the image's `User`, else root, so files it writes are
   owned by that user on the host. SELinux and propagation words (`z`, `Z`, `rslave`, ...) are accepted and ignored. Named volumes, tmpfs
   mounts and anonymous volumes (`-v /data`, or an image `VOLUME`, which is not created) are not there. On a Mac a bind answers 400.
-- **Not there yet** (refused, not faked): named volumes, published ports and TTY for native containers, health checks. See "What is not there yet" in
+- **Not there yet** (refused, not faked): named volumes, random host ports, TTY and `docker port` for native containers, health checks. See "What is not there yet" in
   `docs/linux-runtime.md`.
 
 ## Turn it on

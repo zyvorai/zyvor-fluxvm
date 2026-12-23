@@ -93,7 +93,7 @@ only. The Docker API has no way to state how much a workload is trusted, so the 
 default_trust = "dev"   # the default, "untrusted", asks for a VM, which Linux cannot run an image in yet
 ```
 
-Without it `docker run` is refused. A native container has no published ports (`-p`), health checks or private networks, and
+Without it `docker run` is refused. A native container has no health checks or private networks (published ports work: see DOCKER-API.md), and
 `docker pause`, `stats` and supervised features that need a guest VM answer with an error. The daemon's host must allow the
 runtime (`fluxctl sandbox runtimes`; on Ubuntu a rootless daemon needs the AppArmor profile in `deploy/apparmor`).
 
