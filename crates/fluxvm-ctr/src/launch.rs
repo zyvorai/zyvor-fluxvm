@@ -661,6 +661,30 @@ pub fn run(spec: &ContainerSpec) -> Result<i32> {
     Ok(code)
 }
 
+/// Set `IFF_UP` on `lo` of the current network namespace (the kernel then gives it 127.0.0.1/8 and ::1). No `ip` binary needed.
+pub(crate) fn loopback_up() -> io::Result<()> {
+    let sock = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
+    if sock < 0 {
+        return Err(errno());
+    }
+    let mut ifr: libc::ifreq = unsafe { std::mem::zeroed() };
+    for (dst, src) in ifr.ifr_name.iter_mut().zip(b"lo\0") {
+        *dst = *src as libc::c_char;
+    }
+    let result = (|| {
+        if unsafe { libc::ioctl(sock, libc::SIOCGIFFLAGS as _, &mut ifr) } != 0 {
+            return Err(errno());
+        }
+        unsafe { ifr.ifr_ifru.ifru_flags |= libc::IFF_UP as libc::c_short };
+        if unsafe { libc::ioctl(sock, libc::SIOCSIFFLAGS as _, &ifr) } != 0 {
+            return Err(errno());
+        }
+        Ok(())
+    })();
+    unsafe { libc::close(sock) };
+    result
+}
+
 fn child(spec: &ContainerSpec, rootless: bool) -> Result<std::convert::Infallible> {
     if unsafe { libc::unshare(libc::CLONE_NEWNS) } != 0 {
         bail!("unshare(NEWNS): {}", errno());
@@ -668,6 +692,10 @@ fn child(spec: &ContainerSpec, rootless: bool) -> Result<std::convert::Infallibl
     let host = CString::new(spec.name.as_str())?;
     if unsafe { libc::sethostname(host.as_ptr(), spec.name.len()) } != 0 {
         bail!("sethostname: {}", errno());
+    }
+    if spec.net == Net::None {
+        // A new network namespace starts with `lo` down, so nothing in it could reach 127.0.0.1 (not even itself).
+        loopback_up().context("bringing up lo in the container's network namespace")?;
     }
     setup_root(spec)?;
     restrict_capabilities(&spec.hardening.capabilities)?;
@@ -931,5 +959,78 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("needs a directory"), "{e}");
+    }
+
+    /// 0 = fine, 77 = this host does not let the test make a namespace (skipped), anything else = the step that failed.
+    fn lo_in_a_fresh_namespace() -> i32 {
+        let flags = if unsafe { libc::geteuid() } == 0 {
+            libc::CLONE_NEWNET
+        } else {
+            libc::CLONE_NEWUSER | libc::CLONE_NEWNET
+        };
+        if unsafe { libc::unshare(flags) } != 0 {
+            return 77;
+        }
+        let reach = || -> bool {
+            let s = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
+            let mut a: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+            a.sin_family = libc::AF_INET as _;
+            a.sin_port = 9u16.to_be();
+            a.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
+            let ok = unsafe {
+                libc::connect(
+                    s,
+                    (&a as *const libc::sockaddr_in).cast(),
+                    std::mem::size_of_val(&a) as _,
+                )
+            } == 0;
+            unsafe { libc::close(s) };
+            ok
+        };
+        if reach() {
+            return 1; // lo should start down: 127.0.0.1 must not be reachable yet
+        }
+        if let Err(e) = loopback_up() {
+            // Ubuntu can create the user namespace and then withhold its capabilities (the AppArmor catch in docs/linux-runtime.md).
+            let unprivileged = unsafe { libc::geteuid() } != 0;
+            return if unprivileged && e.raw_os_error() == Some(libc::EPERM) {
+                77
+            } else {
+                2
+            };
+        }
+        if !reach() {
+            return 3;
+        }
+        if loopback_up().is_err() {
+            return 4; // idempotent
+        }
+        0
+    }
+
+    #[test]
+    fn lo_is_down_in_a_new_namespace_and_loopback_up_fixes_it() {
+        // fork: the test process is multi-threaded and cannot unshare a user namespace itself
+        let pid = unsafe { libc::fork() };
+        if pid == 0 {
+            unsafe { libc::_exit(lo_in_a_fresh_namespace()) };
+        }
+        let mut status = 0;
+        assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+        let code = if libc::WIFEXITED(status) {
+            libc::WEXITSTATUS(status)
+        } else {
+            -1
+        };
+        if code == 77 {
+            eprintln!(
+                "skipped: this host does not let the test create a network namespace with capabilities in it (run it as root)"
+            );
+            return;
+        }
+        assert_eq!(
+            code, 0,
+            "step {code} failed (1: lo was already up, 2: bring-up failed, 3: 127.0.0.1 still unreachable, 4: second call failed)"
+        );
     }
 }
