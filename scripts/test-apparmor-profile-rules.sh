@@ -53,6 +53,21 @@ for daemon in fluxctl fluxvm; do
     fi
 done
 
+# Native Linux containers: the daemon starts a container with `systemd-run` and stops it with `systemctl`, talks to systemd over its
+# private socket / the system bus, and unpacks image layers (and copies a writable rootfs) with hard links. Without these rules every
+# `--runtime container` start fails with "systemd-run: Permission denied" or "hard link ...: Permission denied" (found on Ubuntu 26.04).
+for prof in fluxctl fluxvm; do
+    b="$(body "$prof")"
+    for rule in '/usr/bin/systemd-run rix,' '/usr/bin/systemctl rix,' '/run/systemd/private rw,' '/run/dbus/system_bus_socket rw,' \
+                'dbus \(send, receive\) bus=system,' '/var/lib/fluxvm/ctr/\*\* l,' '/var/lib/fluxvm/instances/\*\* l,'; do
+        if grep -qE "^\s*$rule" <<<"$b"; then
+            echo "ok:   $prof has '${rule//\\/}' (native containers)"
+        else
+            echo "FAIL: $prof lacks '${rule//\\/}' (native containers cannot start)"; fail=1
+        fi
+    done
+done
+
 # Every VMM and storage tool the daemon starts is named by a `<tool>_binary` default in crates/fluxvm-core/src/config.rs
 # (the code calls them through config, so grepping for `Command::new("...")` misses them: that is how ch-remote slipped
 # through). Each one needs an exec rule in both daemon profiles, or the daemon gets "Permission denied" when it starts it.

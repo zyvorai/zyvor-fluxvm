@@ -163,6 +163,18 @@ profile fluxctl /usr/local/bin/fluxctl flags=(attach_disconnected) {
   /**/ r,
 
   /var/lib/fluxvm/** rwk,
+
+  # Native Linux containers (--runtime container). The daemon starts each container as a transient systemd unit and
+  # the launcher then runs under its own profile (deploy/apparmor/fluxvm-container-run), so the daemon needs only these:
+  /usr/bin/systemd-run rix,
+  /usr/bin/systemctl rix,                # stop / reset-failed of a container's unit
+  /run/systemd/private rw,
+  /run/dbus/system_bus_socket rw,
+  dbus (send, receive) bus=system,
+  # Unpacking an image layer keeps its hard links (zoneinfo, busybox, ...) and `writable_root` copies the rootfs with
+  # `cp -a`; without `l` both fail with "hard link ...: Permission denied".
+  /var/lib/fluxvm/ctr/** l,
+  /var/lib/fluxvm/instances/** l,
   /run/fluxvm/** rwk,
   /run/guestkit*/** rwlkmix,
   /run/lock/guestkit* rwk,
@@ -369,6 +381,18 @@ profile fluxvm /usr/local/bin/fluxvm flags=(attach_disconnected) {
   /**/ r,
 
   /var/lib/fluxvm/** rwk,
+
+  # Native Linux containers (--runtime container). The daemon starts each container as a transient systemd unit and
+  # the launcher then runs under its own profile (deploy/apparmor/fluxvm-container-run), so the daemon needs only these:
+  /usr/bin/systemd-run rix,
+  /usr/bin/systemctl rix,                # stop / reset-failed of a container's unit
+  /run/systemd/private rw,
+  /run/dbus/system_bus_socket rw,
+  dbus (send, receive) bus=system,
+  # Unpacking an image layer keeps its hard links (zoneinfo, busybox, ...) and `writable_root` copies the rootfs with
+  # `cp -a`; without `l` both fail with "hard link ...: Permission denied".
+  /var/lib/fluxvm/ctr/** l,
+  /var/lib/fluxvm/instances/** l,
   /run/fluxvm/** rwk,
   /run/guestkit*/** rwlkmix,
   /run/lock/guestkit* rwk,

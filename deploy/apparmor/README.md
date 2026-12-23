@@ -62,6 +62,14 @@ Smoke under enforce (root, Linux + AppArmor):
 sudo ./scripts/test-apparmor-build-image.sh --image /path/to/base.qcow2
 ```
 
+## Native Linux containers
+
+`fluxctl sandbox run --runtime container` (and the same through the API) is started by the daemon with `systemd-run`, so the daemon profiles
+carry `systemd-run` and `systemctl` exec rules, systemd's socket and bus access, and `l` (hard links) on `/var/lib/fluxvm/ctr/**` and
+`/var/lib/fluxvm/instances/**`. The launcher itself runs under its own profile, [`fluxvm-container-run`](fluxvm-container-run). After upgrading
+an existing host, reload: `sudo apparmor_parser -r /etc/apparmor.d/fluxvm`. The first symptom without them is
+`running systemd-run: Permission denied`; `sudo dmesg | grep 'apparmor="DENIED"' | grep fluxctl` names the rule.
+
 ## SELinux
 
 On SELinux hosts, load the permissive reference module in
