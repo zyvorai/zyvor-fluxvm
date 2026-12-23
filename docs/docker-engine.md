@@ -97,7 +97,7 @@ Without it `docker run` is refused. A native container has no published ports (`
 `docker pause`, `stats` and supervised features that need a guest VM answer with an error. The daemon's host must allow the
 runtime (`fluxctl sandbox runtimes`; on Ubuntu a rootless daemon needs the AppArmor profile in `deploy/apparmor`).
 
-The built-in socket does not implement `POST /images/load` (`docker load`); that call answers 501. To get an image from OrbStack or Docker Desktop into FluxVM sandboxes, push it to a registry and `fluxctl oci pull` ([IMPORT-IMAGES.md](IMPORT-IMAGES.md)). `docker load` works only against the real engine started by `fluxctl docker up`.
+The built-in socket implements `POST /images/load` (`docker load`) for `docker save` / `podman save` archives: the images go to FluxVM's own OCI cache, found by tag ([IMPORT-IMAGES.md](IMPORT-IMAGES.md)). To get an image from OrbStack or Docker Desktop into FluxVM sandboxes, `docker save` it and load it, or push it to a registry and `fluxctl oci pull`. `docker load` against the real engine started by `fluxctl docker up` loads into that engine instead.
 
 Not run against the real `docker` CLI against a live daemon by the tests: they call the handlers in process with fakes.
 

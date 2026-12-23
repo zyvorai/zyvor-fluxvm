@@ -96,9 +96,17 @@ pub fn rootfs_size_bytes(image: &PulledImage) -> u64 {
     want.max(1024 * MIB).div_ceil(MIB) * MIB
 }
 
-/// Pulls `reference` for `arch` (anonymously, or with a matching `apple.oci_registry_credentials` entry) into the blob
+/// Pulls `reference` for `arch` (a `docker load`ed image first; else anonymously, or with a matching `apple.oci_registry_credentials` entry) into the blob
 /// store.
 pub async fn pull(cfg: &Config, reference: &str, arch: Arch) -> Result<PulledImage> {
+    // An image `docker load` put here wins over the registry, as a local tag does for Docker.
+    if let Some(image) = fluxvm_image::image_load::find_loaded(
+        &BlobStore::for_state_dir(&cfg.state_dir),
+        reference,
+        arch.as_str(),
+    ) {
+        return Ok(image);
+    }
     let registry = ImageRef::parse(reference)?.registry;
     let creds = match cfg
         .apple
@@ -404,6 +412,8 @@ pub fn prune(cfg: &Config, in_use: &HashSet<String>) -> Result<OciPruneReport> {
         return Ok(report);
     }
     let store = BlobStore::for_state_dir(&cfg.state_dir);
+    // Images `docker load` put here are not built into a rootfs on Linux, so nothing above names their blobs.
+    keep_blobs.extend(fluxvm_image::image_load::loaded_blobs(&store));
     if let Ok(rd) = std::fs::read_dir(store.blobs_dir()) {
         for b in rd.flatten() {
             let name = b.file_name().to_string_lossy().into_owned();

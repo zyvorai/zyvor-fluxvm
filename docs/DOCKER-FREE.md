@@ -99,7 +99,7 @@ engine.
 
 ## Importing an image you already have in OrbStack or Docker Desktop
 
-FluxVM pulls from a registry (`fluxctl oci pull`, `fluxctl sandbox run`, or `docker pull` against the built-in `{run_dir}/docker.sock`). It does not load a `docker save` archive or an OCI layout directory into the native OCI cache, and the built-in socket does not implement `docker load`.
+FluxVM pulls from a registry (`fluxctl oci pull`, `fluxctl sandbox run`, or `docker pull` against the built-in `{run_dir}/docker.sock`). It loads a `docker save` / `podman save` archive into the native OCI cache (`fluxctl oci load FILE`, or `docker load` against the built-in socket); an OCI layout directory is not loaded.
 
 How to export an image from Docker Desktop or OrbStack, push it to a registry FluxVM can reach (or load it into a `fluxctl kube` cluster), and verify the import: [IMPORT-IMAGES.md](IMPORT-IMAGES.md).
 
