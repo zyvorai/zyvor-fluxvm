@@ -4893,7 +4893,12 @@ impl VmManager {
             // The TTL bounds an unclaimed receiver, not a transfer in flight:
             // one still receiving gets a fresh window, which also covers the
             // adopt that follows completion.
-            if fluxvm_qemu::receiver::incoming_in_progress(&rec.qmp_socket).await {
+            // A completed adopt-mode receiver holds a guest whose source is
+            // paused: only whoever decides that migration may remove it.
+            if fluxvm_qemu::receiver::incoming_in_progress(&rec.qmp_socket).await
+                || (rec.source_id.is_some()
+                    && fluxvm_qemu::receiver::incoming_completed(&rec.qmp_socket).await)
+            {
                 let mut rec = rec;
                 rec.expires_at_unix = now + RECEIVER_ACTIVE_GRACE_SECS;
                 if let Err(e) = self.write_receiver(&rec) {

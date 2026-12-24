@@ -224,6 +224,22 @@ fn incoming_status_in_progress(status: Option<&str>) -> bool {
     )
 }
 
+/// Whether the incoming stream has been received completely. The receiver may
+/// then hold the only up-to-date copy of the guest.
+pub async fn incoming_completed(qmp_socket: &Path) -> bool {
+    let Ok(v) = qmp::execute(qmp_socket, "query-migrate", None, Duration::from_secs(2)).await
+    else {
+        return false;
+    };
+    v.get("status").and_then(|s| s.as_str()) == Some("completed")
+}
+
+/// Starts a guest that arrived at a receiver launched paused.
+pub async fn resume(qmp_socket: &Path) -> Result<()> {
+    qmp::execute(qmp_socket, "cont", None, ACTIVATE_TIMEOUT).await?;
+    Ok(())
+}
+
 /// QMP `query-status` run state (`inmigrate`, `running`, `paused`, ...).
 pub async fn run_state(qmp_socket: &Path) -> Result<String> {
     let v = qmp::execute(qmp_socket, "query-status", None, ACTIVATE_TIMEOUT).await?;
