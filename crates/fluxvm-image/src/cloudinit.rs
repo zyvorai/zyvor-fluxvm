@@ -116,6 +116,24 @@ fn netplan_boot_script() -> String {
     )
 }
 
+/// Counts the redefinitions of the VM in `dir`; part of the instance id once there is one.
+const REVISION_FILE: &str = "seed-revision";
+
+fn instance_revision(dir: &Path) -> Option<u64> {
+    fs::read_to_string(dir.join(REVISION_FILE))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Makes the next seed built in `dir` a new instance to cloud-init, which then applies it again.
+pub fn bump_instance_revision(dir: &Path) -> Result<()> {
+    let next = instance_revision(dir).unwrap_or(0) + 1;
+    private_fs::write(&dir.join(REVISION_FILE), format!("{next}\n"))
+        .context("writing the cloud-init seed revision")
+}
+
 /// `static_net`, when `ci.static_network` is set, is `(guest_cidr, gateway)`
 /// -- e.g. `("169.254.12.35/28", "169.254.12.33")` -- from
 /// `fluxvm_network::netns::NetnsHandle`/`PreparedNetwork`. Callers must
@@ -185,6 +203,9 @@ fn write_seed_files(
         // An image that already ran cloud-init under this name (a clone) must take it for a new instance, or it keeps the
         // host key of the machine it was copied from.
         instance = format!("{hostname}-{}", key.tag());
+    }
+    if let Some(n) = instance_revision(dir) {
+        instance = format!("{instance}-r{n}");
     }
     private_fs::write(&user_data, body).context("writing cloud-init user-data")?;
     // JSON, not `key: value` lines: it is also valid YAML for cloud-init, and CirrOS's NoCloud reader parses

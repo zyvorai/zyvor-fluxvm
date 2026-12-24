@@ -325,6 +325,60 @@ pub fn compile_full(
     Ok(programs)
 }
 
+/// Filters for a process whose only way out is a proxy on its own loopback, stacked on [`compile`]'s. A network
+/// namespace does not contain every socket family (`AF_VSOCK` reaches the host and its VMs), and `io_uring` can create
+/// sockets without calling `socket`, so both are closed: `socket` is limited to UNIX, IPv4, IPv6 and netlink.
+pub fn compile_egress_confinement() -> Result<Vec<BpfProgram>> {
+    const AF_INET: u64 = 2;
+    const AF_INET6: u64 = 10;
+    let mut others = Vec::new();
+    for family in [AF_UNIX, AF_INET, AF_INET6, AF_NETLINK] {
+        others.push(
+            SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, family)
+                .map_err(|e| anyhow!("building socket family condition: {e:?}"))?,
+        );
+    }
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
+    rules.insert(
+        libc::SYS_socket,
+        vec![SeccompRule::new(others).map_err(|e| anyhow!("building socket rule: {e:?}"))?],
+    );
+    for nr in [
+        libc::SYS_io_uring_setup,
+        libc::SYS_io_uring_enter,
+        libc::SYS_io_uring_register,
+    ] {
+        rules.insert(nr, vec![]);
+    }
+    let filter = SeccompFilter::new(
+        rules,
+        SeccompAction::Allow,
+        SeccompAction::Errno(libc::EPERM as u32),
+        ARCH,
+    )
+    .map_err(|e| anyhow!("building the egress filter: {e:?}"))?;
+    #[allow(unused_mut)]
+    let mut programs =
+        vec![BpfProgram::try_from(filter)
+            .map_err(|e| anyhow!("compiling the egress filter: {e:?}"))?];
+    // x32 calls carry the x86_64 audit arch but other numbers (bit 30 set), so no rule above matches them.
+    #[cfg(target_arch = "x86_64")]
+    programs.push(
+        [
+            // A = seccomp_data.nr
+            (0x20u16, 0u8, 0u8, 0u32),
+            // A >= __X32_SYSCALL_BIT ? next : skip one
+            (0x35, 0, 1, 0x4000_0000),
+            (0x06, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32),
+            (0x06, 0, 0, libc::SECCOMP_RET_ALLOW),
+        ]
+        .into_iter()
+        .map(|(code, jt, jf, k)| seccompiler::sock_filter { code, jt, jf, k })
+        .collect(),
+    );
+    Ok(programs)
+}
+
 /// Install the compiled filters on the calling thread. Also sets
 /// `PR_SET_NO_NEW_PRIVS` (idempotent).
 pub fn apply(programs: &[BpfProgram]) -> io::Result<()> {

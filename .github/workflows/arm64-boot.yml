@@ -1,0 +1,68 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+
+name: arm64 QEMU boot
+
+on:
+  pull_request:
+    paths:
+      - 'crates/fluxvm-qemu/**'
+      - '.github/workflows/arm64-boot.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/fluxvm-qemu/**'
+      - '.github/workflows/arm64-boot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    name: Boot an arm64 cloud image with QEMU
+    # GitHub's arm64 runners have no /dev/kvm, so the guest runs under TCG there; the test uses KVM when it exists.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install QEMU and AAVMF
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm qemu-efi-aarch64 ipxe-qemu qemu-utils cloud-image-utils libsystemd-dev libhivex-dev
+
+      - name: Prepare the cloud image and seed
+        run: |
+          d="$RUNNER_TEMP/boot"
+          mkdir -p "$d"
+          curl -fsSL --retry 3 -o "$d/root.qcow2" https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img
+          cat > "$d/user-data" <<'CLOUD'
+          #cloud-config
+          runcmd:
+            - echo "FLUXVM-BOOTED arch=$(uname -m) uefi=$(test -d /sys/firmware/efi && echo yes || echo no) cdrom=$(test -b /dev/sr0 && echo yes || echo no) end" > /dev/ttyAMA0
+          CLOUD
+          printf 'instance-id: arm64-boot\nlocal-hostname: arm64-boot\n' > "$d/meta-data"
+          cloud-localds "$d/seed.img" "$d/user-data" "$d/meta-data"
+
+      - name: Boot it
+        working-directory: fluxvm
+        run: FLUXVM_ARM64_BOOT_DIR="$RUNNER_TEMP/boot" cargo test -p fluxvm-qemu --test arm64_boot -- --nocapture
+
+      # The unit tests build both architectures' argument lists; run them on arm64 too.
+      - name: fluxvm-qemu unit tests on arm64
+        working-directory: fluxvm
+        run: cargo test -p fluxvm-qemu --lib

@@ -892,7 +892,7 @@ if [ "$UNINSTALL" = 1 ]; then
         done ;;
     esac
     svc rm -f "$ROOTFS/etc/fluxvm/agent.env" "$ROOTFS/etc/fluxvm/agent.token" "$ROOTFS/etc/fluxvm/central.env"
-    for b in fluxctl fluxvm-agent; do
+    for b in fluxctl fluxvm-agent fluxvm-container-run; do
       if [ -L "$ROOTFS/usr/local/bin/$b" ] || [ -f "$ROOTFS/usr/local/bin/$b" ]; then svc rm -f "$ROOTFS/usr/local/bin/$b"; fi
     done
   fi
@@ -1239,6 +1239,8 @@ if [ "$SERVICE" = 1 ]; then
     if [ -n "$ROOTFS" ]; then mkdir -p "$ROOTFS/usr/local/bin" "$ROOTFS/etc/systemd/system" "$ROOTFS/etc/init.d" "$ROOTFS/etc/fluxvm"; fi
     if [ -n "$FLUXCTL_OVERRIDE" ] && [ "$CUR" = "$ROOTFS/opt/fluxvm/current" ]; then :
     else svc install -m 0755 "$CUR/bin/fluxctl" "$ROOTFS/usr/local/bin/fluxctl"; fi
+    # the launcher of native containers; the daemon looks for it next to itself (older packages have none)
+    if [ -x "$CUR/bin/fluxvm-container-run" ]; then svc install -m 0755 "$CUR/bin/fluxvm-container-run" "$ROOTFS/usr/local/bin/fluxvm-container-run"; fi
     if [ -e "$ROOTFS/etc/fluxvm.toml" ]; then say "/etc/fluxvm.toml already exists; leaving it"; else svc install -m 0644 "$CUR/share/config.example.toml" "$ROOTFS/etc/fluxvm.toml"; fi
     # the default config needs the dataplane, and the daemon looks for its eBPF objects here
     BPF_OBJS=("$CUR"/lib/bpf/*.o)

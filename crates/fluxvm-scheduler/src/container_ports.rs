@@ -124,7 +124,7 @@ impl NetnsDialer {
     }
 
     /// The namespace of the running container's init, never the daemon's own.
-    fn target_ns(&self) -> std::io::Result<std::fs::File> {
+    pub(crate) fn target_ns(&self) -> std::io::Result<std::fs::File> {
         use std::os::unix::fs::MetadataExt;
         let state = crate::container_sandbox::state_of(&self.state_dir);
         let err = |m: &str| std::io::Error::new(std::io::ErrorKind::NotConnected, m.to_string());

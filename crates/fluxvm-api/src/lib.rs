@@ -676,6 +676,7 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
             get(get_vm).delete(delete_vm).patch(patch_vm),
         )
         .route("/v1/vms/{id}/restart", post(restart_vm))
+        .route("/v1/vms/{id}/redefine", post(redefine_vm))
         .route("/v1/vms/{id}/clone", post(clone_vm))
         .route("/v1/vms/{id}/fork", post(fork_vm))
         .route("/v1/vms/{id}/fork/plan", post(fork_plan))
@@ -4379,6 +4380,16 @@ async fn my_quota(
     let actor_name = actor.as_ref().map(|a| a.0.0.as_str());
     Ok(Json(m.token_quota_usage(actor_name).await?))
 }
+async fn redefine_vm(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Path(id): Path<Uuid>,
+    Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_admin(role)?;
+    Ok(Json(json!(m.redefine(id, patch).await?)))
+}
+
 async fn pause_vm(
     State(m): State<Arc<VmManager>>,
     Extension(role): Extension<Role>,

@@ -530,9 +530,7 @@ pub async fn wait_for_socket_ready(
 /// `qemu-nbd`'s kept-alive-across-stop model.
 pub async fn spawn_swtpm(cfg: &Config, ctx: &LaunchContext) -> Result<u32> {
     let tpm_dir = ctx.workspace.join("tpm");
-    tokio::fs::create_dir_all(&tpm_dir)
-        .await
-        .context("creating swtpm state directory")?;
+    crate::private_fs::create_dir(&tpm_dir).context("creating swtpm state directory")?;
     let sock = ctx.workspace.join("swtpm.sock");
     // Stale socket from a previous failed launch -- same reasoning as
     // virtiofsd's own stale-socket cleanup has for its own sockets.

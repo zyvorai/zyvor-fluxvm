@@ -25,7 +25,18 @@ pub enum Net {
     None,
     /// The host's network namespace. Refused for untrusted code; no egress policy applies.
     Host,
+    /// A private network namespace with only loopback, plus the daemon's proxy on `127.0.0.1:`[`EGRESS_PROXY_PORT`], which
+    /// reaches the hosts in [`ContainerSpec::allow_hosts`] and nothing else. A launcher that does not know this mode
+    /// refuses the spec, so the policy is never silently dropped.
+    Allowlist,
 }
+
+/// Where the egress proxy listens inside the container's network namespace.
+pub const EGRESS_PROXY_PORT: u16 = 3128;
+
+/// Capabilities a container under an egress allow-list may not keep: raw sockets, and `mknod` (a device node is a way
+/// around everything the namespace confines).
+pub const EGRESS_DROPPED_CAPS: &[&str] = &["CAP_NET_RAW", "CAP_MKNOD"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -157,6 +168,8 @@ pub struct ContainerSpec {
     pub launcher: PathBuf,
     /// Host paths bound into the container, parents first or in any order (the launcher sorts them).
     pub mounts: Vec<Mount>,
+    /// With [`Net::Allowlist`]: host names (`example.com`, `*.example.com`) reachable on ports 80 and 443.
+    pub allow_hosts: Vec<String>,
 }
 
 impl Default for ContainerSpec {
@@ -182,6 +195,7 @@ impl Default for ContainerSpec {
             cgroup_dir: None,
             launcher: PathBuf::from(crate::LAUNCHER),
             mounts: Vec::new(),
+            allow_hosts: Vec::new(),
         }
     }
 }
@@ -262,6 +276,23 @@ impl ContainerSpec {
                 return Err(format!("two mounts have the target {}", m.target));
             }
         }
+        if (self.net == Net::Allowlist) == self.allow_hosts.is_empty() {
+            return Err(
+                "an egress allow-list needs net = allowlist and at least one host, together".into(),
+            );
+        }
+        if self.net == Net::Allowlist {
+            if self.hardening.seccomp != Seccomp::Default {
+                return Err(
+                    "an egress allow-list cannot be enforced with seccomp = unconfined".into(),
+                );
+            }
+            if let Some(c) = self.hardening.capabilities.iter().find(|c| {
+                !DEFAULT_CAPS.contains(&c.as_str()) || EGRESS_DROPPED_CAPS.contains(&c.as_str())
+            }) {
+                return Err(format!("an egress allow-list cannot be enforced with {c}"));
+            }
+        }
         for u in self.after.iter().chain(&self.requires) {
             if !u.ends_with(".service") || u.contains(char::is_whitespace) {
                 return Err(format!("dependency {u:?} must be a .service unit name"));
@@ -322,6 +353,38 @@ mod tests {
         let mut s = ok();
         s.workdir = "rel".into();
         assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn an_egress_allow_list_is_refused_where_it_could_not_hold() {
+        let mut s = ok();
+        s.net = Net::Allowlist;
+        s.allow_hosts = vec!["example.com".into()];
+        assert!(
+            s.validate().is_err(),
+            "the default capabilities include NET_RAW and MKNOD"
+        );
+        s.hardening
+            .capabilities
+            .retain(|c| !EGRESS_DROPPED_CAPS.contains(&c.as_str()));
+        s.validate().unwrap();
+        for cap in ["CAP_NET_ADMIN", "CAP_SYS_ADMIN", "CAP_NET_RAW"] {
+            let mut t = s.clone();
+            t.hardening.capabilities.push(cap.into());
+            assert!(t.validate().unwrap_err().contains(cap));
+        }
+        let mut t = s.clone();
+        t.hardening.seccomp = Seccomp::Unconfined;
+        assert!(t.validate().is_err());
+        let mut t = s.clone();
+        t.allow_hosts.clear();
+        assert!(t.validate().is_err());
+        let mut t = s.clone();
+        t.net = Net::None;
+        assert!(
+            t.validate().is_err(),
+            "hosts without the mode would be ignored"
+        );
     }
 
     #[test]

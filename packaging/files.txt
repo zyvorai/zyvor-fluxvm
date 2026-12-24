@@ -28,6 +28,7 @@ core  bin  fluxvm-kube/fluxvm-kube               bin/fluxvm-kube             075
 core  bin  fluxvm-kube/kubectl-fluxvm            bin/kubectl-fluxvm          0755
 core  bin  fluxvm-microvm/fluxvm-microvm         bin/fluxvm-microvm          0755
 core  bin  fluxvm-intelligence/fluxvm-guard      bin/fluxvm-guard            0755
+core  bin  fluxvm-ctr/fluxvm-container-run       bin/fluxvm-container-run    0755
 
 core  file config.example.toml                   share/config.example.toml   0644
 core  file packaging/systemd/fluxvm.service      share/systemd/fluxvm.service 0644

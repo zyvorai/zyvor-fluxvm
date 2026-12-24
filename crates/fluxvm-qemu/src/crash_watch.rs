@@ -46,7 +46,9 @@ pub fn args(cfg: &Config, id: uuid::Uuid, on_crash: Option<OnCrash>) -> Vec<Stri
     let sock = event_socket_path(cfg, id);
     vec![
         "-device".into(),
-        "pvpanic".into(),
+        crate::arch::GuestArch::of(&cfg.qemu_binary)
+            .pvpanic_device()
+            .into(),
         "-device".into(),
         "i6300esb,id=watchdog0".into(),
         "-action".into(),
@@ -187,6 +189,7 @@ mod tests {
     fn cfg() -> Config {
         Config {
             run_dir: "/run/fx".into(),
+            qemu_binary: "qemu-system-x86_64".into(),
             ..Config::default()
         }
     }
