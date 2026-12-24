@@ -1294,6 +1294,16 @@ fn validate_tenant_policy(
     Ok(())
 }
 
+/// Whether a VM recorded as running has lost its VMM.
+pub(crate) async fn running_vmm_gone(vm: &VmRecord) -> bool {
+    match vm.pid {
+        // A Mac reuses pids after a reboot, so the process must also be this VM's runner.
+        Some(pid) if vm.backend == BackendKind::Vz => !vmm_alive(vm, pid).await,
+        Some(pid) => !process::process_alive(pid).await,
+        None => false,
+    }
+}
+
 /// True while `vm` is paused and the VMM that holds it is still there.
 async fn paused_with_a_vmm(vm: &VmRecord) -> bool {
     match vm.pid {
@@ -5160,7 +5170,12 @@ impl VmManager {
             return self.container_start(vm, &m).await;
         }
         if vm.status == VmStatus::Running {
-            return Ok(vm);
+            // The record outlives a VMM that crashed or was lost to a host reboot until `reconcile` sees it, and without
+            // a daemon it never does. Answering "already running" then would start nothing.
+            if !running_vmm_gone(&vm).await {
+                return Ok(vm);
+            }
+            vm = self.record_vmm_gone(vm).await?;
         }
         // A second VMM would take over the paused one's record and network, and leak it.
         if paused_with_a_vmm(&vm).await {
@@ -7549,6 +7564,38 @@ impl VmManager {
         self.store.update(fresh).await
     }
 
+    /// Records a running or paused VM whose VMM is gone as `Stopped`, releases what it held, and hands the record back.
+    async fn record_vmm_gone(&self, mut vm: VmRecord) -> Result<VmRecord> {
+        vm.status = VmStatus::Stopped;
+        vm.pid = None;
+        forget_lost_qmp_socket(&mut vm);
+        let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, vm.id);
+        if let Some(tap) = &vm.tap_name {
+            let _ = fluxvm_network::cleanup(
+                &self.cfg.state_dir,
+                vm.id,
+                &vm.request.network,
+                tap,
+                vm.netns.as_deref(),
+            )
+            .await;
+        }
+        vm.netns = None;
+        if let Some(cgroup_path) = vm.cgroup_path.take() {
+            let _ = fluxvm_network::qemu_cgroup::detach(
+                &self.cfg.sandbox.dataplane,
+                vm.id,
+                &cgroup_path,
+            );
+            if let Ok(mgr) = fluxvm_cgroup::CgroupManager::from_path(cgroup_path) {
+                let _ = mgr.remove();
+            }
+        }
+        self.store.update(vm.clone()).await?;
+        self.on_vm_exit(&vm).await;
+        Ok(vm)
+    }
+
     pub async fn reconcile(&self) -> Result<()> {
         let now = Utc::now();
         self.replay_pending_deletes().await;
@@ -7557,34 +7604,7 @@ impl VmManager {
             if vm.status == VmStatus::Running || vm.status == VmStatus::Paused {
                 if let Some(pid) = vm.pid {
                     if !process::process_alive(pid).await {
-                        let mut vm = vm;
-                        vm.status = VmStatus::Stopped;
-                        vm.pid = None;
-                        forget_lost_qmp_socket(&mut vm);
-                        let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, vm.id);
-                        if let Some(tap) = &vm.tap_name {
-                            let _ = fluxvm_network::cleanup(
-                                &self.cfg.state_dir,
-                                vm.id,
-                                &vm.request.network,
-                                tap,
-                                vm.netns.as_deref(),
-                            )
-                            .await;
-                        }
-                        vm.netns = None;
-                        if let Some(cgroup_path) = vm.cgroup_path.take() {
-                            let _ = fluxvm_network::qemu_cgroup::detach(
-                                &self.cfg.sandbox.dataplane,
-                                vm.id,
-                                &cgroup_path,
-                            );
-                            if let Ok(mgr) = fluxvm_cgroup::CgroupManager::from_path(cgroup_path) {
-                                let _ = mgr.remove();
-                            }
-                        }
-                        self.store.update(vm.clone()).await?;
-                        self.on_vm_exit(&vm).await;
+                        self.record_vmm_gone(vm).await?;
                         continue;
                     }
 
