@@ -95,8 +95,7 @@ fluxctl cluster join http://server:7799 --token-file join.token      # on each n
 ```
 
 `cluster init` installs prerequisites and runs central as a system service. **Neither `init` nor `join` was run while
-writing this.** See [cluster quickstart](../../cluster-quickstart.md) (it says no Linux release is published, which is out
-of date; pass `--version` to the installer as in chapter 01), [fleet install](../../fleet-install.md),
+writing this.** See [cluster quickstart](../../cluster-quickstart.md) (pass `--version` to the installer as in chapter 01), [fleet install](../../fleet-install.md),
 [fleet enrolment](../../fleet-enroll.md) and [high availability](../../fleet-ha.md). For anything beyond loopback you need
 TLS and authentication on both central and the node daemons.
 

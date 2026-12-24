@@ -20,7 +20,8 @@ enforcing, so the image also carries `fluxvm-selinux-ensure`, which labels the a
 ## Get one
 
 Published images live at `ghcr.io/zyvorai/fluxvm-images/<image>:<version>-<arch>` (and `:latest-<arch>`), for example
-`ghcr.io/zyvorai/fluxvm-images/debian-13:latest-amd64`. The registry is public to read. They are published by the manual
+`ghcr.io/zyvorai/fluxvm-images/debian-13:latest-amd64`. The packages are **not public**: an anonymous pull is refused (checked 2026-12-25), so you need a registry
+credential with read access (`[[apple.oci_registry_credentials]]` in the config, see [IMPORT-IMAGES.md](IMPORT-IMAGES.md)). They are published by the manual
 [`publish-guest-images`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/publish-guest-images.yml)
 workflow, so check the registry for which versions exist before relying on one.
 

@@ -8,11 +8,18 @@ Kubernetes is not involved. [k3s](#optional-add-ons) is an add-on you can switch
 > end to end on a real Linux or Mac pair**: expect a rough edge, and use `--dry-run` first. See
 > [What is verified, and what is not](#what-is-verified-and-what-is-not).
 
-> **Add `--version`.** GitHub's "latest" release is the Mac app, not the Linux build `v0.4.35`, and "latest" resolves to the Mac
-> app, so `bash -s -- --server` alone fails: use `--server --version v0.4.36`. No macOS engine package is published.
+> **Version.** The newest Linux release is `v0.4.36`. Add `--version 0.4.36` to pin it. Without it the installer takes GitHub's
+> "latest" release, and if that is a FluxVM for Mac tag it falls back to the newest `vX.Y.Z` release. No macOS engine package
+> is published.
 > Worked layouts, and what has been tested: [Cluster guide](cluster-guide.md).
 
 ## Three commands
+
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
 
 ```bash
 # 1. On the first machine (Linux with systemd or OpenRC; macOS: fluxctl cluster init):
