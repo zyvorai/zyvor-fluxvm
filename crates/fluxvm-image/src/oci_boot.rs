@@ -122,7 +122,7 @@ mod tests {
         let ok = resolve(&c).await.unwrap();
         assert_eq!(ok.kernel, boot.join("oci-kernel"));
         assert_eq!(ok.initrd, boot.join("oci-initrd"));
-        assert!(ok.cmdline.contains("console=hvc0"));
+        assert_eq!(ok.cmdline, c.apple.oci_cmdline);
 
         std::fs::write(boot.join("oci-kernel"), b"tampered").unwrap();
         assert!(
