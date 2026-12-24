@@ -140,10 +140,10 @@ pub async fn remove_memory(socket: &Path, remove: u64) -> Result<HotRemoveResult
         });
     }
 
-    let mut dimms = dimms(socket).await?;
-    dimms.reverse();
+    let mut hot = dimms(socket).await?;
+    hot.reverse();
     let mut left = remove;
-    let chosen: Vec<(String, String, u64)> = dimms
+    let chosen: Vec<(String, String, u64)> = hot
         .iter()
         .filter(|(_, _, size)| {
             let fits = *size <= left;
@@ -155,7 +155,7 @@ pub async fn remove_memory(socket: &Path, remove: u64) -> Result<HotRemoveResult
         .cloned()
         .collect();
     if chosen.is_empty() {
-        let sizes: Vec<String> = dimms.iter().map(|(_, _, s)| format!("{s} MiB")).collect();
+        let sizes: Vec<String> = hot.iter().map(|(_, _, s)| format!("{s} MiB")).collect();
         bail!(
             "no hot-added DIMM fits in {remove} MiB; whole DIMMs are removed and boot memory cannot be. Hot-added: [{}]",
             sizes.join(", ")
@@ -163,11 +163,7 @@ pub async fn remove_memory(socket: &Path, remove: u64) -> Result<HotRemoveResult
     }
     let (mut removed, mut refused) = (0, None);
     for (id, memdev, size) in chosen {
-        match eject(socket, &id, || async {
-            Ok(!dimms_of(socket).await?.iter().any(|d| d.0 == id))
-        })
-        .await
-        {
+        match eject(socket, &id, Ejecting::Dimm(&id)).await {
             Ok(()) => {
                 removed += size;
                 qmp::execute(socket, "object-del", Some(json!({"id": memdev})), TIMEOUT)
@@ -183,7 +179,7 @@ pub async fn remove_memory(socket: &Path, remove: u64) -> Result<HotRemoveResult
     if refused.is_none() && removed < remove {
         refused = Some("the rest is not a whole hot-added DIMM".into());
     }
-    let current = self::dimms(socket).await?.iter().map(|d| d.2).sum();
+    let current = dimms(socket).await?.iter().map(|d| d.2).sum();
     Ok(HotRemoveResult {
         requested: remove,
         removed,
@@ -194,10 +190,6 @@ pub async fn remove_memory(socket: &Path, remove: u64) -> Result<HotRemoveResult
 
 /// `(id, memdev, MiB)` of every hot-added DIMM, oldest slot first.
 async fn dimms(socket: &Path) -> Result<Vec<(String, String, u64)>> {
-    dimms_of(socket).await
-}
-
-async fn dimms_of(socket: &Path) -> Result<Vec<(String, String, u64)>> {
     let mut out: Vec<(i64, String, String, u64)> = qmp::query_memory_devices(socket, TIMEOUT)
         .await?
         .iter()
@@ -216,18 +208,24 @@ async fn dimms_of(socket: &Path) -> Result<Vec<(String, String, u64)>> {
     Ok(out.into_iter().map(|(_, i, m, s)| (i, m, s)).collect())
 }
 
+/// What [`eject`] waits to see gone.
+enum Ejecting<'a> {
+    Dimm(&'a str),
+    Cpu((i64, i64, i64)),
+}
+
 /// `device_del` and wait for the guest to let go.
-async fn eject<F, Fut>(socket: &Path, device: &str, gone: F) -> Result<()>
-where
-    F: Fn() -> Fut,
-    Fut: std::future::Future<Output = Result<bool>>,
-{
+async fn eject(socket: &Path, device: &str, what: Ejecting<'_>) -> Result<()> {
     qmp::execute(socket, "device_del", Some(json!({"id": device})), TIMEOUT)
         .await
         .with_context(|| format!("device_del {device}"))?;
     let deadline = tokio::time::Instant::now() + EJECT;
     while tokio::time::Instant::now() < deadline {
-        if gone().await? {
+        let there = match what {
+            Ejecting::Dimm(id) => dimms(socket).await?.iter().any(|d| d.0 == id),
+            Ejecting::Cpu(at) => cpus(socket).await?.iter().any(|c| c.0 == at),
+        };
+        if !there {
             return Ok(());
         }
         tokio::time::sleep(POLL).await;
@@ -272,11 +270,7 @@ pub async fn remove_cpus(socket: &Path, remove: u8) -> Result<HotRemoveResult> {
         debug_assert_ne!(*at, (0, 0, 0));
         // A hot-added CPU has an id; a boot CPU is only reachable by its QOM path.
         let device = path.strip_prefix("/machine/peripheral/").unwrap_or(path);
-        match eject(socket, device, || async {
-            Ok(!cpus(socket).await?.iter().any(|c| c.0 == *at))
-        })
-        .await
-        {
+        match eject(socket, device, Ejecting::Cpu(*at)).await {
             Ok(()) => removed += 1,
             Err(e) => {
                 refused = Some(format!("{e:#}"));
