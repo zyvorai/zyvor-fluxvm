@@ -179,6 +179,15 @@ pub fn offered_names(cfg: &Config) -> Vec<String> {
     BUILTIN_IMAGES.iter().map(|i| i.name.to_owned()).collect()
 }
 
+/// The built-in image names for this architecture, comma separated, for help and error text.
+pub fn names() -> String {
+    BUILTIN_IMAGES
+        .iter()
+        .map(|i| i.name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub fn find(name: &str) -> Option<&'static BuiltinImage> {
     BUILTIN_IMAGES.iter().find(|i| i.name == name)
 }

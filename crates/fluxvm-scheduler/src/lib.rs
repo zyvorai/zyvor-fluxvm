@@ -951,7 +951,8 @@ fn refuse_unresolved_image_name(image: &std::path::Path) -> Result<()> {
     let name = image.to_string_lossy();
     if !name.is_empty() && !name.contains('/') && name != "." && name != ".." {
         bail!(
-            "image {name:?} is not a catalog entry or a built-in image; to use a file, give its path (for example ./{name})"
+            "image {name:?} is not a catalog entry or a built-in image; to use a file, give its path (for example ./{name}). Built-in images: {}",
+            fluxvm_image::builtin::names()
         );
     }
     Ok(())

@@ -15,19 +15,26 @@ pub enum GuestOs {
     Macos,
 }
 
+fn image_help() -> String {
+    format!(
+        "Built-in image name ({}), catalog name, or disk image path. For a macOS guest: the IPSW path, or `macos` for Apple's newest",
+        fluxvm_image::builtin::names()
+    )
+}
+
 #[derive(Args, Debug, Default)]
+#[command(group(clap::ArgGroup::new("source").args(["spec", "name", "image"]).required(true).multiple(true)))]
 pub struct CreateArgs {
     /// Create the VM even though another one already has this name (they can then only be told apart by id).
     #[arg(long)]
     pub allow_duplicate_name: bool,
     /// JSON spec file (the REST create body). Flags below override its fields.
-    #[arg(long, required_unless_present_any = ["name", "image"])]
+    #[arg(long)]
     pub spec: Option<PathBuf>,
-    /// VM name; with `--image` this builds a `vz` request without a spec file.
+    /// VM name; together with `--image` no spec file is needed (a `vz` VM on a Mac).
     #[arg(long)]
     pub name: Option<String>,
-    /// Disk image or, for a macOS guest, the IPSW.
-    #[arg(long)]
+    #[arg(long, help = image_help())]
     pub image: Option<PathBuf>,
     /// Login user written by cloud-init. With a built-in image and no spec file the default is your user name.
     #[arg(long, value_name = "NAME")]
@@ -39,10 +46,13 @@ pub struct CreateArgs {
     /// Guest host name (default for a built-in image: the VM name).
     #[arg(long, value_name = "NAME")]
     pub hostname: Option<String>,
+    /// Virtual CPUs (default: 2).
     #[arg(long)]
     pub vcpus: Option<u8>,
+    /// Memory in MiB (default: 2048).
     #[arg(long)]
     pub memory_mib: Option<u64>,
+    /// Root disk size in GiB (default: the image's own size, which leaves little free space in a cloud image).
     #[arg(long)]
     pub disk_size_gib: Option<u64>,
     /// Size class, `NAME` or `NAME:VERSION` (`fluxctl instancetype ls`). It sets vcpus and memory, so it
@@ -112,14 +122,18 @@ pub struct CreateArgs {
     #[arg(long, value_name = "IFACE")]
     pub bridge: Option<String>,
     /// macOS 27 first-boot account: full name, user name and a file holding the password.
-    #[arg(long)]
+    #[arg(long, value_name = "NAME")]
     pub provision_full_name: Option<String>,
-    #[arg(long, requires = "provision_password_file")]
+    /// macOS 27 first-boot account: user name (needs `--provision-password-file`).
+    #[arg(long, value_name = "NAME", requires = "provision_password_file")]
     pub provision_username: Option<String>,
-    #[arg(long, requires = "provision_username")]
+    /// macOS 27 first-boot account: file holding the password.
+    #[arg(long, value_name = "FILE", requires = "provision_username")]
     pub provision_password_file: Option<PathBuf>,
+    /// Log the provisioned macOS account in at boot.
     #[arg(long)]
     pub provision_auto_login: bool,
+    /// Turn on Remote Login (ssh) in the provisioned macOS guest.
     #[arg(long)]
     pub provision_remote_login: bool,
 }
@@ -252,7 +266,10 @@ fn create_body_for(
         obj.insert("image".into(), json!(i));
     }
     if a.spec.is_none() && (!obj.contains_key("name") || !obj.contains_key("image")) {
-        bail!("without --spec both --name and --image are required");
+        bail!(
+            "without --spec both --name and --image are required, for example:\n  fluxctl create --name dev --image debian-13\nBuilt-in images: {}",
+            fluxvm_image::builtin::names()
+        );
     }
     apply_login(obj, a, own)?;
     if let Some(v) = a.vcpus {
@@ -528,12 +545,28 @@ mod tests {
     }
 
     #[test]
+    fn create_with_no_source_lists_every_way_to_name_one() {
+        use clap::Parser;
+        #[derive(Parser, Debug)]
+        struct C {
+            #[command(flatten)]
+            args: CreateArgs,
+        }
+        let e = C::try_parse_from(["create"]).unwrap_err().to_string();
+        for flag in ["--spec", "--name", "--image"] {
+            assert!(e.contains(flag), "{e}");
+        }
+        assert!(C::try_parse_from(["create", "--image", "debian-13"]).is_ok());
+    }
+
+    #[test]
     fn name_without_image_is_refused() {
         let a = CreateArgs {
             name: Some("x".into()),
             ..Default::default()
         };
-        assert!(mac_body(&a).is_err());
+        let e = mac_body(&a).unwrap_err().to_string();
+        assert!(e.contains("debian-13") && e.contains("--image"), "{e}");
     }
 
     #[test]
