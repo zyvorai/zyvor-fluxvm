@@ -143,13 +143,7 @@ pub fn target(vm: &Value, user: Option<String>) -> Result<Target> {
         .with_context(|| unreachable_reason(&name, vm))?;
     // The same rule as `run::ssh_argv`: Mac NAT guests reuse addresses and recreated loopback forwards change keys.
     let check_host_key = vm["backend"] != "vz" && run::split_endpoint(&address).1.is_none();
-    let user = user
-        .or_else(|| {
-            vm["request"]["cloud_init"]["user"]
-                .as_str()
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "root".into());
+    let user = user.unwrap_or_else(|| run::login_user(vm));
     Ok(Target {
         vm_id,
         vm: name,

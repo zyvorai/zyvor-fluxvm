@@ -6417,13 +6417,7 @@ async fn run_remote(
             let ip = run::ssh_address(&vm).with_context(|| {
                 format!("VM has no guest_ip yet; wait for it: fluxctl wait {id} --for ip")
             })?;
-            let user = user
-                .or_else(|| {
-                    vm["request"]["cloud_init"]["user"]
-                        .as_str()
-                        .map(str::to_owned)
-                })
-                .unwrap_or_else(|| "root".into());
+            let user = user.unwrap_or_else(|| run::login_user(&vm));
             run::ssh_session(&ip, &user, port, vm["backend"] == "vz", &ssh_args).await?;
         }
         Command::Up {
@@ -8822,9 +8816,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     "VM has no guest_ip yet; wait for it (fluxctl wait {id} --for ip), or use `console`/`login` over vsock"
                 )
             })?;
-            let user = user
-                .or_else(|| vm.request.cloud_init.as_ref().and_then(|c| c.user.clone()))
-                .unwrap_or_else(|| "root".into());
+            let user = user.unwrap_or_else(|| run::login_user(&record));
             run::ssh_session(&ip, &user, port, vm.backend == BackendKind::Vz, &ssh_args).await?;
         }
         Command::Show { id } => {

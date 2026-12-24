@@ -149,7 +149,10 @@ fn write_seed_files(
     let user_data = dir.join("user-data");
     let meta_data = dir.join("meta-data");
     let hostname = ci.hostname.clone().unwrap_or_else(|| "fluxvm-vm".into());
-    let user = ci.user.clone().unwrap_or_else(|| "cloud".into());
+    let user = ci
+        .user
+        .clone()
+        .unwrap_or_else(|| fluxvm_core::model::DEFAULT_CLOUD_USER.into());
 
     let mut body = String::from("#cloud-config\n");
     body.push_str(&format!("hostname: {}\n", yaml_quote(&hostname)));

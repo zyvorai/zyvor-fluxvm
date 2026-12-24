@@ -622,6 +622,19 @@ pub const SSH_HOST_KEY_FILE: &str = "ssh_host_ed25519";
 /// The public half of [`SSH_HOST_KEY_FILE`].
 pub const SSH_HOST_PUBLIC_KEY_FILE: &str = "ssh_host_ed25519.pub";
 
+/// The account cloud-init creates when `cloud_init.user` is not given.
+pub const DEFAULT_CLOUD_USER: &str = "cloud";
+
+impl CloudInitSpec {
+    /// The account that can log in with this spec's SSH keys: `user`, else the default account when there are keys for
+    /// it. `None` when the spec gives no login of its own.
+    pub fn login_user(&self) -> Option<&str> {
+        self.user
+            .as_deref()
+            .or_else(|| (!self.ssh_authorized_keys.is_empty()).then_some(DEFAULT_CLOUD_USER))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CloudInitSpec {
     #[serde(default)]

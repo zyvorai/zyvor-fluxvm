@@ -101,6 +101,15 @@ pub(crate) fn ssh_address(vm: &Value) -> Option<String> {
         .or_else(|| loopback_ssh_endpoint(&vm["request"]))
 }
 
+/// Who `ssh` logs in as when `-l` is not given: the account the VM's cloud-init made (its `user`, or the default account
+/// when only SSH keys were given), else root. `vm` is the VM's record.
+pub(crate) fn login_user(vm: &Value) -> String {
+    serde_json::from_value::<fluxvm_core::model::CloudInitSpec>(vm["request"]["cloud_init"].clone())
+        .ok()
+        .and_then(|ci| ci.login_user().map(str::to_owned))
+        .unwrap_or_else(|| "root".into())
+}
+
 /// Splits an address that may carry a port (`127.0.0.1:2222`, see [`loopback_ssh_endpoint`]) into host and port.
 /// Bare IPv4 addresses and IPv6 literals (several colons) have no port part.
 pub(crate) fn split_endpoint(addr: &str) -> (&str, Option<u16>) {
@@ -1408,5 +1417,18 @@ mod tests {
         assert_eq!(s["backend"], "auto");
         assert_eq!(s["network"]["forwards"][0]["guest_port"], 22);
         assert_eq!(s["cloud_init"]["user"], "dev");
+    }
+
+    #[test]
+    fn ssh_logs_in_as_the_account_cloud_init_gave_the_keys_to() {
+        let vm = |ci: Value| json!({"request": {"cloud_init": ci}});
+        assert_eq!(login_user(&vm(json!({"user": "dev"}))), "dev");
+        // Keys without a user go to cloud-init's default account, which is not root.
+        assert_eq!(
+            login_user(&vm(json!({"ssh_authorized_keys": ["ssh-ed25519 AAAA"]}))),
+            "cloud"
+        );
+        assert_eq!(login_user(&vm(json!({"hostname": "box"}))), "root");
+        assert_eq!(login_user(&json!({"request": {}})), "root");
     }
 }
