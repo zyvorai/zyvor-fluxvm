@@ -23,10 +23,19 @@ pub const LONG_ABOUT: &str = "\
 🚀 CLI to install, manage, and troubleshoot FluxVM hosts.
 
 FluxVM is a Rust-native VM control plane for QEMU, Cloud Hypervisor,
-Firecracker, and the in-tree FluxVM hypervisor — with Network Fabric,
+Firecracker, Apple's Virtualization.framework (macOS),
+and the in-tree FluxVM hypervisor — with Network Fabric,
 warm pools, and Hubble-lite observability.
 
 Examples:
+  # On a Mac: check the host, then boot a throwaway Linux VM and SSH into it
+  $ fluxctl doctor
+  $ fluxctl run
+
+  # Keep one instead
+  $ fluxctl create --name dev --image debian-13
+  $ fluxctl ssh dev
+
   # Start the control plane on this host
   $ fluxctl --config /etc/fluxvm.toml serve
 
@@ -115,7 +124,8 @@ pub fn after_help() -> String {
         (
             "🔄 Lifecycle Commands:",
             &[
-                ("create", "Create a VM from a JSON spec file"),
+                ("run", "Boot a throwaway VM and SSH into it"),
+                ("create", "Create a VM (--name and --image, or a JSON spec)"),
                 ("list", "List VMs"),
                 ("get", "Get a VM by id"),
                 ("start", "Relaunch a Stopped VM from its existing disk"),
