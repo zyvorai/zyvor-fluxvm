@@ -39,6 +39,12 @@ allow-list, volumes, `secret_env`, health checks, create without start, arm64 ho
 The kernel and initramfs are not published as release artifacts; you build them. QEMU runs with the same privileges as
 for any other FluxVM VM: there is no extra jail around it.
 
+**What is tested** (`.github/workflows/oci-microvm-linux.yml`, `scripts/test-oci-microvm-linux.sh`, on a GitHub runner
+with KVM, `alpine:3.22`): the default for an untrusted image is a microVM; the process's exit code and console output;
+a guest kernel release and boot id that differ from the host's; loopback as the only network interface; a read-only root,
+and writes in a writable one not reaching the next sandbox; `exec` over vsock; the refusal of published ports. Not tested:
+other images, TTL, restart policy, stop/start, concurrent sandboxes, and any attempt to escape the guest.
+
 ## What already existed (read before this change)
 
 | Piece | What it is | Linux host runtime? |

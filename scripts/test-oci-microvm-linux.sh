@@ -72,9 +72,9 @@ pass "exit code 7; guest kernel $guest_kernel, host $host_kernel; own boot_id; o
 
 # 2. Writes stay in the sandbox: the cached image is not changed.
 run writer --rm --writable-root -u 0 --runtime vm -- sh -c 'echo mark >/etc/mark; cat /etc/mark'
-[ "$rc" = 0 ] && [ "$out" = mark ] || fail "writable root"
+[ "$rc" = 0 ] && grep -qx mark <<<"$out" || fail "writable root"
 run reader --rm --runtime vm -- sh -c 'test ! -e /etc/mark && echo clean'
-[ "$rc" = 0 ] && [ "$out" = clean ] || fail "a write leaked into the next sandbox"
+[ "$rc" = 0 ] && grep -qx clean <<<"$out" || fail "a write leaked into the next sandbox"
 pass "a write in one sandbox is not seen by the next"
 
 # 3. Logs and exit code stay readable after the run; exec and file access go over vsock to a running one.

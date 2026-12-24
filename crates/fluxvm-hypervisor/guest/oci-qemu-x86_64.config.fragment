@@ -41,6 +41,9 @@ CONFIG_NET_NS=y
 CONFIG_SECCOMP=y
 CONFIG_SECCOMP_FILTER=y
 
+# no network card yet: also drop the IPv6 tunnel device defconfig would create (sit0)
+CONFIG_IPV6_SIT=n
+
 # shrink
 CONFIG_SOUND=n
 CONFIG_DRM=n
