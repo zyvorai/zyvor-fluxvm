@@ -792,6 +792,16 @@ impl VmBackend for QemuBackend {
             }
             return Err(e);
         }
+        // QEMU is up, so its sockets exist. The VNC display has no password: who may connect is who may write the socket.
+        for name in ["vnc.sock", SERIAL_SOCKET] {
+            let socket = ctx.workspace.join(name);
+            if let Err(e) = fluxvm_core::private_fs::restrict_socket(&socket) {
+                tracing::warn!(path = %socket.display(), error = %e, "restricting permissions failed");
+            }
+        }
+        if let Err(e) = fluxvm_core::private_fs::restrict_socket(&qmp) {
+            tracing::warn!(path = %qmp.display(), error = %e, "restricting permissions failed");
+        }
         if let Err(e) = disks::apply_boot_throttles(
             &qmp,
             &ctx.workspace,

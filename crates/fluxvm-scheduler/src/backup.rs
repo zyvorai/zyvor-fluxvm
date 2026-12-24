@@ -372,6 +372,8 @@ impl VmManager {
                 String::from_utf8_lossy(&out.stderr).trim()
             );
         }
+        fluxvm_core::private_fs::restrict_disk(&tmp)
+            .with_context(|| format!("restricting {}", tmp.display()))?;
         fs::rename(&tmp, dst).with_context(|| format!("replacing {}", dst.display()))
     }
 }
