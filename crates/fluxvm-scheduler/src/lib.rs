@@ -5981,6 +5981,12 @@ impl VmManager {
                 .with_context(|| format!("running {}", self.cfg.qemu_img_binary));
             match out {
                 Ok(o) if o.status.success() => {
+                    if let Err(e) = fluxvm_core::private_fs::restrict_disk(dst) {
+                        result =
+                            Err(anyhow::Error::new(e)
+                                .context(format!("restricting {}", dst.display())));
+                        break;
+                    }
                     if let Ok(items) = result.as_mut() {
                         items.push(serde_json::json!({
                             "name": name,
@@ -7340,6 +7346,11 @@ impl VmManager {
                 );
             }
         }
+        // The base is a whole guest disk. A macOS base is a directory of files, cloned with their modes.
+        if let Err(e) = fluxvm_core::private_fs::restrict_disk(&base) {
+            discard_base(&base);
+            return Err(anyhow::Error::new(e).context(format!("restricting {}", base.display())));
+        }
         let mut req = src.request.clone();
         // A persistent volume serves one VM at a time: it stays with the source, the clone does not get it.
         let volumes_dir = self.cfg.state_dir.join("volumes");
@@ -7428,6 +7439,9 @@ impl VmManager {
                         String::from_utf8_lossy(&out.stderr).trim()
                     );
                 }
+                let copy = dst_dir.join(format!("{disk}.qcow2"));
+                fluxvm_core::private_fs::restrict_disk(&copy)
+                    .with_context(|| format!("restricting {}", copy.display()))?;
                 fluxvm_qemu::disks::copy_disk_io(&src.workspace, &created.workspace, &disk)?;
             }
         }
