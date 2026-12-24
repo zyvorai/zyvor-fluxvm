@@ -20,7 +20,7 @@ use std::time::Duration;
 /// VM label naming the manifest digest a sandbox was booted from; `prune` keeps these images.
 pub const OCI_LABEL: &str = "fluxvm.oci";
 /// Longest a builder VM may run before it is killed.
-const BUILD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub(crate) const BUILD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MIB: u64 = 1024 * 1024;
 
 /// A cached rootfs, as `fluxctl oci ls` shows it.
@@ -65,7 +65,7 @@ pub fn rootfs_dir(cfg: &Config) -> PathBuf {
     cfg.state_dir.join("oci").join("rootfs")
 }
 
-fn digest_hex(digest: &str) -> Result<&str> {
+pub(crate) fn digest_hex(digest: &str) -> Result<&str> {
     let hex = digest
         .strip_prefix("sha256:")
         .with_context(|| format!("{digest:?} is not a sha256 digest"))?;
@@ -196,7 +196,10 @@ pub fn unpack_config(image: &PulledImage) -> Result<init::InitConfig> {
             })
         })
         .collect::<Result<_>>()?;
-    Ok(init::InitConfig::Unpack(init::UnpackConfig { layers }))
+    Ok(init::InitConfig::Unpack(init::UnpackConfig {
+        layers,
+        blobs_disk: None,
+    }))
 }
 
 async fn build_rootfs(cfg: &Config, image: &PulledImage, dest: &Path) -> Result<()> {
@@ -217,20 +220,50 @@ async fn build_rootfs(cfg: &Config, image: &PulledImage, dest: &Path) -> Result<
         &hex[..12],
         uuid::Uuid::new_v4().simple()
     )));
-    let meta = work.0.join("meta");
-    std::fs::create_dir_all(&meta).with_context(|| format!("creating {}", meta.display()))?;
-    std::fs::write(
-        meta.join(init::CONFIG_FILE),
-        serde_json::to_vec(&unpack_config(image)?)?,
-    )?;
+    std::fs::create_dir_all(&work.0).with_context(|| format!("creating {}", work.0.display()))?;
     let disk = work.0.join("disk.raw");
     std::fs::File::create(&disk)
         .and_then(|f| f.set_len(rootfs_size_bytes(image)))
         .with_context(|| format!("creating {}", disk.display()))?;
 
+    let serial = if cfg!(target_os = "macos") {
+        build_in_vz(cfg, image, boot, &store, &work.0, &disk).await?
+    } else {
+        crate::oci_microvm::build_in_qemu(cfg, image, &boot, &store, &work.0, &disk).await?
+    };
+    match init::unpack_result_from_log(&serial) {
+        Some(Ok(())) => {}
+        Some(Err(reason)) => bail!("building the rootfs for {}: {reason}", image.reference),
+        None => bail!(
+            "the rootfs builder for {} stopped without a result; console tail: {}",
+            image.reference,
+            tail(&serial, 8)
+        ),
+    }
+    std::fs::create_dir_all(rootfs_dir(cfg))?;
+    std::fs::rename(&disk, dest)
+        .with_context(|| format!("moving the rootfs to {}", dest.display()))?;
+    Ok(())
+}
+
+/// Run the builder VM on `vz`: the blobs and `config.json` are virtiofs shares.
+async fn build_in_vz(
+    cfg: &Config,
+    image: &PulledImage,
+    boot: fluxvm_image::oci_boot::OciBoot,
+    store: &BlobStore,
+    work: &Path,
+    disk: &Path,
+) -> Result<String> {
+    let meta = work.join("meta");
+    std::fs::create_dir_all(&meta).with_context(|| format!("creating {}", meta.display()))?;
+    std::fs::write(
+        meta.join(init::CONFIG_FILE),
+        serde_json::to_vec(&unpack_config(image)?)?,
+    )?;
     let vm = fluxvm_apple::OneShotVm {
-        workspace: work.0.clone(),
-        disk: disk.clone(),
+        workspace: work.to_path_buf(),
+        disk: disk.to_path_buf(),
         kernel: boot.kernel,
         initrd: boot.initrd,
         cmdline: boot.cmdline,
@@ -250,23 +283,9 @@ async fn build_rootfs(cfg: &Config, image: &PulledImage, dest: &Path) -> Result<
         ],
     };
     tracing::info!(image = %image.reference, digest = %image.manifest_digest, "building OCI rootfs");
-    let serial = vm
-        .run(BUILD_TIMEOUT)
+    vm.run(BUILD_TIMEOUT)
         .await
-        .context("running the rootfs builder VM")?;
-    match init::unpack_result_from_log(&serial) {
-        Some(Ok(())) => {}
-        Some(Err(reason)) => bail!("building the rootfs for {}: {reason}", image.reference),
-        None => bail!(
-            "the rootfs builder for {} stopped without a result; console tail: {}",
-            image.reference,
-            tail(&serial, 8)
-        ),
-    }
-    std::fs::create_dir_all(rootfs_dir(cfg))?;
-    std::fs::rename(&disk, dest)
-        .with_context(|| format!("moving the rootfs to {}", dest.display()))?;
-    Ok(())
+        .context("running the rootfs builder VM")
 }
 
 pub(crate) fn tail(log: &str, lines: usize) -> String {

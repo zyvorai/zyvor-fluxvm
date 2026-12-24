@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Guest side of FluxVM OCI sandboxes on `vz`.
+//! Guest side of FluxVM OCI sandboxes (`vz` on macOS, QEMU on Linux).
 //!
 //! The host boots one lightweight VM per container: an uncompressed arm64 kernel plus an initramfs holding
 //! `fluxvm-oci-init` (this crate's binary, PID 1), `fluxvm-guest-agent` and `mke2fs`. A read-only virtiofs
@@ -15,6 +15,7 @@
 //! Everything here except `main.rs` is portable and unit-tested on any host.
 
 pub mod config;
+pub mod cpio;
 pub mod dhcp;
 pub mod supervise;
 pub mod unpack;

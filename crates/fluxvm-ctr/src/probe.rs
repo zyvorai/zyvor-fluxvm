@@ -96,7 +96,8 @@ impl HostFacts {
             // The Mac side decides this itself (vz); the scheduler overrides the answer there.
             return Err("not Linux".into());
         }
-        Err("one microVM per container image is not implemented on Linux backends yet (only on macOS/vz); a plain VM sandbox without an image works".into())
+        // QEMU, vhost-vsock and the boot artifacts depend on the daemon's config: the scheduler checks them.
+        self.vm_plain_support()
     }
 
     /// A VM sandbox without an image (Debian cloud image, template) on the Linux backends.
@@ -262,8 +263,8 @@ impl HostFacts {
         v.push(line(
             "warn",
             "runtime=vm (container image)",
-            "one microVM per container image is macOS/vz only so far".into(),
-            "on Linux use `--runtime container` for images (trusted code) or `fluxctl sandbox create` for a VM sandbox",
+            "one microVM per image needs x86_64, QEMU, /dev/vhost-vsock and the OCI boot artifacts; no network yet".into(),
+            "`fluxctl sandbox runtimes` checks them; see docs/linux-runtime.md",
         ));
         v
     }
@@ -508,14 +509,10 @@ mod tests {
     }
 
     #[test]
-    fn vm_support_reports_the_image_gap_plainly() {
+    fn vm_support_needs_kvm() {
         let f = facts();
         assert!(f.vm_plain_support().is_ok());
-        assert!(
-            f.vm_image_support()
-                .unwrap_err()
-                .contains("not implemented on Linux")
-        );
+        assert!(f.vm_image_support().is_ok());
         let mut f = facts();
         f.kvm = false;
         assert!(f.vm_plain_support().unwrap_err().contains("/dev/kvm"));

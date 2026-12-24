@@ -188,6 +188,10 @@ mod linux {
             libc::MS_NOSUID | libc::MS_NODEV,
             Some("mode=1777"),
         )?;
+        // A Linux host appends the meta files to the initramfs; `vz` shares them over virtiofs.
+        if Path::new(&format!("{META_DIR}/{CONFIG_FILE}")).exists() {
+            return Ok(());
+        }
         mount_new(
             META_TAG,
             META_DIR,
@@ -252,13 +256,11 @@ mod linux {
             ],
         )?;
         mount_new(DISK, TARGET, "ext4", 0, None)?;
-        mount_new(
-            BLOBS_TAG,
-            BLOBS_DIR,
-            "virtiofs",
-            libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV,
-            None,
-        )?;
+        let ro = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV;
+        match &cfg.blobs_disk {
+            Some(dev) => mount_new(dev, BLOBS_DIR, "ext4", ro, None)?,
+            None => mount_new(BLOBS_TAG, BLOBS_DIR, "virtiofs", ro, None)?,
+        }
         for (i, layer) in cfg.layers.iter().enumerate() {
             if layer.blob.is_empty() || !layer.blob.bytes().all(|b| b.is_ascii_hexdigit()) {
                 bail!("layer {i}: bad blob name {:?}", layer.blob);

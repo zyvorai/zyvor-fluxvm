@@ -58,6 +58,7 @@ pub mod live_migration;
 mod migration_relay;
 pub mod node_stats;
 pub mod oci_images;
+mod oci_microvm;
 mod oci_policy;
 mod oci_pool;
 mod pool_boot;
@@ -3406,6 +3407,9 @@ impl VmManager {
         if needs_cid && req.backend == BackendKind::Vz && !oci_init {
             vz_agent_token_via_cloud_init(&mut req);
         }
+        if oci_init && !matches!(req.backend, BackendKind::Vz | BackendKind::Qemu) {
+            anyhow::bail!("an OCI sandbox runs on the vz backend (macOS) or qemu (Linux)");
+        }
         // An overlay disk file belongs to exactly one VM record: checked under a lock that is held until the record exists.
         let overlay_disks = req
             .apple
@@ -3616,7 +3620,7 @@ impl VmManager {
                 .agent
                 .as_ref()
                 .and_then(|a| a.token.as_deref())
-                .filter(|_| req.backend != BackendKind::Vz);
+                .filter(|_| req.backend != BackendKind::Vz && !oci_init);
             let provisioned = if req.backend == BackendKind::Vz
                 && fluxvm_apple::macos_install::is_macos_install(&req)
             {
@@ -3647,6 +3651,13 @@ impl VmManager {
                 .context("provisioning VM disk")?
             };
             record.disk = provisioned.disk.clone();
+            // A Linux OCI microVM gets its config and agent token in the initramfs, not in the disk.
+            if oci_init && req.backend == BackendKind::Qemu {
+                let initrd = oci_microvm::write_initrd(&req, &workspace)
+                    .context("writing the microVM's initramfs")?;
+                req.initrd = Some(initrd.clone());
+                record.request.initrd = Some(initrd);
+            }
             // The VM has not been launched, so its disk is ours to write. A raw ext4 clone gets the agent token
             // directly (no seed disk needed for it); anything else keeps the cloud-init copy added above.
             if needs_cid

@@ -575,6 +575,11 @@ pub fn build_args(
         ]);
     }
 
+    // An OCI microVM is one boot of one process: a panic (`panic=-1`) must end it, not loop.
+    if req.apple.as_ref().is_some_and(|a| a.init_config.is_some()) {
+        a.push("-no-reboot".into());
+    }
+
     if let Some(kernel) = &req.kernel {
         a.extend(["-kernel".into(), path_arg(kernel)]);
         if let Some(initrd) = &req.initrd {
