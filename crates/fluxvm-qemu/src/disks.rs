@@ -958,6 +958,8 @@ pub async fn attach(
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
+    fluxvm_core::private_fs::restrict_disk(&path)
+        .with_context(|| format!("restricting {}", path.display()))?;
     if let Err(e) = add(cfg, vm, name, &path, io).await {
         let _ = std::fs::remove_file(&path);
         return Err(e);
@@ -1084,6 +1086,8 @@ pub async fn create_overlay(
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
+    fluxvm_core::private_fs::restrict_disk(&path)
+        .with_context(|| format!("restricting {}", path.display()))?;
     Ok(path)
 }
 

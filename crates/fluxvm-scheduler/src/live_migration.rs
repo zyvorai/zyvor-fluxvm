@@ -116,6 +116,19 @@ pub fn adopt_unsupported(record: &VmRecord) -> Option<String> {
     None
 }
 
+/// QEMU arguments of an adopt-mode receiver. `-S` keeps the guest paused once
+/// the stream completes, until `adopt` starts it: until then the source can
+/// still cancel and resume, and only one copy of the guest has ever run.
+/// Post-copy has to run the guest on the destination before the transfer
+/// completes, so a receiver that enables it starts the guest by itself.
+fn incoming_args(capabilities: &fluxvm_core::model::MigrationStreamCapabilities) -> Vec<String> {
+    let mut args = vec!["-incoming".to_string(), "defer".to_string()];
+    if !capabilities.post_copy {
+        args.push("-S".to_string());
+    }
+    args
+}
+
 impl VmManager {
     pub(crate) async fn launch_adopt_receiver(
         &self,
@@ -302,7 +315,7 @@ impl VmManager {
             launch_req.loadvm_tag = None;
             launch_req
                 .extra_args
-                .extend(["-incoming".to_string(), "defer".to_string()]);
+                .extend(incoming_args(&req.capabilities));
             let launch = backend(BackendKind::Qemu)?
                 .launch(&self.cfg, &launch_req, &ctx)
                 .await?;
@@ -431,7 +444,10 @@ impl VmManager {
         let state = fluxvm_qemu::receiver::run_state(&rec.qmp_socket).await?;
         let status = match state.as_str() {
             "running" => VmStatus::Running,
-            "paused" => VmStatus::Paused,
+            // Launched with `-S`: the whole guest has arrived and waits here.
+            "paused" if fluxvm_qemu::receiver::incoming_completed(&rec.qmp_socket).await => {
+                VmStatus::Running
+            }
             other => bail!(
                 "incoming migration into receiver {id} has not completed (QEMU run state {other:?})"
             ),
@@ -439,6 +455,10 @@ impl VmManager {
         let mut vm = self.get(id).await?;
         if vm.request.storage == StorageBackend::Shared {
             self.claim_shared_disk(&vm.disk, id, &[source_id]).await?;
+        }
+        // Started only now, after the shared disk is claimed for this VM.
+        if state == "paused" {
+            fluxvm_qemu::receiver::resume(&rec.qmp_socket).await?;
         }
         vm.status = status;
         vm.error = None;
@@ -532,6 +552,14 @@ mod tests {
             "request": req,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_receiver_waits_for_adopt_unless_post_copy_needs_it_running() {
+        let mut caps = fluxvm_core::model::MigrationStreamCapabilities::default();
+        assert_eq!(incoming_args(&caps), ["-incoming", "defer", "-S"]);
+        caps.post_copy = true;
+        assert_eq!(incoming_args(&caps), ["-incoming", "defer"]);
     }
 
     #[test]

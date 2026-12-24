@@ -10,6 +10,7 @@
 //! See `docs/linux-runtime.md`.
 
 use crate::VmManager;
+use crate::container_supervise::{self, EXIT_CODE_LABEL, Supervision, supervision};
 use crate::oci_images;
 use crate::sandbox::SandboxCreateRequest;
 use anyhow::{Context, Result, bail};
@@ -134,6 +135,9 @@ pub struct ContainerMarker {
     /// Published ports (`-p`), served by the daemon (see `container_ports`). Absent in markers written before they existed.
     #[serde(default)]
     pub ports: Vec<crate::container_ports::PublishedPort>,
+    /// Restarts and health checks the daemon does itself (see `container_supervise`).
+    #[serde(default)]
+    pub supervision: Option<Supervision>,
 }
 
 /// How published ports reach this container: a socket made inside its network namespace.
@@ -196,7 +200,7 @@ pub fn refuse_unsupported(
     req: &SandboxCreateRequest,
     oci: &crate::oci_sandbox::OciSandboxSpec,
 ) -> Result<()> {
-    let nope: [(bool, &str, &str); 10] = [
+    let nope: [(bool, &str, &str); 7] = [
         (
             !oci.expose.is_empty(),
             "expose",
@@ -221,21 +225,6 @@ pub fn refuse_unsupported(
             !oci.secret_env.is_empty(),
             "secret_env",
             "write-only secrets need the VM meta share; pass env explicitly",
-        ),
-        (
-            oci.healthcheck.is_some(),
-            "healthcheck",
-            "health checks are not implemented for native containers yet; use restart policy",
-        ),
-        (
-            oci.max_restarts.is_some(),
-            "max_restarts",
-            "use restart = on-failure|always; a restart cap is not implemented",
-        ),
-        (
-            !req.volumes.is_empty(),
-            "volumes",
-            "named volumes are not implemented for native containers yet",
         ),
         (
             req.http_proxy_port.is_some() || !req.http_proxy_ports.is_empty(),
@@ -354,7 +343,8 @@ pub fn build_spec(i: &SpecInputs<'_>) -> Result<ContainerSpec> {
         },
         hardening,
         net,
-        restart: match i.oci.restart {
+        // When the daemon supervises, the unit runs once.
+        restart: match supervision(i.oci, i.manager).map_or(i.oci.restart, |_| RestartPolicy::No) {
             RestartPolicy::No => Restart::No,
             RestartPolicy::OnFailure => Restart::OnFailure,
             RestartPolicy::Always => Restart::Always,
@@ -539,6 +529,21 @@ pub fn ensure_cache(cfg: &Config, image: &PulledImage, privileged: bool) -> Resu
         }
     }
     Ok(dest)
+}
+
+/// A volume used for the first time is root's and empty: hand it to the container's user, or that user cannot write it.
+fn give_new_volume(dir: &Path, user: &str) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let mut ids = user.split(':').map(|p| p.parse::<u32>().ok());
+    let Some(uid) = ids.next().flatten() else {
+        return Ok(());
+    };
+    let gid = ids.next().flatten().unwrap_or(uid);
+    if std::fs::symlink_metadata(dir)?.uid() == 0 && std::fs::read_dir(dir)?.next().is_none() {
+        std::os::unix::fs::chown(dir, Some(uid), Some(gid))
+            .with_context(|| format!("giving the volume {} to {user}", dir.display()))?;
+    }
+    Ok(())
 }
 
 fn copy_rootfs(from: &Path, to: &Path) -> Result<()> {
@@ -806,6 +811,42 @@ impl VmManager {
             .await
             .context("unpack worker panicked")??;
 
+        // Named volumes are bind mounts of directories FluxVM owns, so they need no `mount_roots`. The lock is held
+        // until the record that claims them exists.
+        static VOLUMES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let volumes_guard = match req.volumes.is_empty() {
+            true => None,
+            false => Some(VOLUMES.lock().await),
+        };
+        let mut volume_dirs = Vec::new();
+        if !req.volumes.is_empty() {
+            volume_dirs = self
+                .resolve_volumes(create.tenant.as_deref(), &req.volumes, true)
+                .await?;
+            // Only root may walk to them on the host: a container's root can leave setuid files there.
+            if !rootless && self.cfg.sandbox.volumes_dir.is_none() {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(
+                    self.cfg.state_dir.join("volumes"),
+                    std::fs::Permissions::from_mode(0o700),
+                )?;
+            }
+            for (v, host) in req.volumes.iter().zip(&volume_dirs) {
+                options.mounts.push(fluxvm_ctr::spec::Mount {
+                    source: host.clone(),
+                    target: v.guest_path.clone(),
+                    read_only: v.read_only,
+                });
+                create
+                    .shared_folders
+                    .push(fluxvm_core::model::SharedFolder {
+                        host_path: host.clone(),
+                        guest_path: v.guest_path.clone(),
+                        read_only: v.read_only,
+                    });
+            }
+        }
+
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
         let staged = (|| -> Result<(ContainerSpec, PathBuf)> {
             use std::os::unix::fs::PermissionsExt;
@@ -845,6 +886,11 @@ impl VmManager {
                     &read_in_root(&rootfs, "etc/group"),
                 )?;
             }
+            if !rootless {
+                for dir in &volume_dirs {
+                    give_new_volume(dir, &process.user)?;
+                }
+            }
             let spec = build_spec(&SpecInputs {
                 id,
                 state_dir: &workspace,
@@ -872,6 +918,7 @@ impl VmManager {
                 image: oci.image.clone(),
                 manifest_digest: image.manifest_digest.clone(),
                 ports: ports.clone(),
+                supervision: supervision(&oci, manager),
             };
             std::fs::write(
                 workspace.join(MARKER_FILE),
@@ -942,6 +989,7 @@ impl VmManager {
             let _ = std::fs::remove_dir_all(&workspace);
             return Err(e);
         }
+        drop(volumes_guard);
         let vm_id = id.to_string();
         let tenant = record.request.tenant.clone().unwrap_or_default();
         crate::audit_event(
@@ -969,6 +1017,28 @@ impl VmManager {
             }
             return Ok(vm);
         }
+        container_supervise::reset(&m.spec.state_dir);
+        vm.labels.remove(EXIT_CODE_LABEL);
+        if let Err(e) = self.relaunch_container(&vm, m).await {
+            vm.status = VmStatus::Failed;
+            vm.error = Some(format!("{e:#}"));
+            self.store.update(vm).await?;
+            return Err(e);
+        }
+        vm.status = VmStatus::Running;
+        vm.error = None;
+        vm.labels.remove(crate::oci_sandbox::CREATED_LABEL);
+        self.store.update(vm.clone()).await?;
+        crate::audit_event("vm.start", &[("vm_id", &vm.id.to_string())]);
+        Ok(vm)
+    }
+
+    /// Run the container's process (again): open its ports, clear the previous run, launch.
+    pub(crate) async fn relaunch_container(
+        &self,
+        vm: &VmRecord,
+        m: &ContainerMarker,
+    ) -> Result<()> {
         // Listen first: a port that is taken fails the start with its name, and the container is left as it was.
         if !m.ports.is_empty() {
             self.container_ports
@@ -995,17 +1065,9 @@ impl VmManager {
             teardown(&m.spec, m.manager).await;
             self.container_egress.release(vm.id);
             self.container_ports.release(vm.id);
-            vm.status = VmStatus::Failed;
-            vm.error = Some(format!("{e:#}"));
-            self.store.update(vm).await?;
             return Err(e);
         }
-        vm.status = VmStatus::Running;
-        vm.error = None;
-        vm.labels.remove(crate::oci_sandbox::CREATED_LABEL);
-        self.store.update(vm.clone()).await?;
-        crate::audit_event("vm.start", &[("vm_id", &vm.id.to_string())]);
-        Ok(vm)
+        Ok(())
     }
 
     /// Stop a native container: its processes get SIGTERM and, after the launcher's grace period, SIGKILL; with
@@ -1047,6 +1109,9 @@ impl VmManager {
         }
         self.container_ports.release(vm.id);
         self.container_egress.release(vm.id);
+        if let Some(code) = state_of(dir).exit_code {
+            vm.labels.insert(EXIT_CODE_LABEL.into(), code.to_string());
+        }
         vm.status = VmStatus::Stopped;
         vm.pid = None;
         vm.error = None;
@@ -1212,18 +1277,26 @@ impl VmManager {
                     .trim()
                     .to_string()
             });
+        let run = container_supervise::load_state(&m.spec.state_dir);
+        // An exit the supervisor is about to restart is not the sandbox's exit.
+        let restarting = vm.status == VmStatus::Running
+            && !st.running
+            && m.supervision.as_ref().is_some_and(|s| {
+                let code = st.exit_code.unwrap_or(crate::oci_sandbox::KILLED_EXIT_CODE);
+                container_supervise::next_restart(s, &run, code).is_some()
+            });
         Ok(crate::oci_sandbox::SandboxLogs {
             id: vm.id,
-            status: if st.running {
+            status: if st.running || restarting {
                 VmStatus::Running
             } else {
                 VmStatus::Stopped
             },
             oci: true,
-            exit_code: st.exit_code,
-            init_error,
-            restarts: 0,
-            health: None,
+            exit_code: st.exit_code.filter(|_| !restarting),
+            init_error: init_error.filter(|_| !restarting),
+            restarts: run.restarts,
+            health: run.health,
             log: crate::oci_images::tail_text(&log, lines.max(1)),
         })
     }
@@ -1438,7 +1511,7 @@ async fn launch_and_wait(spec: &ContainerSpec, manager: Manager) -> Result<()> {
     Ok(())
 }
 
-async fn teardown(spec: &ContainerSpec, manager: Manager) {
+pub(crate) async fn teardown(spec: &ContainerSpec, manager: Manager) {
     match manager {
         Manager::SystemdSystem | Manager::SystemdUser => {
             let user: &[&str] = if manager == Manager::SystemdUser {
@@ -1810,12 +1883,12 @@ mod tests {
     fn unsupported_features_are_refused_with_a_reason() {
         let cases = [
             (
-                serde_json::json!({"oci": {"image": "a"}, "volumes": [{"name": "v", "guest_path": "/v"}]}),
-                "volumes",
+                serde_json::json!({"oci": {"image": "a", "hosts": [{"ip": "10.0.0.1", "names": ["db"]}]}}),
+                "hosts",
             ),
             (
-                serde_json::json!({"oci": {"image": "a", "healthcheck": {"command": ["true"]}}}),
-                "healthcheck",
+                serde_json::json!({"oci": {"image": "a", "secret_env": {"K": "v"}}}),
+                "secret_env",
             ),
         ];
         for (v, what) in cases {
@@ -1916,6 +1989,7 @@ mod tests {
                 container: 9,
                 udp: false,
             }],
+            supervision: None,
         };
         std::fs::write(
             workspace.join(MARKER_FILE),
@@ -2016,6 +2090,7 @@ mod tests {
             image: "alpine".into(),
             manifest_digest: "sha256:0".into(),
             ports: Vec::new(),
+            supervision: None,
         };
         std::fs::write(
             workspace.join(MARKER_FILE),
@@ -2093,6 +2168,7 @@ mod tests {
             image: "alpine:3.22".into(),
             manifest_digest: "sha256:abc".into(),
             ports: Vec::new(),
+            supervision: None,
         };
         let i = inspect_marker(Uuid::nil(), &m);
         assert!(i.unit.contains("[X-FluxVM-Container]") && i.unit.contains("PrivateUsers=yes"));

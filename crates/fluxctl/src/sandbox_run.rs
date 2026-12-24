@@ -325,7 +325,11 @@ impl Target<'_> {
 
     pub async fn logs(&self, id: Uuid, lines: usize) -> Result<SandboxLogs> {
         match self {
-            Target::Local(m) => m.sandbox_logs(id, lines).await,
+            Target::Local(m) => {
+                // No daemon: restarts and health checks happen while this command follows the container.
+                m.supervise_containers().await;
+                m.sandbox_logs(id, lines).await
+            }
             Target::Remote(r) => Ok(serde_json::from_value(
                 r.call(
                     Method::GET,
@@ -397,6 +401,12 @@ pub fn print_unit(args: &RunArgs) -> Result<String> {
     let req: SandboxCreateRequest = serde_json::from_value(args.request()?)?;
     let oci = req.oci.clone().context("no image")?;
     fluxvm_scheduler::container_sandbox::refuse_unsupported(&req, &oci)?;
+    // The daemon serves published ports itself, so a unit on its own would silently not publish them.
+    if !oci.ports.is_empty() {
+        bail!(
+            "--print-unit does not support ports (-p): the FluxVM daemon serves them, not the unit"
+        );
+    }
     let trust: Trust = args
         .rt
         .trust

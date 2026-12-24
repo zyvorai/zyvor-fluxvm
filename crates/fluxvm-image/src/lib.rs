@@ -923,6 +923,8 @@ pub async fn clone_for_vm(
     // `cp` gives the copy the source's mode, so a read-only golden image (0444) would yield a read-only VM disk that
     // Firecracker cannot open read-write. A VM's own disk is always writable by its owner.
     ensure_owner_writable(out)?;
+    fluxvm_core::private_fs::restrict_disk(out)
+        .with_context(|| format!("restricting {}", out.display()))?;
     if let Some(size) = size_gib {
         let new_len = size
             .checked_mul(1024 * 1024 * 1024)
@@ -1061,6 +1063,26 @@ mod qemu_free_raw_tests {
             0o444
         );
         fs::OpenOptions::new().write(true).open(&dest).unwrap();
+    }
+
+    /// A golden image is usually world-readable; the VM's copy of it goes on to hold the guest's secrets.
+    #[tokio::test]
+    async fn a_vm_disk_is_not_readable_by_other_users() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (base, dest) = (dir.path().join("golden.raw"), dir.path().join("root.raw"));
+        fs::write(&base, vec![0x5a; 4096]).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o644)).unwrap();
+        let cfg = Config {
+            qemu_img_binary: "/definitely/missing/qemu-img".into(),
+            ..Config::default()
+        };
+        clone_for_vm(&cfg, &base, BackendKind::Firecracker, &dest, None)
+            .await
+            .unwrap();
+        let mode = |p| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dest), 0o600);
+        assert_eq!(mode(&base), 0o644);
     }
 
     #[tokio::test]

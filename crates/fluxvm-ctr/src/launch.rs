@@ -169,6 +169,20 @@ fn drop_identity(spec: &ContainerSpec, rootless: bool) -> Result<()> {
     Ok(())
 }
 
+/// Changing user clears the parent-death signal, so it is set again: a killed launcher (a timed out health check)
+/// must not leave its child running.
+fn die_with_parent() {
+    unsafe {
+        libc::prctl(
+            libc::PR_SET_PDEATHSIG,
+            libc::SIGKILL as libc::c_ulong,
+            0,
+            0,
+            0,
+        )
+    };
+}
+
 fn exec_argv(spec: &ContainerSpec) -> io::Error {
     let mut cmd = std::process::Command::new(&spec.argv[0]);
     cmd.args(&spec.argv[1..]).env_clear();
@@ -720,6 +734,7 @@ fn child(spec: &ContainerSpec, rootless: bool) -> Result<std::convert::Infallibl
     }
     restrict_capabilities(&spec.hardening.capabilities)?;
     drop_identity(spec, rootless)?;
+    die_with_parent();
     if spec.hardening.no_new_privileges
         && unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0
     {
@@ -865,6 +880,7 @@ pub fn exec_in(spec: &ContainerSpec, pid: i32, argv: &[String]) -> Result<i32> {
         let r: Result<std::convert::Infallible> = (|| {
             restrict_capabilities(&s.hardening.capabilities)?;
             drop_identity(&s, rootless)?;
+            die_with_parent();
             if s.hardening.no_new_privileges
                 && unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0
             {
