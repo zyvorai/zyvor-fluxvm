@@ -109,7 +109,7 @@ fn hostname() -> String {
 
 fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<()> {
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(value)?)
+    fluxvm_core::private_fs::write(&tmp, serde_json::to_vec_pretty(value)?)
         .with_context(|| format!("writing {}", tmp.display()))?;
     fs::rename(&tmp, path).with_context(|| format!("renaming to {}", path.display()))
 }
@@ -194,7 +194,10 @@ impl VmManager {
             fs::remove_dir_all(&dir)
                 .with_context(|| format!("clearing stale {}", dir.display()))?;
         }
-        fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        // The root too: it holds saved guest memory.
+        fluxvm_core::private_fs::create_dir(&self.cfg.hibernation_dir())?;
+        fluxvm_core::private_fs::create_dir(&dir)
+            .with_context(|| format!("creating {}", dir.display()))?;
 
         let state_bytes =
             match fluxvm_qemu::hibernate::save_state(&qmp, &dir.join(STATE_FILE), SAVE_DEADLINE)
@@ -230,10 +233,12 @@ impl VmManager {
             write_json(&dir.join(MANIFEST_FILE), &manifest)?;
             let vars = vm.workspace.join(VARS_FILE);
             if vars.is_file() {
-                fs::copy(&vars, dir.join(VARS_FILE)).context("copying OVMF vars")?;
+                fluxvm_core::private_fs::copy(&vars, &dir.join(VARS_FILE))
+                    .context("copying OVMF vars")?;
             }
             if let Some(seed) = vm.seed_disk.as_ref().filter(|s| s.is_file()) {
-                fs::copy(seed, dir.join(SEED_FILE)).context("copying the cloud-init seed")?;
+                fluxvm_core::private_fs::copy(seed, &dir.join(SEED_FILE))
+                    .context("copying the cloud-init seed")?;
             }
             write_json(&dir.join(RECORD_FILE), &saved)
         })();
@@ -359,7 +364,7 @@ impl VmManager {
         )?;
 
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
-        fs::create_dir_all(&workspace)?;
+        fluxvm_core::private_fs::create_workspace(&workspace)?;
         let copied: Result<Option<PathBuf>> = (|| {
             if dir.join(VARS_FILE).is_file() {
                 fs::copy(dir.join(VARS_FILE), workspace.join(VARS_FILE))
@@ -369,7 +374,8 @@ impl VmManager {
                 Some(src) => {
                     let name = src.file_name().context("seed disk has no file name")?;
                     let dst = workspace.join(name);
-                    fs::copy(dir.join(SEED_FILE), &dst).context("copying the cloud-init seed")?;
+                    fluxvm_core::private_fs::copy(&dir.join(SEED_FILE), &dst)
+                        .context("copying the cloud-init seed")?;
                     Ok(Some(dst))
                 }
                 None => Ok(None),

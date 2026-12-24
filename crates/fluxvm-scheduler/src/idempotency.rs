@@ -135,7 +135,7 @@ pub fn lookup(state_dir: &Path, key_hash: &str, fingerprint: &str, now: i64) -> 
 pub fn store(state_dir: &Path, key_hash: &str, stored: &Stored) -> Result<()> {
     anyhow::ensure!(is_hash(key_hash), "malformed idempotency key hash");
     let d = dir(state_dir);
-    fs::create_dir_all(&d).with_context(|| format!("creating {}", d.display()))?;
+    fluxvm_core::private_fs::create_dir(&d).with_context(|| format!("creating {}", d.display()))?;
     let path = path_for(state_dir, key_hash);
     let tmp = path.with_extension("json.tmp");
     fluxvm_storage::write_durable(&tmp, &path, &serde_json::to_vec(stored)?)

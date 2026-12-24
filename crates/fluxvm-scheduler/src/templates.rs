@@ -50,7 +50,7 @@ pub fn load(state_dir: &Path) -> Result<BTreeMap<String, VmTemplate>> {
 pub fn store(state_dir: &Path, all: &BTreeMap<String, VmTemplate>) -> Result<()> {
     let p = path(state_dir);
     let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(all)?)
+    fluxvm_core::private_fs::write(&tmp, serde_json::to_vec_pretty(all)?)
         .with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, &p).with_context(|| format!("replacing {}", p.display()))?;
     Ok(())

@@ -780,7 +780,7 @@ fn persist_json<T: Serialize + ?Sized>(path: &FsPath, lock_path: &FsPath, value:
     let tmp = path.with_extension("json.tmp");
     match serde_json::to_vec_pretty(value) {
         Ok(bytes) => {
-            if let Err(e) = fs::write(&tmp, &bytes) {
+            if let Err(e) = fluxvm_core::private_fs::write(&tmp, &bytes) {
                 tracing::warn!(error = %e, "writing fleet registry tmp");
                 return;
             }

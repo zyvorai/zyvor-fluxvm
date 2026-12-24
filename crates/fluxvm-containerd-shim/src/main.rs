@@ -796,7 +796,7 @@ impl Service {
         tokio::fs::create_dir_all(&root).await?;
         let path = runtime_state_path(&self.cfg, &self.namespace, &self.group);
         let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-        tokio::fs::write(&tmp, serde_json::to_vec_pretty(&state)?).await?;
+        fluxvm_core::private_fs::write(&tmp, serde_json::to_vec_pretty(&state)?)?;
         tokio::fs::rename(&tmp, &path)
             .await
             .with_context(|| format!("committing recovery journal {}", path.display()))?;

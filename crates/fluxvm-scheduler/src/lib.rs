@@ -3364,7 +3364,7 @@ impl VmManager {
             recovery::planned_create_resources(&self.cfg.state_dir, id, &req),
         )
         .context("journaling create intent")?;
-        fs::create_dir_all(&workspace)?;
+        fluxvm_core::private_fs::create_workspace(&workspace)?;
         // Held until this create returns: a delete waits for it (and asks it to
         // give up), and `reconcile()` leaves the record alone however long the
         // image takes.
@@ -4659,9 +4659,9 @@ impl VmManager {
 
     fn write_receiver(&self, rec: &fluxvm_core::model::MigrationReceiver) -> Result<()> {
         let dir = self.receiver_dir();
-        fs::create_dir_all(&dir)?;
+        fluxvm_core::private_fs::create_dir(&dir)?;
         let path = dir.join(format!("{}.json", rec.id));
-        fs::write(&path, serde_json::to_vec_pretty(rec)?)?;
+        fluxvm_core::private_fs::write(&path, serde_json::to_vec_pretty(rec)?)?;
         Ok(())
     }
 
@@ -5043,6 +5043,10 @@ impl VmManager {
                 "snapshot requires a running or paused VM (status={:?})",
                 vm.status
             );
+        }
+        // Checkpoints hold guest memory and, for some backends, a copy of the seed: private as a whole.
+        if vm.backend != BackendKind::Qemu {
+            fluxvm_core::private_fs::create_dir(&vm.workspace.join("snapshots"))?;
         }
         if let Some(e) = snapshot_backend_error(vm.backend) {
             bail!(e);
@@ -5898,7 +5902,13 @@ impl VmManager {
                 .map(std::path::Path::to_path_buf)
                 .unwrap_or_default()
         };
-        if !parent.as_os_str().is_empty() {
+        // Backups hold the guest's disks: FluxVM's own directory for them, and a new one for this backup, are private.
+        if parent.starts_with(self.backups_dir()) {
+            fluxvm_core::private_fs::create_dir(&self.backups_dir())?;
+        }
+        if all_disks {
+            fluxvm_core::private_fs::create_dir(&parent)?;
+        } else if !parent.as_os_str().is_empty() {
             tokio::fs::create_dir_all(&parent).await?;
         }
         let live = matches!(vm.status, VmStatus::Running | VmStatus::Paused);
@@ -6024,7 +6034,7 @@ impl VmManager {
             "disks": disks,
         });
         let sidecar = backup::sidecar_path(&dest, all_disks);
-        if let Err(e) = fs::write(&sidecar, serde_json::to_vec_pretty(&out)?) {
+        if let Err(e) = fluxvm_core::private_fs::write(&sidecar, serde_json::to_vec_pretty(&out)?) {
             tracing::warn!(vm=%id, path=%sidecar.display(), "writing backup metadata failed: {e}");
         }
         Ok(out)

@@ -6,10 +6,12 @@ use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use fluxvm_core::{
     config::Config,
     model::{CloudInitSpec, SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE},
+    private_fs,
     process::run_checked,
 };
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -64,20 +66,6 @@ impl HostKey {
     }
 }
 
-/// user-data that holds a private key is readable by its owner only.
-fn write_private(path: &Path, body: &str) -> Result<()> {
-    let _ = fs::remove_file(path);
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    std::io::Write::write_all(&mut options.open(path)?, body.as_bytes())
-        .context("writing cloud-init user-data")
-}
-
 /// Rebuilds the seed of the VM in `dir` around the host key now in `dir`, leaving the rest of what it was built from as it was. The
 /// new image replaces the old file by rename, so a running guest keeps reading the one it has until its next start.
 #[cfg(target_os = "macos")]
@@ -87,9 +75,9 @@ pub async fn rekey_seed(dir: &Path) -> Result<()> {
     let body = with_host_key(&old, &key);
     let staging = dir.join("reseed");
     let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging)?;
-    write_private(&staging.join("user-data"), &body)?;
-    fs::copy(dir.join("meta-data"), staging.join("meta-data"))?;
+    private_fs::create_dir(&staging)?;
+    private_fs::write(&staging.join("user-data"), &body)?;
+    private_fs::copy(&dir.join("meta-data"), &staging.join("meta-data"))?;
     let network = dir.join("network-config");
     let network = network.is_file().then_some(network);
     let seed = build_seed_hdiutil(
@@ -197,14 +185,12 @@ fn write_seed_files(
         // An image that already ran cloud-init under this name (a clone) must take it for a new instance, or it keeps the
         // host key of the machine it was copied from.
         instance = format!("{hostname}-{}", key.tag());
-        write_private(&user_data, &body)?;
-    } else {
-        fs::write(&user_data, body).context("writing cloud-init user-data")?;
     }
+    private_fs::write(&user_data, body).context("writing cloud-init user-data")?;
     // JSON, not `key: value` lines: it is also valid YAML for cloud-init, and CirrOS's NoCloud reader parses
     // meta-data as JSON only ("json2fstree failed"), which left its guests waiting on a metadata service that
     // does not exist instead of using this seed.
-    fs::write(
+    private_fs::write(
         &meta_data,
         format!(
             "{}\n",
@@ -228,7 +214,7 @@ fn write_seed_files(
         let netcfg = format!(
             "network:\n  version: 2\n  ethernets:\n    guestnet0:\n      match:\n        name: en*\n      dhcp4: false\n      addresses:\n        - {cidr}\n      routes:\n        - to: default\n          via: {gateway}\n{mtu}{nics}"
         );
-        fs::write(&network_config, netcfg).context("writing cloud-init network-config")?;
+        private_fs::write(&network_config, netcfg).context("writing cloud-init network-config")?;
         Some(network_config)
     } else if !nics.is_empty() || ci.mtu.is_some() {
         // The catch-all DHCP match is the one the macOS seed writes by default; the static entries sort before it
@@ -240,7 +226,7 @@ fn write_seed_files(
         let netcfg = format!(
             "version: 2\nethernets:\n  vz-nic:\n    match:\n      name: \"e*\"\n    dhcp4: true\n    dhcp-identifier: mac\n{mtu}{nics}"
         );
-        fs::write(&network_config, netcfg).context("writing cloud-init network-config")?;
+        private_fs::write(&network_config, netcfg).context("writing cloud-init network-config")?;
         Some(network_config)
     } else {
         None
@@ -273,12 +259,16 @@ pub async fn build_seed(
 ) -> Result<PathBuf> {
     let (user_data, meta_data, network_config) = write_seed_files(dir, ci, static_net)?;
     let seed = dir.join("seed.img");
+    // `cloud-localds` picks the image's mode itself, so it builds where only FluxVM can reach.
+    let build = dir.join("seed-build");
+    private_fs::create_dir(&build)?;
+    let built = build.join("seed.img");
     let mut args = vec!["--disk-format".to_string(), "raw".to_string()];
     if let Some(network_config) = network_config.as_ref() {
         args.push("--network-config".into());
         args.push(network_config.display().to_string());
     }
-    args.push(seed.display().to_string());
+    args.push(built.display().to_string());
     args.push(user_data.display().to_string());
     args.push(meta_data.display().to_string());
 
@@ -291,8 +281,17 @@ pub async fn build_seed(
     #[cfg(not(target_os = "macos"))]
     {
         run_checked(&cfg.cloud_localds_binary, &args).await?;
+        publish_seed(&built, &seed)?;
+        let _ = fs::remove_dir_all(&build);
         Ok(seed)
     }
+}
+
+/// Moves a seed built in a private directory to `seed`, owner-only.
+fn publish_seed(built: &Path, seed: &Path) -> Result<()> {
+    fs::set_permissions(built, fs::Permissions::from_mode(0o600))
+        .context("restricting the cloud-init seed")?;
+    fs::rename(built, seed).context("moving the cloud-init seed into place")
 }
 
 /// NoCloud seed as an ISO9660/Joliet image labelled `cidata`.
@@ -305,21 +304,24 @@ pub async fn build_seed_hdiutil(
 ) -> Result<PathBuf> {
     let staging = dir.join("seed-src");
     let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging)?;
-    fs::copy(user_data, staging.join("user-data"))?;
-    fs::copy(meta_data, staging.join("meta-data"))?;
+    private_fs::create_dir(&staging)?;
+    private_fs::copy(user_data, &staging.join("user-data"))?;
+    private_fs::copy(meta_data, &staging.join("meta-data"))?;
     match network_config {
         Some(nc) => {
-            fs::copy(nc, staging.join("network-config"))?;
+            private_fs::copy(nc, &staging.join("network-config"))?;
         }
         // A MAC-based DHCP identity keeps the guest's address stable across network restarts on first boot.
-        None => fs::write(
-            staging.join("network-config"),
+        None => private_fs::write(
+            &staging.join("network-config"),
             "version: 2\nethernets:\n  vz-nic:\n    match:\n      name: \"e*\"\n    dhcp4: true\n    dhcp-identifier: mac\n",
         )?,
     }
     let seed = dir.join("seed.img");
-    let _ = fs::remove_file(&seed);
+    let build = dir.join("seed-build");
+    let _ = fs::remove_dir_all(&build);
+    private_fs::create_dir(&build)?;
+    let built = build.join("seed.img");
     run_checked(
         "hdiutil",
         &[
@@ -330,16 +332,15 @@ pub async fn build_seed_hdiutil(
             "-default-volume-name".into(),
             "cidata".into(),
             "-o".into(),
-            seed.display().to_string(),
+            built.display().to_string(),
             staging.display().to_string(),
         ],
     )
     .await?;
     // hdiutil may append `.iso`; keep a stable name for the backend.
-    let iso = dir.join("seed.img.iso");
-    if iso.exists() {
-        fs::rename(&iso, &seed)?;
-    }
+    let iso = build.join("seed.img.iso");
+    publish_seed(if iso.exists() { &iso } else { &built }, &seed)?;
+    let _ = fs::remove_dir_all(&build);
     let _ = fs::remove_dir_all(&staging);
     Ok(seed)
 }
@@ -440,6 +441,38 @@ mod tests {
             format!("ssh-ed25519 AAAAC3Nza/{name} fluxvm\n"),
         )
         .unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_seed_and_what_goes_into_it_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        // Stands in for cloud-localds, which creates the image with whatever mode it likes.
+        let tool = d.path().join("localds");
+        fs::write(
+            &tool,
+            "#!/bin/sh\nfor a; do case $a in */seed.img) echo seed > \"$a\"; chmod 644 \"$a\";; esac; done\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        // Left world-readable by an earlier version.
+        fs::write(d.path().join("user-data"), "old").unwrap();
+        let cfg = Config {
+            cloud_localds_binary: tool.display().to_string(),
+            ..Config::default()
+        };
+        let ci = CloudInitSpec {
+            mtu: Some(1400),
+            ..Default::default()
+        };
+        let seed = build_seed(&cfg, d.path(), &ci, None).await.unwrap();
+        assert_eq!(seed, d.path().join("seed.img"));
+        for f in ["user-data", "meta-data", "network-config", "seed.img"] {
+            let mode = fs::metadata(d.path().join(f)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{f}");
+        }
+        assert!(!d.path().join("seed-build").exists());
     }
 
     #[test]

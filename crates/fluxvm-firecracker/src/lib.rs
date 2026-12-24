@@ -349,7 +349,7 @@ async fn launch_direct(
         let _ = fs::remove_file(vsock);
     }
     let cfg_path = ctx.workspace.join("firecracker.json");
-    fs::write(
+    fluxvm_core::private_fs::write(
         &cfg_path,
         serde_json::to_vec_pretty(&config_json(req, ctx, &paths, false)?)?,
     )?;
