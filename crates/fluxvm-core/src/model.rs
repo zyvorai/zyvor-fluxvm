@@ -3057,6 +3057,29 @@ pub struct SetForwardsResult {
     pub applied_live: bool,
 }
 
+/// Request body for `POST /v1/vms/{id}/hotplug/cpu/remove` (QEMU, x86).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveCpuRequest {
+    pub remove_vcpus: u8,
+}
+
+/// Request body for `POST /v1/vms/{id}/hotplug/memory/remove` (QEMU).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveMemoryRequest {
+    pub remove_memory_mib: u64,
+}
+
+/// What a removal did: the guest may give back less than asked. `requested`, `removed` and `current` are vCPUs or MiB.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HotRemoveResult {
+    pub requested: u64,
+    pub removed: u64,
+    pub current: u64,
+    /// Why `removed` is below `requested`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
 /// Request body for `POST /v1/vms/{id}/hotplug/nic`. QEMU only: creates a
 /// TAP on `bridge` and `device_add`s `virtio-net-pci` onto the next free
 /// `hotplug-pcie-*` root port. Used by Secure Containers after a warm-pool

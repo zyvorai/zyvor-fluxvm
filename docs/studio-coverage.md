@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**484 routes**: 400 wired in Studio, 46 CLI-only (reason given), 36 intentionally not in the UI (reason given), 2 not yet wired.
+**486 routes**: 400 wired in Studio, 46 CLI-only (reason given), 36 intentionally not in the UI (reason given), 4 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -396,7 +396,9 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/vms/{id}/hibernate` | admin | wired | `lib/machineApi.ts`, `pages/MachinePower.tsx` |
 | DELETE | `/v1/vms/{id}/hibernation` | admin | wired | `pages/MachinePower.tsx` |
 | POST | `/v1/vms/{id}/hotplug/cpu` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/hotplug/cpu/remove` | admin | not-yet-wired | Takes vCPUs or memory back from a running QEMU guest; Studio only adds them so far |
 | POST | `/v1/vms/{id}/hotplug/memory` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/hotplug/memory/remove` | admin | not-yet-wired | Takes vCPUs or memory back from a running QEMU guest; Studio only adds them so far |
 | POST | `/v1/vms/{id}/hotplug/nic` | admin | wired | `pages/MachineNetDevices.tsx` |
 | POST | `/v1/vms/{id}/hotplug/nic/unplug` | admin | wired | `pages/MachineNetDevices.tsx` |
 | POST | `/v1/vms/{id}/hotplug/share` | admin | wired | `pages/MachineNetDevices.tsx` |

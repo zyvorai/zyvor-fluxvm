@@ -38,6 +38,10 @@ pub struct Config {
     /// Default kernel for `BackendKind::FluxVm` when the create request omits one.
     pub fluxvm_kernel: Option<PathBuf>,
     pub cloud_hypervisor_firmware: Option<PathBuf>,
+    /// QEMU only: boot VMs with an empty `virtio-mem` device over their memory headroom (`max_memory_mib`), so memory
+    /// can be added and taken back in small blocks while they run. Changes the guest's devices from the next start.
+    #[serde(default)]
+    pub qemu_virtio_mem: bool,
     /// QEMU only, optional: host-wide default for `req.firmware` when a
     /// request wants UEFI but omits the field -- mirrors
     /// `cloud_hypervisor_firmware`'s fallback role. Per-request
@@ -382,6 +386,7 @@ impl Default for Config {
             fluxvm_hypervisor_binary: "fluxvm-hypervisor".into(),
             fluxvm_kernel: None,
             cloud_hypervisor_firmware: None,
+            qemu_virtio_mem: false,
             qemu_ovmf_code: None,
             qemu_ovmf_vars_template: None,
             virtio_win_dir: None,
