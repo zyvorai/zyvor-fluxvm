@@ -399,7 +399,9 @@ pub fn print_unit(args: &RunArgs) -> Result<String> {
     fluxvm_scheduler::container_sandbox::refuse_unsupported(&req, &oci)?;
     // The daemon serves published ports itself, so a unit on its own would silently not publish them.
     if !oci.ports.is_empty() {
-        bail!("--print-unit does not support ports (-p): the FluxVM daemon serves them, not the unit");
+        bail!(
+            "--print-unit does not support ports (-p): the FluxVM daemon serves them, not the unit"
+        );
     }
     let trust: Trust = args
         .rt
