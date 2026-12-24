@@ -668,9 +668,12 @@ mod tests {
             "--print-unit",
         ])
         .unwrap();
-        // Published ports are served by the daemon, not the unit, so the unit still has no network of its own.
-        let u = print_unit(&ports).unwrap();
-        assert!(u.contains("PrivateNetwork=yes"), "{u}");
+        assert!(
+            print_unit(&ports)
+                .unwrap_err()
+                .to_string()
+                .contains("does not support ports")
+        );
     }
 
     #[test]
