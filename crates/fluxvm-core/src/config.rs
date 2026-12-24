@@ -366,7 +366,11 @@ impl Default for Config {
             state_dir: default_state_dir(),
             run_dir: default_run_dir(),
             docker_sock: default_docker_sock(),
-            qemu_binary: "qemu-system-x86_64".into(),
+            qemu_binary: if cfg!(target_arch = "aarch64") {
+                "qemu-system-aarch64".into()
+            } else {
+                "qemu-system-x86_64".into()
+            },
             qemu_img_binary: "qemu-img".into(),
             qemu_storage_daemon_binary: "qemu-storage-daemon".into(),
             virtiofsd_binary: "virtiofsd".into(),

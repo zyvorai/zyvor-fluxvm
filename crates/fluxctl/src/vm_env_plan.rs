@@ -329,7 +329,7 @@ fn platform_steps(i: &Input, creating: bool, out: &mut Vec<Step>) {
         out.push(blocked(
             "This machine",
             format!("{} {}: VM environments are not supported here", f.os, f.arch),
-            "use an Apple silicon Mac (vz) or an x86-64 Linux host with KVM (QEMU); the QEMU backend builds an x86 q35 machine",
+            "use an Apple silicon Mac (vz) or an x86-64 Linux host with KVM (QEMU); VM environments are only built for x86-64 with QEMU",
         ));
         return;
     }

@@ -4,6 +4,7 @@
 //! QEMU `-incoming defer` receiver. Disk copy, destination pick, and fencing
 //! stay outside this runtime primitive.
 
+use crate::arch::GuestArch;
 use crate::qmp;
 use anyhow::{Context, Result, bail};
 use fluxvm_core::config::Config;
@@ -17,8 +18,8 @@ pub fn validate_receiver(cpu_model: &str, machine: &str, disk: &Path) -> Result<
     if !cpu_model.is_empty() && cpu_model != "host" {
         bail!("migration receiver cpu_model must be \"host\" (got {cpu_model:?})");
     }
-    if !machine.is_empty() && !machine.starts_with("q35") {
-        bail!("migration receiver machine must be q35 (got {machine:?})");
+    if !machine.is_empty() && !["q35", "virt"].iter().any(|m| machine.starts_with(m)) {
+        bail!("migration receiver machine must be q35 (virt on arm64), got {machine:?}");
     }
     if !disk.is_file() {
         bail!(
@@ -81,6 +82,7 @@ pub fn reserve_tcp_port(host: &str, port: u16) -> Result<u16> {
 }
 
 pub fn incoming_argv(
+    arch: GuestArch,
     disk: &Path,
     disk_format: &str,
     vcpus: u8,
@@ -90,7 +92,7 @@ pub fn incoming_argv(
     vec![
         "-enable-kvm".into(),
         "-machine".into(),
-        "q35,accel=kvm".into(),
+        arch.machine_arg(arch.machine(), false),
         "-cpu".into(),
         "host".into(),
         "-smp".into(),
@@ -132,14 +134,15 @@ pub async fn launch(
     cgroup: Option<&Path>,
 ) -> Result<LaunchedReceiver> {
     let disk_format = normalize_disk_format(disk_format)?;
-    validate_receiver("host", "q35", disk)?;
+    let arch = GuestArch::of(&cfg.qemu_binary);
+    validate_receiver("host", arch.machine(), disk)?;
     std::fs::create_dir_all(workspace)
         .with_context(|| format!("creating receiver workspace {}", workspace.display()))?;
     let qmp = workspace.join("qmp.sock");
     let log = workspace.join("console.log");
     let port = reserve_tcp_port(listen_host, listen_port)?;
     let (uri, listen_uri) = advertised_uri(listen_host, advertise_host, port)?;
-    let args = incoming_argv(disk, disk_format, vcpus, memory_mib, &qmp);
+    let args = incoming_argv(arch, disk, disk_format, vcpus, memory_mib, &qmp);
     let mut child =
         fluxvm_core::process::spawn_vmm(&cfg.qemu_binary, &args, &log, None, cgroup).await?;
     let pid = match child.id() {
@@ -266,6 +269,7 @@ mod tests {
     #[test]
     fn argv_defers_incoming_and_does_not_copy_the_disk() {
         let args = incoming_argv(
+            GuestArch::X86_64,
             Path::new("/srv/shared/root.raw"),
             "raw",
             2,
@@ -280,7 +284,14 @@ mod tests {
     #[test]
     fn qcow2_receiver_root_matches_the_boot_drive() {
         let disk = Path::new("/w/root.qcow2");
-        let args = incoming_argv(disk, "qcow2", 2, 512, Path::new("/run/fluxvm/qmp.sock"));
+        let args = incoming_argv(
+            GuestArch::X86_64,
+            disk,
+            "qcow2",
+            2,
+            512,
+            Path::new("/run/fluxvm/qmp.sock"),
+        );
         let drive = crate::disks::root_drive(disk, "qcow2", None);
         assert!(args.windows(2).any(|w| w[0] == "-drive" && w[1] == drive));
     }
