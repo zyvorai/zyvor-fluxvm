@@ -559,12 +559,16 @@ impl VmManager {
         tokio::task::spawn_blocking(move || -> Result<()> {
             fluxvm_hypervisor::snapshot::clone_cow(&src, &tmp)
                 .with_context(|| format!("copying snapshot disk {}", src.display()))?;
+            fluxvm_core::private_fs::restrict_disk(&tmp)
+                .with_context(|| format!("restricting {}", tmp.display()))?;
             std::fs::rename(&tmp, &disk)
                 .with_context(|| format!("replacing {}", disk.display()))?;
             for (theirs, mine) in &data {
                 let tmp = mine.with_extension("restore.tmp");
                 fluxvm_hypervisor::snapshot::clone_cow(theirs, &tmp)
                     .with_context(|| format!("copying snapshot data disk {}", theirs.display()))?;
+                fluxvm_core::private_fs::restrict_disk(&tmp)
+                    .with_context(|| format!("restricting {}", tmp.display()))?;
                 std::fs::rename(&tmp, mine)
                     .with_context(|| format!("replacing {}", mine.display()))?;
             }
