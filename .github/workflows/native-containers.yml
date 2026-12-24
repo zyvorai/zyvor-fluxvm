@@ -1,0 +1,60 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# FluxVM's own Linux container runtime with real containers: a root daemon on a GitHub-hosted VM, under systemd and
+# with the direct manager.
+name: native-containers
+
+on:
+  pull_request:
+    paths:
+      - 'crates/fluxvm-ctr/**'
+      - 'crates/fluxvm-scheduler/src/container_*.rs'
+      - 'scripts/native-containers-live-test.sh'
+      - '.github/workflows/native-containers.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/fluxvm-ctr/**'
+      - 'crates/fluxvm-scheduler/src/container_*.rs'
+      - 'scripts/native-containers-live-test.sh'
+      - '.github/workflows/native-containers.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install system dependencies
+        run: fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev jq
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fluxvm
+      - name: Build the daemon and the launcher
+        working-directory: fluxvm
+        run: cargo build -p fluxctl -p fluxvm-ctr
+      - name: Real containers under systemd
+        working-directory: fluxvm
+        run: sudo scripts/native-containers-live-test.sh target/debug systemd
+      - name: Real containers with the direct manager
+        working-directory: fluxvm
+        run: sudo scripts/native-containers-live-test.sh target/debug direct

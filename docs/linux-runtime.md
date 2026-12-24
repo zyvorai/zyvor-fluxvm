@@ -201,8 +201,32 @@ otherwise, so a directory the container user cannot write stays unwritable (`--u
 gets its own copy of the image's root (the shared cache cannot grow mountpoints); the launcher makes a missing mountpoint, walking the
 target one component at a time and refusing a symbolic link anywhere in it, then binds from a descriptor opened on the source, so
 nothing inside the image can redirect a mount. `read_only` is a read-only bind (and stays so for a sub-mount); the image root stays
-read-only as usual. Mounts nest (parents first). Not here yet: named volumes (`--volume`), `tmpfs`, mount propagation options, and
-`docker run -v` through the Docker shim (it still refuses `-v` and says so).
+read-only as usual. Mounts nest (parents first). Not here yet: `tmpfs`, mount propagation options, and
+named volumes through the Docker shim (it still refuses `-v` and says so).
+
+## Named volumes
+
+```bash
+fluxctl sandbox run --runtime container --trust dev -v data:/data alpine:3.22 sh -c 'date >>/data/log; cat /data/log'
+```
+
+`-v NAME:/path[:ro]` (`volumes` in the API, at most 4) binds `<sandbox.volumes_dir>/<tenant>/<name>` (default
+`<state_dir>/volumes`) into the container. The directory is made on first use, survives the container, belongs to one
+sandbox at a time (until it is deleted), and needs no `mount_roots`. A root daemon gives an empty new volume to the
+container's user, and keeps the default volumes directory closed to other host users.
+
+## Exit status, restarts and health checks
+
+A container that exits for good is recorded as `stopped`, with its code in the `fluxvm.runtime.exit_code` label.
+
+- A plain `restart = on-failure|always` under systemd is systemd's `Restart=` (with its start rate limit).
+- `max_restarts`, `healthcheck`, and any restart policy without systemd are the daemon's: the unit runs once and the daemon
+  starts it again after 1 s, doubling to 60 s. `max_restarts` counts from the last `start` somebody asked for.
+- `healthcheck` runs its command inside the container, as `exec` does, every `interval_seconds`; `sandbox logs` reports
+  `health` and `restarts`. After `retries` failures the container is `unhealthy`, and is restarted when the restart policy
+  and the cap allow it, otherwise left running.
+- These need a running daemon. While it is down nothing is restarted or checked; it picks up again when it starts.
+  Without a daemon, `fluxctl sandbox run` does both while it follows the container.
 
 ## Published ports
 
@@ -234,13 +258,12 @@ or firewall rule, so it coexists with Cilium, kube-proxy, libvirt and ufw). What
   to QEMU/Cloud Hypervisor/Firecracker needs an OCI boot image (kernel, initramfs with `fluxvm-oci-init`), a block device built from the
   image (the same unpack, into ext4) and the vsock agent. The request is refused with that reason; `runtime: vm` without an image creates
   the usual VM sandbox. Next step: build the ext4 rootfs from the shared unpack cache and boot it with the existing Linux backends.
-- **Private networks, the egress allow-list, named volumes, health checks, secrets** for containers: refused with a reason (host bind
-  mounts and published ports exist: see above). `--offline` (the default) is a network namespace with only loopback. Networking plan:
+- **Private networks, the egress allow-list, secrets** for containers: refused with a reason (host bind
+  mounts, named volumes and published ports exist). `--offline` (the default) is a network namespace with only loopback. Networking plan:
   veth + bridge only when the daemon is root and configured; rootless user-mode networking (slirp4netns style; `fluxvm-usernet` is the
   likely base) otherwise; the egress policy then applies at the bridge. Published ports need none of it (below).
 - Non-root image users under a rootless daemon; user *names* are resolved from the image's `/etc/passwd` for a root daemon.
 - Stacks (`after`/`requires` exist on the spec and in the unit; the stack file format does not drive them yet).
-- A status update when a container exits (the record stays `running`; `sandbox logs` reports the exit code and `stopped`).
 - Overlay rootfs (copy or shared read-only today; overlayfs is available on the test host).
 
 ## Next tier: faster starts (design only, not in the first slice)
