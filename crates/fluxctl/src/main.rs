@@ -1292,10 +1292,8 @@ enum McpCommand {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(next_help_heading = "Basic Commands")]
     /// Bootstrap, enroll and inspect the FluxMesh personal cloud.
     Cloud(cloud::CloudArgs),
-    #[command(next_help_heading = "Basic Commands")]
     /// Start the FluxVM control-plane daemon (REST API).
     Serve,
     /// Open FluxVM Studio, the daemon's web UI (`/console/`): machines, sandboxes, agents, network policy, images, host.
@@ -1400,14 +1398,12 @@ enum Command {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Option<Uuid>,
     },
-    #[command(next_help_heading = "Basic Commands")]
     /// Offline checks of the host config file (`config check`): unknown or misplaced keys, values that cannot work,
     /// settings that quietly weaken a protection.
     Config {
         #[command(subcommand)]
         command: config_check::ConfigCommand,
     },
-    #[command(next_help_heading = "Basic Commands")]
     /// Check your whole setup and fix what is safe: this machine (virtualization, disk, heat, login session), the daemon,
     /// the docker context, registry logins, Kubernetes, a Mac fleet (`-f`), the gateway add-on, and offer a support bundle
     /// when something is red. One green/yellow/red line each, with the exact next command. `--fix` applies the safe fixes;
@@ -1435,7 +1431,6 @@ enum Command {
         #[arg(long, env = "FLUXVM_TOKEN", hide_env_values = true)]
         token: Option<String>,
     },
-    #[command(next_help_heading = "Lifecycle Commands")]
     /// Create a VM from a JSON spec file, or on the `vz` backend from `--name` and `--image` plus `apple.*` flags
     /// (`--guest`, `--display`, `--rosetta`, `--provision-*`, ...); flags override a `--spec` file's fields.
     Create(create::CreateArgs),
@@ -1564,7 +1559,6 @@ enum Command {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
     },
-    #[command(next_help_heading = "Runtime Control")]
     /// Freeze every process in the VM's cgroup via the cgroup v2 freezer
     /// (`cgroup.freeze`) — a kernel-level stop that works even if the VMM's
     /// own control socket is unresponsive, unlike `pause` (QMP/API-level
@@ -1806,7 +1800,6 @@ enum Command {
         #[arg(long)]
         tag: String,
     },
-    #[command(next_help_heading = "Guest Access")]
     /// Interactive guest login over vsock PTY (machinectl `login`/`shell`).
     /// Requires `agent.enabled`. With a trailing command, runs it via vsock
     /// `exec` instead of opening a PTY (machinectl `shell NAME cmd…`).
@@ -2075,7 +2068,6 @@ enum Command {
         #[command(subcommand)]
         command: QgaCommand,
     },
-    #[command(next_help_heading = "Images & Pools")]
     BuildImage {
         #[arg(long)]
         spec: PathBuf,
@@ -2251,7 +2243,6 @@ enum Command {
         #[command(subcommand)]
         command: PoolCommand,
     },
-    #[command(next_help_heading = "Network Policy")]
     /// Offline policy simulator: would this connection be allowed and which rule decides? `--against NEW` lists the
     /// connections a policy change would flip. Reads JSON files, needs no daemon or privileges; exits 1 when a policy
     /// has an error (a malformed CIDR or port rule).
@@ -2313,7 +2304,6 @@ enum Command {
         #[command(subcommand)]
         command: host_plan::BenchReportCommand,
     },
-    #[command(next_help_heading = "Network Policy")]
     /// Per-VM network policy and dataplane introspection
     /// (`/v1/vms/{id}/network/*`). Distinct from `group`/`cnp`/`dataplane`,
     /// which are host-wide.
@@ -2341,7 +2331,6 @@ enum Command {
         #[command(subcommand)]
         command: DataplaneCommand,
     },
-    #[command(next_help_heading = "Observability")]
     /// Correlate Runtime Intelligence with VM-edge policy and flow state.
     /// Works as a direct one-shot and does not require the intelligence HTTP daemon.
     Diagnose {
@@ -2437,7 +2426,6 @@ enum Command {
         #[command(subcommand)]
         command: HubbleCommand,
     },
-    #[command(next_help_heading = "Cluster")]
     /// Live VM migration -- source-side VMM transport only (QEMU and Cloud
     /// Hypervisor; see docs/runtime-boundary.md's runtime contract v1), plus
     /// the target-side `receiver` arm that prepares a QEMU migrate-incoming
