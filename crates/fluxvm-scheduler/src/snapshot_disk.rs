@@ -87,6 +87,8 @@ fn swap_in(source: &Path, disk: &Path, held: bool) -> Result<Option<PathBuf>> {
     let swapped = (|| -> Result<()> {
         fluxvm_hypervisor::snapshot::clone_cow(source, &staged)
             .with_context(|| format!("copying snapshot disk {}", source.display()))?;
+        fluxvm_core::private_fs::restrict_disk(&staged)
+            .with_context(|| format!("restricting {}", staged.display()))?;
         if held {
             let mut name = disk.as_os_str().to_owned();
             name.push(format!(

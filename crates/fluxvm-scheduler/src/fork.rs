@@ -910,6 +910,8 @@ impl VmManager {
         let prepared: Result<()> = async {
             fluxvm_hypervisor::snapshot::clone_cow(&spec.disk_path, &disk)
                 .with_context(|| format!("cloning snapshot rootfs to {}", disk.display()))?;
+            fluxvm_core::private_fs::restrict_disk(&disk)
+                .with_context(|| format!("restricting {}", disk.display()))?;
             // The child's own copy of each data disk the parent had.
             let mut child_data = Vec::new();
             for theirs in &spec.boot.extra_disks {
@@ -918,6 +920,8 @@ impl VmManager {
                 std::fs::create_dir_all(mine.parent().context("data disk directory")?)?;
                 fluxvm_hypervisor::snapshot::clone_cow(theirs, &mine)
                     .with_context(|| format!("cloning snapshot data disk to {}", mine.display()))?;
+                fluxvm_core::private_fs::restrict_disk(&mine)
+                    .with_context(|| format!("restricting {}", mine.display()))?;
                 child_data.push(mine);
             }
             let vsock = record.guest_cid.map(|_| workspace.join("vsock.sock"));

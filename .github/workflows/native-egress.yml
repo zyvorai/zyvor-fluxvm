@@ -1,0 +1,59 @@
+name: Native container egress
+
+# The allow-list of native containers, enforced for real: a root daemon, systemd, a container pulled from a registry, and
+# servers on the runner that record what reaches them. GitHub-hosted: it needs root and changes interfaces and /etc/hosts.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "crates/fluxvm-ctr/**"
+      - "crates/fluxvm-procbox/**"
+      - "crates/fluxvm-scheduler/**"
+      - "scripts/test-native-egress.sh"
+      - "scripts/e2e/native-egress-*.py"
+      - ".github/workflows/native-egress.yml"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  allow-list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fluxvm
+
+      - name: Build fluxctl and the launcher
+        working-directory: fluxvm
+        run: cargo build -p fluxctl -p fluxvm-ctr
+
+      - name: Allowed traffic passes, everything else fails
+        working-directory: fluxvm
+        run: sudo ./scripts/test-native-egress.sh target/debug/fluxctl

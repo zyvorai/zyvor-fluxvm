@@ -127,6 +127,7 @@ fn file_uri(path: &Path) -> Result<String> {
 pub async fn host_facts(qemu_binary: &str, state_dir: &Path) -> Result<HostHibernationFacts> {
     let version = command_stdout(qemu_binary, &["--version"]).await?;
     let machines = command_stdout(qemu_binary, &["-machine", "help"]).await?;
+    let alias = crate::arch::GuestArch::of(qemu_binary).machine();
     let cpuinfo = tokio::fs::read_to_string("/proc/cpuinfo")
         .await
         .context("reading /proc/cpuinfo")?;
@@ -134,8 +135,8 @@ pub async fn host_facts(qemu_binary: &str, state_dir: &Path) -> Result<HostHiber
     Ok(HostHibernationFacts {
         qemu_version: parse_qemu_version(&version)
             .with_context(|| format!("unrecognized `{qemu_binary} --version` output"))?,
-        machine_type: parse_q35_alias(&machines)
-            .with_context(|| format!("`{qemu_binary} -machine help` lists no q35 alias"))?,
+        machine_type: parse_machine_alias(&machines, alias)
+            .with_context(|| format!("`{qemu_binary} -machine help` lists no {alias} alias"))?,
         cpu_vendor,
         cpu_flags,
         state_dir: state_dir.to_path_buf(),
@@ -159,9 +160,9 @@ pub(crate) fn parse_qemu_version(out: &str) -> Option<String> {
     rest.split_whitespace().next().map(String::from)
 }
 
-pub(crate) fn parse_q35_alias(out: &str) -> Option<String> {
+pub(crate) fn parse_machine_alias(out: &str, alias: &str) -> Option<String> {
     out.lines()
-        .find(|l| l.split_whitespace().next() == Some("q35"))
+        .find(|l| l.split_whitespace().next() == Some(alias))
         .and_then(|l| l.split("(alias of ").nth(1))
         .and_then(|s| s.split(')').next())
         .map(|s| s.trim().to_string())
@@ -207,8 +208,11 @@ mod tests {
             pc                   Standard PC (i440FX + PIIX, 1996) (alias of pc-i440fx-10.2)\n\
             q35                  Standard PC (Q35 + ICH9, 2009) (alias of pc-q35-10.2)\n\
             pc-q35-10.2          Standard PC (Q35 + ICH9, 2009) (default)\n";
-        assert_eq!(parse_q35_alias(help).as_deref(), Some("pc-q35-10.2"));
-        assert_eq!(parse_q35_alias("pc  x (alias of y)"), None);
+        assert_eq!(
+            parse_machine_alias(help, "q35").as_deref(),
+            Some("pc-q35-10.2")
+        );
+        assert_eq!(parse_machine_alias("pc  x (alias of y)", "q35"), None);
     }
 
     #[test]

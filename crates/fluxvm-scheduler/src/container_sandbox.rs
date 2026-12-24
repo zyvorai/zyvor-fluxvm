@@ -10,6 +10,7 @@
 //! See `docs/linux-runtime.md`.
 
 use crate::VmManager;
+use crate::container_supervise::{self, EXIT_CODE_LABEL, Supervision, supervision};
 use crate::oci_images;
 use crate::sandbox::SandboxCreateRequest;
 use anyhow::{Context, Result, bail};
@@ -134,6 +135,9 @@ pub struct ContainerMarker {
     /// Published ports (`-p`), served by the daemon (see `container_ports`). Absent in markers written before they existed.
     #[serde(default)]
     pub ports: Vec<crate::container_ports::PublishedPort>,
+    /// Restarts and health checks the daemon does itself (see `container_supervise`).
+    #[serde(default)]
+    pub supervision: Option<Supervision>,
 }
 
 /// How published ports reach this container: a socket made inside its network namespace.
@@ -196,7 +200,7 @@ pub fn refuse_unsupported(
     req: &SandboxCreateRequest,
     oci: &crate::oci_sandbox::OciSandboxSpec,
 ) -> Result<()> {
-    let nope: [(bool, &str, &str); 11] = [
+    let nope: [(bool, &str, &str); 7] = [
         (
             !oci.expose.is_empty(),
             "expose",
@@ -221,26 +225,6 @@ pub fn refuse_unsupported(
             !oci.secret_env.is_empty(),
             "secret_env",
             "write-only secrets need the VM meta share; pass env explicitly",
-        ),
-        (
-            oci.healthcheck.is_some(),
-            "healthcheck",
-            "health checks are not implemented for native containers yet; use restart policy",
-        ),
-        (
-            oci.max_restarts.is_some(),
-            "max_restarts",
-            "use restart = on-failure|always; a restart cap is not implemented",
-        ),
-        (
-            !req.volumes.is_empty(),
-            "volumes",
-            "named volumes are not implemented for native containers yet",
-        ),
-        (
-            !req.allow_hosts.is_empty(),
-            "allow_hosts",
-            "the egress allow-list needs the vz gateway or an egress proxy; a native container has no network (offline) or the host network",
         ),
         (
             req.http_proxy_port.is_some() || !req.http_proxy_ports.is_empty(),
@@ -284,7 +268,19 @@ pub fn build_spec(i: &SpecInputs<'_>) -> Result<ContainerSpec> {
         .options
         .cpu_percent
         .or_else(|| i.req.vcpus.map(|v| u32::from(v) * 100));
-    let net = if i.req.offline {
+    let allow_hosts = crate::container_egress::parse_allow_hosts(&i.req.allow_hosts)?;
+    // As for a vz sandbox, `allow_hosts` implies no network of the container's own, so `offline` adds nothing to it.
+    let net = if !allow_hosts.is_empty() {
+        if i.options.net == Some(Net::Host) {
+            bail!("allow_hosts cannot be enforced with container.net = host");
+        }
+        if i.rootless {
+            bail!(
+                "allow_hosts needs a root daemon: the proxy listens inside the container's network namespace, which a rootless daemon cannot enter"
+            );
+        }
+        Net::Allowlist
+    } else if i.req.offline {
         Net::None
     } else {
         i.options.net.unwrap_or(Net::None)
@@ -306,6 +302,10 @@ pub fn build_spec(i: &SpecInputs<'_>) -> Result<ContainerSpec> {
     };
     if let Some(caps) = &i.options.capabilities {
         hardening.capabilities = caps.clone();
+    } else if net == Net::Allowlist {
+        hardening
+            .capabilities
+            .retain(|c| !fluxvm_ctr::spec::EGRESS_DROPPED_CAPS.contains(&c.as_str()));
     }
     // Rootless: your uid is mapped to root in the container and nothing else exists there.
     let user = match (i.rootless, i.oci.user.as_deref()) {
@@ -324,6 +324,9 @@ pub fn build_spec(i: &SpecInputs<'_>) -> Result<ContainerSpec> {
     let name = unit_name_for(i.id);
     let mut env = i.process.env.clone();
     env.retain(|e| !e.starts_with("HOSTNAME="));
+    if net == Net::Allowlist {
+        crate::container_egress::set_proxy_env(&mut env);
+    }
     let spec = ContainerSpec {
         name: name.clone(),
         image: i.image_ref.to_string(),
@@ -340,7 +343,8 @@ pub fn build_spec(i: &SpecInputs<'_>) -> Result<ContainerSpec> {
         },
         hardening,
         net,
-        restart: match i.oci.restart {
+        // When the daemon supervises, the unit runs once.
+        restart: match supervision(i.oci, i.manager).map_or(i.oci.restart, |_| RestartPolicy::No) {
             RestartPolicy::No => Restart::No,
             RestartPolicy::OnFailure => Restart::OnFailure,
             RestartPolicy::Always => Restart::Always,
@@ -354,6 +358,7 @@ pub fn build_spec(i: &SpecInputs<'_>) -> Result<ContainerSpec> {
         cgroup_dir: (i.manager == Manager::Direct).then(|| direct_cgroup(&name)),
         launcher: i.launcher.to_path_buf(),
         mounts: i.options.mounts.clone(),
+        allow_hosts,
     };
     spec.validate().map_err(anyhow::Error::msg)?;
     Ok(spec)
@@ -526,6 +531,21 @@ pub fn ensure_cache(cfg: &Config, image: &PulledImage, privileged: bool) -> Resu
     Ok(dest)
 }
 
+/// A volume used for the first time is root's and empty: hand it to the container's user, or that user cannot write it.
+fn give_new_volume(dir: &Path, user: &str) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let mut ids = user.split(':').map(|p| p.parse::<u32>().ok());
+    let Some(uid) = ids.next().flatten() else {
+        return Ok(());
+    };
+    let gid = ids.next().flatten().unwrap_or(uid);
+    if std::fs::symlink_metadata(dir)?.uid() == 0 && std::fs::read_dir(dir)?.next().is_none() {
+        std::os::unix::fs::chown(dir, Some(uid), Some(gid))
+            .with_context(|| format!("giving the volume {} to {user}", dir.display()))?;
+    }
+    Ok(())
+}
+
 fn copy_rootfs(from: &Path, to: &Path) -> Result<()> {
     std::fs::create_dir_all(to)?;
     let out = std::process::Command::new("cp")
@@ -584,6 +604,8 @@ pub struct ContainerInspect {
     pub state: ContainerState,
     /// Published ports: `host_ip:host` on the host reaches `127.0.0.1:container` inside.
     pub ports: Vec<crate::container_ports::PublishedPort>,
+    /// With an egress allow-list: the only hosts the container can reach. Empty: no allow-list.
+    pub allow_hosts: Vec<String>,
     /// The container as a systemd unit file: read it, copy it, reuse it.
     pub unit: String,
     pub systemd_run: Vec<String>,
@@ -601,6 +623,7 @@ pub fn inspect_marker(id: Uuid, m: &ContainerMarker) -> ContainerInspect {
         manifest_digest: m.manifest_digest.clone(),
         state: state_of(&m.spec.state_dir),
         ports: m.ports.clone(),
+        allow_hosts: m.spec.allow_hosts.clone(),
         unit: render::unit_file(&m.spec, m.rootless),
         systemd_run: render::systemd_run_argv(&m.spec, m.manager),
         cgroup_files: render::cgroup_files(&m.spec),
@@ -791,6 +814,42 @@ impl VmManager {
             .await
             .context("unpack worker panicked")??;
 
+        // Named volumes are bind mounts of directories FluxVM owns, so they need no `mount_roots`. The lock is held
+        // until the record that claims them exists.
+        static VOLUMES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let volumes_guard = match req.volumes.is_empty() {
+            true => None,
+            false => Some(VOLUMES.lock().await),
+        };
+        let mut volume_dirs = Vec::new();
+        if !req.volumes.is_empty() {
+            volume_dirs = self
+                .resolve_volumes(create.tenant.as_deref(), &req.volumes, true)
+                .await?;
+            // Only root may walk to them on the host: a container's root can leave setuid files there.
+            if !rootless && self.cfg.sandbox.volumes_dir.is_none() {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(
+                    self.cfg.state_dir.join("volumes"),
+                    std::fs::Permissions::from_mode(0o700),
+                )?;
+            }
+            for (v, host) in req.volumes.iter().zip(&volume_dirs) {
+                options.mounts.push(fluxvm_ctr::spec::Mount {
+                    source: host.clone(),
+                    target: v.guest_path.clone(),
+                    read_only: v.read_only,
+                });
+                create
+                    .shared_folders
+                    .push(fluxvm_core::model::SharedFolder {
+                        host_path: host.clone(),
+                        guest_path: v.guest_path.clone(),
+                        read_only: v.read_only,
+                    });
+            }
+        }
+
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
         let staged = (|| -> Result<(ContainerSpec, PathBuf)> {
             use std::os::unix::fs::PermissionsExt;
@@ -830,6 +889,11 @@ impl VmManager {
                     &read_in_root(&rootfs, "etc/group"),
                 )?;
             }
+            if !rootless {
+                for dir in &volume_dirs {
+                    give_new_volume(dir, &process.user)?;
+                }
+            }
             let spec = build_spec(&SpecInputs {
                 id,
                 state_dir: &workspace,
@@ -857,6 +921,7 @@ impl VmManager {
                 image: oci.image.clone(),
                 manifest_digest: image.manifest_digest.clone(),
                 ports: ports.clone(),
+                supervision: supervision(&oci, manager),
             };
             std::fs::write(
                 workspace.join(MARKER_FILE),
@@ -884,6 +949,12 @@ impl VmManager {
             return Err(e);
         }
         if launch && let Err(e) = launch_and_wait(&spec, manager).await {
+            self.container_ports.release(id);
+            let _ = std::fs::remove_dir_all(&workspace);
+            return Err(e);
+        }
+        if launch && let Err(e) = self.container_egress.ensure(id, &spec).await {
+            teardown(&spec, manager).await;
             self.container_ports.release(id);
             let _ = std::fs::remove_dir_all(&workspace);
             return Err(e);
@@ -916,10 +987,12 @@ impl VmManager {
         }
         if let Err(e) = self.store.insert(record.clone()).await {
             self.container_ports.release(id);
+            self.container_egress.release(id);
             teardown(&spec, manager).await;
             let _ = std::fs::remove_dir_all(&workspace);
             return Err(e);
         }
+        drop(volumes_guard);
         let vm_id = id.to_string();
         let tenant = record.request.tenant.clone().unwrap_or_default();
         crate::audit_event(
@@ -947,24 +1020,9 @@ impl VmManager {
             }
             return Ok(vm);
         }
-        // Listen first: a port that is taken fails the start with its name, and the container is left as it was.
-        if !m.ports.is_empty() {
-            self.container_ports
-                .ensure(vm.id, &m.ports, dialer_for(&m.spec))
-                .await?;
-        }
-        // Clear the previous run: a failed or still loaded unit would refuse the same name, and its pid and exit
-        // files would be read as this run's.
-        teardown(&m.spec, m.manager).await;
-        for f in ["pid", "exit"] {
-            match std::fs::remove_file(m.spec.state_dir.join(f)) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e).with_context(|| format!("removing the old {f} file")),
-            }
-        }
-        if let Err(e) = launch_and_wait(&m.spec, m.manager).await {
-            self.container_ports.release(vm.id);
+        container_supervise::reset(&m.spec.state_dir);
+        vm.labels.remove(EXIT_CODE_LABEL);
+        if let Err(e) = self.relaunch_container(&vm, m).await {
             vm.status = VmStatus::Failed;
             vm.error = Some(format!("{e:#}"));
             self.store.update(vm).await?;
@@ -976,6 +1034,43 @@ impl VmManager {
         self.store.update(vm.clone()).await?;
         crate::audit_event("vm.start", &[("vm_id", &vm.id.to_string())]);
         Ok(vm)
+    }
+
+    /// Run the container's process (again): open its ports, clear the previous run, launch.
+    pub(crate) async fn relaunch_container(
+        &self,
+        vm: &VmRecord,
+        m: &ContainerMarker,
+    ) -> Result<()> {
+        // Listen first: a port that is taken fails the start with its name, and the container is left as it was.
+        if !m.ports.is_empty() {
+            self.container_ports
+                .ensure(vm.id, &m.ports, dialer_for(&m.spec))
+                .await?;
+        }
+        // A proxy left from the previous run listens in a namespace that is gone.
+        self.container_egress.release(vm.id);
+        // Clear the previous run: a failed or still loaded unit would refuse the same name, and its pid and exit
+        // files would be read as this run's.
+        teardown(&m.spec, m.manager).await;
+        for f in ["pid", "exit"] {
+            match std::fs::remove_file(m.spec.state_dir.join(f)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("removing the old {f} file")),
+            }
+        }
+        let started = match launch_and_wait(&m.spec, m.manager).await {
+            Ok(()) => self.container_egress.ensure(vm.id, &m.spec).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = started {
+            teardown(&m.spec, m.manager).await;
+            self.container_egress.release(vm.id);
+            self.container_ports.release(vm.id);
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Stop a native container: its processes get SIGTERM and, after the launcher's grace period, SIGKILL; with
@@ -1016,6 +1111,10 @@ impl VmManager {
             .context("recording the exit code")?;
         }
         self.container_ports.release(vm.id);
+        self.container_egress.release(vm.id);
+        if let Some(code) = state_of(dir).exit_code {
+            vm.labels.insert(EXIT_CODE_LABEL.into(), code.to_string());
+        }
         vm.status = VmStatus::Stopped;
         vm.pid = None;
         vm.error = None;
@@ -1181,18 +1280,26 @@ impl VmManager {
                     .trim()
                     .to_string()
             });
+        let run = container_supervise::load_state(&m.spec.state_dir);
+        // An exit the supervisor is about to restart is not the sandbox's exit.
+        let restarting = vm.status == VmStatus::Running
+            && !st.running
+            && m.supervision.as_ref().is_some_and(|s| {
+                let code = st.exit_code.unwrap_or(crate::oci_sandbox::KILLED_EXIT_CODE);
+                container_supervise::next_restart(s, &run, code).is_some()
+            });
         Ok(crate::oci_sandbox::SandboxLogs {
             id: vm.id,
-            status: if st.running {
+            status: if st.running || restarting {
                 VmStatus::Running
             } else {
                 VmStatus::Stopped
             },
             oci: true,
-            exit_code: st.exit_code,
-            init_error,
-            restarts: 0,
-            health: None,
+            exit_code: st.exit_code.filter(|_| !restarting),
+            init_error: init_error.filter(|_| !restarting),
+            restarts: run.restarts,
+            health: run.health,
             log: crate::oci_images::tail_text(&log, lines.max(1)),
         })
     }
@@ -1234,6 +1341,7 @@ impl VmManager {
     /// daemon restart, or when something else started it), close them once a container has been down past a short grace, and
     /// drop those of containers that no longer exist. Runs on the reaper's tick; start, stop and delete also act at once.
     pub(crate) async fn sync_container_ports(&self) {
+        self.sync_container_egress().await;
         let mut seen = std::collections::HashSet::new();
         for vm in self.store.list().await {
             let Ok(Some(m)) = load(&vm) else { continue };
@@ -1260,9 +1368,27 @@ impl VmManager {
         }
     }
 
+    /// Give every running container with an allow-list its proxy again (after a daemon restart, or when something else
+    /// started it). Until then it has no way out at all.
+    async fn sync_container_egress(&self) {
+        // Nothing is released here: a create attaches the proxy before its record is stored. Stop and delete release.
+        for vm in self.store.list().await {
+            let Ok(Some(m)) = load(&vm) else { continue };
+            if m.spec.net != Net::Allowlist {
+                continue;
+            }
+            if state_of(&m.spec.state_dir).running
+                && let Err(e) = self.container_egress.ensure(vm.id, &m.spec).await
+            {
+                tracing::warn!(vm = %vm.id, error = %format!("{e:#}"), "starting the container's egress proxy");
+            }
+        }
+    }
+
     /// Stop the container and remove its transient unit and cgroup. Best effort: delete must always make progress.
     pub(crate) async fn container_teardown(&self, vm: &VmRecord) {
         self.container_ports.release(vm.id);
+        self.container_egress.release(vm.id);
         if let Ok(Some(m)) = load(vm) {
             teardown(&m.spec, m.manager).await;
         }
@@ -1388,7 +1514,7 @@ async fn launch_and_wait(spec: &ContainerSpec, manager: Manager) -> Result<()> {
     Ok(())
 }
 
-async fn teardown(spec: &ContainerSpec, manager: Manager) {
+pub(crate) async fn teardown(spec: &ContainerSpec, manager: Manager) {
     match manager {
         Manager::SystemdSystem | Manager::SystemdUser => {
             let user: &[&str] = if manager == Manager::SystemdUser {
@@ -1714,19 +1840,58 @@ mod tests {
     }
 
     #[test]
+    fn allow_hosts_is_applied_or_refused_never_ignored() {
+        let base = req(serde_json::json!({"oci": {"image": "a"}, "allow_hosts": ["Example.com."]}));
+        refuse_unsupported(&base, base.oci.as_ref().unwrap()).unwrap();
+        let s = spec_with(&base, &Default::default(), Trust::Dev, false, &oci()).unwrap();
+        assert_eq!(s.net, Net::Allowlist);
+        assert_eq!(s.allow_hosts, ["example.com"]);
+        assert!(
+            s.env
+                .iter()
+                .any(|e| e == "HTTPS_PROXY=http://127.0.0.1:3128")
+        );
+        assert!(!s.hardening.capabilities.iter().any(|c| c == "CAP_NET_RAW"));
+        let refused = |o: ContainerOptions, rootless: bool| {
+            spec_with(&base, &o, Trust::Dev, rootless, &oci())
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(refused(Default::default(), true).contains("root daemon"));
+        let host = ContainerOptions {
+            net: Some(Net::Host),
+            ..Default::default()
+        };
+        assert!(refused(host, false).contains("net = host"));
+        let unconf = ContainerOptions {
+            seccomp: Some(Seccomp::Unconfined),
+            ..Default::default()
+        };
+        assert!(refused(unconf, false).contains("unconfined"));
+        let admin = ContainerOptions {
+            capabilities: Some(vec!["CAP_NET_ADMIN".into()]),
+            ..Default::default()
+        };
+        assert!(refused(admin, false).contains("CAP_NET_ADMIN"));
+        // the mode without hosts is refused too
+        let bare = req(serde_json::json!({"oci": {"image": "a"}}));
+        let mode = ContainerOptions {
+            net: Some(Net::Allowlist),
+            ..Default::default()
+        };
+        assert!(spec_with(&bare, &mode, Trust::Dev, false, &oci()).is_err());
+    }
+
+    #[test]
     fn unsupported_features_are_refused_with_a_reason() {
         let cases = [
             (
-                serde_json::json!({"oci": {"image": "a"}, "allow_hosts": ["example.com"]}),
-                "allow_hosts",
+                serde_json::json!({"oci": {"image": "a", "hosts": [{"ip": "10.0.0.1", "names": ["db"]}]}}),
+                "hosts",
             ),
             (
-                serde_json::json!({"oci": {"image": "a"}, "volumes": [{"name": "v", "guest_path": "/v"}]}),
-                "volumes",
-            ),
-            (
-                serde_json::json!({"oci": {"image": "a", "healthcheck": {"command": ["true"]}}}),
-                "healthcheck",
+                serde_json::json!({"oci": {"image": "a", "secret_env": {"K": "v"}}}),
+                "secret_env",
             ),
         ];
         for (v, what) in cases {
@@ -1827,6 +1992,7 @@ mod tests {
                 container: 9,
                 udp: false,
             }],
+            supervision: None,
         };
         std::fs::write(
             workspace.join(MARKER_FILE),
@@ -1927,6 +2093,7 @@ mod tests {
             image: "alpine".into(),
             manifest_digest: "sha256:0".into(),
             ports: Vec::new(),
+            supervision: None,
         };
         std::fs::write(
             workspace.join(MARKER_FILE),
@@ -2004,6 +2171,7 @@ mod tests {
             image: "alpine:3.22".into(),
             manifest_digest: "sha256:abc".into(),
             ports: Vec::new(),
+            supervision: None,
         };
         let i = inspect_marker(Uuid::nil(), &m);
         assert!(i.unit.contains("[X-FluxVM-Container]") && i.unit.contains("PrivateUsers=yes"));

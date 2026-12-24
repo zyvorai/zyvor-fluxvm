@@ -34,8 +34,10 @@ pub mod cbt;
 pub mod changes;
 mod clone_ports;
 pub mod confidential;
+pub mod container_egress;
 pub mod container_ports;
 pub mod container_sandbox;
+pub mod container_supervise;
 pub mod density;
 pub mod diagnostics;
 pub mod event_feed;
@@ -46,6 +48,7 @@ pub mod grants;
 pub mod guest_exec;
 pub mod hibernate;
 pub mod history;
+mod hot_remove;
 pub mod http_policy;
 pub mod idempotency;
 pub mod instancetypes;
@@ -67,6 +70,7 @@ pub mod oci_sandbox;
 pub mod power_schedule;
 pub mod procbox_sandbox;
 mod recovery;
+mod redefine;
 mod run_lifecycle;
 mod sandbox;
 pub mod sandbox_density;
@@ -1375,6 +1379,7 @@ pub struct VmManager {
     scheduled_snapshots_busy: std::sync::atomic::AtomicBool,
     /// Listeners of native containers' published ports.
     pub(crate) container_ports: container_ports::ContainerPorts,
+    pub(crate) container_egress: container_egress::ContainerEgress,
 }
 
 impl VmManager {
@@ -1419,6 +1424,7 @@ impl VmManager {
             activity: AsyncMutex::new(HashMap::new()),
             scheduled_snapshots_busy: std::sync::atomic::AtomicBool::new(false),
             container_ports: Default::default(),
+            container_egress: Default::default(),
         }))
     }
 
@@ -4694,7 +4700,7 @@ impl VmManager {
             req.cpu_model.as_str()
         };
         let machine = if req.machine.is_empty() {
-            "q35"
+            fluxvm_qemu::arch::GuestArch::of(&self.cfg.qemu_binary).machine()
         } else {
             req.machine.as_str()
         };
@@ -4904,7 +4910,12 @@ impl VmManager {
             // The TTL bounds an unclaimed receiver, not a transfer in flight:
             // one still receiving gets a fresh window, which also covers the
             // adopt that follows completion.
-            if fluxvm_qemu::receiver::incoming_in_progress(&rec.qmp_socket).await {
+            // A completed adopt-mode receiver holds a guest whose source is
+            // paused: only whoever decides that migration may remove it.
+            if fluxvm_qemu::receiver::incoming_in_progress(&rec.qmp_socket).await
+                || (rec.source_id.is_some()
+                    && fluxvm_qemu::receiver::incoming_completed(&rec.qmp_socket).await)
+            {
                 let mut rec = rec;
                 rec.expires_at_unix = now + RECEIVER_ACTIVE_GRACE_SECS;
                 if let Err(e) = self.write_receiver(&rec) {
@@ -5992,6 +6003,12 @@ impl VmManager {
                 .with_context(|| format!("running {}", self.cfg.qemu_img_binary));
             match out {
                 Ok(o) if o.status.success() => {
+                    if let Err(e) = fluxvm_core::private_fs::restrict_disk(dst) {
+                        result =
+                            Err(anyhow::Error::new(e)
+                                .context(format!("restricting {}", dst.display())));
+                        break;
+                    }
                     if let Ok(items) = result.as_mut() {
                         items.push(serde_json::json!({
                             "name": name,
@@ -7351,6 +7368,11 @@ impl VmManager {
                 );
             }
         }
+        // The base is a whole guest disk. A macOS base is a directory of files, cloned with their modes.
+        if let Err(e) = fluxvm_core::private_fs::restrict_disk(&base) {
+            discard_base(&base);
+            return Err(anyhow::Error::new(e).context(format!("restricting {}", base.display())));
+        }
         let mut req = src.request.clone();
         // A persistent volume serves one VM at a time: it stays with the source, the clone does not get it.
         let volumes_dir = self.cfg.state_dir.join("volumes");
@@ -7439,6 +7461,9 @@ impl VmManager {
                         String::from_utf8_lossy(&out.stderr).trim()
                     );
                 }
+                let copy = dst_dir.join(format!("{disk}.qcow2"));
+                fluxvm_core::private_fs::restrict_disk(&copy)
+                    .with_context(|| format!("restricting {}", copy.display()))?;
                 fluxvm_qemu::disks::copy_disk_io(&src.workspace, &created.workspace, &disk)?;
             }
         }
@@ -7715,6 +7740,7 @@ impl VmManager {
     /// process's claim/create under-filled it — the same reason TTL cleanup
     /// lives here rather than in `delete`'s caller.
     pub fn start_reaper(self: &Arc<Self>) {
+        self.start_container_supervisor();
         let me = self.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(

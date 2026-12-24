@@ -1,0 +1,64 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+
+name: QEMU CPU and memory removal
+
+on:
+  pull_request:
+    paths:
+      - 'crates/fluxvm-qemu/**'
+      - '.github/workflows/qemu-hot-remove.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/fluxvm-qemu/**'
+      - '.github/workflows/qemu-hot-remove.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Remove vCPUs and memory from a running guest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install QEMU and open /dev/kvm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils libsystemd-dev libhivex-dev
+          sudo chmod 666 /dev/kvm
+
+      - name: Prepare the cloud image and seed
+        run: |
+          d="$RUNNER_TEMP/hr"
+          mkdir -p "$d"
+          curl -fsSL --retry 3 -o "$d/base.qcow2" https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+          cat > "$d/user-data" <<'CLOUD'
+          #cloud-config
+          runcmd:
+            - modprobe virtio_mem || true
+            - echo "FLUXVM-BOOTED up" > /dev/ttyS0
+          CLOUD
+          printf 'instance-id: hot-remove\nlocal-hostname: hot-remove\n' > "$d/meta-data"
+          cloud-localds "$d/seed.img" "$d/user-data" "$d/meta-data"
+
+      - name: Run
+        working-directory: fluxvm
+        run: FLUXVM_HOT_REMOVE_DIR="$RUNNER_TEMP/hr" cargo test -p fluxvm-qemu --test hot_remove_live -- --nocapture

@@ -156,6 +156,13 @@ fn ops() -> Vec<Op> {
             VMS,
         ),
         op("post", "/v1/vms/{id}/restart", "Stop then start a VM", VMS).returns("VmRecord"),
+        op(
+            "post",
+            "/v1/vms/{id}/redefine",
+            "Change a stopped QEMU VM's resources, network, devices or cloud-init, keeping its disks",
+            VMS,
+        )
+        .returns("VmRecord"),
         op("post", "/v1/vms/{id}/pause", "Pause vCPUs", VMS).returns("VmRecord"),
         op("post", "/v1/vms/{id}/resume", "Resume vCPUs", VMS).returns("VmRecord"),
         op("post", "/v1/vms/{id}/clone", "Clone a stopped VM", VMS)

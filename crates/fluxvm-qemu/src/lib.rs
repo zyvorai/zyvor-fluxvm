@@ -1,18 +1,24 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+pub mod arch;
 pub mod block;
 mod confidential;
 pub mod crash_watch;
 pub mod diagnostics;
 pub mod disks;
 pub mod hibernate;
+pub mod hot_remove;
 pub mod numa;
 mod qmp;
 pub use qmp::GuestMemoryStats;
 pub mod receiver;
 pub mod topology;
 mod vmstate;
+
+/// Hot-add by control socket, for the live test of removal.
+#[doc(hidden)]
+pub use qmp::{hotplug_cpu as hotplug_cpu_at, hotplug_memory as hotplug_memory_at};
 
 pub use confidential::{
     ControlPlaneSnpProvider, ControlPlaneTdxProvider, SnpLaunchProvider, TdxLaunchProvider,
@@ -30,6 +36,8 @@ use fluxvm_core::{
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use arch::GuestArch;
 
 const QMP_TIMEOUT: Duration = Duration::from_secs(10);
 /// A just-spawned QEMU may take a while to open its QMP socket.
@@ -177,11 +185,17 @@ pub fn build_args(
     ctx: &LaunchContext,
     virtiofs_sockets: &[VirtiofsSocket],
 ) -> Result<Vec<String>> {
+    let arch = GuestArch::of(&cfg.qemu_binary);
     // `req.firmware` always wins over the host-wide `cfg.qemu_ovmf_code`
     // default when both are set -- same "per-request overrides config
     // default" convention `cloud_hypervisor_firmware` already has on the
     // Cloud Hypervisor backend.
-    let effective_firmware = req.firmware.clone().or_else(|| cfg.qemu_ovmf_code.clone());
+    let effective_firmware = arch::firmware_code(cfg, req);
+    if arch == GuestArch::Aarch64 && effective_firmware.is_none() && req.kernel.is_none() {
+        anyhow::bail!(
+            "arm64 has no BIOS: install AAVMF (Debian/Ubuntu `qemu-efi-aarch64`, Fedora `edk2-aarch64`), set qemu_ovmf_code, or give a kernel"
+        );
+    }
     // A `StorageBackend::Nbd` disk isn't opened as a local file at all — it's
     // attached via QEMU's native nbd: block client against the qemu-nbd
     // export this VM owns. Every other storage backend (including the
@@ -223,6 +237,11 @@ pub fn build_args(
         .unwrap_or_else(|| req.vcpus.saturating_mul(2))
         .max(req.vcpus)
         .min(MAX_VCPUS_CEILING);
+    // `virt` has no vCPU hotplug, so QEMU refuses any headroom.
+    let max_vcpus = match arch {
+        GuestArch::Aarch64 => req.vcpus,
+        GuestArch::X86_64 => max_vcpus,
+    };
     let max_memory_mib = req.max_memory_mib.unwrap_or_else(|| {
         req.memory_mib
             .saturating_mul(2)
@@ -241,15 +260,11 @@ pub fn build_args(
         .machine_type
         .as_deref()
         .or(snapshot_machine.as_deref())
-        .unwrap_or("q35");
+        .unwrap_or_else(|| arch.machine());
     if !is_machine_type_name(machine_type) {
         anyhow::bail!("invalid QEMU machine type {machine_type:?}");
     }
-    let machine = if effective_firmware.is_some() {
-        format!("{machine_type},accel=kvm,smm=on")
-    } else {
-        format!("{machine_type},accel=kvm")
-    };
+    let machine = arch.machine_arg(machine_type, effective_firmware.is_some());
     let mut a = vec![
         "-enable-kvm".into(),
         "-machine".into(),
@@ -271,10 +286,8 @@ pub fn build_args(
         // at all -- VNC is still a valid display *server*, but with
         // nothing in the guest to render, every frame is solid black
         // regardless of what's running inside (BIOS splash, GRUB, a
-        // fully booted desktop, all equally invisible). `std` is the
-        // most broadly compatible QEMU VGA model across guest OSes.
-        "-vga".into(),
-        "std".into(),
+        // fully booted desktop, all equally invisible): see
+        // `GuestArch::display_args`, appended below.
         // Fixed, well-known path within this VM's own workspace — no port
         // allocation, no collision bookkeeping needed. Consumers (e.g.
         // zyvor-fabric's VNC proxy) derive the same path themselves from
@@ -292,8 +305,16 @@ pub fn build_args(
         "-serial".into(),
         "chardev:serial0".into(),
     ];
+    a.extend(arch.display_args());
     a.extend(root_args);
     if let Some(fw) = &effective_firmware {
+        // `virt`'s flash is plain pflash; the `secure` property is for x86 SMM.
+        if arch == GuestArch::X86_64 {
+            a.extend([
+                "-global".into(),
+                "driver=cfi.pflash01,property=secure,value=on".into(),
+            ]);
+        }
         // Split code/vars pflash: `unit=0` (read-only, admin-provided
         // OVMF_CODE.fd) + `unit=1` (writable, this VM's own per-workspace
         // copy of `cfg.qemu_ovmf_vars_template` -- copied by `launch()`
@@ -304,8 +325,6 @@ pub fn build_args(
         // content -- safe/recommended to set for any OVMF boot, not only
         // when `req.secure_boot` is set.
         a.extend([
-            "-global".into(),
-            "driver=cfi.pflash01,property=secure,value=on".into(),
             "-drive".into(),
             format!(
                 "if=pflash,format=raw,unit=0,readonly=on,file={}",
@@ -359,7 +378,7 @@ pub fn build_args(
     a.extend(crash_watch::args(cfg, ctx.id, req.on_crash));
 
     a.extend(disks::boot_args(&ctx.workspace));
-    a.extend(disks::cdrom_args(&req.cdroms));
+    a.extend(disks::cdrom_args(arch, &req.cdroms));
 
     if let Some(seed) = &ctx.seed_disk {
         // An explicit root drive owns the `virtio0` id an unindexed
@@ -422,6 +441,7 @@ pub fn build_args(
     {
         a.extend(["-numa".into(), format!("cpu={cpus},node=0")]);
     }
+    a.extend(virtio_mem_args(cfg, req, max_memory_mib, shared_memory));
     req.validate_vfio_devices()?;
     for dev in &req.vfio_devices {
         a.extend(["-device".into(), vfio_device_arg(dev)]);
@@ -551,7 +571,7 @@ pub fn build_args(
             "-tpmdev".into(),
             "emulator,id=tpm0,chardev=chrtpm".into(),
             "-device".into(),
-            "tpm-crb,tpmdev=tpm0".into(),
+            format!("{},tpmdev=tpm0", arch.tpm_device()),
         ]);
     }
 
@@ -605,6 +625,39 @@ pub fn build_args(
     // Last, see `boot_from_root`.
     a.extend(root_device);
     Ok(a)
+}
+
+/// The `virtio-mem` device of `qemu_virtio_mem`, sized to the hotplug headroom and empty at boot. Left out where its
+/// backing would have to differ (hugepages, pinned NUMA nodes), where the guest's memory cannot change under a device
+/// (VFIO) and for confidential guests.
+fn virtio_mem_args(
+    cfg: &Config,
+    req: &CreateVmRequest,
+    max_memory_mib: u64,
+    shared_memory: bool,
+) -> Vec<String> {
+    // Whole 128 MiB, the unit Linux adds memory in on x86.
+    let size = max_memory_mib.saturating_sub(req.memory_mib) / 128 * 128;
+    let unsupported = req.hugepages == Some(true)
+        || !req.numa.is_empty()
+        || req.numa_node.is_some()
+        || !req.vfio_devices.is_empty()
+        || req.security_profile.is_confidential();
+    if !cfg.qemu_virtio_mem || size == 0 || unsupported {
+        return Vec::new();
+    }
+    let backend = if shared_memory {
+        "memory-backend-memfd,share=on"
+    } else {
+        "memory-backend-ram"
+    };
+    let id = hot_remove::VIRTIO_MEM_ID;
+    vec![
+        "-object".into(),
+        format!("{backend},id={id}-ram,size={size}M"),
+        "-device".into(),
+        format!("virtio-mem-pci,id={id},memdev={id}-ram,requested-size=0,bus=pcie.0"),
+    ]
 }
 
 /// Hot-adds a virtiofs share to a running QEMU VM: starts a `virtiofsd` for `host_path` and plugs a
@@ -701,8 +754,15 @@ impl VmBackend for QemuBackend {
             }
         }
 
-        let effective_firmware = req.firmware.clone().or_else(|| cfg.qemu_ovmf_code.clone());
+        let effective_firmware = arch::firmware_code(cfg, req);
+        let vars_template = arch::firmware_vars_template(cfg);
         if req.secure_boot.unwrap_or(false) {
+            // `virt` without a secure world leaves the variable store writable by the guest.
+            if GuestArch::of(&cfg.qemu_binary) == GuestArch::Aarch64 {
+                kill_pids(&virtiofsd_pids);
+                ctx.network.close_launch_fds();
+                anyhow::bail!("secure_boot is not supported for arm64 QEMU VMs");
+            }
             if effective_firmware.is_none() {
                 kill_pids(&virtiofsd_pids);
                 ctx.network.close_launch_fds();
@@ -726,7 +786,7 @@ impl VmBackend for QemuBackend {
         if effective_firmware.is_some() {
             let vars_path = ctx.workspace.join("ovmf_vars.fd");
             if !vars_path.exists() {
-                let Some(template) = &cfg.qemu_ovmf_vars_template else {
+                let Some(template) = &vars_template else {
                     kill_pids(&virtiofsd_pids);
                     ctx.network.close_launch_fds();
                     anyhow::bail!(
@@ -796,6 +856,16 @@ impl VmBackend for QemuBackend {
                 let _ = std::fs::remove_file(&qmp);
             }
             return Err(e);
+        }
+        // QEMU is up, so its sockets exist. The VNC display has no password: who may connect is who may write the socket.
+        for name in ["vnc.sock", SERIAL_SOCKET] {
+            let socket = ctx.workspace.join(name);
+            if let Err(e) = fluxvm_core::private_fs::restrict_socket(&socket) {
+                tracing::warn!(path = %socket.display(), error = %e, "restricting permissions failed");
+            }
+        }
+        if let Err(e) = fluxvm_core::private_fs::restrict_socket(&qmp) {
+            tracing::warn!(path = %qmp.display(), error = %e, "restricting permissions failed");
         }
         if let Err(e) = disks::apply_boot_throttles(
             &qmp,
@@ -975,8 +1045,13 @@ pub async fn hotplug_cpu(_cfg: &Config, vm: &VmRecord, add_vcpus: u8) -> Result<
 /// memory (boot-time `memory_mib` plus every hot-added DIMM so far), not
 /// just what this one call added.
 pub async fn hotplug_memory(_cfg: &Config, vm: &VmRecord, add_memory_mib: u64) -> Result<u64> {
-    let hotplugged =
-        qmp::hotplug_memory(&live_qmp_socket(vm).await?, add_memory_mib, QMP_TIMEOUT).await?;
+    let socket = live_qmp_socket(vm).await?;
+    let hotplugged = if hot_remove::virtio_mem(&socket).await?.is_some() {
+        hot_remove::grow_virtio_mem(&socket, add_memory_mib).await?;
+        qmp::sum_memory_devices_mib(&qmp::query_memory_devices(&socket, QMP_TIMEOUT).await?)
+    } else {
+        qmp::hotplug_memory(&socket, add_memory_mib, QMP_TIMEOUT).await?
+    };
     Ok(vm.request.memory_mib.saturating_add(hotplugged))
 }
 
@@ -1450,6 +1525,8 @@ mod tests {
         // as an ordinary user (CI, a laptop) would fail on it.
         Config {
             run_dir: std::env::temp_dir().join("fluxvm-qemu-tests"),
+            // The expected arguments are x86's, on any host.
+            qemu_binary: "qemu-system-x86_64".into(),
             ..Config::default()
         }
     }
@@ -1457,7 +1534,8 @@ mod tests {
     /// A stand-in VMM: an executable shell script.
     fn script(dir: &Path, body: &str) -> String {
         use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("fake-qemu");
+        // Named for x86, so a launch on an arm64 host does not look for firmware.
+        let path = dir.join("qemu-system-x86_64");
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path.to_str().unwrap().to_string()
@@ -1630,6 +1708,28 @@ mod tests {
     fn a_forward_address_must_be_an_ip_so_it_cannot_add_qemu_options() {
         let e = netdev_arg(vec![forward(1, 2, Some("127.0.0.1,restrict=off"))]).unwrap_err();
         assert!(e.to_string().contains("not an IP address"), "{e}");
+    }
+
+    #[test]
+    fn virtio_mem_is_off_unless_configured_and_fits_the_headroom() {
+        let mut r = req(1024);
+        r.max_memory_mib = Some(3000);
+        let on = Config {
+            qemu_virtio_mem: true,
+            ..cfg()
+        };
+        assert!(virtio_mem_args(&cfg(), &r, 3000, false).is_empty());
+        assert_eq!(
+            virtio_mem_args(&on, &r, 3000, false),
+            [
+                "-object",
+                "memory-backend-ram,id=vmem0-ram,size=1920M",
+                "-device",
+                "virtio-mem-pci,id=vmem0,memdev=vmem0-ram,requested-size=0,bus=pcie.0",
+            ]
+        );
+        r.hugepages = Some(true);
+        assert!(virtio_mem_args(&on, &r, 3000, false).is_empty());
     }
 
     #[test]

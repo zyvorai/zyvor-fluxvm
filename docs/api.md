@@ -55,6 +55,16 @@ GET    /v1/vms/{uuid}/serial             # websocket, raw serial bytes (QEMU)
                                          # GET /v1/vms leaves out container warm-pool slots unless ?all=true or label=fluxvm.oci-warm...
 GET    /v1/vms/{uuid}/ports/{name}       # websocket, raw bytes to and from a vz console port (apple.console_ports; admin)
 POST   /v1/vms/{uuid}/stop
+POST   /v1/vms/{uuid}/hotplug/cpu/remove     # {"remove_vcpus": 1}; qemu x86, running; last vCPUs first, the boot CPU stays
+POST   /v1/vms/{uuid}/hotplug/memory/remove  # {"remove_memory_mib": 512}; qemu, running; only memory added while running: whole DIMMs,
+                                         # or any 2 MiB multiple with `qemu_virtio_mem = true` in the config. Both answer
+                                         # {requested, removed, current, refused}: the guest must cooperate, so removed can be less
+                                         # than requested; 409 when it gave back nothing
+POST   /v1/vms/{uuid}/redefine           # qemu, stopped; any of vcpus, max_vcpus, memory_mib, max_memory_mib, network, cloud_init,
+                                         # cdroms, vfio_devices, shared_folders, shared_memory, balloon, tpm, qga, firmware, kernel,
+                                         # initrd, kernel_args, root_disk_io, disk_hotplug_ports, cpuset, hugepages, numa. A field
+                                         # replaces the stored one, null resets it; disks are kept (use the disk calls). A changed
+                                         # cloud_init or network gets a new instance-id, so cloud-init runs again as on a new instance; admin
 POST   /v1/vms/{uuid}/pause
 POST   /v1/vms/{uuid}/resume
 POST   /v1/vms/{uuid}/hibernate          # qemu; save RAM/CPU/devices, stop QEMU; next start resumes; admin; see hibernation.md

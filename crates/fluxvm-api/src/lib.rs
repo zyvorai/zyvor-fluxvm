@@ -676,6 +676,7 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
             get(get_vm).delete(delete_vm).patch(patch_vm),
         )
         .route("/v1/vms/{id}/restart", post(restart_vm))
+        .route("/v1/vms/{id}/redefine", post(redefine_vm))
         .route("/v1/vms/{id}/clone", post(clone_vm))
         .route("/v1/vms/{id}/fork", post(fork_vm))
         .route("/v1/vms/{id}/fork/plan", post(fork_plan))
@@ -801,6 +802,8 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
         .route("/v1/vms/{id}/resources", post(set_vm_resources))
         .route("/v1/vms/{id}/hotplug/cpu", post(hotplug_vm_cpu))
         .route("/v1/vms/{id}/hotplug/memory", post(hotplug_vm_memory))
+        .route("/v1/vms/{id}/hotplug/cpu/remove", post(remove_vm_cpu))
+        .route("/v1/vms/{id}/hotplug/memory/remove", post(remove_vm_memory))
         .route("/v1/vms/{id}/hotplug/nic", post(hotplug_vm_nic))
         .route("/v1/vms/{id}/hotplug/nic/unplug", post(unplug_vm_nic))
         .route("/v1/vms/{id}/network/forwards", put(set_vm_forwards))
@@ -4377,6 +4380,16 @@ async fn my_quota(
     let actor_name = actor.as_ref().map(|a| a.0.0.as_str());
     Ok(Json(m.token_quota_usage(actor_name).await?))
 }
+async fn redefine_vm(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Path(id): Path<Uuid>,
+    Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_admin(role)?;
+    Ok(Json(json!(m.redefine(id, patch).await?)))
+}
+
 async fn pause_vm(
     State(m): State<Arc<VmManager>>,
     Extension(role): Extension<Role>,
@@ -4425,6 +4438,26 @@ async fn hotplug_vm_memory(
     require_admin(role)?;
     let memory_mib = m.hotplug_memory(id, req.add_memory_mib).await?;
     Ok(Json(fluxvm_core::model::HotplugMemoryResult { memory_mib }))
+}
+
+async fn remove_vm_cpu(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<fluxvm_core::model::RemoveCpuRequest>,
+) -> ApiResult<Json<fluxvm_core::model::HotRemoveResult>> {
+    require_admin(role)?;
+    Ok(Json(m.remove_cpu(id, req.remove_vcpus).await?))
+}
+
+async fn remove_vm_memory(
+    State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<fluxvm_core::model::RemoveMemoryRequest>,
+) -> ApiResult<Json<fluxvm_core::model::HotRemoveResult>> {
+    require_admin(role)?;
+    Ok(Json(m.remove_memory(id, req.remove_memory_mib).await?))
 }
 
 async fn hotplug_vm_nic(

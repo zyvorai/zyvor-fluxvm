@@ -21,6 +21,7 @@
 //! `hotplug-disk-N` root ports, recorded in the sidecar so it comes back on
 //! the same port at the next boot and the device layout stays stable.
 
+use crate::arch::GuestArch;
 use crate::{QMP_TIMEOUT, qmp};
 use anyhow::{Context, Result, bail};
 use fluxvm_core::backend::path_arg;
@@ -498,17 +499,19 @@ fn device_id(name: &str) -> String {
 }
 
 /// Boot-time `-blockdev`/`-device` pairs for install media: `ide-cd` on the
-/// q35 AHCI ports `ide.0..`, read-only raw. No `bootindex`, so firmware tries
+/// q35 AHCI ports `ide.0..` (arm64's `virt` has no AHCI: `scsi-cd` on the VM's
+/// virtio-scsi controller), read-only raw. No `bootindex`, so firmware tries
 /// the (blank) root disk, falls through to the CD, and later honors the boot
 /// entry the installed OS wrote. An ejected entry keeps an empty drive.
-pub fn cdrom_args(cdroms: &[fluxvm_core::model::CdromSpec]) -> Vec<String> {
+pub fn cdrom_args(arch: GuestArch, cdroms: &[fluxvm_core::model::CdromSpec]) -> Vec<String> {
     let mut a = Vec::new();
     for (i, c) in cdroms.iter().enumerate() {
+        let slot = match arch {
+            GuestArch::X86_64 => format!("ide-cd,bus=ide.{i}"),
+            GuestArch::Aarch64 => "scsi-cd,bus=scsi0.0".to_string(),
+        };
         if c.is_ejected() {
-            a.extend([
-                "-device".into(),
-                format!("ide-cd,bus=ide.{i},id=cdrom-{}", c.name),
-            ]);
+            a.extend(["-device".into(), format!("{slot},id=cdrom-{}", c.name)]);
             continue;
         }
         a.extend([
@@ -519,7 +522,7 @@ pub fn cdrom_args(cdroms: &[fluxvm_core::model::CdromSpec]) -> Vec<String> {
                 path_arg(&c.path)
             ),
             "-device".into(),
-            format!("ide-cd,bus=ide.{i},drive=cd-{},id=cdrom-{}", c.name, c.name),
+            format!("{slot},drive=cd-{},id=cdrom-{}", c.name, c.name),
         ]);
     }
     a
@@ -958,6 +961,8 @@ pub async fn attach(
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
+    fluxvm_core::private_fs::restrict_disk(&path)
+        .with_context(|| format!("restricting {}", path.display()))?;
     if let Err(e) = add(cfg, vm, name, &path, io).await {
         let _ = std::fs::remove_file(&path);
         return Err(e);
@@ -1084,6 +1089,8 @@ pub async fn create_overlay(
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
+    fluxvm_core::private_fs::restrict_disk(&path)
+        .with_context(|| format!("restricting {}", path.display()))?;
     Ok(path)
 }
 
@@ -1476,32 +1483,49 @@ mod tests {
     #[test]
     fn cdrom_args_use_ahci_ports_read_only_without_bootindex() {
         use fluxvm_core::model::CdromSpec;
-        assert!(cdrom_args(&[]).is_empty());
-        let args = cdrom_args(&[
-            CdromSpec {
-                name: "install".into(),
-                path: "/iso/win.iso".into(),
-            },
-            CdromSpec {
-                name: "virtio".into(),
-                path: "/iso/virtio-win.iso".into(),
-            },
-        ])
+        assert!(cdrom_args(GuestArch::X86_64, &[]).is_empty());
+        let args = cdrom_args(
+            GuestArch::X86_64,
+            &[
+                CdromSpec {
+                    name: "install".into(),
+                    path: "/iso/win.iso".into(),
+                },
+                CdromSpec {
+                    name: "virtio".into(),
+                    path: "/iso/virtio-win.iso".into(),
+                },
+            ],
+        )
         .join(" ");
         assert!(args.contains("node-name=cd-install,read-only=on"));
         assert!(args.contains("file.filename=/iso/win.iso,file.read-only=on"));
         assert!(args.contains("ide-cd,bus=ide.0,drive=cd-install,id=cdrom-install"));
         assert!(args.contains("ide-cd,bus=ide.1,drive=cd-virtio,id=cdrom-virtio"));
-        let ejected = cdrom_args(&[
-            CdromSpec {
-                name: "install".into(),
-                path: std::path::PathBuf::new(),
-            },
-            CdromSpec {
-                name: "virtio".into(),
-                path: "/srv/iso/virtio-win.iso".into(),
-            },
-        ])
+        let arm = cdrom_args(
+            GuestArch::Aarch64,
+            &[fluxvm_core::model::CdromSpec {
+                name: "iso".into(),
+                path: "/tmp/a.iso".into(),
+            }],
+        );
+        assert!(
+            arm.iter()
+                .any(|a| a.starts_with("scsi-cd,bus=scsi0.0,drive=cd-iso"))
+        );
+        let ejected = cdrom_args(
+            GuestArch::X86_64,
+            &[
+                CdromSpec {
+                    name: "install".into(),
+                    path: std::path::PathBuf::new(),
+                },
+                CdromSpec {
+                    name: "virtio".into(),
+                    path: "/srv/iso/virtio-win.iso".into(),
+                },
+            ],
+        )
         .join(" ");
         assert!(ejected.starts_with("-device ide-cd,bus=ide.0,id=cdrom-install -blockdev"));
         assert!(!ejected.contains("node-name=cd-install"));

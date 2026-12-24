@@ -53,6 +53,9 @@ pub struct Topology {
     pub scsi: BTreeMap<String, (u32, u32)>,
     #[serde(default)]
     pub shared_folders: usize,
+    /// MiB plugged into the `virtio-mem` device.
+    #[serde(default)]
+    pub virtio_mem_mib: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -81,13 +84,14 @@ impl Topology {
 
     /// Memory including the hot-added DIMMs.
     pub fn live_memory_mib(&self) -> u64 {
-        self.memory_mib + self.dimms.iter().map(|d| d.size >> 20).sum::<u64>()
+        self.memory_mib + self.virtio_mem_mib + self.dimms.iter().map(|d| d.size >> 20).sum::<u64>()
     }
 
     /// True when a machine restored from this differs from what a plain start boots.
     pub fn differs_from_boot(&self, vm: &VmRecord) -> bool {
         !self.cpus.is_empty()
             || !self.dimms.is_empty()
+            || self.virtio_mem_mib != 0
             || primary_nic(&self.nics, &extra_ports(vm)) != boot_primary(vm)
     }
 }
@@ -154,11 +158,24 @@ pub async fn capture(vm: &VmRecord) -> Result<Topology> {
         ..Default::default()
     };
 
-    for e in ask("query-hotpluggable-cpus", None)
-        .await?
+    let cpus = ask("query-hotpluggable-cpus", None).await?;
+    let cpus = cpus
         .as_array()
-        .context("query-hotpluggable-cpus did not return an array")?
-    {
+        .context("query-hotpluggable-cpus did not return an array")?;
+    let boot_cpus = cpus
+        .iter()
+        .filter_map(|e| e["qom-path"].as_str())
+        .filter(|p| !p.starts_with("/machine/peripheral/"))
+        .count();
+    if boot_cpus < usize::from(vm.request.vcpus) {
+        bail!(
+            "boot vCPUs were removed from this VM, and a snapshot of that cannot be restored; restart the VM and take the snapshot again"
+        );
+    }
+    t.virtio_mem_mib = crate::hot_remove::virtio_mem(&sock)
+        .await?
+        .map_or(0, |(_, actual)| actual);
+    for e in cpus {
         let Some(id) = e["qom-path"]
             .as_str()
             .and_then(|p| p.strip_prefix("/machine/peripheral/"))
@@ -437,6 +454,12 @@ pub(crate) fn apply(args: &mut Vec<String>, t: &Topology) {
                 parts.push(bus);
             }
             *arg = parts.join(",");
+        }
+        if t.virtio_mem_mib != 0 && arg.starts_with("virtio-mem-pci,") {
+            *arg = arg.replace(
+                "requested-size=0",
+                &format!("requested-size={}M", t.virtio_mem_mib),
+            );
         }
         if arg.starts_with("scsi-hd,") {
             let at = t

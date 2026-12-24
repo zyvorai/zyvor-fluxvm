@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**483 routes**: 400 wired in Studio, 46 CLI-only (reason given), 36 intentionally not in the UI (reason given), 1 not yet wired.
+**486 routes**: 400 wired in Studio, 46 CLI-only (reason given), 36 intentionally not in the UI (reason given), 4 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -396,7 +396,9 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/vms/{id}/hibernate` | admin | wired | `lib/machineApi.ts`, `pages/MachinePower.tsx` |
 | DELETE | `/v1/vms/{id}/hibernation` | admin | wired | `pages/MachinePower.tsx` |
 | POST | `/v1/vms/{id}/hotplug/cpu` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/hotplug/cpu/remove` | admin | not-yet-wired | Takes vCPUs or memory back from a running QEMU guest; Studio only adds them so far |
 | POST | `/v1/vms/{id}/hotplug/memory` | admin | wired | `pages/MachineResources.tsx` |
+| POST | `/v1/vms/{id}/hotplug/memory/remove` | admin | not-yet-wired | Takes vCPUs or memory back from a running QEMU guest; Studio only adds them so far |
 | POST | `/v1/vms/{id}/hotplug/nic` | admin | wired | `pages/MachineNetDevices.tsx` |
 | POST | `/v1/vms/{id}/hotplug/nic/unplug` | admin | wired | `pages/MachineNetDevices.tsx` |
 | POST | `/v1/vms/{id}/hotplug/share` | admin | wired | `pages/MachineNetDevices.tsx` |
@@ -454,6 +456,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/vms/{id}/qga/fsthaw` | admin | wired | `pages/MachineGuest.tsx` |
 | GET | `/v1/vms/{id}/qga/network-interfaces` | read-only | wired | `pages/MachineGuest.tsx` |
 | POST | `/v1/vms/{id}/qga/ping` | admin | wired | `pages/MachineGuest.tsx` |
+| POST | `/v1/vms/{id}/redefine` | admin | not-yet-wired | Changes a stopped VM's spec for orchestrators that keep its disks; Studio has no editor for it yet |
 | POST | `/v1/vms/{id}/resources` | admin | wired | `pages/MachineResources.tsx` |
 | POST | `/v1/vms/{id}/restart` | admin | wired | `lib/machineApi.ts` |
 | POST | `/v1/vms/{id}/restore` | admin | wired | `pages/KubeCheckpoints.tsx`, `pages/tabs.tsx` |
@@ -496,7 +499,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/volumes/{name}/resize` | admin | wired | `pages/Volumes.tsx` |
 | GET | `/v1/vznets` | read-only | wired | `pages/Host.tsx` |
 
-## Docker engine compatibility routes (38)
+## Docker engine compatibility routes (39)
 
 Served on the separate Docker-compatible socket for `docker` clients, not the REST API Studio talks to. Studio shows the engine through `/v1/docker/*` (Docker page); these routes are not called by the UI.
 

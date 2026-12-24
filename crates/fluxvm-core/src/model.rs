@@ -2169,7 +2169,7 @@ pub struct MigrationReceiverRequest {
     /// Empty or `host`. Other CPU models are rejected.
     #[serde(default)]
     pub cpu_model: String,
-    /// Empty or a `q35...` machine type.
+    /// Empty or a `q35...` (arm64: `virt...`) machine type.
     #[serde(default)]
     pub machine: String,
     /// Shared disk both hosts already open. The receiver does not copy it.
@@ -3055,6 +3055,29 @@ pub struct SetForwardsResult {
     pub added: usize,
     pub removed: usize,
     pub applied_live: bool,
+}
+
+/// Request body for `POST /v1/vms/{id}/hotplug/cpu/remove` (QEMU, x86).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveCpuRequest {
+    pub remove_vcpus: u8,
+}
+
+/// Request body for `POST /v1/vms/{id}/hotplug/memory/remove` (QEMU).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveMemoryRequest {
+    pub remove_memory_mib: u64,
+}
+
+/// What a removal did: the guest may give back less than asked. `requested`, `removed` and `current` are vCPUs or MiB.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HotRemoveResult {
+    pub requested: u64,
+    pub removed: u64,
+    pub current: u64,
+    /// Why `removed` is below `requested`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
 }
 
 /// Request body for `POST /v1/vms/{id}/hotplug/nic`. QEMU only: creates a
