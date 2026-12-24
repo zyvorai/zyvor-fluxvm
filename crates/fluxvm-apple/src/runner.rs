@@ -814,18 +814,29 @@ pub fn read_guest_ip(workspace: &Path) -> Option<String> {
     (!s.is_empty()).then(|| s.to_owned())
 }
 
+/// Separates one launch's output from the next in `vz-runner.log`, which is appended to for the life of the VM.
+const LAUNCH_MARKER: &str = "-- launch --";
+
 pub(crate) fn open_runner_log(workspace: &Path) -> Result<fs::File> {
-    fs::OpenOptions::new()
+    let mut log = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(workspace.join("vz-runner.log"))
-        .context("opening the runner log")
+        .context("opening the runner log")?;
+    std::io::Write::write_all(&mut log, format!("{LAUNCH_MARKER}\n").as_bytes())
+        .context("writing the runner log")?;
+    Ok(log)
 }
 
+/// The last lines the current launch wrote: an earlier boot's events would read as part of this failure.
 pub(crate) fn tail_runner_log(workspace: &Path) -> String {
     let s = fs::read_to_string(workspace.join("vz-runner.log")).unwrap_or_default();
-    let lines: Vec<&str> = s.lines().rev().take(6).collect();
-    let mut v = lines;
+    let mut v: Vec<&str> = s
+        .lines()
+        .rev()
+        .take_while(|l| *l != LAUNCH_MARKER)
+        .take(6)
+        .collect();
     v.reverse();
     if v.is_empty() {
         "(no runner output)".into()
@@ -972,6 +983,20 @@ impl OneShotVm {
 #[cfg(test)]
 mod one_shot_tests {
     use super::*;
+
+    #[test]
+    fn a_launch_failure_quotes_only_that_launch() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        writeln!(open_runner_log(d.path()).unwrap(), "earlier boot").unwrap();
+        let mut log = open_runner_log(d.path()).unwrap();
+        assert_eq!(tail_runner_log(d.path()), "(no runner output)");
+        writeln!(log, "port forward: Address already in use").unwrap();
+        assert_eq!(
+            tail_runner_log(d.path()),
+            "port forward: Address already in use"
+        );
+    }
 
     #[test]
     fn a_clone_is_copy_on_write_where_the_volume_allows_and_replaces_the_target() {
