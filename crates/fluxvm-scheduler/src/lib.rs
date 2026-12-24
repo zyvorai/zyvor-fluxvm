@@ -7554,6 +7554,23 @@ impl VmManager {
 
                     self.note_qmp_socket(&vm, pid).await?;
 
+                    // A unit with its own mount namespace (ProtectSystem=,
+                    // PrivateTmp=, RootDirectory=) keeps `ip netns add`'s
+                    // mount to itself, so after a restart the named handle of
+                    // a running VM is a dead file and every `ip netns exec`
+                    // into it fails. The VMM still holds the namespace: bind
+                    // it again. Does nothing while the handle works.
+                    if let Some(ns) = &vm.netns
+                        && let Err(e) = fluxvm_network::netns::repair_named_netns(ns, pid).await
+                    {
+                        tracing::warn!(
+                            vm = %vm.id,
+                            netns = %ns,
+                            error = %e,
+                            "repairing the named netns handle"
+                        );
+                    }
+
                     if vm.backend == BackendKind::Qemu
                         && !vm.labels.contains_key(live_migration::MACHINE_TYPE_LABEL)
                     {
