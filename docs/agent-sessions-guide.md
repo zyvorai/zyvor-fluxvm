@@ -4,8 +4,8 @@
 to **use** sessions, by task, with the commands to run and what you should see. Read it top to bottom once, then use the
 table of contents as a cookbook.
 
-**Install first:** there is no published engine release to install today, so
-[build from source](install.md#alternatives-source) (the one-line installer works only once a release exists).
+**Install first:** on Linux, the [released installer](install.md); on a Mac,
+[build from source](install.md#alternatives-source) (no macOS engine package is published).
 Sessions are in 0.4.8 and later; `fluxctl agent --help` confirms your build has them. On a Mac, `--host-gpu` reaches the
 host Metal/MLX server from an offline guest ([host-inference.md](host-inference.md)).
 

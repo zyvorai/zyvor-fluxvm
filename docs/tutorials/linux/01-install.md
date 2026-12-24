@@ -14,25 +14,29 @@ sudo usermod -aG kvm "$USER"      # then log out and in again
 **Not run while writing this** (the test host already had these, and sudo was not used). On Fedora the packages are
 `qemu-kvm qemu-img cloud-utils`.
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
 ## Option A: the prebuilt release
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.36
 ```
 
-`--version` is required today. GitHub's "latest" release is the Mac app, and the installer published on the website is
-older than `scripts/install.sh` in the repository. Read [the data-loss notes](#before-you-upgrade-an-existing-host) first if the host already has VMs.
+`--version` pins the release (0.4.36 is the newest). Read [the data-loss notes](#before-you-upgrade-an-existing-host) first if the host already has VMs.
 
 **Not run while writing this:** nothing was downloaded. What follows is a dry run of the repository's `scripts/install.sh`
 (trimmed):
 
 ```console
 $ bash scripts/install.sh --version 0.4.36 --dry-run
-==> FluxVM 0.4.35 for linux-x86_64
-==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.35/fluxvm-0.4.35-linux-x86_64.tar.gz
+==> FluxVM 0.4.36 for linux-x86_64
+==> from https://github.com/zyvorai/zyvor-fluxvm/releases/download/v0.4.36/fluxvm-0.4.36-linux-x86_64.tar.gz
 would download: ...tar.gz
 ...sha256
-would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.35,
+would verify the checksum, unpack to /home/you/.local/share/fluxvm/0.4.36,
 link /home/you/.local/share/fluxvm/current/bin/* into /home/you/.local/bin
 ```
 
@@ -89,8 +93,7 @@ curl -i http://127.0.0.1:7788/readyz         # 200 when ready
 ```
 
 **Not run while writing this.** For a prebuilt install, see [The Linux package](../../linux-package.md#installing).
-The eBPF objects must end up in `/usr/lib/fluxvm/bpf`; `install.sh --service` does not copy them. (Parts of that page
-still say no release carries a Linux package; that is out of date.) The `fluxctl service` command is for macOS; on Linux
+The eBPF objects must end up in `/usr/lib/fluxvm/bpf`; `install.sh --service`, run as root, copies them. The `fluxctl service` command is for macOS; on Linux
 use systemd.
 
 The rest of this tutorial does **not** need the service. It uses a private directory under your home.

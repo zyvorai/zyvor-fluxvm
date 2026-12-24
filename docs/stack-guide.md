@@ -51,6 +51,11 @@ If you see Machines in `Error` with `fluxvm GET /v1/vms?name=...: HTTP 401` in
   NodePort) or 5151 (Veyron binary), 31653 (Kairon UI, if enabled).
 - For the image path in step 4: `git`, `helm` 3 and `openssl` on the host. The chart is in the Veyron repository and is not published as a package.
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). Kairon and Veyron carry their own licence files. See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
 ## 1. Install FluxVM
 
 **Verified** on a fresh Ubuntu 24.04 VM with FluxVM 0.4.36 and the installer from `main`: no manual fixes were needed

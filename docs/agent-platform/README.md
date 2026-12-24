@@ -30,9 +30,8 @@ vz · KVM · Firecracker · Cloud Hypervisor · QEMU
 
 ## Install
 
-There is no published engine package today, so build from source on
-[Linux](https://github.com/zyvorai/zyvor-fluxvm#quickstart) or a
-[Mac](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac), then start the daemon:
+Install the [Linux release](../install.md) (0.4.36), or build from source on a
+[Mac](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac) (no macOS engine package is published), then start the daemon:
 
 ```bash
 fluxctl serve                                                # or `fluxctl service install` on a Mac

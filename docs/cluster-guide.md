@@ -22,7 +22,7 @@ A k3s cluster **across** Macs needs the third as well: the fleet provides the pr
 
 Say these to yourself before buying hardware.
 
-- **There is no published macOS engine package.** `v0.4.35` holds Linux tarballs and a Kubernetes manifest only; the
+- **There is no published macOS engine package.** `v0.4.36` holds Linux tarballs and a Kubernetes manifest only; the
   Homebrew formula was withdrawn after 0.4.21; the *FluxVM for Mac* app bundles engine 0.4.21, which has no `fluxvm-agent`.
   Every Mac in a fleet needs a **build from source**, and `fluxctl mac-fleet --via release` has nothing to download.
 - **`mac-fleet --k3s` does not build one cluster.** Each Mac gets its own.
@@ -455,8 +455,8 @@ curl -sfL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/st
 bash install.sh --server --version v0.4.36
 ```
 
-Pass `--version`: without it the installer asks for the latest release, which is the Mac app, and gets a 404. The script on
-the documentation site can be older than the one in the repository (`scripts/install.sh`).
+`--version` pins the release; without it the installer takes the newest `vX.Y.Z` one. The script on
+the documentation site can differ from the one in the repository (`scripts/install.sh`).
 
 On each other host, with the token from the server in the environment or a file:
 

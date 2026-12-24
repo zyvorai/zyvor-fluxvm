@@ -4,24 +4,23 @@ The Linux install guide, from a fresh host to a first VM, plus the installer ref
 [Getting started: Mac](getting-started.md#mac). Short path: [Getting started](getting-started.md).
 
 > **Linux release:** [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36) (x86_64 and aarch64) is the newest published
-> engine release. Name the version when you install:
-> `--version 0.4.36`. Without `--version` the installer resolves GitHub's "latest" release, which can be
-> [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a separate app (the installer
-> falls back to the newest `vX.Y.Z` release when that happens). Other version numbers in the examples on this page have no package.
+> engine release. Name the version when you install: `--version 0.4.36`. Without `--version` the installer follows GitHub's
+> "latest" release; if that is a [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) tag (a separate
+> app), it falls back to the newest `vX.Y.Z` release. `main` is ahead of the release: see *Unreleased* in the
+> [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md).
 
 > **Requires FluxVM 0.4.36 or newer** for `fluxctl user`, `fluxctl token` and Studio password
 > sign-in. The older v0.4.35 fails with `unrecognized subcommand 'user'` (clean-room run, 2026-12). See
 > [Which version has what](#which-version-has-what).
 
-> **The install URL.** The documented short URL, `https://zyvorai.github.io/zyvor-fluxvm/install.sh`, returned HTTP 404
-> when it was tried, because the GitHub Pages site was not published. The command that works today fetches the same script from the repository:
+> **The install URL.** `https://zyvorai.github.io/zyvor-fluxvm/install.sh` (the documentation site) and the
+> `raw.githubusercontent.com` URL used on this page both serve the installer:
 >
 > ```bash
 > curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash
 > ```
 >
-> Use the Pages URL once the site is published. The script served from `main` can be newer than the v0.4.36 release;
-> read it first (`curl -fsSL ... | less`).
+> The script served from `main` can be newer than the v0.4.36 release; read it first (`curl -fsSL ... | less`).
 
 ## Contents
 
@@ -68,6 +67,12 @@ Nothing other than the daemon's own port is opened by the installer.
 
 ## Install on a fresh Linux host
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
+
 These are the steps a stranger followed on a **fresh Ubuntu 24.04 VM** (FluxVM 0.4.36, 4 vCPU, 10 GB, nested KVM),
 with what went wrong and what fixed it. Where the installer from `main` already does a step, it is a no-op.
 
@@ -101,7 +106,7 @@ QEMU until it was installed. That is the next section.
 | You see | Fix (verified in the clean-room run) |
 |---|---|
 | `/readyz` is `ok:false`: `missing BPF object /usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o` | The tarball ships the objects in `lib/bpf` (19 files). Copy them, then restart: `sudo sh -c 'mkdir -p /usr/lib/fluxvm/bpf && cp ~/.local/share/fluxvm/current/lib/bpf/*.o /usr/lib/fluxvm/bpf/'` and `sudo systemctl restart fluxvm`. Use `sudo sh -c '...'`: a bare `sudo cp .../*.o` fails because the glob is expanded by your unprivileged shell. If the installer ran as root its tree is under `/root/.local/share/fluxvm/current`: use that path in the `sh -c` |
-| `doctor` red: `qemu-system-x86`, `qemu-utils`, `cloud-image-utils` missing | `sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils`, then `sudo systemctl restart fluxvm`. It takes minutes on a fresh guest. `--yes` installs only `libhivex0` and `libsystemd0`; `install.sh --print-deps` lists the rest on installers that have it (not verified on every version) |
+| `doctor` red: `qemu-system-x86`, `qemu-utils`, `cloud-image-utils` missing | `sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils`, then `sudo systemctl restart fluxvm`. It takes minutes on a fresh guest. The current installer installs these itself (`--yes` accepts without asking, `--no-deps` skips them) |
 | `apt-get install libhivex0`: `Unable to locate package` | `sudo apt-get update`, then run the installer again (it is safe to re-run) |
 | `fluxctl did not run` right after the installer | the library install failed (line above). Fix it, re-run the installer |
 
@@ -109,9 +114,11 @@ After these, `/readyz` returned `ok=true` with the dataplane OK and `doctor` was
 
 ### Get a base image
 
-The installer's "fetch the Debian 13 base image" step did **not** download anything on this Linux host in the clean-room
-run (and printed no warning), and `fluxctl image` only pulls OCI registry images. Fetch a cloud image yourself into
-`/var/lib/fluxvm/images`. Debian 13 worked (340 MB in about 40 s):
+The installer fetches the Debian 13 base image into `/var/lib/fluxvm/images`, checked against Debian's `SHA512SUMS`, when
+it runs as root with `--service` (or with `--server` or `--join`), as in step 2 above. Otherwise it prints `No base image was
+fetched` with the command to run. (In the first clean-room run, with an older installer, nothing was downloaded and no
+warning was printed.) `fluxctl image` only pulls OCI registry images. If
+`/var/lib/fluxvm/images/debian-13-genericcloud-amd64.qcow2` is missing, fetch it yourself (340 MB, about 40 s in that run):
 
 ```bash
 sudo mkdir -p /var/lib/fluxvm/images
@@ -271,7 +278,7 @@ your shell startup files: if `~/.local/bin` is not on your `PATH` it prints the 
 Pass them after `bash -s --`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.11 --client claude-code
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.36 --client claude-code
 ```
 
 | Option | Meaning |
@@ -306,11 +313,11 @@ curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/s
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --service --client claude-code
 
 # pin a version, into a project-local prefix
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.11 --prefix "$PWD/.fluxvm"
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.36 --prefix "$PWD/.fluxvm"
 PATH="$PWD/.fluxvm/bin:$PATH" fluxctl --version
 
-# offline, from a directory you populated with download/v0.4.11/<asset> and <asset>.sha256
-FLUXVM_RELEASE_BASE=file:///srv/fluxvm-mirror bash install.sh --version 0.4.11
+# offline, from a directory you populated with download/v0.4.36/<asset> and <asset>.sha256
+FLUXVM_RELEASE_BASE=file:///srv/fluxvm-mirror bash install.sh --version 0.4.36
 ```
 
 ## Install without piping to a shell
@@ -318,7 +325,7 @@ FLUXVM_RELEASE_BASE=file:///srv/fluxvm-mirror bash install.sh --version 0.4.11
 Everything the script does, by hand (Linux x86_64 shown; use `linux-aarch64` on ARM). `V` has to be a published release:
 
 ```bash
-V=0.4.11
+V=0.4.36
 A=fluxvm-$V-linux-x86_64.tar.gz
 B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
 curl -fLO $B/$A && curl -fLO $B/$A.sha256
@@ -336,19 +343,20 @@ same.)
 
 The installer installs the newest **published** engine release. Check the
 [releases page](https://github.com/zyvorai/zyvor-fluxvm/releases) first: a version can be installed only if it is listed
-there with a `linux-*` tarball.
+there with a `linux-*` tarball. On 2026-12-25 the releases page listed Linux tarballs for 0.4.27 to 0.4.31 and
+0.4.33 to 0.4.36, and no older engine release.
 
 | You run | What it has | What it lacks |
 |---|---|---|
-| **0.4.35** (published 2026-12-16) | the daemon, `fluxctl run/create/exec`, `doctor`, `/readyz`, Network Fabric, QEMU egress filter, Studio (token sign-in), agent sessions, MCP | `fluxctl user`, `fluxctl token`, `token create --kube-secret`: `unrecognized subcommand 'user'` (clean-room run). The Studio changes listed under *Unreleased* in the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) (password sign-in, persistent sessions, "Your sessions", the setup guide, Home tiles) |
+| **0.4.35** (published 2026-12-16) | the daemon, `fluxctl run/create/exec`, `doctor`, `/readyz`, Network Fabric, QEMU egress filter, Studio (token sign-in), agent sessions, MCP | `fluxctl user`, `fluxctl token`, `token create --kube-secret`: `unrecognized subcommand 'user'` (clean-room run). The Studio changes listed under *0.4.36* in the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) (password sign-in, persistent sessions, "Your sessions", the setup guide, Home tiles) |
 | **0.4.36 or newer** (published 2026-12-18) | everything above, plus `fluxctl user add/list/remove/passwd`, `fluxctl token list/create/rotate/revoke` (with `--kube-secret`), Studio password sign-in, sessions that survive a restart (`auth.persist_sessions`), "Your sessions" / "Sign out other devices", the first-run setup guide, the "FluxVM is restarting, retrying..." banner | |
 | building `main` yourself | the same as the newest release plus whatever came after it | may change before release |
-| 0.4.22 to 0.4.34 | see the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md); the tags `v0.4.26` to `v0.4.34` exist; which of them carry a Linux tarball was not checked | |
+| 0.4.22 to 0.4.34 | see the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md); 0.4.27 to 0.4.31, 0.4.33 and 0.4.34 have published Linux tarballs | |
 | 0.4.21 | last release with `.deb` and `.rpm`; last Homebrew package; the engine bundled in FluxVM for Mac 0.1.1 | |
 
 Everything in these docs that needs a feature from the second row says **Requires FluxVM 0.4.36 or newer**.
 
-History up to 0.4.21:
+History up to 0.4.21 (these releases are no longer listed on the releases page, so they cannot be installed with `--version`):
 
 | Release | Has |
 |---|---|
@@ -416,11 +424,11 @@ the agent that (see [session tokens](agent-sessions-guide.md#4-letting-an-agent-
 **Homebrew and macOS tarballs** are not published. On a Mac, build from source (below) or use
 [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1).
 
-**Linux:** a release will ship tarballs only (`fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz`, each with a `.sha256`); `.deb` and `.rpm`
-packages are no longer built. **None is published today**, so the download commands in this block do not work yet.
+**Linux:** releases ship tarballs only (`fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz`, each with a `.sha256`); `.deb` and `.rpm`
+packages are no longer built.
 
 ```bash
-V=0.4.21; B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
+V=0.4.36; B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
 curl -fsSLO $B/fluxvm-$V-linux-x86_64.tar.gz && curl -fsSLO $B/fluxvm-$V-linux-x86_64.tar.gz.sha256
 sha256sum -c fluxvm-$V-linux-x86_64.tar.gz.sha256 && tar -xzf fluxvm-$V-linux-x86_64.tar.gz   # unpacking installs nothing
 ```
@@ -463,7 +471,16 @@ On a Mac the build also builds and ad hoc signs the `vz` runner.
 ## Security notes
 
 - **Integrity, not provenance.** The checksum comes from the same release as the tarball, so it catches a corrupted or
-  truncated download, a broken mirror, and a swapped tarball, but not a compromised release. For provenance on macOS see
+  truncated download, a broken mirror, and a swapped tarball, but not a compromised release.
+- **Build provenance (Linux, optional).** The v0.4.36 tarballs have GitHub build attestations. With a signed-in
+  [GitHub CLI](https://cli.github.com), on the downloaded file:
+
+  ```bash
+  gh attestation verify fluxvm-0.4.36-linux-x86_64.tar.gz -R zyvorai/zyvor-fluxvm    # exit status 0 means verified
+  ```
+
+  Checked 2026-12-25 for both Linux tarballs: built by `release-linux.yml` from tag `v0.4.36`. The installer does not run
+  this check. For provenance on macOS see
   [macos-signing.md](macos-signing.md) (Developer ID signing and notarization are used when the signing secrets are
   configured; otherwise the package is ad hoc signed, which is all Virtualization.framework needs to run).
 - **HTTPS only.** The default base is `https://github.com`; `curl -f` fails on any HTTP error rather than saving an error
@@ -488,8 +505,7 @@ On a Mac the build also builds and ad hoc signs the `vz` runner.
 | `skipped fluxctl: ... exists and is not a link` | A real file of yours is in the way. Move it, or use another `--prefix`. |
 | The macOS daemon does not answer on `7788` | `fluxctl service status`; `tail ~/Library/Logs/fluxvm.log` (under Homebrew: `/opt/homebrew/var/log/fluxvm.log`); make sure only one of `brew services` and `fluxctl service install` is in use. |
 | VMs will not start on a Mac | Virtualization needs a logged-in, unlocked session for some features; see [install-macos.md](install-macos.md#troubleshooting). |
-| `curl: (22) ... 404` on `zyvorai.github.io/zyvor-fluxvm/install.sh` | The Pages site is not published. Use the `raw.githubusercontent.com` URL at the top of this page. |
-| `unrecognized subcommand 'user'` (or `'token'`) | Published 0.4.35 does not have them. They need FluxVM 0.4.36 or newer: build from source, or wait for the release. |
+| `unrecognized subcommand 'user'` (or `'token'`) | Published 0.4.35 does not have them. They need FluxVM 0.4.36 or newer: run the installer again with `--version 0.4.36`. |
 | `/readyz` is `ok:false`: `missing BPF object ...` | [Copy the eBPF objects](#if-doctor-or-readyz-complains). |
 | `doctor` red for QEMU or cloud-image-utils | [Install them](#if-doctor-or-readyz-complains). |
 | `create --spec` as root: `Permission denied` on a file under `/home` | The AppArmor `fluxctl` profile: [move the spec to /var/lib/fluxvm](#apparmor). |

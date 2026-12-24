@@ -23,9 +23,8 @@ curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/s
 fluxctl --version
 ```
 
-Pin a version with `--version X.Y.Z`; without it the installer takes the newest **published** release. (On the install
-command: the `zyvorai.github.io` URL returned 404 when tried; the `raw.githubusercontent.com` URL above works. See
-[install.md](install.md).)
+Pin a version with `--version X.Y.Z`; without it the installer takes the newest **published** release. (`https://zyvorai.github.io/zyvor-fluxvm/install.sh` serves the
+script too. See [install.md](install.md).)
 
 ### Linux service
 
