@@ -31,7 +31,8 @@ use uuid::Uuid;
 /// and never appear half-written.
 pub fn write_durable(tmp: &Path, dest: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
-    let mut f = fs::File::create(tmp)?;
+    // Owner-only: the stores hold create requests, cloud-init content included.
+    let mut f = fluxvm_core::private_fs::create(tmp)?;
     f.write_all(bytes)?;
     f.sync_all()?;
     drop(f);
@@ -1273,6 +1274,22 @@ mod tests {
         assert_eq!(listed.len(), 1, "a read-only reader must still see the VM");
         assert_eq!(listed[0].id, vm.id);
         assert_eq!(store.get(vm.id).await.map(|r| r.id), Some(vm.id));
+    }
+
+    #[tokio::test]
+    async fn stores_holding_create_requests_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vms.json");
+        // As an earlier version left it, with a stale temp file beside it.
+        for p in [path.clone(), path.with_extension("json.tmp")] {
+            fs::write(&p, "{}").unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let store = Store::load(dir.path()).unwrap();
+        store.insert(fixture_record("secret")).await.unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[tokio::test]

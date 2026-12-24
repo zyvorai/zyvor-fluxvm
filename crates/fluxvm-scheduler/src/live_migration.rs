@@ -149,7 +149,7 @@ impl VmManager {
 
         let id = Uuid::new_v4();
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
-        fs::create_dir_all(&workspace)?;
+        fluxvm_core::private_fs::create_workspace(&workspace)?;
         let log_path = workspace.join("console.log");
         let mut labels = source.labels.clone();
         labels.remove(MIGRATED_FROM_LABEL);
@@ -215,7 +215,7 @@ impl VmManager {
                 Some(src) if src.is_file() => {
                     let name = src.file_name().context("seed disk has no file name")?;
                     let dst = workspace.join(name);
-                    fs::copy(src, &dst).context("copying the source's cloud-init seed")?;
+                    fluxvm_core::private_fs::copy(src, &dst).context("copying the source's cloud-init seed")?;
                     Some(dst)
                 }
                 Some(_) => match Self::effective_cloud_init(&sreq) {

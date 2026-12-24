@@ -683,7 +683,7 @@ impl VmManager {
             g.push(id);
         }
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
-        std::fs::create_dir_all(&workspace)?;
+        fluxvm_core::private_fs::create_workspace(&workspace)?;
         let (parent_ws, child_ws, tag_owned) =
             (src.workspace.clone(), workspace.clone(), tag.to_string());
         let disk = tokio::task::spawn_blocking(move || {
@@ -854,7 +854,7 @@ impl VmManager {
         op.record(Resource::ForkChild { vm_id: id })
             .context("journaling fork child")?;
         let workspace = self.cfg.state_dir.join("instances").join(id.to_string());
-        std::fs::create_dir_all(&workspace)?;
+        fluxvm_core::private_fs::create_workspace(&workspace)?;
         let disk = workspace.join("root.raw");
         let mut req = src.request.clone();
         req.name = name.to_string();
@@ -937,8 +937,12 @@ impl VmManager {
                 boot,
             };
             let dir = workspace.join("snapshots").join(tag);
-            std::fs::create_dir_all(&dir)?;
-            std::fs::write(dir.join("snap"), serde_json::to_vec_pretty(&child_spec)?)?;
+            fluxvm_core::private_fs::create_dir(&workspace.join("snapshots"))?;
+            fluxvm_core::private_fs::create_dir(&dir)?;
+            fluxvm_core::private_fs::write(
+                &dir.join("snap"),
+                serde_json::to_vec_pretty(&child_spec)?,
+            )?;
             self.store.update(record.clone()).await?;
             Ok(())
         }

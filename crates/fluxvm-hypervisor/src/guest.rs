@@ -291,7 +291,7 @@ pub async fn start(cfg: &BootConfig, workspace: &Path) -> Result<GuestHandle> {
     let api_sock = workspace.join("firecracker.sock");
     let _ = fs::remove_file(&api_sock);
     let cfg_path = workspace.join("firecracker.json");
-    fs::write(
+    fluxvm_core::private_fs::write(
         &cfg_path,
         serde_json::to_vec_pretty(&firecracker_config(cfg)?)?,
     )?;

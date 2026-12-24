@@ -158,7 +158,7 @@ fn write_job(dir: &Path, bundle: &DiagnosticsBundle) -> Result<()> {
         runner_pid: std::process::id(),
     };
     let tmp = dir.join(format!("{JOB_FILE}.tmp"));
-    fs::write(&tmp, serde_json::to_vec_pretty(&job)?)?;
+    fluxvm_core::private_fs::write(&tmp, serde_json::to_vec_pretty(&job)?)?;
     fs::rename(&tmp, dir.join(JOB_FILE))?;
     Ok(())
 }
@@ -690,7 +690,8 @@ impl Bundle {
 
 fn write_tar_gz(path: &Path, files: &[(String, Vec<u8>)]) -> Result<()> {
     let tmp = path.with_extension("tmp");
-    let file = fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+    let file = fluxvm_core::private_fs::create(&tmp)
+        .with_context(|| format!("creating {}", tmp.display()))?;
     let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
     let mut tar = tar::Builder::new(gz);
     let mtime = Utc::now().timestamp().max(0) as u64;
