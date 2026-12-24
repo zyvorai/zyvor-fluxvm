@@ -1,6 +1,11 @@
 {
  "rules": [
   {
+   "match": "^POST /v1/vms/\\{id\\}/hotplug/(cpu|memory)/remove$",
+   "status": "not-yet-wired",
+   "reason": "Takes vCPUs or memory back from a running QEMU guest; Studio only adds them so far"
+  },
+  {
    "match": "^POST /v1/auth/login$",
    "status": "wired",
    "where": "`login.html` (the sign-in page; Studio itself only redirects to it)"

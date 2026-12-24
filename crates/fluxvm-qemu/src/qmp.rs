@@ -639,10 +639,14 @@ pub async fn hotplug_cpu(socket: &Path, add_vcpus: u8, timeout: Duration) -> Res
         bail!("add_vcpus must be >= 1");
     }
     let entries = query_hotpluggable_cpus(socket, timeout).await?;
-    let realized_before = entries
+    let used: Vec<&str> = entries
         .iter()
-        .filter(|e| e.get("qom-path").is_some())
-        .count();
+        .filter_map(|e| e.get("qom-path").and_then(Value::as_str))
+        .filter_map(|p| p.rsplit('/').next())
+        .collect();
+    let mut ids = (0..)
+        .map(|n| format!("cpu-hotplug-{n}"))
+        .filter(|id| !used.contains(&id.as_str()));
     let mut free: Vec<&Value> = entries
         .iter()
         .filter(|e| e.get("qom-path").is_none())
@@ -673,10 +677,7 @@ pub async fn hotplug_cpu(socket: &Path, add_vcpus: u8, timeout: Duration) -> Res
             .as_object_mut()
             .context("query-hotpluggable-cpus entry 'props' was not an object")?;
         obj.insert("driver".into(), Value::from(driver));
-        obj.insert(
-            "id".into(),
-            Value::from(format!("cpu-hotplug-{}", realized_before + i)),
-        );
+        obj.insert("id".into(), Value::from(ids.next().context("no free id")?));
         execute(socket, "device_add", Some(args), timeout)
             .await
             .with_context(|| format!("device_add for vCPU slot {i}"))?;
@@ -703,7 +704,13 @@ pub async fn hotplug_memory(socket: &Path, add_memory_mib: u64, timeout: Duratio
         bail!("add_memory_mib must be >= 1");
     }
     let existing = query_memory_devices(socket, timeout).await?;
-    let next_index = existing.len();
+    let used: Vec<&str> = existing
+        .iter()
+        .filter_map(|d| d["data"]["id"].as_str())
+        .collect();
+    let next_index = (0..)
+        .find(|n| !used.contains(&format!("dimm-hotplug-{n}").as_str()))
+        .context("no free DIMM id")?;
     let mem_id = format!("mem-hotplug-{next_index}");
     let dimm_id = format!("dimm-hotplug-{next_index}");
     let bytes = add_memory_mib.saturating_mul(1024 * 1024);

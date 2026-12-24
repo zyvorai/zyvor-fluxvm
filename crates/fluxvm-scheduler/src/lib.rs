@@ -46,6 +46,7 @@ pub mod grants;
 pub mod guest_exec;
 pub mod hibernate;
 pub mod history;
+mod hot_remove;
 pub mod http_policy;
 pub mod idempotency;
 pub mod instancetypes;

@@ -55,6 +55,11 @@ GET    /v1/vms/{uuid}/serial             # websocket, raw serial bytes (QEMU)
                                          # GET /v1/vms leaves out container warm-pool slots unless ?all=true or label=fluxvm.oci-warm...
 GET    /v1/vms/{uuid}/ports/{name}       # websocket, raw bytes to and from a vz console port (apple.console_ports; admin)
 POST   /v1/vms/{uuid}/stop
+POST   /v1/vms/{uuid}/hotplug/cpu/remove     # {"remove_vcpus": 1}; qemu x86, running; last vCPUs first, the boot CPU stays
+POST   /v1/vms/{uuid}/hotplug/memory/remove  # {"remove_memory_mib": 512}; qemu, running; only memory added while running: whole DIMMs,
+                                         # or any 2 MiB multiple with `qemu_virtio_mem = true` in the config. Both answer
+                                         # {requested, removed, current, refused}: the guest must cooperate, so removed can be less
+                                         # than requested; 409 when it gave back nothing
 POST   /v1/vms/{uuid}/pause
 POST   /v1/vms/{uuid}/resume
 POST   /v1/vms/{uuid}/hibernate          # qemu; save RAM/CPU/devices, stop QEMU; next start resumes; admin; see hibernation.md
