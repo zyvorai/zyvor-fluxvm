@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The Linux package now contains `fluxvm-container-run`.** The launcher for native Linux containers (`--runtime container`) was missing from `packaging/files.txt`, so a host installed from a release tarball had no launcher next to the daemon and `fluxctl doctor` reported it as not found, although it says the launcher ships in the Linux package. `install.sh --service` now installs it next to `fluxctl` and `--uninstall` removes it. Manifest and installer tests only; no release package was built.
 
 - **Security: cloud-init content and create requests are no longer readable by local users.** `user-data`, `meta-data`, `network-config`, the seed image, `vms.json`, `pools.json`, `vm-templates.json` and the copies of them in snapshots, hibernations, migration receivers, idempotency records and the console log were created with default modes, so any user on the host could read guest secrets (a Kubernetes CA private key, for example). They are now created `0600`, their directories `0700`, and a VM workspace `0711` (disks and sockets are still opened by path; nobody else can list it). `fluxctl serve` restricts what earlier versions left behind. **Behaviour change:** `fluxctl list` and VM name lookup run as a user other than the daemon's can no longer read the store; use the API or `sudo`. Disks are unchanged and still hold whatever the guest wrote to them, cloud-init's cache included. Rotate secrets that were on a host with untrusted local users.
 
