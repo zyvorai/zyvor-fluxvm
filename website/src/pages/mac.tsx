@@ -744,11 +744,11 @@ function Cta() {
             Try it on the Mac you have
           </Heading>
           <p className={styles.ctaSub}>
-            Build <code>fluxctl</code>, run <code>fluxctl serve</code>, and create your first VM or
-            sandbox through the API.
+            Build <code>fluxctl</code> from source, then <code>fluxctl run</code> gives you a shell in a
+            Linux VM.
           </p>
           <div className={styles.buttons}>
-            <Link className="button button--primary button--lg" href={`${REPO}#quickstart-on-a-mac`}>
+            <Link className="button button--primary button--lg" to="/docs/mac-quickstart">
               Quick start
             </Link>
             <Link className="button button--outline button--lg button--secondary" to="/docs/macos">
