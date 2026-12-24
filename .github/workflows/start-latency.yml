@@ -1,0 +1,94 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# Request-to-first-command-output latency on real KVM (scripts/bench-start-latency.py). The hosted runner is shared and
+# runs nested: the numbers are for finding costs and for comparing two builds inside one job, not for publishing.
+name: start-latency
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/bench-start-latency.py'
+      - '.github/workflows/start-latency.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 3'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FC_KERNEL_URL: https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.11/x86_64/vmlinux-5.10.225-no-acpi
+  BASE_URL: https://cloud-images.ubuntu.com/bionic/current/bionic-server-cloudimg-amd64.img
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Install system dependencies
+        run: >-
+          fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
+          e2fsprogs qemu-system-x86 qemu-utils
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          test -e /dev/kvm || { echo "::error::/dev/kvm missing"; exit 1; }
+          sudo modprobe vhost_vsock || echo "::warning::no vhost_vsock: QEMU guests cannot be measured"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fluxvm
+          key: start-latency
+      - name: Build
+        working-directory: fluxvm
+        run: |
+          cargo build --locked --release -p fluxctl -p fluxvm-hypervisor
+          scripts/build-guest-agent-static.sh
+      - name: Install Firecracker and Cloud Hypervisor
+        working-directory: fluxvm
+        run: |
+          sudo scripts/install-firecracker.sh --lock packaging/vendor.lock
+          sudo scripts/install-cloud-hypervisor.sh --lock packaging/vendor.lock --no-firmware
+      - name: Build the guest image
+        working-directory: fluxvm
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/assets/vmlinux" "$FC_KERNEL_URL"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/assets/base.img" "$BASE_URL"
+          sudo scripts/build-native-guest-image.sh "$RUNNER_TEMP/assets/base.img" "$RUNNER_TEMP/assets/guest.raw" \
+            "$PWD/target/x86_64-unknown-linux-musl/release/fluxvm-guest-agent"
+      - name: Measure
+        working-directory: fluxvm
+        run: |
+          sudo python3 scripts/bench-start-latency.py \
+            --fluxctl "$PWD/target/release/fluxctl" --hypervisor "$PWD/target/release/fluxvm-hypervisor" \
+            --image "$RUNNER_TEMP/assets/guest.raw" --kernel "$RUNNER_TEMP/assets/vmlinux" \
+            --commit "$(git rev-parse --short HEAD)" --label "pull request" --extras \
+            --out "$RUNNER_TEMP/results"
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/results/results.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: start-latency
+          path: ${{ runner.temp }}/results/
