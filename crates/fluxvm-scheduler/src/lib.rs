@@ -36,6 +36,7 @@ mod clone_ports;
 pub mod confidential;
 pub mod container_ports;
 pub mod container_sandbox;
+pub mod container_supervise;
 pub mod density;
 pub mod diagnostics;
 pub mod event_feed;
@@ -7723,6 +7724,7 @@ impl VmManager {
     /// process's claim/create under-filled it — the same reason TTL cleanup
     /// lives here rather than in `delete`'s caller.
     pub fn start_reaper(self: &Arc<Self>) {
+        self.start_container_supervisor();
         let me = self.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(

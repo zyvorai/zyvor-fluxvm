@@ -325,7 +325,11 @@ impl Target<'_> {
 
     pub async fn logs(&self, id: Uuid, lines: usize) -> Result<SandboxLogs> {
         match self {
-            Target::Local(m) => m.sandbox_logs(id, lines).await,
+            Target::Local(m) => {
+                // No daemon: restarts and health checks happen while this command follows the container.
+                m.supervise_containers().await;
+                m.sandbox_logs(id, lines).await
+            }
             Target::Remote(r) => Ok(serde_json::from_value(
                 r.call(
                     Method::GET,
