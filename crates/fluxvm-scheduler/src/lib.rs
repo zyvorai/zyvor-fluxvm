@@ -4683,7 +4683,7 @@ impl VmManager {
             req.cpu_model.as_str()
         };
         let machine = if req.machine.is_empty() {
-            "q35"
+            fluxvm_qemu::arch::GuestArch::of(&self.cfg.qemu_binary).machine()
         } else {
             req.machine.as_str()
         };

@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+pub mod arch;
 pub mod block;
 mod confidential;
 pub mod crash_watch;
@@ -30,6 +31,8 @@ use fluxvm_core::{
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use arch::GuestArch;
 
 const QMP_TIMEOUT: Duration = Duration::from_secs(10);
 /// A just-spawned QEMU may take a while to open its QMP socket.
@@ -177,11 +180,17 @@ pub fn build_args(
     ctx: &LaunchContext,
     virtiofs_sockets: &[VirtiofsSocket],
 ) -> Result<Vec<String>> {
+    let arch = GuestArch::of(&cfg.qemu_binary);
     // `req.firmware` always wins over the host-wide `cfg.qemu_ovmf_code`
     // default when both are set -- same "per-request overrides config
     // default" convention `cloud_hypervisor_firmware` already has on the
     // Cloud Hypervisor backend.
-    let effective_firmware = req.firmware.clone().or_else(|| cfg.qemu_ovmf_code.clone());
+    let effective_firmware = arch::firmware_code(cfg, req);
+    if arch == GuestArch::Aarch64 && effective_firmware.is_none() && req.kernel.is_none() {
+        anyhow::bail!(
+            "arm64 has no BIOS: install AAVMF (Debian/Ubuntu `qemu-efi-aarch64`, Fedora `edk2-aarch64`), set qemu_ovmf_code, or give a kernel"
+        );
+    }
     // A `StorageBackend::Nbd` disk isn't opened as a local file at all — it's
     // attached via QEMU's native nbd: block client against the qemu-nbd
     // export this VM owns. Every other storage backend (including the
@@ -223,6 +232,11 @@ pub fn build_args(
         .unwrap_or_else(|| req.vcpus.saturating_mul(2))
         .max(req.vcpus)
         .min(MAX_VCPUS_CEILING);
+    // `virt` has no vCPU hotplug, so QEMU refuses any headroom.
+    let max_vcpus = match arch {
+        GuestArch::Aarch64 => req.vcpus,
+        GuestArch::X86_64 => max_vcpus,
+    };
     let max_memory_mib = req.max_memory_mib.unwrap_or_else(|| {
         req.memory_mib
             .saturating_mul(2)
@@ -241,15 +255,11 @@ pub fn build_args(
         .machine_type
         .as_deref()
         .or(snapshot_machine.as_deref())
-        .unwrap_or("q35");
+        .unwrap_or_else(|| arch.machine());
     if !is_machine_type_name(machine_type) {
         anyhow::bail!("invalid QEMU machine type {machine_type:?}");
     }
-    let machine = if effective_firmware.is_some() {
-        format!("{machine_type},accel=kvm,smm=on")
-    } else {
-        format!("{machine_type},accel=kvm")
-    };
+    let machine = arch.machine_arg(machine_type, effective_firmware.is_some());
     let mut a = vec![
         "-enable-kvm".into(),
         "-machine".into(),
@@ -271,10 +281,8 @@ pub fn build_args(
         // at all -- VNC is still a valid display *server*, but with
         // nothing in the guest to render, every frame is solid black
         // regardless of what's running inside (BIOS splash, GRUB, a
-        // fully booted desktop, all equally invisible). `std` is the
-        // most broadly compatible QEMU VGA model across guest OSes.
-        "-vga".into(),
-        "std".into(),
+        // fully booted desktop, all equally invisible): see
+        // `GuestArch::display_args`, appended below.
         // Fixed, well-known path within this VM's own workspace — no port
         // allocation, no collision bookkeeping needed. Consumers (e.g.
         // zyvor-fabric's VNC proxy) derive the same path themselves from
@@ -292,8 +300,16 @@ pub fn build_args(
         "-serial".into(),
         "chardev:serial0".into(),
     ];
+    a.extend(arch.display_args());
     a.extend(root_args);
     if let Some(fw) = &effective_firmware {
+        // `virt`'s flash is plain pflash; the `secure` property is for x86 SMM.
+        if arch == GuestArch::X86_64 {
+            a.extend([
+                "-global".into(),
+                "driver=cfi.pflash01,property=secure,value=on".into(),
+            ]);
+        }
         // Split code/vars pflash: `unit=0` (read-only, admin-provided
         // OVMF_CODE.fd) + `unit=1` (writable, this VM's own per-workspace
         // copy of `cfg.qemu_ovmf_vars_template` -- copied by `launch()`
@@ -304,8 +320,6 @@ pub fn build_args(
         // content -- safe/recommended to set for any OVMF boot, not only
         // when `req.secure_boot` is set.
         a.extend([
-            "-global".into(),
-            "driver=cfi.pflash01,property=secure,value=on".into(),
             "-drive".into(),
             format!(
                 "if=pflash,format=raw,unit=0,readonly=on,file={}",
@@ -359,7 +373,7 @@ pub fn build_args(
     a.extend(crash_watch::args(cfg, ctx.id, req.on_crash));
 
     a.extend(disks::boot_args(&ctx.workspace));
-    a.extend(disks::cdrom_args(&req.cdroms));
+    a.extend(disks::cdrom_args(arch, &req.cdroms));
 
     if let Some(seed) = &ctx.seed_disk {
         // An explicit root drive owns the `virtio0` id an unindexed
@@ -551,7 +565,7 @@ pub fn build_args(
             "-tpmdev".into(),
             "emulator,id=tpm0,chardev=chrtpm".into(),
             "-device".into(),
-            "tpm-crb,tpmdev=tpm0".into(),
+            format!("{},tpmdev=tpm0", arch.tpm_device()),
         ]);
     }
 
@@ -696,8 +710,15 @@ impl VmBackend for QemuBackend {
             }
         }
 
-        let effective_firmware = req.firmware.clone().or_else(|| cfg.qemu_ovmf_code.clone());
+        let effective_firmware = arch::firmware_code(cfg, req);
+        let vars_template = arch::firmware_vars_template(cfg);
         if req.secure_boot.unwrap_or(false) {
+            // `virt` without a secure world leaves the variable store writable by the guest.
+            if GuestArch::of(&cfg.qemu_binary) == GuestArch::Aarch64 {
+                kill_pids(&virtiofsd_pids);
+                ctx.network.close_launch_fds();
+                anyhow::bail!("secure_boot is not supported for arm64 QEMU VMs");
+            }
             if effective_firmware.is_none() {
                 kill_pids(&virtiofsd_pids);
                 ctx.network.close_launch_fds();
@@ -721,7 +742,7 @@ impl VmBackend for QemuBackend {
         if effective_firmware.is_some() {
             let vars_path = ctx.workspace.join("ovmf_vars.fd");
             if !vars_path.exists() {
-                let Some(template) = &cfg.qemu_ovmf_vars_template else {
+                let Some(template) = &vars_template else {
                     kill_pids(&virtiofsd_pids);
                     ctx.network.close_launch_fds();
                     anyhow::bail!(

@@ -2169,7 +2169,7 @@ pub struct MigrationReceiverRequest {
     /// Empty or `host`. Other CPU models are rejected.
     #[serde(default)]
     pub cpu_model: String,
-    /// Empty or a `q35...` machine type.
+    /// Empty or a `q35...` (arm64: `virt...`) machine type.
     #[serde(default)]
     pub machine: String,
     /// Shared disk both hosts already open. The receiver does not copy it.
