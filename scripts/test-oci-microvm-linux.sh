@@ -66,7 +66,7 @@ grep -q 'runtime: vm' <<<"$err" || fail "the default for an untrusted image was 
 guest_kernel="$(value kernel)"
 [ -n "$guest_kernel" ] && [ "$guest_kernel" != "$host_kernel" ] || fail "guest kernel '$guest_kernel' vs host '$host_kernel'"
 [ -n "$(value boot_id)" ] && [ "$(value boot_id)" != "$host_boot_id" ] || fail "same boot_id as the host"
-[ "$(value nics)" = "lo " ] || fail "expected only loopback, got '$(value nics)'"
+[ "$(value nics | xargs)" = lo ] || fail "expected only loopback, got '$(value nics)'"
 [ "$(value root)" = readonly ] || fail "the image root was writable"
 pass "exit code 7; guest kernel $guest_kernel, host $host_kernel; own boot_id; only lo; read-only root"
 
