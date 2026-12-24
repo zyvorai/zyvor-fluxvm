@@ -4,7 +4,9 @@
 use crate::backend::{LaunchContext, path_arg};
 use crate::config::Config;
 use anyhow::{Context, Result, bail};
-use std::{fs::OpenOptions, path::Path, process::Stdio, time::Duration};
+use std::{
+    fs::OpenOptions, os::unix::fs::OpenOptionsExt, path::Path, process::Stdio, time::Duration,
+};
 use tokio::process::{Child, Command};
 
 /// How long `wait_for_socket_ready` waits for a sidecar's listening socket
@@ -235,7 +237,12 @@ pub async fn spawn_vmm(
     netns: Option<&str>,
     cgroup: Option<&Path>,
 ) -> Result<Child> {
-    let stdout = OpenOptions::new().create(true).append(true).open(log)?;
+    // A guest console can echo what cloud-init was given.
+    let stdout = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(log)?;
     let stderr = stdout.try_clone()?;
     let mode = crate::vmm_seccomp::mode_from_env();
     let netns_file = match netns {
@@ -321,7 +328,12 @@ pub async fn spawn_in_cgroup(
     env: &[(&str, &str)],
     cgroup: Option<&Path>,
 ) -> Result<Child> {
-    let stdout = OpenOptions::new().create(true).append(true).open(log)?;
+    // A guest console can echo what cloud-init was given.
+    let stdout = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(log)?;
     let stderr = stdout.try_clone()?;
     let mut cmd = Command::new(program);
     cmd.args(args)

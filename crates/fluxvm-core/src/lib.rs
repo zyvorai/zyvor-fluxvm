@@ -39,6 +39,7 @@ pub mod peer_alias;
 pub mod placement;
 pub mod policy;
 pub mod pressure_admission;
+pub mod private_fs;
 pub mod process;
 pub mod protect;
 pub mod security;

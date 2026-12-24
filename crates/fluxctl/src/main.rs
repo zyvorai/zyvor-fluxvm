@@ -8265,6 +8265,10 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     "Firecracker jailer enabled"
                 );
             }
+            // Earlier versions left create requests and cloud-init files readable by every local user.
+            for (path, e) in fluxvm_core::private_fs::tighten_state(&cfg) {
+                tracing::warn!(path = %path.display(), error = %e, "restricting permissions failed");
+            }
             m.store.rebuild_quota_ledger().await?;
             m.reap_migration_receivers().await;
             m.sync_receiver_host_quota().await?;

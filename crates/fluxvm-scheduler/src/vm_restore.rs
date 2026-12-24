@@ -574,8 +574,7 @@ impl VmManager {
         .context("disk restore worker panicked")??;
 
         let restore_meta = dest.join(RESTORE_META);
-        tokio::fs::write(&restore_meta, &retargeted)
-            .await
+        fluxvm_core::private_fs::write(&restore_meta, &retargeted)
             .context("writing restore metadata")?;
 
         let req = fluxvm_hypervisor::ApiRequest::SnapshotRestore { path: restore_meta };

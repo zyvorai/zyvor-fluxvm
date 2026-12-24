@@ -134,7 +134,7 @@ impl VmBackend for FluxVmBackend {
         };
 
         let boot_path = ctx.workspace.join("fluxvm-boot.json");
-        fs::write(&boot_path, serde_json::to_vec_pretty(&boot)?)?;
+        fluxvm_core::private_fs::write(&boot_path, serde_json::to_vec_pretty(&boot)?)?;
 
         let args = vec![
             "--api-sock".into(),

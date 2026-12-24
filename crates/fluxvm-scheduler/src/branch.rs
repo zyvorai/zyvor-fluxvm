@@ -161,8 +161,7 @@ impl VmManager {
         };
         let dir = self.branch_dir(id);
         let partial = self.branches_dir().join(format!(".{id}.partial"));
-        std::fs::create_dir_all(self.branches_dir())?;
-        set_private(&self.branches_dir());
+        fluxvm_core::private_fs::create_dir(&self.branches_dir())?;
 
         if from_tag.is_none() {
             self.create_vm_snapshot(vm_id, &tag).await?;
@@ -611,8 +610,8 @@ pub fn diff_branches(a: &VmBranch, b: &VmBranch) -> BranchDiff {
 
 /// Copies directory `from` to `to` file by file, copy-on-write where the filesystem allows, owner-only permissions.
 fn clone_tree(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
-    std::fs::create_dir_all(to).with_context(|| format!("creating {}", to.display()))?;
-    set_private(to);
+    fluxvm_core::private_fs::create_dir(to)
+        .with_context(|| format!("creating {}", to.display()))?;
     for e in std::fs::read_dir(from).with_context(|| format!("reading {}", from.display()))? {
         let e = e?;
         let (src, dst) = (e.path(), to.join(e.file_name()));
@@ -713,8 +712,7 @@ impl VmManager {
         let id = Uuid::new_v4();
         let dir = self.branch_dir(id);
         let partial = self.branches_dir().join(format!(".{id}.partial"));
-        std::fs::create_dir_all(self.branches_dir())?;
-        set_private(&self.branches_dir());
+        fluxvm_core::private_fs::create_dir(&self.branches_dir())?;
         let (from, p) = (src.to_path_buf(), partial.clone());
         tokio::task::spawn_blocking(move || clone_tree(&from, &p))
             .await

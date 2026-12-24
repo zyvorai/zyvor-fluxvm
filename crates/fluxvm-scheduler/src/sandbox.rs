@@ -859,7 +859,7 @@ impl VmManager {
             blk_ops_limit: None,
             cpu_template: None,
         };
-        tokio::fs::write(tdir.join("spec.json"), serde_json::to_vec_pretty(&spec)?).await?;
+        fluxvm_core::private_fs::write(&tdir.join("spec.json"), serde_json::to_vec_pretty(&spec)?)?;
         Ok(TemplateInfo {
             name: name.into(),
             path: tdir,
