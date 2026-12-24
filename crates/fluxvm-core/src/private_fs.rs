@@ -6,12 +6,17 @@
 //!
 //! A VM's workspace (`instances/<id>`) is `0711` instead of `0700`: a jailed VMM, a sandbox user or a node agent running as
 //! another user opens the disk and sockets in it by path, but nobody else can list it, and the secret files in it are `0600`.
+//!
+//! Disk images hold everything the guest has (its cloud-init cache too), so they lose the group and other bits. Where a file
+//! carries a POSIX access ACL (a node agent granted through a default ACL on the directory), the group bits are the ACL mask:
+//! they are kept, with `r`, and only the others bits go. Unix sockets (the VNC display has no password) lose only the others
+//! bits, which leaves the mask and a node agent's grant as they were.
 
 use crate::config::Config;
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -43,7 +48,23 @@ const WORKSPACE_FILES: &[&str] = &[
 ];
 
 /// Directories in a VM workspace that hold copies of the above.
-const WORKSPACE_DIRS: &[&str] = &["snapshots", "seed-src", "seed-build", "reseed", "rekey"];
+const WORKSPACE_DIRS: &[&str] = &[
+    "snapshots",
+    "seed-src",
+    "seed-build",
+    "reseed",
+    "rekey",
+    "tpm",
+];
+
+/// Extensions of the disk images in a workspace and among the clone bases.
+const DISK_EXTENSIONS: &[&str] = &["qcow2", "raw", "img", "ext4"];
+
+/// Disk images with no such extension: EFI variables, and the replaced root disk a restore keeps.
+const DISK_NAMES: &[&str] = &["ovmf_vars.fd", "rootfs", "rootfs.replaced"];
+
+/// Unix sockets in a VM workspace that give control of the guest to whoever connects.
+const GUEST_SOCKETS: &[&str] = &["vnc.sock", "serial.sock", "qmp.sock"];
 
 /// A new, empty `0600` file at `path`. Whatever was there is replaced by name, not written to, so neither its mode nor a
 /// hard or symbolic link carries over.
@@ -91,6 +112,75 @@ fn leaf_dir(path: &Path, mode: u32) -> io::Result<()> {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn has_acl(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: both names are NUL-terminated, and a zero size asks only for the length.
+    // The attribute exists only when the ACL says more than the mode does.
+    let len = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            c"system.posix_acl_access".as_ptr(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    len > 0
+}
+
+#[cfg(not(target_os = "linux"))]
+fn has_acl(_: &Path) -> bool {
+    false
+}
+
+/// Takes a disk image away from other users (see the module docs for what an ACL changes). Anything but a regular file is
+/// left alone: a link or a block device is not FluxVM's to change.
+pub fn restrict_disk(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() {
+        return Ok(());
+    }
+    let mode = meta.permissions().mode() & 0o7777;
+    let want = if has_acl(path) {
+        (mode & !0o007) | 0o040
+    } else {
+        mode & !0o077
+    };
+    if want != mode {
+        fs::set_permissions(path, fs::Permissions::from_mode(want))?;
+    }
+    Ok(())
+}
+
+/// Takes a guest control socket away from other users, whatever the VMM's umask was.
+pub fn restrict_socket(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path)?.file_type().is_socket() {
+        strip(path, 0o007)?;
+    }
+    Ok(())
+}
+
+/// [`restrict_disk`] for every disk image directly in `dir`.
+fn tighten_disks(dir: &Path, failed: &mut Failed) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let disk = DISK_NAMES.contains(&&*name)
+            || (path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| DISK_EXTENSIONS.contains(&e))
+                && !WORKSPACE_FILES.contains(&&*name));
+        if disk && let Err(e) = restrict_disk(&path) {
+            failed.push((path, e));
+        }
+    }
+}
+
 /// Creates `path` as a `0700` directory, or restricts it if it exists. Missing parents get the default mode.
 pub fn create_dir(path: &Path) -> io::Result<()> {
     leaf_dir(path, 0o700)
@@ -129,7 +219,7 @@ fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {
         .map(|e| e.path())
 }
 
-/// Restricts the secret-bearing files and directories already on disk. Run when the daemon starts.
+/// Restricts the secret-bearing files, disk images, guest sockets and directories already on disk. Run when the daemon starts.
 #[must_use]
 pub fn tighten_state(cfg: &Config) -> Failed {
     let state = &cfg.state_dir;
@@ -153,6 +243,21 @@ pub fn tighten_state(cfg: &Config) -> Failed {
         for name in WORKSPACE_DIRS {
             tighten(&workspace.join(name), 0o077, true, &mut failed);
         }
+        tighten_disks(&workspace, &mut failed);
+        tighten_disks(&workspace.join("disks"), &mut failed);
+        for name in GUEST_SOCKETS {
+            let socket = workspace.join(name);
+            match restrict_socket(&socket) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => failed.push((socket, e)),
+                _ => {}
+            }
+        }
+    }
+    let clones = state.join("images/clones");
+    tighten_disks(&clones, &mut failed);
+    // A macOS clone base is a directory of its own.
+    for base in subdirs(&clones) {
+        tighten_disks(&base, &mut failed);
     }
     failed
 }
@@ -207,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn tightening_restricts_secrets_and_leaves_disks_and_links() {
+    fn tightening_restricts_secrets_and_disks_and_leaves_links() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = Config {
             state_dir: dir.path().to_path_buf(),
@@ -223,9 +328,20 @@ mod tests {
             ws.join("seed.img"),
         ];
         secrets.iter().for_each(|p| world_readable(p));
-        let disk = ws.join("root.qcow2");
-        world_readable(&disk);
-        std::os::unix::fs::symlink(&disk, ws.join("meta-data")).unwrap();
+        fs::create_dir_all(ws.join("disks")).unwrap();
+        fs::create_dir_all(cfg.state_dir.join("images/clones")).unwrap();
+        let disks = [
+            ws.join("root.qcow2"),
+            ws.join("disks/data.qcow2"),
+            ws.join("ovmf_vars.fd"),
+            cfg.state_dir.join("images/clones/base.raw"),
+        ];
+        disks.iter().for_each(|p| world_readable(p));
+        // A link out of the workspace is someone else's file: neither followed nor changed.
+        let theirs = dir.path().join("theirs.qcow2");
+        world_readable(&theirs);
+        std::os::unix::fs::symlink(&theirs, ws.join("disks/theirs.qcow2")).unwrap();
+        std::os::unix::fs::symlink(&theirs, ws.join("meta-data")).unwrap();
 
         assert!(tighten_state(&cfg).is_empty());
 
@@ -234,6 +350,73 @@ mod tests {
         }
         assert_eq!(mode(&ws), 0o711);
         assert_eq!(mode(&ws.join("snapshots")), 0o700);
-        assert_eq!(mode(&disk), 0o644);
+        for p in &disks {
+            assert_eq!(mode(p), 0o600, "{}", p.display());
+        }
+        assert_eq!(mode(&theirs), 0o644);
+    }
+
+    /// The VNC display has no password, so connecting to its socket (which needs write) is the whole of the access control.
+    #[test]
+    fn a_guest_socket_loses_the_others_bits_and_keeps_the_group_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            state_dir: dir.path().to_path_buf(),
+            ..Config::default()
+        };
+        let ws = cfg.state_dir.join("instances/a");
+        fs::create_dir_all(&ws).unwrap();
+        let socket = ws.join("vnc.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        // What a VMM started with umask 000 leaves.
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o777)).unwrap();
+
+        assert!(tighten_state(&cfg).is_empty());
+
+        assert_eq!(mode(&socket), 0o770);
+    }
+
+    /// A node agent reads disks as its own user through a named ACL entry, which the mask (the group bits) limits.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disk_with_an_acl_keeps_the_mask_that_lets_the_named_user_read() {
+        use std::os::unix::ffi::OsStrExt;
+        const NODE_AGENT: u32 = 65532;
+        // `user::rw-,user:65532:rw-,group::r--,mask::<mask>,other::r--` as the kernel stores it.
+        let set_acl = |path: &Path, mask: u16| {
+            let mut acl = 2u32.to_le_bytes().to_vec();
+            for (tag, perm, id) in [
+                (0x01u16, 6u16, u32::MAX),
+                (0x02, 6, NODE_AGENT),
+                (0x04, 4, u32::MAX),
+                (0x10, mask, u32::MAX),
+                (0x20, 4, u32::MAX),
+            ] {
+                acl.extend(tag.to_le_bytes());
+                acl.extend(perm.to_le_bytes());
+                acl.extend(id.to_le_bytes());
+            }
+            let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+            // SAFETY: the names are NUL-terminated and `acl` is `acl.len()` bytes long.
+            let rc = unsafe {
+                libc::setxattr(
+                    path.as_ptr(),
+                    c"system.posix_acl_access".as_ptr(),
+                    acl.as_ptr().cast(),
+                    acl.len(),
+                    0,
+                )
+            };
+            assert_eq!(rc, 0, "{}", io::Error::last_os_error());
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let disk = dir.path().join("root.qcow2");
+        for (mask, want) in [(6, 0o660), (4, 0o640), (0, 0o640)] {
+            world_readable(&disk);
+            set_acl(&disk, mask);
+            restrict_disk(&disk).unwrap();
+            assert_eq!(mode(&disk), want, "mask {mask}");
+            assert!(has_acl(&disk));
+        }
     }
 }

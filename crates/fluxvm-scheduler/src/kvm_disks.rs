@@ -90,6 +90,8 @@ pub fn attach_new(vm: &VmRecord, name: &str, size_gib: u64) -> Result<VmDiskInfo
     std::fs::create_dir_all(dd::disks_dir(&vm.workspace))?;
     let path = dd::image_path(&vm.workspace, name);
     dd::create_sparse(&path, size_gib).with_context(|| format!("creating {}", path.display()))?;
+    fluxvm_core::private_fs::restrict_disk(&path)
+        .with_context(|| format!("restricting {}", path.display()))?;
     info(name, &path, device_of(&vm.workspace, name))
 }
 
@@ -131,7 +133,9 @@ fn copy_in(vm: &VmRecord, name: &str, source: &Path) -> Result<std::path::PathBu
     }
     std::fs::create_dir_all(dd::disks_dir(&vm.workspace))?;
     let path = dd::image_path(&vm.workspace, name);
-    if let Err(e) = fluxvm_hypervisor::snapshot::clone_cow(source, &path) {
+    let copied = fluxvm_hypervisor::snapshot::clone_cow(source, &path)
+        .and_then(|()| Ok(fluxvm_core::private_fs::restrict_disk(&path)?));
+    if let Err(e) = copied {
         let _ = std::fs::remove_file(&path);
         return Err(e.context("copying the disk image"));
     }
@@ -309,6 +313,8 @@ pub async fn hot_attach_new(vm: &VmRecord, name: &str, size_gib: u64) -> Result<
     std::fs::create_dir_all(dd::disks_dir(&vm.workspace))?;
     let path = dd::image_path(&vm.workspace, name);
     dd::create_sparse(&path, size_gib).with_context(|| format!("creating {}", path.display()))?;
+    fluxvm_core::private_fs::restrict_disk(&path)
+        .with_context(|| format!("restricting {}", path.display()))?;
     hot_add(vm, name, &path, false).await
 }
 
@@ -378,6 +384,8 @@ pub async fn copy_into(disks: &[(String, std::path::PathBuf)], workspace: &Path)
             let dst = dd::image_path(&workspace, name);
             fluxvm_hypervisor::snapshot::clone_cow(src, &dst)
                 .with_context(|| format!("copying data disk {name:?}"))?;
+            fluxvm_core::private_fs::restrict_disk(&dst)
+                .with_context(|| format!("restricting {}", dst.display()))?;
         }
         Ok(())
     })
