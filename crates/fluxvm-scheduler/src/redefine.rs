@@ -102,7 +102,8 @@ impl VmManager {
         let new_ci = Self::effective_cloud_init(&req);
         // The guest's network-config names its cards, so a new network needs a new seed too.
         let reseed = serde_json::to_value(&old_ci)? != serde_json::to_value(&new_ci)?
-            || (new_ci.is_some() && patch.contains_key("network") && old.network != req.network);
+            || (new_ci.is_some()
+                && serde_json::to_value(&old.network)? != serde_json::to_value(&req.network)?);
         if reseed {
             vm.seed_disk = match &new_ci {
                 Some(ci) => Some(self.reseed(id, &vm.workspace, &req.network, ci).await?),
@@ -275,7 +276,7 @@ mod tests {
             patch(json!({"memory_mib": 1024, "max_vcpus": null, "network": {"mode": "none"}}))
                 .unwrap();
         assert_eq!((new.vcpus, new.memory_mib, new.max_vcpus), (2, 1024, None));
-        assert_eq!(new.network, NetworkSpec::None);
+        assert!(matches!(new.network, NetworkSpec::None));
         assert_eq!(new.image, spec().image);
     }
 

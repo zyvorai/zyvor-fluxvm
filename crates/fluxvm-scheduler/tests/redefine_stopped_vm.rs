@@ -113,7 +113,7 @@ async fn a_stopped_vm_takes_a_new_spec_and_keeps_its_disks() {
         )
         .await
         .unwrap();
-    assert_eq!(new.request.network, NetworkSpec::None);
+    assert!(matches!(new.request.network, NetworkSpec::None));
     assert_eq!(std::fs::read(&vm.disk).unwrap(), b"QFI\xfbkeep me");
     assert!(data.exists());
     let seed = std::fs::read_to_string(new.seed_disk.as_ref().unwrap()).unwrap();
