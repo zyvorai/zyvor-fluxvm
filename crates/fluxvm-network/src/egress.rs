@@ -94,10 +94,22 @@ pub async fn resolve_allow_cidrs(domains: &[String]) -> Vec<String> {
             }
         }
     }
+    finish(domains, cidrs)
+}
+
+/// The callers treat an empty CIDR list as "no filter". An allow list that resolved to nothing (lookups failed, or only
+/// wildcards) must not turn into that, so it becomes one entry no packet matches: deny, not allow all.
+fn finish(domains: &[String], mut cidrs: Vec<String>) -> Vec<String> {
+    if cidrs.is_empty() && domains.iter().any(|d| !dns_lookup_name(d).is_empty()) {
+        warn!("no egress allow domain resolved to an address: nothing is allowed by name");
+        cidrs.push(MATCHES_NOTHING.to_string());
+    }
     cidrs.sort();
     cidrs.dedup();
     cidrs
 }
+
+const MATCHES_NOTHING: &str = "0.0.0.0/32";
 
 /// Blocking resolver for apply/reconfigure paths that are not async.
 pub fn resolve_allow_cidrs_sync(domains: &[String]) -> Vec<String> {
@@ -122,9 +134,7 @@ pub fn resolve_allow_cidrs_sync(domains: &[String]) -> Vec<String> {
             }
         }
     }
-    cidrs.sort();
-    cidrs.dedup();
-    cidrs
+    finish(domains, cidrs)
 }
 
 /// Render nftables snippets that DNAT egress through a local L7 proxy port.
@@ -195,6 +205,17 @@ mod tests {
         assert!(!serde_json::to_string(&d).unwrap().contains("s3cr3t"));
         assert!(!format!("{d:?}").contains("s3cr3t"));
         assert!(!format!("{cfg:?}").contains("s3cr3t"));
+    }
+
+    #[test]
+    fn an_allow_list_that_resolves_to_nothing_stays_a_filter() {
+        assert!(resolve_allow_cidrs_sync(&[]).is_empty());
+        for d in ["*.example.com", "does-not-exist.invalid"] {
+            assert_eq!(
+                resolve_allow_cidrs_sync(&[d.to_string()]),
+                [MATCHES_NOTHING]
+            );
+        }
     }
 
     #[test]

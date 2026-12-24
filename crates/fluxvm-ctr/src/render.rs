@@ -173,8 +173,12 @@ pub fn container_profile(spec: &ContainerSpec, rootless: bool) -> Vec<(String, S
     add("PrivateUsers", if rootless { "yes" } else { "no" }.into());
     add(
         "PrivateNetwork",
-        if spec.net == Net::None { "yes" } else { "no" }.into(),
+        if spec.net != Net::Host { "yes" } else { "no" }.into(),
     );
+    if !spec.allow_hosts.is_empty() {
+        // Enforced by the daemon's proxy inside that namespace, not by systemd.
+        add("EgressAllowHosts", spec.allow_hosts.join(" "));
+    }
     add("ProtectHostname", "yes".into());
     add(
         "NoNewPrivileges",

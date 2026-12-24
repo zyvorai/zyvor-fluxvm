@@ -128,7 +128,10 @@ fn apply_seccomp(spec: &ContainerSpec) -> Result<()> {
     if spec.hardening.seccomp == Seccomp::Unconfined {
         return Ok(());
     }
-    let progs = fluxvm_procbox::seccomp::compile(fluxvm_procbox::SeccompMode::Errno, false)?;
+    let mut progs = fluxvm_procbox::seccomp::compile(fluxvm_procbox::SeccompMode::Errno, false)?;
+    if spec.net == Net::Allowlist {
+        progs.extend(fluxvm_procbox::seccomp::compile_egress_confinement()?);
+    }
     fluxvm_procbox::seccomp::apply(&progs).context("installing the seccomp filter")
 }
 
@@ -607,7 +610,7 @@ pub fn run(spec: &ContainerSpec) -> Result<i32> {
     // The mount namespace is NOT created here: the child makes its own (see `child`), so its pivot_root does not take
     // the launcher's view of the host filesystem (state_dir, cgroups) away.
     let mut flags = libc::CLONE_NEWPID | libc::CLONE_NEWIPC | libc::CLONE_NEWUTS;
-    if spec.net == Net::None {
+    if spec.net != Net::Host {
         flags |= libc::CLONE_NEWNET;
     }
     if rootless {
@@ -699,6 +702,20 @@ pub(crate) fn loopback_up() -> io::Result<()> {
     result
 }
 
+/// The daemon listens inside this namespace once it sees the pid. The workload starts only after that: a container that
+/// asked for an allow-list never runs without the thing that applies it.
+fn wait_for_egress_proxy() -> Result<()> {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], crate::spec::EGRESS_PROXY_PORT));
+    let began = std::time::Instant::now();
+    while std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(1)).is_err() {
+        if began.elapsed() > std::time::Duration::from_secs(30) {
+            bail!("the egress proxy did not start on {addr}; not starting the workload");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 fn child(spec: &ContainerSpec, rootless: bool) -> Result<std::convert::Infallible> {
     if unsafe { libc::unshare(libc::CLONE_NEWNS) } != 0 {
         bail!("unshare(NEWNS): {}", errno());
@@ -707,11 +724,14 @@ fn child(spec: &ContainerSpec, rootless: bool) -> Result<std::convert::Infallibl
     if unsafe { libc::sethostname(host.as_ptr(), spec.name.len()) } != 0 {
         bail!("sethostname: {}", errno());
     }
-    if spec.net == Net::None {
+    if spec.net != Net::Host {
         // A new network namespace starts with `lo` down, so nothing in it could reach 127.0.0.1 (not even itself).
         loopback_up().context("bringing up lo in the container's network namespace")?;
     }
     setup_root(spec)?;
+    if spec.net == Net::Allowlist {
+        wait_for_egress_proxy()?;
+    }
     restrict_capabilities(&spec.hardening.capabilities)?;
     drop_identity(spec, rootless)?;
     die_with_parent();
