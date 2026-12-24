@@ -2,10 +2,11 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
-# Build the boot artifacts for FluxVM OCI sandboxes on vz:
-#   oci-kernel   uncompressed arm64 Image (VZLinuxBootLoader cannot boot a compressed one)
+# Build the boot artifacts for FluxVM OCI sandboxes, for the machine's own architecture:
+#   oci-kernel   arm64: uncompressed Image for vz (VZLinuxBootLoader cannot boot a compressed one);
+#                x86_64: bzImage for QEMU on Linux
 #   oci-initrd   zstd cpio: /init (fluxvm-oci-init), /fluxvm/fluxvm-guest-agent, /fluxvm/mke2fs, /dev/console
-# plus a .sha256 for each. Runs on Linux arm64 (CI: ubuntu-24.04-arm).
+# plus a .sha256 for each. Runs on Linux (CI: ubuntu-24.04-arm and ubuntu-24.04).
 #
 # Usage: scripts/build-oci-boot.sh [out-dir]          (default: dist/oci-boot)
 # Env:   KERNEL_VERSION  kernel.org release to build (default 6.12)
@@ -23,14 +24,19 @@ OUT="$(mkdir -p "${1:-${PROJECT_DIR}/dist/oci-boot}" && cd "${1:-${PROJECT_DIR}/
 KERNEL_VERSION="${KERNEL_VERSION:-6.12}"
 E2FSPROGS_VERSION="${E2FSPROGS_VERSION:-1.47.1}"
 JOBS="${JOBS:-$(nproc)}"
-TARGET=aarch64-unknown-linux-musl
 WORK="${WORK_DIR:-${PROJECT_DIR}/target/oci-boot}"
-FRAGMENT="${PROJECT_DIR}/crates/fluxvm-hypervisor/guest/oci-vz.config.fragment"
-
-[ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || {
-  echo "build-oci-boot.sh runs on Linux arm64 (got $(uname -s) $(uname -m))" >&2
-  exit 2
-}
+ARCH_NAME="$(uname -m)"
+case "$(uname -s)-${ARCH_NAME}" in
+  Linux-aarch64)
+    TARGET=aarch64-unknown-linux-musl KARCH=arm64 KIMAGE=Image KIMAGE_PATH=arch/arm64/boot/Image
+    FRAGMENT="${PROJECT_DIR}/crates/fluxvm-hypervisor/guest/oci-vz.config.fragment" ;;
+  Linux-x86_64)
+    TARGET=x86_64-unknown-linux-musl KARCH=x86_64 KIMAGE=bzImage KIMAGE_PATH=arch/x86/boot/bzImage
+    FRAGMENT="${PROJECT_DIR}/crates/fluxvm-hypervisor/guest/oci-qemu-x86_64.config.fragment" ;;
+  *)
+    echo "build-oci-boot.sh runs on Linux arm64 or x86_64 (got $(uname -s) ${ARCH_NAME})" >&2
+    exit 2 ;;
+esac
 mkdir -p "$WORK"
 
 fetch() { # url dest
@@ -51,16 +57,22 @@ echo "${want}  ${WORK}/${ktar}" | sha256sum -c --quiet -
 
 ksrc="${WORK}/linux-${KERNEL_VERSION}"
 [ -d "$ksrc" ] || tar -C "$WORK" -xf "${WORK}/${ktar}"
-make -C "$ksrc" ARCH=arm64 KCONFIG_ALLCONFIG="$FRAGMENT" allnoconfig >/dev/null
+if [ "$KARCH" = arm64 ]; then
+  make -C "$ksrc" ARCH=arm64 KCONFIG_ALLCONFIG="$FRAGMENT" allnoconfig >/dev/null
+else
+  make -C "$ksrc" ARCH=x86_64 defconfig kvm_guest.config >/dev/null
+  (cd "$ksrc" && ./scripts/kconfig/merge_config.sh -m .config "$FRAGMENT" >/dev/null)
+  make -C "$ksrc" ARCH=x86_64 olddefconfig >/dev/null
+fi
 missing=0
 while IFS= read -r line; do
   case "$line" in CONFIG_*=y|CONFIG_*=[0-9]*) ;; *) continue ;; esac
   grep -qx "$line" "${ksrc}/.config" || { echo "kernel config: ${line} did not survive Kconfig" >&2; missing=1; }
 done <"$FRAGMENT"
 [ "$missing" = 0 ] || exit 1
-make -C "$ksrc" ARCH=arm64 -j"$JOBS" Image >/dev/null
+make -C "$ksrc" ARCH="$KARCH" -j"$JOBS" "$KIMAGE" >/dev/null
 cc -O2 -o "${ksrc}/usr/gen_init_cpio" "${ksrc}/usr/gen_init_cpio.c"
-install -m644 "${ksrc}/arch/arm64/boot/Image" "${OUT}/oci-kernel"
+install -m644 "${ksrc}/${KIMAGE_PATH}" "${OUT}/oci-kernel"
 
 # ---- static mke2fs ----
 etar="e2fsprogs-${E2FSPROGS_VERSION}.tar.xz"
@@ -80,9 +92,10 @@ fi
 file "${esrc}/misc/mke2fs" | grep -q 'statically linked' || { echo "mke2fs is not static" >&2; exit 1; }
 
 # ---- init and agent (static musl) ----
-# zstd-sys compiles C; cc-rs looks for aarch64-linux-musl-gcc, which distros ship as musl-gcc.
-if [ -z "${CC_aarch64_unknown_linux_musl:-}" ] && command -v musl-gcc >/dev/null; then
-  export CC_aarch64_unknown_linux_musl=musl-gcc
+# zstd-sys compiles C; cc-rs looks for <arch>-linux-musl-gcc, which distros ship as musl-gcc.
+cc_var="CC_${TARGET//-/_}"
+if [ -z "${!cc_var:-}" ] && command -v musl-gcc >/dev/null; then
+  export "${cc_var}=musl-gcc"
 fi
 (cd "$PROJECT_DIR" && cargo build --release --locked --target "$TARGET" -p fluxvm-oci-init -p fluxvm-guest-agent)
 bin="${CARGO_TARGET_DIR:-${PROJECT_DIR}/target}/${TARGET}/release"

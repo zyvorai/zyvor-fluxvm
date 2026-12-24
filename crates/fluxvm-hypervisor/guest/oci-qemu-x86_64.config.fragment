@@ -1,0 +1,49 @@
+# Kernel for FluxVM OCI microVMs under QEMU/KVM on x86_64.
+# Merged over `make ARCH=x86_64 defconfig kvm_guest.config` by scripts/build-oci-boot.sh, which fails if any
+# `=y` line below does not survive Kconfig. Everything the boot needs is built in: there are no modules.
+# Boot: QEMU direct kernel boot with a zstd initramfs; console on ttyS0.
+CONFIG_MODULES=n
+
+# initramfs (fluxvm-oci-init, guest agent, mke2fs)
+CONFIG_BLK_DEV_INITRD=y
+CONFIG_RD_ZSTD=y
+CONFIG_DEVTMPFS=y
+
+# console and power off (ACPI)
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_ACPI=y
+CONFIG_PCI=y
+
+# virtio over PCI, vsock to the guest agent
+CONFIG_VIRTIO=y
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VSOCKETS=y
+CONFIG_VIRTIO_VSOCKETS=y
+
+# filesystems
+CONFIG_EXT4_FS=y
+CONFIG_EXT4_FS_POSIX_ACL=y
+CONFIG_EXT4_FS_SECURITY=y
+CONFIG_OVERLAY_FS=y
+CONFIG_TMPFS=y
+CONFIG_TMPFS_XATTR=y
+
+# containers in the guest: cgroups, namespaces, seccomp
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_NAMESPACES=y
+CONFIG_USER_NS=y
+CONFIG_PID_NS=y
+CONFIG_NET_NS=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+
+# shrink
+CONFIG_SOUND=n
+CONFIG_DRM=n
+CONFIG_WLAN=n
+CONFIG_BT=n
+CONFIG_WIRELESS=n

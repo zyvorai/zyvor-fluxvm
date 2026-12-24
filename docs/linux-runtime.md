@@ -6,7 +6,7 @@ On Linux you choose how an image runs, behind one front door:
 
 ```bash
 fluxctl sandbox run alpine:3.22 --runtime container --trust dev -- echo hi   # FluxVM's own container runtime
-fluxctl sandbox run alpine:3.22 --runtime vm        -- echo hi               # a microVM (see "What is not there yet")
+fluxctl sandbox run alpine:3.22 --runtime vm        -- echo hi               # a microVM (see "One microVM per image")
 fluxctl sandbox run alpine:3.22 --runtime auto --trust agent -- echo hi      # auto: the isolation follows the trust level
 ```
 
@@ -14,18 +14,43 @@ fluxctl sandbox run alpine:3.22 --runtime auto --trust agent -- echo hi      # a
 systemd-nspawn, not like a Docker clone: every container is a transient systemd unit, and the profile is written in systemd's
 hardening vocabulary. `vm` is a microVM with its own kernel. The default `auto` picks by trust and always says what it picked.
 
+## One microVM per image
+
+On x86_64 Linux an image can run in its own microVM (QEMU/KVM) with its own kernel. This is what `auto` picks for
+`untrusted` and `agent` code, which is also the default trust.
+
+```bash
+sudo scripts/build-oci-boot.sh /tmp/oci-boot          # kernel + initramfs, built once
+sudo install -D -t /var/lib/fluxvm/oci/boot /tmp/oci-boot/oci-*
+sudo modprobe vhost_vsock
+sudo fluxctl sandbox run alpine:3.22 --rm -- sh -c 'uname -r; exit 3'
+```
+
+The host needs `/dev/kvm`, `/dev/vhost-vsock`, `qemu-system-x86_64`, `qemu-img` and `mke2fs`; `fluxctl sandbox
+runtimes` says which is missing. The image is pulled by FluxVM and unpacked **inside a throwaway VM** with no network
+card, so the host does not parse the image's tar. The result is cached as ext4 per manifest digest; each sandbox gets a
+qcow2 overlay on it. Init's configuration and the guest agent token are appended to the initramfs.
+
+What it does: run the image's process as the image's user, `-e`, `-w`, `-u`, `--entrypoint`, read-only or writable root,
+restart policy, exit code, console logs, `exec` and file access over vsock, TTL, delete.
+
+What it does **not** do yet, and refuses: any network (the microVM has no network card), published ports, the egress
+allow-list, volumes, `secret_env`, health checks, create without start, arm64 hosts, emulating another architecture.
+The kernel and initramfs are not published as release artifacts; you build them. QEMU runs with the same privileges as
+for any other FluxVM VM: there is no extra jail around it.
+
 ## What already existed (read before this change)
 
 | Piece | What it is | Linux host runtime? |
 |---|---|---|
-| [oci-sandboxes.md](oci-sandboxes.md), `fluxvm-oci-init`, `oci_sandbox.rs` | one microVM per container image, on **vz (macOS) only**; refused elsewhere (`OCI sandboxes run on the vz backend`) | no |
+| [oci-sandboxes.md](oci-sandboxes.md), `fluxvm-oci-init`, `oci_sandbox.rs` | one microVM per container image: `vz` (macOS), and QEMU on x86_64 Linux (above) | yes, without networking |
 | `docker.sock` subset ([docker-engine.md](docker-engine.md)) | Docker Engine API subset, each container a microVM (macOS); `fluxctl docker` = a real `dockerd` in one managed VM | no: both run in VMs |
 | `fluxvm-container-agent` / `-client` / `-protocol` / `-containerd-shim` | in-guest OCI supervisor (pivot_root, namespaces, cgroup v2, seccomp, capabilities) for containerd/Kubernetes Pod VMs. It runs **inside a guest**, over vsock | no: guest side only, not a host runtime |
 | `fluxvm-procbox`, `procbox_sandbox.rs` ([procbox.md](procbox.md)) | rootless Landlock + seccomp **process** sandbox on the host kernel: no image, no rootfs, no cgroups | partly: a process tier, not a container |
 | QEMU, Cloud Hypervisor, Firecracker, the in-tree KVM engine, the jailer, `fluxvm-cgroup`, `spec_lint` | microVM backends on Linux; per-VM cgroup v2 | yes, for **VM sandboxes** (a Debian image), not for OCI images |
 | `fluxvm-image` `Puller`/`BlobStore`, `fluxvm-oci-init` `unpack` | native registry pull and layer unpacking (diff_id check, whiteouts, symlink-safe) | reused here |
 
-So Linux had microVMs for VM sandboxes and a weak process tier, but **no way to run an OCI image** on the host.
+Before the native container runtime and the image microVM, Linux had no way to run an OCI image.
 
 ## The decision
 
@@ -44,14 +69,14 @@ So Linux had microVMs for VM sandboxes and a weak process tier, but **no way to 
 
 | | `container` (native, this change) | `vm`, one microVM per container | shared-VM engine (`fluxctl docker`) |
 |---|---|---|---|
-| Linux host | yes (needs the host checks below) | **not yet for OCI images** (vz/macOS only today); VM sandboxes without an image work | yes (a real `dockerd` in one VM) |
+| Linux host | yes (needs the host checks below) | yes on x86_64, without networking; VM sandboxes without an image work | yes (a real `dockerd` in one VM) |
 | Isolation | shares the host kernel: namespaces, cgroup v2, seccomp, dropped caps. A kernel bug reachable through an allowed syscall is an escape | own kernel behind KVM; an escape needs a hypervisor bug | containers share the engine VM's kernel; the VM is the boundary to the host |
 | Start time | tens of ms to start the process once the image is unpacked (first use pays pull + unpack) | about a second on vz; seconds for a cold Linux VM boot (snapshot restore is the fast path, see below) | one VM start (minutes the first time, it installs Docker), then container-fast |
 | Docker API | no | the `docker.sock` subset (macOS) | full |
 | Rootless | yes, with an unprivileged user namespace (uid 0 inside = your uid; see AppArmor note) | needs `/dev/kvm` access, no root | engine VM needs `/dev/kvm` |
 | Kernel features | cgroup v2, seccomp, mount/pid/ipc/uts/net namespaces; user namespaces for rootless; systemd >= 240 for `append:` logs | `/dev/kvm` (KVM), a backend (QEMU/Cloud Hypervisor/Firecracker) | `/dev/kvm` |
 | Limits | memory, cpu, pids, io weight (cgroup v2 via systemd or direct) | vcpus, memory | engine VM |
-| Network | none (loopback) by default, or the host namespace for trusted code. Published ports (`-p`, TCP and UDP, root daemon) through the daemon, **no egress policy yet** | NIC with the egress policy (vz) | docker networks |
+| Network | none (loopback) by default, or the host namespace for trusted code. Published ports (`-p`, TCP and UDP, root daemon) through the daemon, **no egress policy yet** | NIC with the egress policy (vz); no network card on Linux | docker networks |
 | exec / files / logs / TTL / delete | yes (same sandbox API) | yes | docker CLI |
 
 ### Which one should I pick
@@ -230,10 +255,8 @@ or firewall rule, so it coexists with Cilium, kube-proxy, libvirt and ufw). What
 
 ## What is not there yet (refused, never faked)
 
-- **`vm` for an OCI image on Linux.** The one-VM-per-container flow needs the vz kernel/initramfs and a virtiofs meta share. Extending it
-  to QEMU/Cloud Hypervisor/Firecracker needs an OCI boot image (kernel, initramfs with `fluxvm-oci-init`), a block device built from the
-  image (the same unpack, into ext4) and the vsock agent. The request is refused with that reason; `runtime: vm` without an image creates
-  the usual VM sandbox. Next step: build the ext4 rootfs from the shared unpack cache and boot it with the existing Linux backends.
+- **Networking for the image microVM on Linux**, arm64 Linux hosts, published boot artifacts, and faster starts (the image
+  microVM cold boots every time). `runtime: vm` without an image creates the usual VM sandbox.
 - **Private networks, the egress allow-list, named volumes, health checks, secrets** for containers: refused with a reason (host bind
   mounts and published ports exist: see above). `--offline` (the default) is a network namespace with only loopback. Networking plan:
   veth + bridge only when the daemon is root and configured; rootless user-mode networking (slirp4netns style; `fluxvm-usernet` is the

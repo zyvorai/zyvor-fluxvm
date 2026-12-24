@@ -33,7 +33,7 @@ pub const OCI_DEFAULT_MEMORY_MIB: u64 = 512;
 /// vz refuses to start a VM with less.
 pub const OCI_MIN_MEMORY_MIB: u64 = 512;
 /// From VM start to the agent answering (or the process having already exited).
-const READY_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn default_true() -> bool {
     true
@@ -206,7 +206,7 @@ impl OciSandboxSpec {
             .map(Option::unwrap_or_default)
     }
 
-    fn overrides(&self) -> init::ProcessOverrides {
+    pub(crate) fn overrides(&self) -> init::ProcessOverrides {
         init::ProcessOverrides {
             entrypoint: self.entrypoint.clone(),
             command: self.command.clone(),
@@ -432,7 +432,7 @@ fn hostname_for(name: &str) -> String {
     }
 }
 
-fn image_process(image: &PulledImage) -> init::ImageProcess {
+pub(crate) fn image_process(image: &PulledImage) -> init::ImageProcess {
     init::ImageProcess {
         entrypoint: image.config.entrypoint.clone(),
         cmd: image.config.cmd.clone(),
@@ -697,7 +697,9 @@ impl VmManager {
         validate(&req)?;
         let oci = req.oci.clone().context("not an OCI sandbox request")?;
         if !cfg!(target_os = "macos") {
-            bail!("OCI sandboxes run on the vz backend (macOS on Apple silicon)");
+            return self
+                .create_oci_microvm(req, token_tenant, created_by_token, launch)
+                .await;
         }
         let (v, m) = AgentProfile::resolve(req.profile, req.vcpus, req.memory_mib);
         let vcpus = v
@@ -859,14 +861,25 @@ impl VmManager {
         let started = Instant::now();
         loop {
             let vm = self.get(id).await?;
-            let log = tokio::fs::read_to_string(&vm.log_path)
-                .await
-                .unwrap_or_default();
+            let log = read_console(&vm.log_path).await?;
             if let Some(reason) = init::init_error_from_log(&log) {
                 bail!("the container did not start: {reason}");
             }
             if init::exit_code_from_log(&log).is_some() {
                 return Ok(());
+            }
+            // A QEMU that died during boot leaves the record `Running`: do not wait out the timeout for it.
+            if let Some(pid) = vm.pid
+                && vm.backend == fluxvm_core::model::BackendKind::Qemu
+                && !fluxvm_core::process::process_alive(pid).await
+            {
+                if init::exit_code_from_log(&read_console(&vm.log_path).await?).is_some() {
+                    return Ok(());
+                }
+                bail!(
+                    "the sandbox VM stopped while booting; console: {}",
+                    oci_images::tail(&log, 8)
+                );
             }
             if !matches!(vm.status, VmStatus::Running | VmStatus::Creating) {
                 bail!(

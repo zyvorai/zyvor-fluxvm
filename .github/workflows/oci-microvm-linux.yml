@@ -1,0 +1,94 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+#
+# One microVM per container image on Linux, for real: build the x86_64 boot artifacts, then on a GitHub-hosted
+# runner with KVM pull an image, unpack it in a builder VM, boot it and check what it reports.
+name: oci-microvm-linux
+
+on:
+  pull_request:
+    paths:
+      - 'crates/fluxvm-oci-init/**'
+      - 'crates/fluxvm-guest-agent/**'
+      - 'crates/fluxvm-scheduler/src/oci_*.rs'
+      - 'crates/fluxvm-scheduler/src/lib.rs'
+      - 'crates/fluxvm-qemu/**'
+      - 'crates/fluxvm-hypervisor/guest/oci-qemu-x86_64.config.fragment'
+      - 'scripts/build-oci-boot.sh'
+      - 'scripts/test-oci-microvm-linux.sh'
+      - '.github/workflows/oci-microvm-linux.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/fluxvm-oci-init/**'
+      - 'crates/fluxvm-guest-agent/**'
+      - 'crates/fluxvm-scheduler/src/oci_*.rs'
+      - 'crates/fluxvm-qemu/**'
+      - 'crates/fluxvm-hypervisor/guest/oci-qemu-x86_64.config.fragment'
+      - 'scripts/build-oci-boot.sh'
+      - 'scripts/test-oci-microvm-linux.sh'
+      - '.github/workflows/oci-microvm-linux.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  boot-an-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Checkout fluxvm
+        uses: actions/checkout@v7
+        with:
+          path: fluxvm
+      - name: Checkout guestkit (sibling path dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: zyvorai/guestkit
+          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          path: guestkit
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Install system dependencies
+        run: >-
+          fluxvm/scripts/ci-install-apt-deps.sh libsystemd-dev libhivex-dev clang llvm libbpf-dev linux-libc-dev
+          build-essential flex bison bc libelf-dev libssl-dev cpio zstd xz-utils file musl-tools
+          qemu-system-x86 qemu-utils e2fsprogs
+      - name: /dev/kvm must be there
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm
+          uname -a
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fluxvm
+          key: oci-microvm-linux
+      - name: Boot artifacts cache
+        id: boot
+        uses: actions/cache@v6
+        with:
+          path: fluxvm/dist/oci-boot
+          key: oci-boot-x86_64-${{ hashFiles('fluxvm/scripts/build-oci-boot.sh', 'fluxvm/crates/fluxvm-hypervisor/guest/oci-qemu-x86_64.config.fragment', 'fluxvm/crates/fluxvm-oci-init/**', 'fluxvm/crates/fluxvm-guest-agent/**', 'fluxvm/crates/fluxvm-guest-protocol/**', 'fluxvm/Cargo.lock') }}
+      - name: Build oci-kernel and oci-initrd (x86_64)
+        if: steps.boot.outputs.cache-hit != 'true'
+        working-directory: fluxvm
+        run: scripts/build-oci-boot.sh dist/oci-boot
+      - name: Unit tests of what this path adds
+        working-directory: fluxvm
+        run: |
+          cargo test --locked -p fluxvm-oci-init
+          cargo test --locked -p fluxvm-scheduler --lib oci_
+      - name: Build fluxctl
+        working-directory: fluxvm
+        run: cargo build --locked -p fluxctl
+      - name: Boot an image in its own microVM
+        working-directory: fluxvm
+        run: sudo scripts/test-oci-microvm-linux.sh target/debug/fluxctl dist/oci-boot

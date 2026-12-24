@@ -314,6 +314,10 @@ pub struct ProcessSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnpackConfig {
     pub layers: Vec<UnpackLayer>,
+    /// A block device holding the blobs as an ext4 filesystem (Linux hosts). Absent: the virtiofs share
+    /// [`BLOBS_TAG`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blobs_disk: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -709,6 +713,7 @@ mod tests {
             (NetworkMode::Dhcp, ExitPolicy::Keep, 17777, false)
         );
         let u = InitConfig::Unpack(UnpackConfig {
+            blobs_disk: None,
             layers: vec![UnpackLayer {
                 blob: "ab".into(),
                 compression: Compression::Zstd,

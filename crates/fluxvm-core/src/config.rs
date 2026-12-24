@@ -223,7 +223,12 @@ impl Default for AppleConfig {
         Self {
             oci_kernel: "oci-kernel".into(),
             oci_initrd: "oci-initrd".into(),
-            oci_cmdline: "console=hvc0 loglevel=4 panic=-1".into(),
+            // A virtio console on `vz`, the 8250 serial port under QEMU on Linux.
+            oci_cmdline: if cfg!(target_os = "macos") {
+                "console=hvc0 loglevel=4 panic=-1".into()
+            } else {
+                "console=ttyS0 loglevel=3 panic=-1".into()
+            },
             oci_builder_memory_mib: 1024,
             oci_registry_credentials: Vec::new(),
             oci_warm_slots: 0,

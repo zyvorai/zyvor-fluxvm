@@ -647,6 +647,9 @@ impl VmManager {
             };
         }
         let mut s = self.runtime_facts().support();
+        if s.vm_image.is_ok() {
+            s.vm_image = crate::oci_microvm::host_support(&self.cfg);
+        }
         if !self.cfg.sandbox.container.enabled {
             s.container = Err("disabled by sandbox.container.enabled = false".into());
         }
