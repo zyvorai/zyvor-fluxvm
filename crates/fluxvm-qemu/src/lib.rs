@@ -1466,6 +1466,8 @@ mod tests {
         // as an ordinary user (CI, a laptop) would fail on it.
         Config {
             run_dir: std::env::temp_dir().join("fluxvm-qemu-tests"),
+            // The expected arguments are x86's, on any host.
+            qemu_binary: "qemu-system-x86_64".into(),
             ..Config::default()
         }
     }
@@ -1473,7 +1475,8 @@ mod tests {
     /// A stand-in VMM: an executable shell script.
     fn script(dir: &Path, body: &str) -> String {
         use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("fake-qemu");
+        // Named for x86, so a launch on an arm64 host does not look for firmware.
+        let path = dir.join("qemu-system-x86_64");
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path.to_str().unwrap().to_string()

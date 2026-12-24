@@ -189,6 +189,7 @@ mod tests {
     fn cfg() -> Config {
         Config {
             run_dir: "/run/fx".into(),
+            qemu_binary: "qemu-system-x86_64".into(),
             ..Config::default()
         }
     }
