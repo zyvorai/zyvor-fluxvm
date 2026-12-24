@@ -13,6 +13,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'index',
         'getting-started',
+        'mac-quickstart',
         'install',
         'install-macos',
         'tutorials/README',
