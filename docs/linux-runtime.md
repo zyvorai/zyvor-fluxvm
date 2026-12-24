@@ -51,7 +51,7 @@ So Linux had microVMs for VM sandboxes and a weak process tier, but **no way to 
 | Rootless | yes, with an unprivileged user namespace (uid 0 inside = your uid; see AppArmor note) | needs `/dev/kvm` access, no root | engine VM needs `/dev/kvm` |
 | Kernel features | cgroup v2, seccomp, mount/pid/ipc/uts/net namespaces; user namespaces for rootless; systemd >= 240 for `append:` logs | `/dev/kvm` (KVM), a backend (QEMU/Cloud Hypervisor/Firecracker) | `/dev/kvm` |
 | Limits | memory, cpu, pids, io weight (cgroup v2 via systemd or direct) | vcpus, memory | engine VM |
-| Network | none (loopback) by default, or the host namespace for trusted code. Published ports (`-p`, TCP and UDP, root daemon) through the daemon, **no egress policy yet** | NIC with the egress policy (vz) | docker networks |
+| Network | none (loopback) by default, or the host namespace for trusted code. Published ports (`-p`, TCP and UDP, root daemon) through the daemon, an egress allow-list with `--allow-host` ([egress-enforcement.md](egress-enforcement.md), root daemon) | NIC with the egress policy (vz) | docker networks |
 | exec / files / logs / TTL / delete | yes (same sandbox API) | yes | docker CLI |
 
 ### Which one should I pick
@@ -234,10 +234,10 @@ or firewall rule, so it coexists with Cilium, kube-proxy, libvirt and ufw). What
   to QEMU/Cloud Hypervisor/Firecracker needs an OCI boot image (kernel, initramfs with `fluxvm-oci-init`), a block device built from the
   image (the same unpack, into ext4) and the vsock agent. The request is refused with that reason; `runtime: vm` without an image creates
   the usual VM sandbox. Next step: build the ext4 rootfs from the shared unpack cache and boot it with the existing Linux backends.
-- **Private networks, the egress allow-list, named volumes, health checks, secrets** for containers: refused with a reason (host bind
-  mounts and published ports exist: see above). `--offline` (the default) is a network namespace with only loopback. Networking plan:
-  veth + bridge only when the daemon is root and configured; rootless user-mode networking (slirp4netns style; `fluxvm-usernet` is the
-  likely base) otherwise; the egress policy then applies at the bridge. Published ports need none of it (below).
+- **Private networks, named volumes, health checks, secrets** for containers: refused with a reason (host bind
+  mounts and published ports exist: see above). `--offline` (the default) is a network namespace with only loopback. The egress
+  allow-list ([egress-enforcement.md](egress-enforcement.md)) and published ports (below) need no container network; an allow-list on a
+  rootless daemon is refused.
 - Non-root image users under a rootless daemon; user *names* are resolved from the image's `/etc/passwd` for a root daemon.
 - Stacks (`after`/`requires` exist on the spec and in the unit; the stack file format does not drive them yet).
 - A status update when a container exits (the record stays `running`; `sandbox logs` reports the exit code and `stopped`).

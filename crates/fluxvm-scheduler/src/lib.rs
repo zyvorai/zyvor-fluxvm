@@ -34,6 +34,7 @@ pub mod cbt;
 pub mod changes;
 mod clone_ports;
 pub mod confidential;
+pub mod container_egress;
 pub mod container_ports;
 pub mod container_sandbox;
 pub mod density;
@@ -1374,6 +1375,7 @@ pub struct VmManager {
     scheduled_snapshots_busy: std::sync::atomic::AtomicBool,
     /// Listeners of native containers' published ports.
     pub(crate) container_ports: container_ports::ContainerPorts,
+    pub(crate) container_egress: container_egress::ContainerEgress,
 }
 
 impl VmManager {
@@ -1418,6 +1420,7 @@ impl VmManager {
             activity: AsyncMutex::new(HashMap::new()),
             scheduled_snapshots_busy: std::sync::atomic::AtomicBool::new(false),
             container_ports: Default::default(),
+            container_egress: Default::default(),
         }))
     }
 

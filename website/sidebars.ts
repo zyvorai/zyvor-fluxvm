@@ -32,6 +32,7 @@ const sidebars: SidebarsConfig = {
         'build-image-tutorials',
         'fork-and-restore',
         'qemu-egress',
+        'egress-enforcement',
         'network-policy',
         'agent-sessions-guide',
         'recipes',
