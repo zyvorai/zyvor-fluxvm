@@ -68,6 +68,7 @@ pub mod oci_sandbox;
 pub mod power_schedule;
 pub mod procbox_sandbox;
 mod recovery;
+mod redefine;
 mod run_lifecycle;
 mod sandbox;
 pub mod sandbox_density;
