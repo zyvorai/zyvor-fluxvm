@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`cloud_init.primary_nic` gives the primary card a static address from the first boot.** Its MAC, address, gateway and DNS go into the seed's `network-config`, so the guest never runs DHCP on it. Older daemons ignore the field. It cannot be combined with `static_network`.
 - **Breaking for Go users:** the Go SDK module is now `github.com/zyvorai/zyvor-fluxvm/go` (was `github.com/zyvorai/fluxvm/go`). Update `go.mod` and imports.
 - **A manual SDK release workflow** (`release-sdks.yml`, dry run by default) for PyPI and npm trusted publishing and the Go tag. Package metadata and READMEs say a paid Order is required before installation. Nothing has been published. See `docs/sdk-publishing.md`.
 - **An OpenAI Agents SDK sandbox provider** (`pip install "./python[openai-agents]"`, `fluxvm.openai_agents`, openai-agents 0.30.x): a sandbox agent's commands, files, snapshots and resume on a FluxVM VM. Tested against a stand-in API that runs commands on the test machine; **not yet run against a real daemon or guest**. See `docs/openai-agents-sandbox.md`.

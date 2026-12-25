@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use fluxvm_core::{
     config::Config,
-    model::{CloudInitSpec, SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE},
+    model::{CloudInitPrimaryNic, CloudInitSpec, SSH_HOST_KEY_FILE, SSH_HOST_PUBLIC_KEY_FILE},
     private_fs,
     process::run_checked,
 };
@@ -224,7 +224,19 @@ fn write_seed_files(
 
     let network_config = dir.join("network-config");
     let nics = static_nic_entries(ci);
-    let network_config = if ci.static_network {
+    if ci.static_network && ci.primary_nic.is_some() {
+        anyhow::bail!("cloud_init.primary_nic cannot be combined with cloud_init.static_network");
+    }
+    let network_config = if let Some(primary) = &ci.primary_nic {
+        // No catch-all DHCP entry: the guest's other cards are left as they are without a network-config, where
+        // cloud-init's fallback configures one card only.
+        let netcfg = format!(
+            "version: 2\nethernets:\n{}{nics}",
+            primary_nic_entry(primary, ci.mtu)
+        );
+        private_fs::write(&network_config, netcfg).context("writing cloud-init network-config")?;
+        Some(network_config)
+    } else if ci.static_network {
         let (cidr, gateway) = static_net
             .context("static_network is set but no address was prepared -- network prep must run before build_seed")?;
         // `match: {name: en*}` rather than a specific interface name: which
@@ -256,6 +268,31 @@ fn write_seed_files(
         None
     };
     Ok((user_data, meta_data, network_config))
+}
+
+/// The network-config v2 entry for `ci.primary_nic`: matched by MAC, no DHCP, with its route and DNS servers.
+fn primary_nic_entry(nic: &CloudInitPrimaryNic, mtu: Option<u16>) -> String {
+    let mut out = format!(
+        "  fluxvm-primary:\n    match:\n      macaddress: {}\n    dhcp4: false\n    dhcp6: false\n    addresses:\n      - {}\n",
+        yaml_quote(&nic.mac.to_ascii_lowercase()),
+        yaml_quote(&nic.address)
+    );
+    if let Some(gateway) = &nic.gateway {
+        out.push_str(&format!(
+            "    routes:\n      - to: default\n        via: {}\n",
+            yaml_quote(gateway)
+        ));
+    }
+    if !nic.dns.is_empty() {
+        out.push_str("    nameservers:\n      addresses:\n");
+        for server in &nic.dns {
+            out.push_str(&format!("        - {}\n", yaml_quote(server)));
+        }
+    }
+    if let Some(m) = mtu {
+        out.push_str(&format!("    mtu: {m}\n"));
+    }
+    out
 }
 
 /// network-config v2 entries for `ci.static_nics`: matched by MAC, one static address, no DHCP, no link-local and no
@@ -614,6 +651,35 @@ mod tests {
                 "{state}"
             );
         }
+    }
+
+    #[test]
+    fn a_primary_card_is_static_from_the_first_boot() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ci = spec(vec![]);
+        ci.primary_nic = Some(CloudInitPrimaryNic {
+            mac: "52:54:00:AB:CD:EF".into(),
+            address: "192.168.1.20/24".into(),
+            gateway: Some("192.168.1.1".into()),
+            dns: vec!["192.168.1.1".into(), "1.1.1.1".into()],
+        });
+        let (_, _, nc) = write_seed_files(d.path(), &ci, None).unwrap();
+        let body = fs::read_to_string(nc.expect("a network-config")).unwrap();
+        assert!(
+            body.starts_with("version: 2\nethernets:\n  fluxvm-primary:\n"),
+            "{body}"
+        );
+        assert!(body.contains("macaddress: '52:54:00:ab:cd:ef'"), "{body}");
+        assert!(body.contains("- '192.168.1.20/24'") && body.contains("via: '192.168.1.1'"));
+        assert!(body.contains("      addresses:\n        - '192.168.1.1'\n        - '1.1.1.1'\n"));
+        assert!(
+            body.contains("dhcp4: false") && !body.contains("dhcp4: true"),
+            "{body}"
+        );
+
+        ci.static_network = true;
+        let err = write_seed_files(d.path(), &ci, Some(("10.0.0.2/28", "10.0.0.1"))).unwrap_err();
+        assert!(err.to_string().contains("primary_nic"), "{err}");
     }
 
     #[test]
