@@ -44,17 +44,29 @@ impl SnapshotDisk {
         &self.metadata
     }
 
-    /// The restore succeeded: the earlier disks are no longer needed.
-    pub(crate) fn keep(self) {
-        let kept = self
-            .previous
-            .into_iter()
-            .chain(self.data.into_iter().filter_map(|(_, p)| p));
-        for previous in kept {
-            if let Err(e) = fs::remove_file(&previous) {
-                tracing::warn!(file = %previous.display(), error = %e, "removing the disk from before a snapshot start");
+    /// The restore succeeded: the earlier disks are no longer needed. Each is
+    /// removed once its replacement is on stable storage, so a host crash in
+    /// between does not leave only a half-written disk. That write-back takes
+    /// seconds for a large image, so it runs on its own thread.
+    pub(crate) fn keep(self) -> std::thread::JoinHandle<()> {
+        let replaced: Vec<(PathBuf, PathBuf)> = std::iter::once((self.disk, self.previous))
+            .chain(self.data)
+            .filter_map(|(disk, previous)| previous.map(|p| (disk, p)))
+            .collect();
+        std::thread::spawn(move || {
+            for (disk, previous) in replaced {
+                let removed = fs::File::open(&disk)
+                    .and_then(|f| f.sync_data())
+                    .and_then(|()| fs::remove_file(&previous));
+                match removed {
+                    // The VM was deleted meanwhile, and its files with it.
+                    Err(e) if e.kind() != ErrorKind::NotFound => {
+                        tracing::warn!(file = %previous.display(), error = %e, "removing the disk from before a snapshot start");
+                    }
+                    _ => {}
+                }
             }
-        }
+        })
     }
 
     /// Puts the earlier disks back. Only once nothing runs on the new ones.
@@ -89,19 +101,41 @@ fn swap_in(source: &Path, disk: &Path, held: bool) -> Result<Option<PathBuf>> {
             .with_context(|| format!("copying snapshot disk {}", source.display()))?;
         fluxvm_core::private_fs::restrict_disk(&staged)
             .with_context(|| format!("restricting {}", staged.display()))?;
-        if held {
+        if !held {
+            return fs::rename(&staged, disk)
+                .with_context(|| format!("replacing {}", disk.display()));
+        }
+        let kept = {
             let mut name = disk.as_os_str().to_owned();
             name.push(format!(
                 ".before-restore-{}",
                 &Uuid::new_v4().simple().to_string()[..8]
             ));
-            let kept = PathBuf::from(name);
-            // A second name, so `disk` is never missing.
-            if fs::hard_link(disk, &kept).is_err() {
-                fs::rename(disk, &kept).context("setting the VM's disk aside")?;
+            PathBuf::from(name)
+        };
+        // Not a rename over `disk`: ext4 starts writing a replacing file back
+        // inside such a rename (auto_da_alloc), which holds the start for as
+        // long as the disk takes to take the whole image. An exchange does not,
+        // and `disk` is never missing either.
+        if exchange(&staged, disk).is_ok() {
+            // `staged` now names the VM's earlier disk.
+            if let Err(e) = fs::rename(&staged, &kept) {
+                exchange(&staged, disk).with_context(|| {
+                    format!(
+                        "putting the VM's disk back; it is kept as {}",
+                        staged.display()
+                    )
+                })?;
+                return Err(e).context("setting the VM's disk aside");
             }
             previous = Some(kept);
+            return Ok(());
         }
+        // No exchange here: a second name, so `disk` is never missing.
+        if fs::hard_link(disk, &kept).is_err() {
+            fs::rename(disk, &kept).context("setting the VM's disk aside")?;
+        }
+        previous = Some(kept);
         fs::rename(&staged, disk).with_context(|| format!("replacing {}", disk.display()))
     })();
     if let Err(e) = swapped {
@@ -122,6 +156,35 @@ fn swap_in(source: &Path, disk: &Path, held: bool) -> Result<Option<PathBuf>> {
         return Err(e);
     }
     Ok(previous)
+}
+
+/// Atomically swaps the files two names refer to.
+#[cfg(target_os = "linux")]
+fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let a = std::ffi::CString::new(a.as_os_str().as_bytes())?;
+    let b = std::ffi::CString::new(b.as_os_str().as_bytes())?;
+    // SAFETY: both paths are NUL-terminated and outlive the call.
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            a.as_ptr(),
+            libc::AT_FDCWD,
+            b.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn exchange(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(ErrorKind::Unsupported.into())
 }
 
 fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
@@ -252,7 +315,7 @@ mod tests {
                 placed.undo().unwrap();
                 assert_eq!(fs::read_to_string(&disk).unwrap(), "current");
             } else {
-                placed.keep();
+                placed.keep().join().unwrap();
                 assert_eq!(fs::read_to_string(&disk).unwrap(), "guest write");
             }
             // root.raw and snapshots/: nothing is left beside them.
@@ -302,7 +365,7 @@ mod tests {
                 assert_eq!(fs::read_to_string(&mine).unwrap(), "live data");
                 assert_eq!(fs::read_to_string(&disk).unwrap(), "current");
             } else {
-                placed.keep();
+                placed.keep().join().unwrap();
                 assert_eq!(fs::read_to_string(&mine).unwrap(), "guest write");
             }
             assert_eq!(fs::read_dir(mine.parent().unwrap()).unwrap().count(), 1);

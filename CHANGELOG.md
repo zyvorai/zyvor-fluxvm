@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **In-tree KVM: starting from a snapshot no longer waits for the disk copy to reach storage, on filesystems without reflinks.** The copy was renamed over the VM's disk, and ext4 writes a replacing file back inside that rename. The two are now exchanged atomically, and the old disk is removed in the background once the new one is synced. The daemon logs `snapshot start timing` (disk and VMM milliseconds).
+- **`identity=unique` forks work on guests with systemd older than 244, such as Ubuntu 18.04.** `networkctl reconfigure` does not exist there, so the DHCP step failed and the fork was refused. `systemd-networkd` is now restarted instead. The guest image needs the new `fluxvm-guest-agent`.
 - **`fluxctl ssh` and `port-forward` work on a VM created with SSH keys and no user.** cloud-init puts such keys on its default account, `cloud`, but both commands logged in as `root` and were refused.
 - **`fluxctl start` relaunches a VM whose VMM crashed or was lost to a host reboot.** Until the daemon's reconcile saw it (never, without a daemon) the record stayed `running` and `start` answered without launching anything.
 - **A failed `vz` start quotes only that launch's runner output**, not the events of earlier boots.
