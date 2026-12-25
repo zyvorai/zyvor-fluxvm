@@ -43,7 +43,7 @@ ok() { echo "ok   $*"; }
 api() { # method path [body] -> sets OUT (body) and CODE (HTTP status)
   local raw
   raw=$(curl -s -w '\n%{http_code}' -X "$1" "${API}$2" "${AUTH[@]}" \
-    -H 'Content-Type: application/json' ${3:+-d "$3"})
+    -H 'Content-Type: application/json' ${INC:+-H 'x-fluxvm-include: agent-token'} ${3:+-d "$3"})
   CODE=${raw##*$'\n'}
   OUT=${raw%$'\n'*}
 }
@@ -105,7 +105,7 @@ up1=$(uptime_of "$(wait_agent "$SRC")") || fail "guest agent never answered"
 ok "guest up ${up1}s"
 
 # --- 2. loopback migration with adopt ------------------------------------------
-api GET "/v1/vms/${SRC}"; record=$OUT
+INC=1 api GET "/v1/vms/${SRC}"; record=$OUT
 api POST /v1/migration/receivers "{\"record\":${record},\"listen_host\":\"127.0.0.1\",\"listen_port\":0}"; out=$OUT
 [[ "$CODE" == 201 ]] || fail "adopt-mode receiver: $CODE $out"
 RECV=$(printf '%s' "$out" | jget '["id"]'); TOKEN=$(printf '%s' "$out" | jget '["token"]')
