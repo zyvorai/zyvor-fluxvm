@@ -145,7 +145,7 @@ function Hero() {
           <Link className={styles.primary} to="/docs/kubernetes-on-mac">
             Read the guide
           </Link>
-          <Link className={styles.secondary} to="/docs/install-macos">
+          <Link className={styles.secondary} to="/docs/mac-quickstart">
             Install
           </Link>
         </div>

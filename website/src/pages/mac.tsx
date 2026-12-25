@@ -388,7 +388,7 @@ const INSTALL_TABS: {id: string; label: string; note: ReactNode; code: string}[]
       'git clone https://github.com/zyvorai/zyvor-fluxvm.git',
       'git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit',
       'git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"',
-      'cd zyvor-fluxvm && cargo build -p fluxctl',
+      'cd zyvor-fluxvm && cargo build -p fluxctl -p fluxvm-usernet',
       'export PATH="$PWD/target/debug:$PATH"',
       'fluxctl vz doctor                          # checks this Mac',
     ].join('\n'),

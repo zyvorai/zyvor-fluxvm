@@ -49,7 +49,7 @@ const STEPS: {n: number; title: string; body: string; code: string}[] = [
     n: 1,
     title: 'Run FluxVM on every Mac',
     body: 'The daemon as a service in a logged-in session, so warm starts and snapshot restore survive a reboot.',
-    code: ['cargo build -p fluxctl          # in a source checkout', 'target/debug/fluxctl service install'].join('\n'),
+    code: ['cargo build -p fluxctl -p fluxvm-usernet   # in a source checkout', 'target/debug/fluxctl service install'].join('\n'),
   },
   {
     n: 2,
