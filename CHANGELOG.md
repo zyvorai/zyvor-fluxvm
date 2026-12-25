@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Security: the egress proxy could send a credential, and allow a request, to a host that was not allowed.** A `Host` such as `attacker.example?.api.github.com` passed the `github.com` suffix match for `egress_allow_domains`, grants and `credential_vault`, while the upstream request went to `attacker.example`. Ambiguous hosts are now refused with 403.
+- **Security: credential grants are safer by default.** A grant is sent only over TLS unless it sets `allow_plain_http` (**behaviour change**), `TRACE`/`TRACK` never carry a credential, stopping a sandbox unbinds its grants from the address it gives up (another VM could inherit it), and a grant for an address another sandbox's grants hold is refused.
 - **In-tree KVM: starting from a snapshot no longer waits for the disk copy to reach storage, on filesystems without reflinks.** The copy was renamed over the VM's disk, and ext4 writes a replacing file back inside that rename. The two are now exchanged atomically, and the old disk is removed in the background once the new one is synced. The daemon logs `snapshot start timing` (disk and VMM milliseconds).
 - **`identity=unique` forks work on guests with systemd older than 244, such as Ubuntu 18.04.** `networkctl reconfigure` does not exist there, so the DHCP step failed and the fork was refused. `systemd-networkd` is now restarted instead. The guest image needs the new `fluxvm-guest-agent`.
 - **`fluxctl ssh` and `port-forward` work on a VM created with SSH keys and no user.** cloud-init puts such keys on its default account, `cloud`, but both commands logged in as `root` and were refused.

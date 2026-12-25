@@ -128,6 +128,7 @@ mod tests {
             expires_at: None,
             methods: Vec::new(),
             paths: Vec::new(),
+            allow_plain_http: false,
         }
     }
 

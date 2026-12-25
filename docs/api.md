@@ -845,6 +845,8 @@ Guide: [credential-broker.md](credential-broker.md).
   and whitespace are rejected.
 - `ttl_seconds` (1..=86400, default 3600) or `expires_at` (RFC 3339, at most 24 h ahead). If both are
   sent, `expires_at` wins.
+- `allow_plain_http` (default `false`): without it the secret is sent only over TLS. See the
+  [threat model](credential-broker.md#threat-model-and-limits).
 - At most 32 live grants per sandbox.
 
 Response (`GrantInfo`, which has no secret field):
@@ -857,6 +859,9 @@ Response (`GrantInfo`, which has no secret field):
   "hosts": ["api.github.com"],
   "created_at": "2026-10-08T12:00:00Z",
   "expires_at": "2026-10-08T12:15:00Z",
+  "methods": [],
+  "paths": [],
+  "allow_plain_http": false,
   "bound": true
 }
 ```

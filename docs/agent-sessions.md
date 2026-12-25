@@ -117,6 +117,8 @@ Not run on a live guest: the plan is unit-tested and the route's refusals are ro
 The sandbox credential broker (`/v1/sandboxes/{id}/grants`) through the session, so an agent can call an authenticated
 API without ever holding the secret: the egress proxy injects the `Authorization` header for the named hosts, for traffic
 from this sandbox's address only.
+The secret is sent over TLS only unless the grant sets `allow_plain_http`; see the broker's
+[threat model and limits](credential-broker.md#threat-model-and-limits).
 
 ```bash
 fluxctl agent grant <session> --secret-ref gh-token --host api.github.com --ttl-seconds 1800

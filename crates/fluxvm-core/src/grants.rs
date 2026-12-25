@@ -77,6 +77,10 @@ pub struct GrantRequest {
     /// path. A path with `..`, `//`, `%` or a backslash never matches (it is not canonical).
     #[serde(default)]
     pub paths: Vec<String>,
+    /// Also send the secret on unencrypted `http://` requests. Off by default: anyone on the path
+    /// to the destination can read it, and the guest chooses the scheme.
+    #[serde(default)]
+    pub allow_plain_http: bool,
 }
 
 /// The public, secret-free view of a grant.
@@ -92,6 +96,9 @@ pub struct GrantInfo {
     /// Empty means any path.
     #[serde(default)]
     pub paths: Vec<String>,
+    /// Whether the secret may travel over unencrypted HTTP.
+    #[serde(default)]
+    pub allow_plain_http: bool,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
     /// Whether the sandbox's source address is known. A grant without one
@@ -286,6 +293,11 @@ impl GrantStore {
         if value.expose().is_empty() {
             return Err(GrantError::Invalid("secret value is empty".into()));
         }
+        if value.expose().chars().any(char::is_control) {
+            return Err(GrantError::Invalid(
+                "secret value has control characters (a trailing newline?)".into(),
+            ));
+        }
         if req.hosts.is_empty() {
             return Err(GrantError::Invalid(
                 "a grant needs at least one host".into(),
@@ -333,6 +345,19 @@ impl GrantStore {
         }
 
         let mut inner = self.lock();
+        // One address, one sandbox: taking it over would hand this secret to the other's traffic.
+        if let Some(ip) = source_ip
+            && let Some(other) = inner.sources.get(&ip)
+            && other != sandbox_id
+            && inner
+                .grants
+                .get(other)
+                .is_some_and(|l| l.iter().any(|g| g.info.expires_at > now))
+        {
+            return Err(GrantError::Invalid(format!(
+                "address {ip} is bound to another sandbox's grants"
+            )));
+        }
         let list = inner.grants.entry(sandbox_id.to_string()).or_default();
         list.retain(|g| g.info.expires_at > now);
         if list.len() >= MAX_GRANTS_PER_SANDBOX {
@@ -345,6 +370,7 @@ impl GrantStore {
             hosts,
             methods,
             paths,
+            allow_plain_http: req.allow_plain_http,
             created_at: now,
             expires_at,
             bound: source_ip.is_some(),
@@ -425,18 +451,19 @@ impl GrantStore {
     /// Find the credential for traffic from `peer` to `host`, if a live grant
     /// of the sandbox that owns `peer` covers that host.
     pub fn resolve(&self, peer: IpAddr, host: &str, now: DateTime<Utc>) -> Option<Injection> {
-        self.resolve_for(peer, host, None, None, now)
+        self.resolve_for(peer, host, None, None, true, now)
     }
 
     /// Like [`GrantStore::resolve`], and a grant with `methods` or `paths` limits matches only a
     /// request that is within them. The credential is not sent otherwise (the request still goes
-    /// through, without it).
+    /// through, without it). Without `over_tls` only a grant with `allow_plain_http` matches.
     pub fn resolve_for(
         &self,
         peer: IpAddr,
         host: &str,
         method: Option<&str>,
         path: Option<&str>,
+        over_tls: bool,
         now: DateTime<Utc>,
     ) -> Option<Injection> {
         let inner = self.lock();
@@ -447,7 +474,9 @@ impl GrantStore {
             .iter()
             .filter(|g| g.info.expires_at > now)
             .find(|g| {
-                g.info.hosts.iter().any(|p| host_matches(p, host)) && g.info.allows(method, path)
+                (over_tls || g.info.allow_plain_http)
+                    && g.info.hosts.iter().any(|p| host_matches(p, host))
+                    && g.info.allows(method, path)
             })
             .map(|g| Injection {
                 sandbox_id: g.info.sandbox_id.clone(),
@@ -504,11 +533,67 @@ mod tests {
             expires_at: None,
             methods: Vec::new(),
             paths: Vec::new(),
+            allow_plain_http: false,
         }
     }
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn plain_http_needs_the_grant_to_say_so() {
+        let s = GrantStore::new();
+        let now = Utc::now();
+        let peer = ip("10.0.0.2");
+        let secret = || Secret::new("Bearer t");
+        s.add("a", &req(&["x.io"]), secret(), Some(peer), now)
+            .unwrap();
+        assert!(
+            s.resolve_for(peer, "x.io", None, None, false, now)
+                .is_none()
+        );
+        let mut plain = req(&["x.io"]);
+        plain.allow_plain_http = true;
+        let info = s.add("a", &plain, secret(), Some(peer), now).unwrap();
+        let hit = s.resolve_for(peer, "x.io", None, None, false, now).unwrap();
+        assert_eq!(hit.grant_id, info.id);
+    }
+
+    #[test]
+    fn a_second_sandbox_cannot_take_over_a_bound_address() {
+        let s = GrantStore::new();
+        let now = Utc::now();
+        let peer = ip("10.0.0.2");
+        let secret = || Secret::new("Bearer t");
+        s.add("a", &req(&["x.io"]), secret(), Some(peer), now)
+            .unwrap();
+        assert!(
+            s.add("b", &req(&["x.io"]), secret(), Some(peer), now)
+                .is_err()
+        );
+        assert_eq!(s.resolve(peer, "x.io", now).unwrap().sandbox_id, "a");
+        // Once `a` gives the address up, `b` may have it.
+        s.rebind("a", None).unwrap();
+        assert!(s.resolve(peer, "x.io", now).is_none());
+        s.add("b", &req(&["x.io"]), secret(), Some(peer), now)
+            .unwrap();
+        assert_eq!(s.resolve(peer, "x.io", now).unwrap().sandbox_id, "b");
+    }
+
+    #[test]
+    fn a_value_with_control_characters_is_refused_without_echoing_it() {
+        let s = GrantStore::new();
+        let e = s
+            .add(
+                "a",
+                &req(&["x.io"]),
+                Secret::new("Bearer t0ps3cret\n"),
+                None,
+                Utc::now(),
+            )
+            .unwrap_err();
+        assert!(!e.to_string().contains("t0ps3cret"), "{e}");
     }
 
     #[test]
@@ -529,7 +614,7 @@ mod tests {
             .unwrap();
         assert_eq!(info.methods, vec!["GET".to_string()]);
         let hit = |m: Option<&str>, p: Option<&str>| {
-            s.resolve_for(ip("10.0.0.2"), "git.example", m, p, now)
+            s.resolve_for(ip("10.0.0.2"), "git.example", m, p, true, now)
                 .is_some()
         };
         assert!(hit(Some("GET"), Some("/org/repo.git/info/refs")));
