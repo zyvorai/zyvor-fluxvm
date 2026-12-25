@@ -31,6 +31,8 @@ pub mod security;
 pub mod signing;
 pub mod spec_lint;
 pub mod support_bundle;
+pub mod cheatsheet;
+pub mod stack_templates;
 pub mod support_collect;
 pub mod topology;
 pub mod up;

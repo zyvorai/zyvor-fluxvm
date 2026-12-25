@@ -57,6 +57,7 @@ mod agent_sessions;
 mod cluster_health;
 mod docker_view;
 mod guest_ops;
+mod cli_api;
 mod k3s_backups;
 mod kube;
 mod kube_actions;
@@ -1063,6 +1064,7 @@ pub fn router(manager: Arc<VmManager>) -> Router {
         .merge(mac_view::routes())
         .merge(cluster_health::routes())
         .merge(k3s_backups::routes())
+        .merge(cli_api::routes())
         .merge(support_bundle::routes())
         .merge(image_security::routes())
         .merge(up_plan::routes())
