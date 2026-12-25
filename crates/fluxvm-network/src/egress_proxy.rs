@@ -20,7 +20,7 @@ use axum::{
     Router,
     body::Body,
     extract::{ConnectInfo, State},
-    http::{HeaderMap, HeaderName, Method, Request, StatusCode, Uri, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::any,
 };
@@ -226,7 +226,9 @@ fn vet_request(
     uri: &Uri,
     headers: &HeaderMap,
 ) -> Result<Vetted, (StatusCode, String)> {
-    let filtering = acl.is_active() || !cfg.egress_allow_domains.is_empty();
+    // A configured credential makes the host security-relevant too.
+    let filtering =
+        acl.is_active() || !cfg.egress_allow_domains.is_empty() || !cfg.credential_vault.is_empty();
     let header_host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
 
     // Legacy behaviour when nothing is filtered: the Host header, port stripped.
@@ -572,7 +574,18 @@ async fn forward(
         builder = builder.header(name, value);
     }
     if let Some(auth) = &inject_authorization {
-        builder = builder.header(header::AUTHORIZATION, auth);
+        // `sensitive` keeps it out of header debug output and HPACK tables. A
+        // value that is not a legal header fails the request, unsent.
+        match HeaderValue::from_str(auth) {
+            Ok(mut v) => {
+                v.set_sensitive(true);
+                builder = builder.header(header::AUTHORIZATION, v);
+            }
+            Err(_) => {
+                warn!(%url, "egress credential is not a valid header value");
+                return StatusCode::BAD_GATEWAY.into_response();
+            }
+        }
     }
     if let Some(body) = body {
         builder = builder.body(reqwest::Body::wrap_stream(capped(
@@ -656,20 +669,26 @@ fn peer_ip<B>(req: &Request<B>) -> Option<IpAddr> {
 /// The `Authorization` value to inject for `host`: a live per-sandbox grant of
 /// the sandbox behind `peer` wins; otherwise the global vault decision
 /// (`fallback`) applies. Every grant use is audited (destination and sandbox
-/// id, never the secret).
+/// id, never the secret). `TRACE`/`TRACK` never carry one: the server echoes
+/// the request, so the guest would read the secret back.
 fn broker_authorization(
     peer: Option<IpAddr>,
     host: &str,
     method: &Method,
     path: &str,
+    over_tls: bool,
     fallback: Option<String>,
 ) -> Option<String> {
+    if method == Method::TRACE || method.as_str().eq_ignore_ascii_case("TRACK") {
+        return None;
+    }
     if let Some(ip) = peer
         && let Some(inj) = fluxvm_core::grants::global().resolve_for(
             ip,
             host,
             Some(method.as_str()),
             Some(path),
+            over_tls,
             chrono::Utc::now(),
         )
     {
@@ -742,15 +761,20 @@ async fn handle_plain(
         return (status, reason).into_response();
     }
     let decision = vetted.decision;
-    let host = req
+    let header_host = req
         .headers()
         .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .map(|h| h.split(':').next().unwrap_or(h).to_string())
-        .unwrap_or_default();
+        .and_then(|v| v.to_str().ok());
+    let host = match http_acl::effective_host(uri.host(), header_host) {
+        Ok(h) => h,
+        Err(reason) => {
+            count_denied(StatusCode::FORBIDDEN, &method, &uri, &reason);
+            return (StatusCode::FORBIDDEN, reason).into_response();
+        }
+    };
     if transparent_port.is_some()
         && !state.cfg.egress_tls_allow_private
-        && is_internal_target(&host.to_ascii_lowercase())
+        && is_internal_target(&host)
     {
         let reason = format!("{host} refused: loopback/private targets are not allowed");
         count_denied(StatusCode::FORBIDDEN, &method, &uri, &reason);
@@ -771,12 +795,25 @@ async fn handle_plain(
         _ => url,
     };
 
+    // Last check before a credential is looked up: the URL about to be fetched
+    // must name the host that was judged.
+    let target = reqwest::Url::parse(&url).ok();
+    let Some(target) = target.filter(|u| {
+        u.host_str()
+            .is_some_and(|h| h.trim_end_matches('.') == host)
+    }) else {
+        let reason = format!("request target does not name the host {host:?}");
+        count_denied(StatusCode::FORBIDDEN, &method, &uri, &reason);
+        return (StatusCode::FORBIDDEN, reason).into_response();
+    };
+
     let headers = req.headers().clone();
     let inject = broker_authorization(
         peer_ip(&req),
         &host,
         &method,
         uri.path(),
+        target.scheme() == "https",
         decision.inject_authorization,
     );
     let body = has_body(&headers).then(|| req.into_body());
@@ -967,6 +1004,7 @@ async fn tunnel_request(
         &tunnel.host,
         &parts.method,
         parts.uri.path(),
+        true,
         vetted.decision.inject_authorization,
     );
     forward(

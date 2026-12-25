@@ -21,6 +21,10 @@ the value never appeared in the guest environment, the grant response or the ses
 nothing (`scripts/vz-https-live-test.sh`, 13 checks). The same test found that vz grants were bound to `guest_ip`, which a
 relayed vz guest does not have, so they never matched; they now bind to the guest's alias address. Not verified on QEMU/KVM.
 
+**Off by default.** A sandbox has no credential until an admin creates a grant for it, and the proxy that injects
+it runs only when `sandbox.egress_proxy_listen` is set. Read [Threat model and limits](#threat-model-and-limits)
+before relying on it.
+
 ## Creating a grant
 
 ```bash
@@ -51,6 +55,8 @@ Request fields:
 | `value` | Optional, write-only. The full header value to inject, for example `Bearer abc`. Never returned or logged |
 | `hosts` | Required, at least one. Bare host names |
 | `ttl_seconds` | 1 to 86400. Default 3600 (1 hour) |
+| `methods`, `paths` | Optional. Send the secret only with these methods / request paths (`*` is a wildcard). Empty: any |
+| `allow_plain_http` | Default `false`: the secret is sent only over TLS. `true` also sends it on `http://` requests |
 | `expires_at` | RFC 3339 alternative to `ttl_seconds`; wins if both are sent. Must be in the future and at most 24 hours away |
 
 **Secret source.** If `value` is present it is used. Otherwise the daemon reads the environment
@@ -63,6 +69,13 @@ environment form: the secret then never crosses the API.
 domain suffix on a label boundary: `github.com` matches `github.com` and `api.github.com`, and does
 not match `evilgithub.com` or `github.com.evil.io`. A leading `.` is ignored. Patterns containing `*`,
 `/`, `:`, `@`, `?` or whitespace are rejected (400).
+
+The `Host` header and request target must also be unambiguous: anything a URL parser would read as a different
+host than the text suggests (`evil.example?.github.com`, `#`, percent-encoding, IPv4 shorthand such as `127.1`)
+is refused with 403, and so is a `Host` that disagrees with the request line.
+
+**Transport.** A grant is used on intercepted or proxied HTTPS. Plain `http://` requests go out *without* the secret
+unless the grant sets `allow_plain_http`. `TRACE` and `TRACK` never carry it, because the server echoes the request.
 
 **Limits.** At most 32 live grants per sandbox (expired ones are dropped first; beyond that, 400:
 "revoke one first"). Maximum lifetime 24 hours.
@@ -90,9 +103,12 @@ sandbox may use. `GrantInfo` has no secret field at all.
 **`guest_ip` requirement and fail-closed matching.** A sandbox with no known guest IP gets a grant with
 `bound: false`. Such a grant can never match any traffic, so it injects nothing. Traffic from an
 unknown source address, a different sandbox, an expired grant, or a non-matching host also gets
-nothing from the broker. There is no wildcard source. Because the binding is taken when the grant is
-created, re-create the grant if the sandbox's address changes (for example after a restart that
-assigns a new IP).
+nothing from the broker. There is no wildcard source.
+
+**The address can change hands, the grant does not.** Tearing down a sandbox's network (for example on stop)
+unbinds its grants, because the address is then free for another VM. Starting a `netns` sandbox binds them again;
+for other network types, re-create the grant. Creating a grant for an address that another sandbox's live grants
+already hold is refused (400).
 
 The egress allow-list and L7 rules are evaluated as before; a grant only changes which value is injected
 and does not widen what the proxy allows.
@@ -119,6 +135,38 @@ records go to stderr as `fluxvm_audit ...`.
 
 The same protection now covers the global vault: `POST /v1/egress/check` no longer returns the
 `inject_authorization` value, and `Debug` output of the config shows `[redacted]`.
+
+## Threat model and limits
+
+**Protects against:** code in a guest reading a credential it is allowed to use (from its environment, disk, memory
+or the API), and sending it to a destination that was not granted: by naming another host, by disguising one in the
+`Host` header or request line, or by following a redirect (the proxy returns redirects to the guest, and the next
+request is judged on its own host). The secret is held in daemon memory only. It is not written to `vms.json`, not
+returned by any API, and not logged; audit records carry `secret_ref`.
+
+**Trusted:** the host, the daemon and its environment, admin API tokens, DNS as seen by the host, and every host a
+grant names.
+
+**Does not protect against:**
+
+- **Use of the credential.** The guest can make any request the grant allows, as often as it likes, until it expires
+  or is revoked. Narrow the credential itself (scopes), then `hosts`, `methods`, `paths` and the TTL.
+- **A destination that gives the secret back.** An upstream that echoes request headers (a debug endpoint, an error
+  page) puts the secret in a response the guest reads. Responses are not scanned.
+- **A broad `hosts` entry.** `github.com` covers every subdomain, on any port the proxy allows. A subdomain someone
+  else controls receives the secret.
+- **`paths` and the upstream's own parsing.** Paths are matched on the text the proxy sends. An upstream that
+  rewrites a path further (`;` parameters, case folding, override headers) may act outside the limit.
+- **Plain HTTP when opted in.** With `allow_plain_http`, anyone on the network path reads the secret, and the upstream
+  is not authenticated.
+- **A shared or forged source address.** A sandbox is recognised by the address its traffic comes from. Guests behind
+  one NAT address share a grant, and on a shared bridge or L2 segment without anti-spoofing a guest may take a
+  neighbour's address. Give sandboxes that hold grants their own network namespace (`netns`).
+- **Traffic that does not use the proxy.** It carries no credential, but the broker does not restrict it; that is the
+  job of [egress enforcement](egress-enforcement.md).
+
+**The global `credential_vault` is weaker than a grant.** It applies to every sandbox (and anything else that can reach
+the proxy), has no expiry, method or path limits, and is still sent over plain HTTP. Its values are in the config file.
 
 ## Fallback to the global vault
 

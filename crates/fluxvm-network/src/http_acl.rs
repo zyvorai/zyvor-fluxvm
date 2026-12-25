@@ -523,6 +523,14 @@ pub fn canon_host(s: &str) -> Result<String, String> {
     }
     let host = if let Some(rest) = s.strip_prefix('[') {
         let end = rest.find(']').ok_or("unterminated IPv6 literal")?;
+        let after = &rest[end + 1..];
+        if !(after.is_empty()
+            || after
+                .strip_prefix(':')
+                .is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit())))
+        {
+            return Err(format!("ambiguous host {s:?}"));
+        }
         &s[..end + 2]
     } else {
         match s.rsplit_once(':') {
@@ -534,6 +542,14 @@ pub fn canon_host(s: &str) -> Result<String, String> {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty() {
         return Err("empty host".into());
+    }
+    // What is judged must be exactly what a URL parser will contact. A suffix
+    // rule reads `evil.example?.good.example` as under `good.example`, the
+    // upstream URL reads it as `evil.example`; the same goes for `#`,
+    // percent-encoding and IPv4 shorthand such as `127.1`.
+    let contacted = reqwest::Url::parse(&format!("http://{host}/")).ok();
+    if contacted.as_ref().and_then(|u| u.host_str()) != Some(host.as_str()) {
+        return Err(format!("ambiguous host {s:?}"));
     }
     Ok(host)
 }
@@ -820,6 +836,26 @@ mod tests {
         assert!(effective_host(None, Some("")).is_err());
         assert!(effective_host(None, Some("user@good.example")).is_err());
         assert!(effective_host(None, Some("good.example/x")).is_err());
+    }
+
+    #[test]
+    fn canon_host_refuses_what_a_url_parser_would_read_differently() {
+        for bad in [
+            "evil.example?.good.example",
+            "evil.example#.good.example",
+            "evil.example%2f.good.example",
+            "good%2eexample",
+            "127.1",
+            "2130706433",
+            "0x7f.0.0.1",
+            "[::1]evil.example",
+            "good.example:http",
+        ] {
+            assert!(canon_host(bad).is_err(), "{bad}");
+        }
+        for good in ["a_b.example", "xn--bcher-kva.example", "127.0.0.1:80"] {
+            assert!(canon_host(good).is_ok(), "{good}");
+        }
     }
 
     #[test]

@@ -82,6 +82,13 @@ pub async fn prepare(cfg: &Config, id: Uuid, spec: &NetworkSpec) -> Result<Prepa
                     return Err(e).context("preparing network namespace");
                 }
             };
+            // A restarted sandbox gets its grants back at its (possibly new) address. On a
+            // conflict they stay unbound and match nothing.
+            if let Err(e) =
+                fluxvm_core::grants::global().rebind(&id.to_string(), handle.guest_ip.parse().ok())
+            {
+                tracing::warn!(vm = %id, "credential grants left unbound: {e}");
+            }
             Ok(PreparedNetwork {
                 spec: NetworkSpec::Tap {
                     tap_name: Some(handle.tap_name.clone()),
@@ -597,6 +604,10 @@ pub async fn cleanup(
     tap_name: &str,
     netns_name: Option<&str>,
 ) -> Result<()> {
+    // The guest address is about to be free for another VM: unbind this one's credential grants
+    // from it first, so they never follow the next owner. `prepare` binds them again.
+    let _ = fluxvm_core::grants::global().rebind(&id.to_string(), None);
+
     // Config-aware scheduler paths already remove native pins. This fallback
     // catches default-path state after partial failures/crashes.
     let _ = dataplane::remove_sandbox_policy_best_effort(id);

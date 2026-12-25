@@ -498,6 +498,41 @@ async fn https_reaches_the_upstream_and_the_vault_credential_replaces_the_guest_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_grant_reaches_only_its_host_through_an_intercepted_tunnel() {
+    // Limited to a path no other test asks for: the grant store is process-wide.
+    let req: fluxvm_core::grants::GrantRequest = serde_json::from_value(serde_json::json!({
+        "secret_ref": "test", "hosts": ["localhost"], "paths": ["/granted-only"],
+    }))
+    .unwrap();
+    fluxvm_core::grants::global()
+        .add(
+            "https-intercept-grant",
+            &req,
+            fluxvm_core::grants::Secret::new("Bearer grant-token"),
+            Some(Ipv4Addr::LOCALHOST.into()),
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    let f = start(|_, _| {}).await;
+    let (status, text) = https(&f, &get("/granted-only")).await;
+    assert_eq!(status, 200, "{text}");
+    assert!(text.contains("auth=Bearer grant-token"), "{text}");
+    // Steering the tunnel elsewhere with the Host header gets nothing through.
+    let hits = f.hits.load(Ordering::SeqCst);
+    for host in [
+        "evil.example",
+        "localhost?.evil.example",
+        "evil.example?.localhost",
+    ] {
+        let raw =
+            format!("GET /granted-only HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        let (status, text) = https(&f, &raw).await;
+        assert_eq!(status, 403, "{host}: {text}");
+    }
+    assert_eq!(f.hits.load(Ordering::SeqCst), hits);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn method_and_path_rules_apply_inside_https() {
     let f = start(|cfg, _| {
         cfg.egress_http_rules = rules(&[
