@@ -3,11 +3,12 @@ name: DevOps gates
 on:
   push:
     branches: [main]
-  pull_request:
+  # Pull requests run this through the gate in ci.yml.
+  workflow_call:
 
 # Collapse superseded runs of this workflow on the same ref so queued duplicates do not hold the org's runners.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: devops-gates-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
