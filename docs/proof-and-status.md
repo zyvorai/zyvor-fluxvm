@@ -31,3 +31,14 @@ unverified. It is not in the macOS package. See [docs/fluxmesh.md](fluxmesh.md#s
   [docs/secure-containers.md](secure-containers.md).
 - **Not KubeVirt-compatible, by design.** `kubectl-fluxvm` is the console/exec/pause/resume plugin and deletes the CR (the operator finalizes the VM). `GuestImage` HTTP sources are staged on the node and are not CDI DataVolumes; unsigned downloads are not promoted to a trusted catalog name. QEMU has a target receiver at `POST /v1/migration/receivers` (`-incoming defer`); Cloud Hypervisor stays fire-and-forget, and direct-datapath migration is refused. See [FAQ](faq.md#faq).
 - **Boot and density numbers are a method plus archived samples, not a sizing SLA.** See the capacity table in [docs/PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) and [docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/sc-hotcake-bundle-20260926.txt). `scripts/record-baseline.sh` writes per-host records under `docs/benchmarks/evidence/`.
+
+<a id="known-issues-on-linux"></a>
+
+## Known issues on Linux
+
+| Issue | State |
+|---|---|
+| Agent sandboxes and Firecracker fail on a default install: no guest kernel is present | Open on a default install by design: nothing is downloaded without you asking. Since 0.4.36, `sudo fluxctl kernel fetch` installs a pinned, SHA-256-verified kernel, `fluxctl doctor` warns when it is missing, and a create without one says so ([docs](operations.md)). Verified so far: unit tests and the checksum logic only. **Not yet run on a host with a real Firecracker VM.** `scripts/live-test-linux-backends.sh` (qemu, Cloud Hypervisor, Firecracker: start, stop, pause, snapshot, restore) is added but **not yet run on a host** |
+| A create slower than the client's timeout was cancelled and rolled back | Fixed on `main` by [#1082](https://github.com/zyvorai/zyvor-fluxvm/pull/1082), after 0.4.32; not yet re-tested on a host |
+| Power actions can take tens of seconds | Partly mitigated, cause not yet measured on a host. Stopping a **paused** QEMU VM always waited the full 10 s for a guest that cannot answer; fixed on `main` (unit-tested with fakes). Every stop now logs `vm stop timing` (lock wait, ask, grace wait, kill, teardown) and counts `fluxvm_vm_stop_*`, so the remaining delay can be attributed after a deploy; no host re-test yet |
+| Memory use is under-reported after a restore | Cause found in code and fixed on `main` by [#1084](https://github.com/zyvorai/zyvor-fluxvm/pull/1084) (0.4.33): the VMM was moved into its cgroup after it had loaded the saved memory, and `/stats` reads that cgroup. The VMM now starts inside it (unit and cgroup tests prove the join before exec); **not yet re-tested on a host**, and a VM started before the fix needs one stop and start. Each start now logs the cgroup's memory (`vm start timing`) |
