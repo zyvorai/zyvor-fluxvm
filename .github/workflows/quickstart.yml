@@ -1,0 +1,60 @@
+name: README quickstart
+
+# Runs the commands under "## Quickstart" and "## Quickstart on a Mac" in README.md, taken from the README
+# itself. Called by the gate in ci.yml on every pull request and every push to main.
+# Not covered: hosted macOS runners are VMs without nested virtualization, so the Mac job builds but does not
+# run "fluxctl run" or "fluxctl ssh"; aarch64 Linux is not run.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux quickstart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the runner has KVM
+        run: ls -l /dev/kvm
+
+      - name: Run the README quickstart
+        run: |
+          # the installer the README pipes from main, taken from this commit instead
+          python3 -I scripts/readme-quickstart.py Quickstart \
+            --replace 'curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh' 'cat website/static/install.sh' \
+            > "$RUNNER_TEMP/quickstart.sh"
+          cat "$RUNNER_TEMP/quickstart.sh"
+          bash -euxo pipefail "$RUNNER_TEMP/quickstart.sh"
+
+      - name: The daemon is ready
+        run: curl -fsS http://127.0.0.1:7788/readyz | tee /dev/stderr | jq -e '.ok == true'
+
+      - name: Daemon log
+        if: failure()
+        run: sudo journalctl -u fluxvm --no-pager | tail -200
+
+  mac:
+    name: Mac quickstart (build)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: src
+
+      - name: Run the README quickstart up to the first VM
+        run: |
+          python3 -I src/scripts/readme-quickstart.py 'Quickstart on a Mac' --readme src/README.md \
+            --drop 'xcode-select --install' --drop 'fluxctl run' --drop 'fluxctl ssh' \
+            --replace 'https://github.com/zyvorai/zyvor-fluxvm.git' '"$GITHUB_WORKSPACE/src"' \
+            > "$RUNNER_TEMP/quickstart.sh"
+          cat "$RUNNER_TEMP/quickstart.sh"
+          bash -euxo pipefail "$RUNNER_TEMP/quickstart.sh"

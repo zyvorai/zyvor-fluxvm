@@ -272,3 +272,25 @@ jobs:
 
       - name: Build
         run: cd website && npm run build
+
+  # DevOps gates still run on their own for pushes; on pull requests they run from here so the gate can wait for them.
+  devops-gates:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/devops-gates.yml
+
+  quickstart:
+    uses: ./.github/workflows/quickstart.yml
+
+  # The one check branch protection requires. It always runs, on every pull request.
+  gate:
+    name: gate
+    if: always()
+    needs: [build-and-test, cgroup-placement, image-customize, container-image, website, devops-gates, quickstart]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if a needed job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null
