@@ -242,7 +242,7 @@ function Platform() {
           <Heading as="h3">Source-available</Heading>
           <p>
             Zyvor Production Licence v2.0. Under the Free Use Addendum you may evaluate for 60 days and use
-            up to 3 nodes, production included, without an Order; beyond that a paid Order is required; a 30-day trial is available on request.
+            up to 3 nodes, production included, without an Order; beyond that a paid Order is required.
           </p>
           <Chevron href={REPO}>GitHub</Chevron>
         </div>
