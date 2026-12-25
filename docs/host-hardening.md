@@ -3,6 +3,62 @@
 Controls that protect the FluxVM host and its API even when a credential leaks
 or a VMM has an unpatched bug. Each is opt-in.
 
+## VM monitor confinement (QEMU, Cloud Hypervisor)
+
+What applies to a monitor process today, with the packaged `fluxvm.service`:
+
+| Layer | State |
+|---|---|
+| User | root (uid 0), the daemon's user. There is no per-VM or unprivileged user |
+| Capabilities | **all**, unless `FLUXVM_VMM_CAPS` is set (below) |
+| seccomp | allow-list that only **logs** by default; `FLUXVM_VMM_SECCOMP=kill` enforces it, `off` removes it |
+| AppArmor | none of its own: without a separate QEMU profile on the host the monitor inherits the daemon's [`fluxctl` profile](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/apparmor/README.md), which allows mounts and `sys_admin` |
+| cgroup | its own per-VM cgroup when creation succeeds (best-effort) |
+| Namespaces | a network namespace only for `netns` VMs; no mount, PID, IPC or user namespace |
+
+Firecracker is confined separately by its jailer (`[jailer]`). The
+`virtiofsd`, `swtpm` and vhost-user sidecars are not covered by either setting.
+
+### Dropping the monitor's capabilities (`FLUXVM_VMM_CAPS`)
+
+Off by default. Set it on the daemon, then start VMs (a running VM keeps what
+it started with):
+
+```ini
+# /etc/systemd/system/fluxvm.service.d/vmm-caps.conf
+[Service]
+Environment=FLUXVM_VMM_CAPS=none
+```
+
+`none` removes every capability from QEMU and Cloud Hypervisor before exec and
+sets `no_new_privs`. A comma list keeps only those named
+(`dac_read_search,net_admin`; the `cap_` prefix is optional). An unknown name
+makes every QEMU and Cloud Hypervisor start fail. Check a running monitor with
+`grep -E 'CapPrm|CapEff|NoNewPrivs' /proc/<pid>/status`.
+
+**This is not a user boundary.** The monitor is still uid 0, so a compromised
+one can still read and write root-owned files and talk to sockets that trust
+uid 0, including systemd's, wherever AppArmor or SELinux does not stop it.
+What it loses is everything the kernel gates on a capability: loading modules
+and BPF programs, mounting, reconfiguring the network, tracing other processes,
+raw I/O, and ignoring file permissions. Running monitors as an unprivileged
+user is not implemented.
+
+What may need a capability kept. These come from how the kernel checks each
+operation; none has been tried on a real host with the capabilities dropped:
+
+| Setup | Keep |
+|---|---|
+| A disk or backing image owned by another user with mode `0600`, such as Kairon's node image cache | `dac_read_search` (read-only image), `dac_override` (writable disk) |
+| Cloud Hypervisor with a TAP given by name (it configures the interface itself) | `net_admin` |
+| Post-copy migration where `/dev/userfaultfd` is absent | `sys_ptrace` |
+| VFIO or locked guest memory when `LimitMEMLOCK` is not `infinity` | `ipc_lock` |
+| SCSI passthrough | `sys_rawio` |
+
+CI checks, as root, that the spawned process really has only the kept
+capabilities. It does not boot a guest with them dropped, so try one of each VM
+shape you run before rolling it out.
+
 ## Step-up MFA (TOTP) for exec and writes
 
 An `[[auth.tokens]]` entry can be paired with an `[[auth.mfa]]` rule (matched by

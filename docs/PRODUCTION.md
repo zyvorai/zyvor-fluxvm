@@ -37,6 +37,7 @@ images — not only the dataplane.
 - [ ] Optional `[policy] default_cpu_quota_percent` / `memory_max_equals_guest` when you want launch-time oversub caps ([oversubscription.md](oversubscription.md))
 - [ ] Optional Firecracker `cpu_template` on create (static names only; not for CH/QEMU/kvm)
 - [ ] Optional `FLUXVM_VMM_SECCOMP=1` for QEMU/Cloud Hypervisor children (log mode by default; set kill mode only after validating the allowlist) — Firecracker/jailer is not covered yet
+- [ ] Optional `FLUXVM_VMM_CAPS=none` to drop QEMU/Cloud Hypervisor capabilities (the monitor stays uid 0; try your VM shapes first — [host-hardening.md](host-hardening.md#vm-monitor-confinement-qemu-cloud-hypervisor))
 - [ ] AppArmor (`deploy/apparmor`) or SELinux reference module (`deploy/selinux`) loaded for the `fluxvm` unit when you want MAC confinement
 - [ ] Windows + QGA on QEMU or Cloud Hypervisor (CH QGA over `--serial socket=qga.sock`; named virtio-serial stays QEMU-only — [ch-windows-qga.md](ch-windows-qga.md)); `fluxvm_engine=kvm` lab-only (H2 virtio-win boot unproven)
 - [x] Capability figures: Track A isolation checklist done; Track B density archive productized next to SC sizing — [PRODUCT_OVERVIEW.md](PRODUCT_OVERVIEW.md) capacity table + [benchmarks/evidence/density-20260918-192.0.2.10.txt](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/benchmarks/evidence/density-20260918-192.0.2.10.txt) (not an FC Track B SLA)
