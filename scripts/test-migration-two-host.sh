@@ -55,7 +55,7 @@ ok() { echo "ok   $*"; }
 rapi() { # host method path [body] -> OUT (body), CODE (HTTP status)
   local raw
   raw=$(printf '%s' "${4:-}" | ssh "${SSH_OPTS[@]}" "$1" \
-    "curl -s -w '\n%{http_code}' -X $2 http://127.0.0.1:7788$3 -H 'Content-Type: application/json' ${4:+-d @-}") || true # curl exits non-zero (7) while a daemon restarts; CODE=000 then
+    "curl -s -w '\n%{http_code}' -X $2 http://127.0.0.1:7788$3 -H 'Content-Type: application/json' ${INC:+-H 'x-fluxvm-include: agent-token'} ${4:+-d @-}") || true # curl exits non-zero (7) while a daemon restarts; CODE=000 then
   CODE=${raw##*$'\n'}
   OUT=${raw%$'\n'*}
 }
@@ -128,7 +128,8 @@ EOF
   SRC_VM=$(printf '%s' "$OUT" | jget '["id"]')
 }
 arm_receiver() { # extra-json-object-fields (may be empty) -> RECV TOKEN PORT
-  rapi "$SRC" GET "/v1/vms/${SRC_VM}"
+  # The record must keep the agent token, or the adopted guest's agent rejects DST.
+  INC=1 rapi "$SRC" GET "/v1/vms/${SRC_VM}"
   local rec=$OUT payload
   payload=$(REC="$rec" EXTRA="${1:-}" DST_ADDR="$DST_ADDR" python3 -c '
 import json, os
