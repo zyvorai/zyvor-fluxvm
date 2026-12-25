@@ -168,7 +168,8 @@ mod vsock {
             if libc::bind(fd.as_raw_fd(), p, LEN) != 0 || libc::listen(fd.as_raw_fd(), 128) != 0 {
                 return Err(io::Error::last_os_error());
             }
-            AsyncFd::new(fd)
+            // The `AsyncFd` owns the descriptor, so it stays open for as long as it is registered.
+            Ok(AsyncFd::register(fd)?)
         }
     }
 
