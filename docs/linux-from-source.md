@@ -2,7 +2,7 @@
 
 Building FluxVM from main, a first VM from that build, removal and Linux limits.
 
-[Back to the README](../README.md)
+[Back to the README](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md)
 
 ### Build from source
 
@@ -82,9 +82,9 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 - `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have. Use an agent-ready image (Debian 12/13, Ubuntu 24.04/26.04, Fedora 45; build one, or pull a published one, which needs registry authentication: [docs/guest-images.md](guest-images.md)), or use SSH as above.
 - On Ubuntu the enforced `fluxctl` AppArmor profile stops root reading specs under `/home`: keep them in `/var/lib/fluxvm` or `/etc`. To confine the daemon itself too, install `deploy/apparmor/fluxvm` and the drop-in `packaging/systemd/fluxvm.service.d/apparmor.conf` (`AppArmorProfile=fluxvm`): [how](install.md#apparmor).
 - The release tarballs do not cover hosts older than glibc 2.35 (Rocky or Alma 9), and aarch64 packaging is marked experimental.
-- Agent sandboxes and Firecracker need a guest kernel that a default install does not download: run `sudo fluxctl kernel fetch` once ([known issues](../README.md#known-issues)).
+- Agent sandboxes and Firecracker need a guest kernel that a default install does not download: run `sudo fluxctl kernel fetch` once ([known issues](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md#known-issues)).
 
-> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](../LICENSE).
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
 > Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
 > modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
-> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](../NOTICE).
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
