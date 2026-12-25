@@ -1,3 +1,3 @@
-module github.com/zyvorai/fluxvm/go
+module github.com/zyvorai/zyvor-fluxvm/go
 
 go 1.21

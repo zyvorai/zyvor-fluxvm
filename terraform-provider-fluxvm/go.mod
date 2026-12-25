@@ -2,7 +2,7 @@ module github.com/zyvorai/fluxvm/terraform-provider-fluxvm
 
 go 1.25.13
 
-require github.com/zyvorai/fluxvm/go v0.0.0
+require github.com/zyvorai/zyvor-fluxvm/go v0.0.0
 
 require (
 	github.com/fatih/color v1.19.0 // indirect
@@ -30,7 +30,7 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/zyvorai/fluxvm/go => ../go
+replace github.com/zyvorai/zyvor-fluxvm/go => ../go
 
 // golang.org and google.golang.org are not reachable from every build host; their GitHub mirrors are the same code.
 replace (

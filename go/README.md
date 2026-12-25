@@ -5,14 +5,17 @@ A standard-library-only Go client for the FluxVM agent-sandbox API
 surface, same semantics, Go 1.21+. You need a running daemon (`fluxctl serve`, `127.0.0.1:7788` by default).
 
 ```bash
-go get github.com/zyvorai/fluxvm/go@main     # no go/vX.Y.Z release tag exists yet, so this pins a commit
+go get github.com/zyvorai/zyvor-fluxvm/go@main     # no go/vX.Y.Z release tag exists yet, so this pins a commit
 ```
 
-The module path uses the repository's former name, `zyvorai/fluxvm`; `go get` works because GitHub redirects it to
-`zyvorai/zyvor-fluxvm`.
+The module was `github.com/zyvorai/fluxvm/go` before the repository was renamed: update `go.mod` and imports if you
+used it.
+
+**This is not open-source software.** The [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE)
+requires a paid Order before the first copy, build or installation, `go get` included.
 
 ```go
-import "github.com/zyvorai/fluxvm/go"
+import "github.com/zyvorai/zyvor-fluxvm/go"
 
 c := fluxvm.NewClient("http://127.0.0.1:7788",
     fluxvm.WithToken(os.Getenv("FLUXVM_TOKEN")),
@@ -119,7 +122,7 @@ if _, err := sb.Changes(ctx, nil); errors.Is(err, fluxvm.ErrNotFound) {
 
 ## Fleet (Mac cloud) client
 
-`github.com/zyvorai/fluxvm/go/fleet` talks to central's `/fleet/*` API (tenants, keys, leases, VMs, networks,
+`github.com/zyvorai/zyvor-fluxvm/go/fleet` talks to central's `/fleet/*` API (tenants, keys, leases, VMs, networks,
 images, webhooks, billing, volumes, pools), and `go/fleet/fleettest` is a fake central for tests. See
 [docs/fleet-sdk.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fleet-sdk.md).
 

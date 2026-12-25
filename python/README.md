@@ -3,8 +3,12 @@
 A small client for FluxVM's agent-sandbox REST API (`/v1/sandboxes`).
 Standard library only (`urllib`), Python 3.8+, no runtime dependencies.
 
+**This is not open-source software.** The [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE)
+requires a paid Order before the first copy, installation or execution. A download from a public registry grants no licence.
+
 ```bash
-pip install ./python        # from a checkout; the package is not on PyPI yet
+pip install fluxvm          # once released; a paid Order is required first
+pip install ./python        # from a checkout
 ```
 
 ```python

@@ -1,8 +1,8 @@
 {
   "name": "@zyvorai/fluxvm",
   "version": "0.1.0",
-  "description": "Client for FluxVM's agent-sandbox REST API (/v1/sandboxes). No runtime dependencies.",
-  "license": "LicenseRef-Zyvor-Production-2.0",
+  "description": "Client for FluxVM's agent-sandbox REST API (/v1/sandboxes). No runtime dependencies. Proprietary: a paid Order is required before installation.",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "Zyvor AI Labs Private Limited",
   "homepage": "https://github.com/zyvorai/zyvor-fluxvm/tree/main/typescript#readme",
   "repository": {

@@ -7,7 +7,7 @@ what the API does (tenants, leases, quotas, billing) see [mac-cloud-tenancy.md](
 | | Where | Status |
 |---|---|---|
 | OpenAPI 3.1 | [`schemas/fleet-openapi.yaml`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/schemas/fleet-openapi.yaml) | Written from central's handlers; checked to cover every routed `/fleet` path except node-agent and HA ones |
-| Go | [`go/fleet`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/go/fleet) (`github.com/zyvorai/fluxvm/go/fleet`) | Typed; unit tests against an in-memory fake central (`go/fleet/fleettest`) |
+| Go | [`go/fleet`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/go/fleet) (`github.com/zyvorai/zyvor-fluxvm/go/fleet`) | Typed; unit tests against an in-memory fake central (`go/fleet/fleettest`) |
 | Python | `fluxvm.FleetClient` ([`python/fluxvm/fleet.py`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/python/fluxvm/fleet.py)) | Standard library only; `unittest` against a fake central |
 | TypeScript | `FleetClient` ([`typescript/src/fleet.ts`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/typescript/src/fleet.ts)) | No runtime dependencies; `node:test` against a mock server |
 | Terraform | [`terraform-provider-fluxvm`](https://github.com/zyvorai/zyvor-fluxvm/tree/main/terraform-provider-fluxvm) | terraform-plugin-framework; tested over the plugin protocol against the Go fake |
@@ -44,7 +44,7 @@ one did what and you can revoke it alone.
 ## Go
 
 ```go
-import "github.com/zyvorai/fluxvm/go/fleet"
+import "github.com/zyvorai/zyvor-fluxvm/go/fleet"
 
 c := fleet.NewClient(os.Getenv("FLUXVM_ENDPOINT"), fleet.WithToken(os.Getenv("FLUXVM_TOKEN")))
 

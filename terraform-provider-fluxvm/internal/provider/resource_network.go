@@ -18,7 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/zyvorai/fluxvm/go/fleet"
+	"github.com/zyvorai/zyvor-fluxvm/go/fleet"
 )
 
 var networkNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)

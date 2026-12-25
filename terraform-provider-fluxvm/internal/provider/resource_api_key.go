@@ -18,7 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/zyvorai/fluxvm/go/fleet"
+	"github.com/zyvorai/zyvor-fluxvm/go/fleet"
 )
 
 type apiKeyResource struct{ clientResource }

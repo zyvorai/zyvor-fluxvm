@@ -3,8 +3,11 @@
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Build the Python, TypeScript and Go SDK packages and use them from the built artifacts. Publishes nothing.
 #   scripts/check-sdk-packages.sh      (needs python3 with venv, node + npm, go)
+# With SDK_DIST_DIR set, the tested wheel, sdist and npm tarball are copied to $SDK_DIST_DIR/{python,npm}.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# The script changes directory, so make a relative SDK_DIST_DIR absolute first.
+case "${SDK_DIST_DIR:-}" in ''|/*) ;; *) SDK_DIST_DIR="$PWD/$SDK_DIST_DIR" ;; esac
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
@@ -51,8 +54,8 @@ cat > main.go <<'GO'
 package main
 
 import (
-	fluxvm "github.com/zyvorai/fluxvm/go"
-	"github.com/zyvorai/fluxvm/go/fleet"
+	fluxvm "github.com/zyvorai/zyvor-fluxvm/go"
+	"github.com/zyvorai/zyvor-fluxvm/go/fleet"
 )
 
 func main() {
@@ -62,7 +65,13 @@ func main() {
 GO
 export GOFLAGS=-mod=mod GOWORK=off
 go mod init example.com/consumer >/dev/null 2>&1
-go mod edit -require=github.com/zyvorai/fluxvm/go@v0.0.0 -replace=github.com/zyvorai/fluxvm/go="$ROOT/go"
+go mod edit -require=github.com/zyvorai/zyvor-fluxvm/go@v0.0.0 -replace=github.com/zyvorai/zyvor-fluxvm/go="$ROOT/go"
 go run .
+
+if [ -n "${SDK_DIST_DIR:-}" ]; then
+  mkdir -p "$SDK_DIST_DIR/python" "$SDK_DIST_DIR/npm"
+  cp "$T"/py/*.whl "$T"/py/*.tar.gz "$SDK_DIST_DIR/python/"
+  cp "$T"/zyvorai-fluxvm-*.tgz "$SDK_DIST_DIR/npm/"
+fi
 
 echo "SDK packages OK (nothing was published)"

@@ -3,8 +3,12 @@
 A client for FluxVM's agent-sandbox REST API (`/v1/sandboxes`). No runtime dependencies: it uses the `fetch` built
 into Node 20 or later. It mirrors the [Python client](https://github.com/zyvorai/zyvor-fluxvm/blob/main/python/README.md) call for call.
 
+**This is not open-source software.** The [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE)
+requires a paid Order before the first copy, installation or execution. A download from a public registry grants no licence.
+
 ```bash
-cd typescript && npm ci && npm pack           # the package is not on npm yet: install the .tgz this writes
+npm install @zyvorai/fluxvm                   # once released; a paid Order is required first
+cd typescript && npm ci && npm pack           # from a checkout: install the .tgz this writes
 ```
 
 ```ts
