@@ -42,17 +42,28 @@ jobs:
       - id: v
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           VER="${INPUT_VERSION#v}"
           if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-            echo "not a version: '$VER' (a moving tag such as 'latest' is never published)" >&2
+            echo "not a version: '$VER' (the moving tags are derived from a version, never given)" >&2
             exit 1
           fi
           TAGS="${IMAGE}:${VER}"
-          # <major>.<minor> only for a final release, so a pre-release never moves it.
+          # <major>.<minor> and latest only for a final release, so a pre-release never moves them, and only for the
+          # newest final release tag, so republishing an old version by hand never moves them back.
           if [[ "$VER" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
-            TAGS="${TAGS}"$'\n'"${IMAGE}:${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            minor="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            finals="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/tags" --jq '.[].name' \
+              | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')"
+            newest() { printf '%s\n' "$@" | sort -V | tail -n1; }
+            # shellcheck disable=SC2046
+            if [ "$(newest "$VER" $(grep "^${minor//./\\.}\." <<<"$finals" || true))" = "$VER" ]; then
+              TAGS="${TAGS}"$'\n'"${IMAGE}:${minor}"
+            fi
+            # shellcheck disable=SC2086
+            if [ "$(newest "$VER" $finals)" = "$VER" ]; then TAGS="${TAGS}"$'\n'"${IMAGE}:latest"; fi
           fi
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           {
@@ -107,7 +118,19 @@ jobs:
           test -x "stage/${name}/bin/fluxctl"
           echo "TARBALL_SHA256=$(sha256sum "dl/${name}.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
+      # The hosted arm64 runner has failed to reach github.com for longer than checkout's own retries (v0.4.36 lost
+      # its arm64 image that way), so it gets a second attempt after a pause.
       - uses: actions/checkout@v7
+        id: checkout
+        continue-on-error: true
+        with:
+          path: fluxvm
+
+      - if: steps.checkout.outcome == 'failure'
+        run: sleep 120
+
+      - uses: actions/checkout@v7
+        if: steps.checkout.outcome == 'failure'
         with:
           path: fluxvm
 
@@ -117,7 +140,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # provenance-add-gha=false: buildx otherwise records the whole GitHub event, committer and pusher emails
+      # included, in the provenance, in mode=min as well as mode=max. The verify gate checks that it is gone.
       - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: provenance-add-gha=false
 
       - name: Build and push by digest
         id: build
@@ -128,7 +155,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-contexts: stage=stage/fluxvm-${{ needs.plan.outputs.version }}-linux-${{ matrix.arch }}
           build-args: VERSION=${{ needs.plan.outputs.version }}
-          provenance: mode=max
+          provenance: mode=min
           sbom: true
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
 
@@ -178,10 +205,20 @@ jobs:
         id: manifest
         env:
           TAGS: ${{ needs.plan.outputs.tags }}
+          VER: ${{ needs.plan.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           ls digests
           test -s digests/x86_64.digest || { echo "no amd64 image was built" >&2; exit 1; }
+          # The arm64 leg may only be left out when the release has no arm64 package to build from. Anything else is a
+          # failed build: publishing would move the tags to an amd64-only image. "Re-run failed jobs" retries it.
+          assets="$(gh release view "v${VER}" --json assets --jq '.assets[].name')"
+          if grep -qx "fluxvm-${VER}-linux-aarch64.tar.gz" <<<"$assets" && ! test -s digests/aarch64.digest; then
+            echo "v${VER} has an arm64 package but the arm64 image was not built" >&2
+            exit 1
+          fi
           args=()
           for t in $TAGS; do args+=(-t "$t"); done
           refs=()
@@ -212,7 +249,7 @@ jobs:
               release_tarball_sha256:{x86_64:$amd64, aarch64:$arm64}}' > predicate.json
           cosign attest --yes --type custom --predicate predicate.json "${IMAGE}@${DIGEST}"
 
-      - name: Verify gate (signature, attestation, provenance and SBOM present)
+      - name: Verify gate (signature, attestation, SBOM, provenance without personal data)
         env:
           DIGEST: ${{ steps.manifest.outputs.digest }}
           TAGS: ${{ needs.plan.outputs.tags }}
@@ -225,7 +262,7 @@ jobs:
             --certificate-identity-regexp "$ident" --certificate-oidc-issuer "$issuer" >/dev/null
           # BuildKit attaches provenance and an SBOM to every platform manifest.
           for t in $TAGS; do
-            docker buildx imagetools inspect "$t" --format '{{json .Provenance}}' | jq -e 'length > 0' >/dev/null
+            docker buildx imagetools inspect "$t" --format '{{json .Provenance}}' | scripts/check-provenance.sh
             docker buildx imagetools inspect "$t" --format '{{json .SBOM}}' | jq -e 'length > 0' >/dev/null
             # The tag must resolve to the digest that was signed.
             [ "$(docker buildx imagetools inspect "$t" --format '{{json .Manifest}}' | jq -r .digest)" = "$DIGEST" ]

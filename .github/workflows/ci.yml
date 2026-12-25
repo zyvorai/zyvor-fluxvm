@@ -241,6 +241,9 @@ jobs:
           done
           : > stage/lib/bpf/stub.bpf.o
           cp config.example.toml stage/share/
+          mkdir -p stage/share/licenses stage/share/source/bpf
+          for f in LICENSE NOTICE SOURCE-OFFER.md THIRD-PARTY-NOTICES.txt; do echo stub > "stage/share/licenses/$f"; done
+          echo stub > stage/share/source/bpf/build-ebpf.sh
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4

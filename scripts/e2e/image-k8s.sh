@@ -25,6 +25,9 @@ VER=9.9.9; DIG="sha256:$(printf 'a%.0s' $(seq 1 64))"
 S="$T/stage"; mkdir -p "$S/bin" "$S/lib/bpf" "$S/share/systemd"
 for b in fluxctl fluxvm-kube fluxvm-microvm fluxvm-agent; do printf '#!/bin/sh\necho "%s %s"\n' "$b" "$VER" > "$S/bin/$b"; chmod 755 "$S/bin/$b"; done
 : > "$S/lib/bpf/x.bpf.o"; cp config.example.toml "$S/share/"
+mkdir -p "$S/share/licenses" "$S/share/source/bpf"
+for f in LICENSE NOTICE SOURCE-OFFER.md THIRD-PARTY-NOTICES.txt; do echo stub >"$S/share/licenses/$f"; done
+echo stub >"$S/share/source/bpf/build-ebpf.sh"
 case "$(uname -m)" in x86_64) PLAT=linux/amd64 ;; *) PLAT=linux/arm64 ;; esac
 if docker build -q --platform "$PLAT" --build-context "stage=$S" --build-arg "VERSION=$VER" --build-arg "TARGETARCH=${PLAT#linux/}" -t "$IMG" . >"$T/build.log" 2>&1; then
   ok "image builds from a staged tree"
@@ -33,6 +36,7 @@ if docker build -q --platform "$PLAT" --build-context "stage=$S" --build-arg "VE
   check "image: license and source labels set" test -n "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$IMG")"
   check "image: staged binaries are in /usr/local/bin and run" test "$(docker exec "$CT" fluxctl)" = "fluxctl $VER"
   check "image: bpf objects and share/ copied" docker exec "$CT" sh -c 'test -f /usr/lib/fluxvm/bpf/x.bpf.o && test -f /usr/share/fluxvm/config.example.toml'
+  check "image: licence, notices and package list are present" docker exec "$CT" sh -c 'cd /usr/share/fluxvm/licenses && test -s LICENSE && test -s THIRD-PARTY-NOTICES.txt && test -s UBUNTU-PACKAGES.tsv'
   check "image: runtime tools the daemon shells out to are present" docker exec "$CT" sh -c 'for c in ip nft qemu-img dnsmasq nsenter bpftool; do command -v $c >/dev/null || { echo "missing $c"; exit 1; }; done'
   check "image: bpftool runs (the dataplane loads its programs with it)" docker exec "$CT" bpftool version
   check "image: ENTRYPOINT is empty (each container picks its own command:)" test "$(docker inspect -f '{{len .Config.Entrypoint}}' "$IMG")" = 0
