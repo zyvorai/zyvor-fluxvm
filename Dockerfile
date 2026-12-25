@@ -71,6 +71,13 @@ RUN case "${TARGETARCH}" in \
 COPY --from=stage bin/ /usr/local/bin/
 COPY --from=stage lib/bpf/ /usr/lib/fluxvm/bpf/
 COPY --from=stage share/ /usr/share/fluxvm/
+# No image without its licence, notices and the GPL sources (share/licenses and share/source of the tarball; a
+# tarball released before they existed cannot be published). The package list backs the source offer.
+RUN cd /usr/share/fluxvm \
+    && for f in licenses/LICENSE licenses/NOTICE licenses/SOURCE-OFFER.md licenses/THIRD-PARTY-NOTICES.txt source/bpf/build-ebpf.sh; do \
+         test -s "$f" || { echo "the release tree has no share/$f" >&2; exit 1; }; \
+       done \
+    && dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > licenses/UBUNTU-PACKAGES.tsv
 # TODO(vendor.lock): COPY --from=vendor / /usr/local/bin/ goes here, see above.
 
 LABEL org.opencontainers.image.title="fluxvm" \

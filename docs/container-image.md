@@ -25,6 +25,14 @@ Runtime packages: `libhivex0`, `libsystemd0`, `qemu-system-x86` (amd64) or `qemu
 The base image is pinned by index digest (`ubuntu:24.04@sha256:68ee2200...`; both amd64 and arm64 are in that index). To
 refresh it: `crane digest docker.io/library/ubuntu:24.04`, edit the `FROM` line, and rebuild.
 
+### Licence and notices
+
+`/usr/share/fluxvm/licenses/` holds the FluxVM `LICENSE` and `NOTICE`, `THIRD-PARTY-NOTICES.txt` (Rust crates, the
+embedded web UI packages and xterm.js; written by `scripts/third-party-notices.py` when the package is built), the
+GPL `SOURCE-OFFER.md` and `UBUNTU-PACKAGES.tsv`. The sources of the GPL-2.0 eBPF objects are in
+`/usr/share/fluxvm/source/bpf/`. The build fails on a release tree without them, so tarballs of 0.4.36 and earlier
+cannot be published with this Dockerfile.
+
 ### Cloud Hypervisor and Firecracker
 
 The old image fetched "latest" of both from GitHub at build time. That is removed. They are **not in the image yet**: they
@@ -48,18 +56,21 @@ Use the tarball that matches `--platform`; the architectures are not interchange
 and the tarballs were attached, or by hand (`workflow_dispatch`, input `version`; a moving tag such as `latest` is
 rejected):
 
-1. **plan** validates the version and computes the tags: `<ver>` always, `<major>.<minor>` for final releases only. No
-   manifest is ever tagged `latest`.
+1. **plan** validates the version and computes the tags: `<ver>` always; for a final release also `<major>.<minor>`
+   when it is the newest of that minor, and `latest` when it is the newest release tag. A pre-release moves neither.
 2. **build** (per architecture, on a runner of that architecture): downloads `fluxvm-<ver>-linux-<arch>.tar.gz` from the
-   `v<ver>` release, checks its `.sha256`, builds the image with `provenance: mode=max` and `sbom: true`, and pushes it by
-   digest only. It retries for up to 60 minutes if the tarball is not there yet. The arm64 leg is
-   `continue-on-error` because the arm64 package is still experimental.
+   `v<ver>` release, checks its `.sha256`, builds the image with `provenance: mode=min` and `sbom: true`, and pushes it by
+   digest only. buildx's `provenance-add-gha` is off, so the GitHub event (with committer emails) is not recorded. It
+   retries for up to 60 minutes if the tarball is not there yet. The arm64 leg is `continue-on-error` because the arm64
+   package is still experimental; if the release does hold an arm64 package and its image was not built, **merge**
+   fails.
 3. **merge** joins the pushed digests with `docker buildx imagetools create`, then:
    - signs the manifest list keyless (`cosign sign`, GitHub OIDC, recorded in the Rekor log);
    - attaches a `cosign attest` statement (custom predicate: version, Dockerfile commit, workflow run, SHA-256 of each
      release tarball);
    - **verify gate**: `cosign verify` and `cosign verify-attestation` against this workflow's identity, plus checks that
-     provenance and an SBOM are present and that each tag resolves to the signed digest. The job fails, and no manifest is
+     an SBOM is present, that the provenance is present without the GitHub event or email addresses
+     (`scripts/check-provenance.sh`), and that each tag resolves to the signed digest. The job fails, and no manifest is
      attached to the release, if any of it fails;
    - renders `fluxvm-k8s-<ver>.yaml` (below) and attaches it, with its `.sha256`, to the `v<ver>` release.
 

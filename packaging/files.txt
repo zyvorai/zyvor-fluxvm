@@ -46,6 +46,12 @@ core  file packaging/bootstrap.conf.example      share/bootstrap.conf.example 06
 core  file packaging/release.pub                 share/release.pub           0644  optional
 core  file LICENSE                               LICENSE                     0644  optional
 
+# Licence and notices, also copied into the container image (share/ -> /usr/share/fluxvm/). scripts/package-linux.sh
+# adds THIRD-PARTY-NOTICES.txt beside them and the GPL eBPF sources under share/source/bpf/.
+core  file LICENSE                               share/licenses/LICENSE          0644
+core  file NOTICE                                share/licenses/NOTICE           0644
+core  file packaging/licenses/SOURCE-OFFER.md    share/licenses/SOURCE-OFFER.md  0644
+
 core  guest fluxvm-guest-agent                   share/guest/fluxvm-guest-agent 0755 optional
 
 core  completions bash                           share/completions/fluxctl.bash 0644 optional

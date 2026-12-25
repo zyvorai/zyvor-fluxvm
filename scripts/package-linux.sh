@@ -10,7 +10,7 @@
 #
 # What goes in is listed in packaging/files.txt (one line per file); this script builds exactly that and fails when
 # a required file is missing, so the package cannot silently lose a binary. Output is one directory holding bin/,
-# lib/bpf/, share/ (config.example.toml, systemd/fluxvm.service, guest/, completions/), LICENSE and MANIFEST.sha256
+# lib/bpf/, share/ (config.example.toml, systemd/fluxvm.service, guest/, completions/, licenses/, source/bpf/), LICENSE and MANIFEST.sha256
 # (a sha256 of every file), which scripts/install.sh unpacks. The same staged tree feeds the .deb/.rpm builds.
 #
 # --check-manifest  validate packaging/files.txt against the repository and exit (any OS, no build; CI runs it)
@@ -228,6 +228,12 @@ if [[ ${#missing_required[@]} -gt 0 ]]; then
   exit 1
 fi
 [[ ${#missing_optional[@]} -gt 0 ]] && printf 'package-linux: left out (optional): %s\n' "${missing_optional[*]}" >&2
+
+# Third-party notices for what was just built, and the source of the GPL-2.0 eBPF objects shipped in lib/bpf.
+case "$ARCH" in x86_64) triple=x86_64-unknown-linux-gnu ;; *) triple=aarch64-unknown-linux-gnu ;; esac
+mkdir -p "$STAGE/share/licenses" "$STAGE/share/source/bpf"
+python3 scripts/third-party-notices.py --target "$triple" >"$STAGE/share/licenses/THIRD-PARTY-NOTICES.txt"
+cp bpf/*.bpf.c bpf/*.h scripts/build-ebpf.sh "$STAGE/share/source/bpf/"
 
 # A hash of every file, so a node (or a test) can check what it unpacked.
 ( cd "$STAGE" && find . -type f | LC_ALL=C sort | sed 's|^\./||' | xargs sha256sum > "../$NAME.sha256-files" )
