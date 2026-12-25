@@ -228,6 +228,25 @@ jobs:
         working-directory: typescript
         run: npm test
 
+  # The OpenAI Agents provider against a stand-in API that runs commands on the runner. No VM, no model.
+  openai-agents-provider:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the extra
+        run: pip install "./python[openai-agents]"
+      - name: Provider tests
+        env:
+          FLUXVM_REQUIRE_OPENAI_AGENTS: "1"
+        run: python3 -m unittest python/tests/test_openai_agents.py -v
+
   # Build the three SDK packages and use them from the built artifacts. Publishes nothing.
   sdk-packages:
     runs-on: ubuntu-latest
