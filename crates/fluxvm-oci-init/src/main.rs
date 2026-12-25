@@ -634,11 +634,14 @@ mod linux {
         switch_root()?;
 
         if b.egress_proxy {
-            std::thread::spawn(|| {
-                if let Err(e) = egress_relay() {
-                    say(&format!("fluxvm-oci-init: egress relay: {}", one_line(&e)));
+            // Bound before anything of the image runs, so its first request finds the relay.
+            let port = b.egress_vsock_port.unwrap_or(u32::from(EGRESS_PROXY_PORT));
+            match TcpListener::bind(("127.0.0.1", EGRESS_PROXY_PORT)) {
+                Ok(listener) => {
+                    std::thread::spawn(move || egress_relay(listener, port));
                 }
-            });
+                Err(e) => say(&format!("fluxvm-oci-init: egress relay: {e}")),
+            }
         }
         let mut agent = start_agent(b)
             .map_err(|e| say(&format!("fluxvm-oci-init: agent: {}", one_line(&e))))
@@ -944,7 +947,7 @@ mod linux {
         }
     }
 
-    // ---- egress: 127.0.0.1:3128 -> host vsock 3128 ----
+    // ---- egress: 127.0.0.1:3128 -> the host's proxy over vsock ----
 
     fn vsock_connect(cid: u32, port: u32) -> Result<fs::File> {
         unsafe {
@@ -970,20 +973,17 @@ mod linux {
         }
     }
 
-    fn egress_relay() -> Result<()> {
-        let listener = TcpListener::bind(("127.0.0.1", EGRESS_PROXY_PORT))
-            .context("binding 127.0.0.1:3128")?;
+    fn egress_relay(listener: TcpListener, port: u32) {
         for conn in listener.incoming() {
             let Ok(tcp) = conn else { continue };
             std::thread::spawn(move || {
-                let _ = relay(tcp);
+                let _ = relay(tcp, port);
             });
         }
-        Ok(())
     }
 
-    fn relay(tcp: TcpStream) -> Result<()> {
-        let vs = vsock_connect(VMADDR_CID_HOST, u32::from(EGRESS_PROXY_PORT))?;
+    fn relay(tcp: TcpStream, port: u32) -> Result<()> {
+        let vs = vsock_connect(VMADDR_CID_HOST, port)?;
         let (mut tcp_r, mut vs_w) = (tcp.try_clone()?, vs.try_clone()?);
         let up = std::thread::spawn(move || {
             let _ = io::copy(&mut tcp_r, &mut vs_w);

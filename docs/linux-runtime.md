@@ -32,24 +32,49 @@ card, so the host does not parse the image's tar. The result is cached as ext4 p
 qcow2 overlay on it. Init's configuration and the guest agent token are appended to the initramfs.
 
 What it does: run the image's process as the image's user, `-e`, `-w`, `-u`, `--entrypoint`, read-only or writable root,
-restart policy, exit code, console logs, `exec` and file access over vsock, TTL, delete.
+restart policy, exit code, console logs, `exec` and file access over vsock, TTL, delete, and an egress allow-list.
 
-What it does **not** do yet, and refuses: any network (the microVM has no network card), published ports, the egress
-allow-list, volumes, `secret_env`, health checks, create without start, arm64 hosts, emulating another architecture.
+### Network: none, or an allow-list
+
+The microVM has **no network card**, with or without an allow-list. By default it has no way out. `--allow-host`
+(`allow_hosts` in the API) lets it reach the listed names over HTTP and HTTPS:
+
+```bash
+sudo fluxctl sandbox run python:3.12-alpine --allow-host pypi.org --allow-host '*.pythonhosted.org' -- pip download requests
+```
+
+Init listens on `127.0.0.1:3128` in the guest, sets `HTTP_PROXY`/`HTTPS_PROXY`, and carries each connection over vsock to
+a host port that belongs to that VM. The daemon serves it with the same proxy and rules as a native container's
+allow-list (ports 80 and 443, public addresses only, DNS resolved on the host). See
+[egress-enforcement.md](egress-enforcement.md) for what gets past it.
+
+This is not general guest networking: there is no interface, route or resolver, so a program that does not use an HTTP
+proxy has no network, and there is no UDP, ICMP, other port or inbound connection. The listener lives in the process that
+started the VM (the daemon, or `fluxctl sandbox run` while it follows the VM); without it the guest has no way out. A
+daemon restart reattaches it on the next reaper tick. Boot artifacts built before this change do not know the VM's
+port, so an allow-list reaches nothing until they are rebuilt.
+
+What it does **not** do yet, and refuses: a network card, published ports, `expose`, private networks, volumes,
+`secret_env`, health checks, create without start, arm64 hosts, emulating another architecture.
 The kernel and initramfs are not published as release artifacts; you build them. QEMU runs with the same privileges as
 for any other FluxVM VM: there is no extra jail around it.
 
 **What is tested** (`.github/workflows/oci-microvm-linux.yml`, `scripts/test-oci-microvm-linux.sh`, on a GitHub runner
 with KVM, `alpine:3.22`): the default for an untrusted image is a microVM; the process's exit code and console output;
 a guest kernel release and boot id that differ from the host's; loopback as the only network interface; a read-only root,
-and writes in a writable one not reaching the next sandbox; `exec` over vsock; the refusal of published ports. Not tested:
-other images, TTL, restart policy, stop/start, concurrent sandboxes, and any attempt to escape the guest.
+and writes in a writable one not reaching the next sandbox; `exec` over vsock; the refusal of published ports. For the
+network: nothing reachable without an allow-list; with one, a listed name over HTTP and `CONNECT`, and refusal of an
+unlisted name, another port, a listed name that resolves to loopback, the metadata address, direct connections and DNS;
+a second microVM dialling the first one's port and not being served; and under a daemon, stop/start, a daemon restart
+and delete. It uses `example.com`, so it depends on the internet. Not tested: other proxy clients (`apk`, `pip`, `curl`),
+TTL, restart policy, pause, snapshot restore, fork, migration, a rootless daemon, load, and any attempt to escape the
+guest.
 
 ## What already existed (read before this change)
 
 | Piece | What it is | Linux host runtime? |
 |---|---|---|
-| [oci-sandboxes.md](oci-sandboxes.md), `fluxvm-oci-init`, `oci_sandbox.rs` | one microVM per container image: `vz` (macOS), and QEMU on x86_64 Linux (above) | yes, without networking |
+| [oci-sandboxes.md](oci-sandboxes.md), `fluxvm-oci-init`, `oci_sandbox.rs` | one microVM per container image: `vz` (macOS), and QEMU on x86_64 Linux (above) | yes, without a network card |
 | `docker.sock` subset ([docker-engine.md](docker-engine.md)) | Docker Engine API subset, each container a microVM (macOS); `fluxctl docker` = a real `dockerd` in one managed VM | no: both run in VMs |
 | `fluxvm-container-agent` / `-client` / `-protocol` / `-containerd-shim` | in-guest OCI supervisor (pivot_root, namespaces, cgroup v2, seccomp, capabilities) for containerd/Kubernetes Pod VMs. It runs **inside a guest**, over vsock | no: guest side only, not a host runtime |
 | `fluxvm-procbox`, `procbox_sandbox.rs` ([procbox.md](procbox.md)) | rootless Landlock + seccomp **process** sandbox on the host kernel: no image, no rootfs, no cgroups | partly: a process tier, not a container |
@@ -75,14 +100,14 @@ Before the native container runtime and the image microVM, Linux had no way to r
 
 | | `container` (native, this change) | `vm`, one microVM per container | shared-VM engine (`fluxctl docker`) |
 |---|---|---|---|
-| Linux host | yes (needs the host checks below) | yes on x86_64, without networking; VM sandboxes without an image work | yes (a real `dockerd` in one VM) |
+| Linux host | yes (needs the host checks below) | yes on x86_64, without a network card; VM sandboxes without an image work | yes (a real `dockerd` in one VM) |
 | Isolation | shares the host kernel: namespaces, cgroup v2, seccomp, dropped caps. A kernel bug reachable through an allowed syscall is an escape | own kernel behind KVM; an escape needs a hypervisor bug | containers share the engine VM's kernel; the VM is the boundary to the host |
 | Start time | tens of ms to start the process once the image is unpacked (first use pays pull + unpack) | about a second on vz; seconds for a cold Linux VM boot (snapshot restore is the fast path, see below) | one VM start (minutes the first time, it installs Docker), then container-fast |
 | Docker API | no | the `docker.sock` subset (macOS) | full |
 | Rootless | yes, with an unprivileged user namespace (uid 0 inside = your uid; see AppArmor note) | needs `/dev/kvm` access, no root | engine VM needs `/dev/kvm` |
 | Kernel features | cgroup v2, seccomp, mount/pid/ipc/uts/net namespaces; user namespaces for rootless; systemd >= 240 for `append:` logs | `/dev/kvm` (KVM), a backend (QEMU/Cloud Hypervisor/Firecracker) | `/dev/kvm` |
 | Limits | memory, cpu, pids, io weight (cgroup v2 via systemd or direct) | vcpus, memory | engine VM |
-| Network | none (loopback) by default, or the host namespace for trusted code. Published ports (`-p`, TCP and UDP, root daemon) through the daemon, an egress allow-list with `--allow-host` ([egress-enforcement.md](egress-enforcement.md), root daemon) | NIC with the egress policy (vz); no network card on Linux | docker networks |
+| Network | none (loopback) by default, or the host namespace for trusted code. Published ports (`-p`, TCP and UDP, root daemon) through the daemon, an egress allow-list with `--allow-host` ([egress-enforcement.md](egress-enforcement.md), root daemon) | NIC with the egress policy (vz); on Linux no network card, an optional egress allow-list (`--allow-host`) | docker networks |
 | exec / files / logs / TTL / delete | yes (same sandbox API) | yes | docker CLI |
 
 ### Which one should I pick
@@ -285,7 +310,7 @@ or firewall rule, so it coexists with Cilium, kube-proxy, libvirt and ufw). What
 
 ## What is not there yet (refused, never faked)
 
-- **Networking for the image microVM on Linux**, arm64 Linux hosts, published boot artifacts, and faster starts (the image
+- **A network card for the image microVM on Linux** (only the HTTP/HTTPS allow-list above exists), arm64 Linux hosts, published boot artifacts, and faster starts (the image
   microVM cold boots every time). `runtime: vm` without an image creates the usual VM sandbox.
 - **Private networks, secrets** for containers: refused with a reason (host bind mounts, named volumes, published ports and the egress
   allow-list exist). `--offline` (the default) is a network namespace with only loopback. The egress allow-list

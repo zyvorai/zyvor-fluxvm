@@ -138,9 +138,13 @@ pub struct BootConfig {
     pub read_only_root: bool,
     #[serde(default)]
     pub network: NetworkMode,
-    /// Relay `127.0.0.1:3128` to the host's allow-listed egress proxy on vsock port 3128.
+    /// Relay `127.0.0.1:3128` to the host's allow-listed egress proxy on vsock port [`Self::egress_vsock_port`].
     #[serde(default)]
     pub egress_proxy: bool,
+    /// Where that proxy listens on the host: 3128 when absent (`vz`, whose runner is per VM). A Linux microVM has a port
+    /// of its own, because every VM of a host shares the host's vsock address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress_vsock_port: Option<u32>,
     #[serde(default)]
     pub exit_policy: ExitPolicy,
     #[serde(default = "default_agent_port")]

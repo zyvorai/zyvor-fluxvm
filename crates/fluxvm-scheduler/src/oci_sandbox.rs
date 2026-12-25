@@ -466,6 +466,7 @@ pub(crate) fn build_create(
             init::NetworkMode::Dhcp
         },
         egress_proxy: !allow_hosts.is_empty(),
+        egress_vsock_port: None,
         exit_policy: spec.exit_policy,
         agent_port: fluxvm_guest_protocol::DEFAULT_PORT,
         restart: spec.restart,
