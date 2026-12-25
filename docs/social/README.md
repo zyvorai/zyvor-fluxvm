@@ -9,7 +9,7 @@ FluxVM hypervisor card; the Zyvor logo file keeps its brand colour.
 |---|---|---|
 | `../assets/social-preview.svg` / `.png` / `@2x.png` | 1280x640 README hero, light | `python3 docs/social/build-social-svg.py docs/assets` then `rsvg-convert -w 1280 docs/assets/social-preview.svg -o docs/assets/social-preview.png` (`-w 2560` for `@2x`) |
 | `../assets/social-preview-dark.svg` / `.png` / `@2x.png` | Same card for GitHub's dark theme | same, with `social-preview-dark` |
-| `fluxvm-social-preview.html` / `.png` | 1280x640 README banner, GitHub social preview and the site's `themeConfig.image` (the script copies it to `website/static/img/`) | `./docs/social/build-social-preview.sh` |
+| `fluxvm-social-preview.html` / `.png` | 1280x640 GitHub social preview and the site's `themeConfig.image` (the script copies it to `website/static/img/`) | `./docs/social/build-social-preview.sh` |
 | `fluxvm-hero-dark.html` / `.jpg` | 2400x1260 dark hero (five backends, including `vz`) | `./docs/social/build-hero-dark.sh` |
 | `../assets/mac-cloud.svg` | Animated Mac cloud illustration (README, website, share card); same file as `website/static/img/mac-cloud.svg` | Hand-written SVG; edit one and copy it over the other |
 | `fluxvm-social-card.html` / `.jpg` | 1600x900 LinkedIn / X | `./docs/social/build-social-card.sh` |
