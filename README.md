@@ -13,11 +13,11 @@
 
 </div>
 
-> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) (`x86_64`; `aarch64` is experimental); the newest is [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36), installed by the [Linux quickstart](#quickstart). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source** as below.
+> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) (`x86_64`; `aarch64` is experimental); the newest is [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36), installed by the [Linux quickstart](#quickstart). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source**: [Mac quickstart](docs/mac-quickstart.md). **`fluxctl user` and `fluxctl token` need FluxVM 0.4.36 or newer**: [which version has what](docs/install.md#which-version-has-what).
 
 > **This README describes `main`, which is ahead of the newest release.** Anything listed under *Unreleased* in the [CHANGELOG](CHANGELOG.md) (for example health checks, named volumes and published ports for native Linux containers) is not in 0.4.36: build from source to get it.
 
-> **New here?** Follow the step-by-step tutorials: [Linux](docs/tutorials/linux/README.md) · [Mac](docs/tutorials/mac/README.md).
+> **New here?** On an Apple silicon Mac, start with the [Mac quickstart](docs/mac-quickstart.md). Step-by-step tutorials: [Linux](docs/tutorials/linux/README.md) · [Mac](docs/tutorials/mac/README.md).
 
 ## What FluxVM is
 
@@ -175,42 +175,45 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 
 ## Quickstart on a Mac
 
+Apple silicon, macOS 14 or newer, the macOS 27 SDK (Xcode 27), [Homebrew](https://brew.sh) and [Rust](https://rustup.rs).
+The [Mac quickstart](docs/mac-quickstart.md) walks through it from a new Mac, with fixes for common problems.
+
 ### Build and check
 
 ```bash
-xcode-select --install                                              # compiler for the Swift runner, and git
+xcode-select --install                                              # skip if Xcode or its tools are installed
 brew install hivex
 git clone https://github.com/zyvorai/zyvor-fluxvm.git
 git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit     # the directory name matters
 git -C guestkit checkout "$(cat zyvor-fluxvm/packaging/guestkit.ref)"
 cd zyvor-fluxvm
 cargo build -p fluxctl -p fluxvm-usernet                            # also builds and ad hoc signs the vz runner
-export PATH="$PWD/target/debug:$PATH"
+export PATH="$PWD/target/debug:$PATH"                               # this terminal only
 fluxctl vz doctor                                                   # checks this Mac and prints a fix for each problem
 ```
 
 The `fluxctl` commands elsewhere in this README assume it is on your `PATH`. `fluxvm-usernet` is the userspace network behind
 `apple.usernet` guests (egress policy, fork and branch); FluxVM looks for it next to `fluxctl`, or at `FLUXVM_USERNET`.
 
-### Quickest start: a Kubernetes cluster
-
-```bash
-fluxctl quickstart --dry-run     # shows the steps and changes nothing
-fluxctl quickstart               # checks this computer, starts the daemon, creates a cluster, says what to type next
-```
-
 ### First VM
 
 ```bash
 fluxctl run                                  # a throwaway Debian 13 VM and a shell (downloads about 300 MB the first time)
 fluxctl run ubuntu-24.04 -- 'uname -a'       # run one command in another image
-fluxctl run -v ~/src:/mnt/src -p 8080:80     # share a folder, publish a port
-fluxctl run --keep --name dev                # keep the VM
+mkdir -p ~/src && fluxctl run --keep --name dev -v ~/src:/mnt/src -p 8080:80   # keep it, share a folder, publish a port
 fluxctl ssh dev                              # sign in to it again
 fluxctl delete dev
 ```
 
-It uses your first `~/.ssh/id_*.pub` key, or creates `~/.ssh/fluxvm_ed25519`.
+No daemon is needed. It uses your `~/.ssh/id_ed25519.pub`, `id_ecdsa.pub` or `id_rsa.pub`, or creates
+`~/.ssh/fluxvm_ed25519`.
+
+### A Kubernetes cluster in one command
+
+```bash
+fluxctl quickstart --dry-run     # shows the steps and changes nothing
+fluxctl quickstart               # checks this computer, starts the daemon, creates a cluster, says what to type next
+```
 
 ### Daemon, API and Studio
 
@@ -327,6 +330,7 @@ Coming from a version before 0.4.21 with mTLS: read the [upgrade notes](docs/aut
 | Day-2 operations and troubleshooting | [docs/operations.md](docs/operations.md) · [docs/troubleshooting.md](docs/troubleshooting.md) |
 | Installer and packages | [docs/install.md](docs/install.md) · [docs/linux-package.md](docs/linux-package.md) |
 | Ready-made VMs: `fluxctl templates run debian` | [docs/vm-templates.md](docs/vm-templates.md) |
+| Mac: first Linux VM | [docs/mac-quickstart.md](docs/mac-quickstart.md) |
 | macOS: `vz`, sandboxes, container sandboxes | [docs/macos.md](docs/macos.md) · [docs/macos-sandboxes.md](docs/macos-sandboxes.md) · [docs/oci-sandboxes.md](docs/oci-sandboxes.md) |
 | Native KVM, no QEMU | [docs/native-kvm-no-qemu.md](docs/native-kvm-no-qemu.md) |
 | Network Fabric, eBPF, Service Fabric | [docs/network-fabric.md](docs/network-fabric.md) · [docs/ebpf.md](docs/ebpf.md) · [docs/service-fabric.md](docs/service-fabric.md) |

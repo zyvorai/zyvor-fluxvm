@@ -4,12 +4,10 @@
 
 ## What is actually published
 
-At the time of writing, `gh release list -R zyvorai/zyvor-fluxvm` showed two releases:
-
 | Release | What is in it | Use it on a Mac? |
 |---|---|---|
+| [`vX.Y.Z`](https://github.com/zyvorai/zyvor-fluxvm/releases) (v0.4.36, 2026-12-18) | Linux `x86_64` and `aarch64` tarballs and a Kubernetes manifest | No, Linux only |
 | [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) | `FluxVM-Mac-0.1.1.dmg` and its `.sha256` | Yes: [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm#fluxvm-for-mac), a separate, proprietary menu-bar app with a 30-day trial. It bundles engine 0.4.21 |
-| `v0.4.26-rc.2` (pre-release) | Linux `x86_64` and `aarch64` tarballs and a Kubernetes manifest | No, Linux only |
 
 There is **no prebuilt macOS engine package**, and the Homebrew formula was withdrawn after 0.4.21. The
 [Homebrew page](../../install-macos.md) is kept for people who already installed that way. To follow this tutorial,
@@ -45,7 +43,7 @@ fluxctl --version
 `fluxvm-usernet` is a separate binary that FluxVM looks for next to `fluxctl` (or at `FLUXVM_USERNET`), so build it too
 (the README up to 0.4.26-rc.2 built only `fluxctl`).
 
-On the binaries used here:
+On the binaries used for this series (a current build reports 0.4.36 or newer):
 
 ```console
 $ fluxctl --version
@@ -105,7 +103,7 @@ fluxctl vz doctor
 0 failed, 2 warnings, 10 checks
 ```
 
-Both warnings are normal for a fresh source build. The `brew services` hint only applies to old Homebrew installs, and
+Both warnings are normal for a fresh source build. Ignore the `brew` hints: they only apply to old Homebrew installs, and
 the release package mentioned in the vmnet fix is not currently published.
 
 ## Start the daemon

@@ -9,7 +9,7 @@ Every feature area and every document, in one place.
 | You have | Go to |
 |---|---|
 | Time to learn it properly | [Step-by-step tutorials](tutorials/README.md) for Linux and Mac |
-| A Mac with Apple silicon | [Getting started: Mac](getting-started.md#mac): build from source, then [macos.md](macos.md); there is no prebuilt engine package or Homebrew formula (the separate FluxVM for Mac app bundles engine 0.4.21) |
+| A Mac with Apple silicon | [Mac quickstart](mac-quickstart.md): build from source and boot a Linux VM, then [macos.md](macos.md); there is no prebuilt engine package or Homebrew formula (the separate FluxVM for Mac app bundles engine 0.4.21) |
 | A Linux x86_64 host with KVM | [getting-started.md](getting-started.md), then the step-by-step [install guide](install.md) |
 | A running daemon and you want to see what Studio shows | [Studio guide](studio-guide.md) |
 | New FluxVM release, or time to remove it | [Upgrade](upgrade.md) · [Uninstall](uninstall.md) · [Back up the daemon](backup-daemon.md) |

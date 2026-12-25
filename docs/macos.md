@@ -41,6 +41,8 @@ have not all been green; see the pull requests for their state.
 
 ## Quick start
 
+New to FluxVM? Follow the [Mac quickstart](mac-quickstart.md) from a new Mac to a running Linux VM.
+
 **Build from source** (Apple silicon, macOS 14 or later). Prebuilt tarballs and the Homebrew formula were withdrawn after
 0.4.21; [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is the packaged alternative.
 
@@ -48,7 +50,7 @@ have not all been green; see the pull requests for their state.
 xcode-select --install          # compiler for the Swift runner
 brew install hivex              # linked by guestkit's registry support
 cargo build -p fluxctl -p fluxvm-usernet   # also builds and ad-hoc signs fluxvm-vz-runner under target/*/build/
-./scripts/macos-live-test.sh    # boots a real Debian VM through the API (downloads the built-in debian-13, about 300 MB)
+target/debug/fluxctl run        # a throwaway Debian 13 VM and a shell (downloads about 300 MB the first time)
 ```
 
 The runner is at `target/debug/build/fluxvm-apple/<hash>/out/fluxvm-vz-runner` (older cargo versions:

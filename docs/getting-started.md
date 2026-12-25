@@ -183,7 +183,7 @@ Note: `fluxctl doctor` can still suggest a Homebrew command to restart the daemo
 (the hint text), not something these docs can fix. Use `fluxctl service` or `launchctl` as described in
 [studio-access.md](studio-access.md#macos).
 
-Build, then run a VM:
+Step by step from a new Mac, with troubleshooting: [Mac quickstart](mac-quickstart.md). The short form:
 
 ```bash
 xcode-select --install

@@ -1018,6 +1018,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_running_record_whose_runner_died_is_not_taken_as_running() {
+        let td = short_tempdir();
+        let ws = td.path().join("vm");
+        let mut vm = creating_record(Uuid::new_v4(), &ws, 0);
+        vm.backend = fluxvm_core::model::BackendKind::Vz;
+        vm.status = VmStatus::Running;
+        let spawn = |arg: &str| {
+            tokio::process::Command::new("sh")
+                .args(["-c", "sleep 60; :", arg])
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap()
+        };
+        let runner = spawn(&ws.join("vz-config.json").display().to_string());
+        vm.pid = runner.id();
+        assert!(!crate::running_vmm_gone(&vm).await);
+        // The pid now belongs to something else, as after a host reboot.
+        let other = spawn("unrelated");
+        vm.pid = other.id();
+        assert!(crate::running_vmm_gone(&vm).await);
+        let mut dead = std::process::Command::new("true").spawn().unwrap();
+        vm.pid = Some(dead.id());
+        dead.wait().unwrap();
+        assert!(crate::running_vmm_gone(&vm).await);
+    }
+
+    #[tokio::test]
     async fn abandoned_create_is_rolled_back_with_its_placeholder() {
         let td = tempfile::tempdir().unwrap();
         let m = manager(td.path());

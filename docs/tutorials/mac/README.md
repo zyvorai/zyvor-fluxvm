@@ -4,6 +4,8 @@ This series takes you from an empty checkout to disposable Linux VMs, snapshots 
 the web UI and AI-agent sandboxes, all on one Apple silicon Mac. Each chapter has a goal, commands you can copy, real
 output, and a list of what can go wrong.
 
+In a hurry? The [Mac quickstart](../../mac-quickstart.md) is one page.
+
 ## Before you start
 
 | | |

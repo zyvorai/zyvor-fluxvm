@@ -179,6 +179,15 @@ pub fn offered_names(cfg: &Config) -> Vec<String> {
     BUILTIN_IMAGES.iter().map(|i| i.name.to_owned()).collect()
 }
 
+/// The built-in image names for this architecture, comma separated, for help and error text.
+pub fn names() -> String {
+    BUILTIN_IMAGES
+        .iter()
+        .map(|i| i.name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub fn find(name: &str) -> Option<&'static BuiltinImage> {
     BUILTIN_IMAGES.iter().find(|i| i.name == name)
 }
@@ -363,6 +372,7 @@ pub async fn ensure(cfg: &Config, img: &BuiltinImage) -> Result<PathBuf> {
     if !download.exists() {
         fetch_verified(&client, img, &file, &want, &download).await?;
     }
+    tracing::info!("{}: checksum verified, preparing the disk image", img.name);
     // Build beside the final name, then rename, so an interrupted step is never mistaken for an image.
     let part = dir.join(format!("{}-{tag}.raw.part", img.name));
     let _ = fs::remove_file(&part);
@@ -453,6 +463,24 @@ async fn fetch_verified(
     }
 }
 
+const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn megabytes(bytes: u64) -> u64 {
+    bytes / 1_000_000
+}
+
+fn progress(done: u64, total: Option<u64>) -> String {
+    match total.filter(|t| *t > 0) {
+        Some(t) => format!(
+            "{} of {} MB ({}%)",
+            megabytes(done),
+            megabytes(t),
+            done.saturating_mul(100) / t
+        ),
+        None => format!("{} MB", megabytes(done)),
+    }
+}
+
 async fn fetch_once(
     client: &reqwest::Client,
     img: &BuiltinImage,
@@ -467,6 +495,14 @@ async fn fetch_once(
         .await
         .and_then(|r| r.error_for_status())
         .with_context(|| format!("downloading {file}"))?;
+    let total = resp.content_length();
+    // A first download is hundreds of MB; without these lines `create` and `run` look hung.
+    tracing::info!(
+        "downloading image {} ({file}{}), first use only",
+        img.name,
+        total.map_or_else(String::new, |t| format!(", {} MB", megabytes(t)))
+    );
+    let (mut done, mut last) = (0u64, std::time::Instant::now());
     let mut out = tokio::fs::File::create(&part).await?;
     let (mut h256, mut h512) = (Sha256::new(), Sha512::new());
     while let Some(chunk) = resp.chunk().await? {
@@ -475,6 +511,11 @@ async fn fetch_once(
             Sum::Sha512 => h512.update(&chunk),
         }
         out.write_all(&chunk).await?;
+        done += chunk.len() as u64;
+        if last.elapsed() >= PROGRESS_EVERY {
+            last = std::time::Instant::now();
+            tracing::info!("{}: {}", img.name, progress(done, total));
+        }
     }
     out.flush().await?;
     let got = match img.sum {
@@ -508,6 +549,16 @@ mod tests {
             get(&bsd, "F-44-*.aarch64.qcow2").as_deref(),
             Some("F-44-1.7.aarch64.qcow2=bb")
         );
+    }
+
+    #[test]
+    fn progress_lines_with_and_without_a_length() {
+        assert_eq!(
+            progress(50_000_000, Some(200_000_000)),
+            "50 of 200 MB (25%)"
+        );
+        assert_eq!(progress(50_000_000, None), "50 MB");
+        assert_eq!(progress(1, Some(0)), "0 MB");
     }
 
     #[tokio::test]
