@@ -13,7 +13,9 @@
 
 </div>
 
-> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) tagged `vX.Y.Z` (`x86_64`; `aarch64` is experimental): `curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash` installs the newest published one, and `bash -s -- --version X.Y.Z` pins one (the shorter `https://zyvorai.github.io/zyvor-fluxvm/install.sh` is for once the docs site is published: it returned 404 when tried). **`fluxctl user` and `fluxctl token` need FluxVM 0.4.36 or newer**: [which version has what](docs/install.md#which-version-has-what). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source**: [Mac quickstart](docs/mac-quickstart.md).
+> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) (`x86_64`; `aarch64` is experimental); the newest is [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36), installed by the [Linux quickstart](#quickstart). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source**: [Mac quickstart](docs/mac-quickstart.md). **`fluxctl user` and `fluxctl token` need FluxVM 0.4.36 or newer**: [which version has what](docs/install.md#which-version-has-what).
+
+> **This README describes `main`, which is ahead of the newest release.** Anything listed under *Unreleased* in the [CHANGELOG](CHANGELOG.md) (for example health checks, named volumes and published ports for native Linux containers) is not in 0.4.36: build from source to get it.
 
 > **New here?** On an Apple silicon Mac, start with the [Mac quickstart](docs/mac-quickstart.md). Step-by-step tutorials: [Linux](docs/tutorials/linux/README.md) · [Mac](docs/tutorials/mac/README.md).
 
@@ -50,11 +52,45 @@ Both need a [GuestKit](https://github.com/zyvorai/zyvor-guestkit) checkout next 
 
 <a id="quick-start"></a>
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](NOTICE).
+
 ## Quickstart
 
-This is the Linux path. [Mac steps are below](#quickstart-on-a-mac).
+This is the Linux path, using the released installer. [Mac steps are below](#quickstart-on-a-mac). Options, requirements and troubleshooting: [docs/install.md](docs/install.md).
 
-### Build and install
+### Install the release
+
+```bash
+sudo apt-get update
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.36
+sudo fluxctl --config /etc/fluxvm.toml doctor      # prints a fix for each problem
+curl -s http://127.0.0.1:7788/readyz               # {"ok":true,...} when ready
+```
+
+Run as root with `--service`, the installer also installs QEMU and the other VM prerequisites, copies the eBPF objects, starts the daemon and fetches a Debian 13 base image into `/var/lib/fluxvm/images`. The script comes from `main` and can be newer than the release it installs; read it first if you prefer. `https://zyvorai.github.io/zyvor-fluxvm/install.sh` serves it too.
+
+Then run a throwaway VM (on x86_64):
+
+```bash
+sudo env HOME=$HOME fluxctl --config /etc/fluxvm.toml run /var/lib/fluxvm/images/debian-13-genericcloud-amd64.qcow2 \
+  --name first -l guide -- uname -a
+```
+
+For Firecracker and agent sandboxes only, fetch the guest kernel (pinned and SHA-256-verified), then restart the daemon:
+
+```bash
+sudo fluxctl kernel fetch
+sudo systemctl restart fluxvm
+```
+
+To check where a downloaded release tarball was built, see [build provenance](docs/install.md#security-notes).
+
+### Build from source
+
+For `main` or other unreleased work.
 
 ```bash
 git clone https://github.com/zyvorai/zyvor-fluxvm.git
@@ -81,7 +117,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm
 curl -i http://127.0.0.1:7788/readyz                          # 200 when ready
 ```
 
-### First VM
+### First VM from a source build
 
 You supply the base image. This uses an Ubuntu 24.04 cloud image and your SSH key:
 
@@ -106,7 +142,13 @@ Day-2 verbs, network modes and remote daemons: [Getting started](docs/getting-st
 
 ### Uninstall
 
-Delete your VMs first. Then, from the repository directory:
+Delete your VMs first. For a release install:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --uninstall    # VM images and state are kept
+```
+
+For a source build, from the repository directory:
 
 ```bash
 sudo systemctl disable --now fluxvm 2>/dev/null || true     # only if you installed the service
@@ -121,10 +163,15 @@ sudo rm -rf /etc/fluxvm.toml /var/lib/fluxvm /run/fluxvm    # removes configurat
 
 ### Linux limits
 
-- `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have. Use an agent-ready image (Debian 12/13, Ubuntu 24.04/26.04, Fedora 45; build one or pull a published one, see [docs/guest-images.md](docs/guest-images.md)), or use SSH as above.
+- `fluxctl exec` and `ping` need the FluxVM guest agent inside the guest, which a stock cloud image does not have. Use an agent-ready image (Debian 12/13, Ubuntu 24.04/26.04, Fedora 45; build one, or pull a published one, which needs registry authentication: [docs/guest-images.md](docs/guest-images.md)), or use SSH as above.
 - On Ubuntu the enforced `fluxctl` AppArmor profile stops root reading specs under `/home`: keep them in `/var/lib/fluxvm` or `/etc`. To confine the daemon itself too, install `deploy/apparmor/fluxvm` and the drop-in `packaging/systemd/fluxvm.service.d/apparmor.conf` (`AppArmorProfile=fluxvm`): [how](docs/install.md#apparmor).
 - The release tarballs do not cover hosts older than glibc 2.35 (Rocky or Alma 9), and aarch64 packaging is marked experimental.
 - Agent sandboxes and Firecracker need a guest kernel that a default install does not download: run `sudo fluxctl kernel fetch` once ([known issues](#known-issues)).
+
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](NOTICE).
 
 ## Quickstart on a Mac
 
@@ -316,7 +363,7 @@ One host (k3s, Ubuntu 26.04, KVM), **QEMU backend only**. It is not a production
 
 | Issue | State |
 |---|---|
-| Agent sandboxes and Firecracker fail on a default install: no guest kernel is present | Open on a default install by design: nothing is downloaded without you asking. On `main`, `sudo fluxctl kernel fetch` installs a pinned, SHA-256-verified kernel, `fluxctl doctor` warns when it is missing, and a create without one says so ([docs](docs/operations.md)). Verified so far: unit tests and the checksum logic only. **Not yet run on a host with a real Firecracker VM.** `scripts/live-test-linux-backends.sh` (qemu, Cloud Hypervisor, Firecracker: start, stop, pause, snapshot, restore) is added but **not yet run on a host** |
+| Agent sandboxes and Firecracker fail on a default install: no guest kernel is present | Open on a default install by design: nothing is downloaded without you asking. Since 0.4.36, `sudo fluxctl kernel fetch` installs a pinned, SHA-256-verified kernel, `fluxctl doctor` warns when it is missing, and a create without one says so ([docs](docs/operations.md)). Verified so far: unit tests and the checksum logic only. **Not yet run on a host with a real Firecracker VM.** `scripts/live-test-linux-backends.sh` (qemu, Cloud Hypervisor, Firecracker: start, stop, pause, snapshot, restore) is added but **not yet run on a host** |
 | A create slower than the client's timeout was cancelled and rolled back | Fixed on `main` by [#1082](https://github.com/zyvorai/zyvor-fluxvm/pull/1082), after 0.4.32; not yet re-tested on a host |
 | Power actions can take tens of seconds | Partly mitigated, cause not yet measured on a host. Stopping a **paused** QEMU VM always waited the full 10 s for a guest that cannot answer; fixed on `main` (unit-tested with fakes). Every stop now logs `vm stop timing` (lock wait, ask, grace wait, kill, teardown) and counts `fluxvm_vm_stop_*`, so the remaining delay can be attributed after a deploy; no host re-test yet |
 | Memory use is under-reported after a restore | Cause found in code and fixed on `main` by [#1084](https://github.com/zyvorai/zyvor-fluxvm/pull/1084) (0.4.33): the VMM was moved into its cgroup after it had loaded the saved memory, and `/stats` reads that cgroup. The VMM now starts inside it (unit and cgroup tests prove the join before exec); **not yet re-tested on a host**, and a VM started before the fix needs one stop and start. Each start now logs the cgroup's memory (`vm start timing`) |
@@ -348,7 +395,7 @@ If FluxVM helps you, you can donate any amount you like: <https://rzp.io/rzp/utw
 
 ### FluxVM for Mac
 
-[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), `FluxVM-Mac-0.1.1.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine **0.4.21**, older than the engine you build from this repository (`main`, 0.4.36 or newer). **The app is proprietary; its source is not public.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
+[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), `FluxVM-Mac-0.1.1.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine **0.4.21**, older than the engine you build from this repository (0.4.36 and `main`). **The app is proprietary; its source is not public.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
 
 <a href="https://www.nvidia.com/en-us/startups/"><img src="https://raw.githubusercontent.com/zyvorai/.github/f6458e5588d4b470199fd32dc8a45fe785273d02/profile/assets/nvidia-inception.svg" width="180" alt="NVIDIA Inception Program"></a>
 

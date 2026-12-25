@@ -11,6 +11,11 @@ a k3s guest on each. Nothing is pulled by a script you cannot read, nothing blin
 
 For a step-by-step run from two bare Macs to a 2-node k3s, see [tutorial-mac-fleet-k3s.md](tutorial-mac-fleet-k3s.md). On one Mac, `fluxctl mac quickstart` is the guided way in.
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
 ## Three commands
 
 ```bash

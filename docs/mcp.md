@@ -125,6 +125,9 @@ URL:
 docker run -i --rm -e FLUXVM_URL=http://host:7788 -e FLUXVM_TOKEN ghcr.io/zyvorai/fluxvm-mcp:0.4.8
 ```
 
+The image is not public: an anonymous pull is refused (checked 2026-12-25), so `docker login ghcr.io` with an account that may
+read it first.
+
 The fixed entrypoint takes no extra flags, so write tools are enabled by
 overriding it (`--entrypoint fluxctl ... mcp serve --allow-write`), with a token
 whose role allows it. A container reaching a daemon on the host needs a URL the

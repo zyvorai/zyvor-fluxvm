@@ -15,7 +15,7 @@ are**. Use one of:
 - your own rendering with `scripts/render-k8s.sh --version <ver> --digest sha256:<digest>`;
 - a release's `fluxvm-k8s-<ver>.yaml`, when a release carries one.
 
-The cluster needs pull access to `ghcr.io/zyvorai/fluxvm`. Both renderings include the MicroVM controller and node agent.
+The cluster needs pull access to `ghcr.io/zyvorai/fluxvm`, which is not public: it needs an image pull secret. Both renderings include the MicroVM controller and node agent.
 
 ## Prepare each node
 

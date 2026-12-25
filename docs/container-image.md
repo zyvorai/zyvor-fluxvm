@@ -4,6 +4,9 @@
 by the container's `command:` (`fluxvm serve`, `fluxvm-kube`, `fluxvm-microvm controller|node-agent`). The Kubernetes
 manifests that use it are in [deploy/k8s](https://github.com/zyvorai/zyvor-fluxvm/blob/main/deploy/k8s/README.md).
 
+**Access.** The package is not public: an anonymous pull is refused (checked 2026-12-25). Sign in (`docker login ghcr.io`) with
+an account that may read it, or give the cluster an image pull secret.
+
 ## How it is built
 
 The image is **assembled, not compiled**. [`Dockerfile`](https://github.com/zyvorai/zyvor-fluxvm/blob/main/Dockerfile) copies the staged tree that the Linux release
@@ -102,7 +105,7 @@ scripts/render-k8s.sh --version <ver> --digest sha256:<digest> --out deploy/k8s/
 ```
 
 `scripts/e2e/image-k8s.sh` fails when the file no longer matches `deploy/k8s`. Nothing updates the pin at release time.
-The cluster needs pull access to `ghcr.io/zyvorai/fluxvm`.
+The cluster needs pull access to `ghcr.io/zyvorai/fluxvm`, which needs authentication.
 
 ### Host preparation
 

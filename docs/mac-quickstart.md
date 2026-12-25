@@ -8,6 +8,11 @@ description: From a new Apple silicon Mac to a shell in a Linux VM. Build FluxVM
 From a new Apple silicon Mac to a shell in a Linux VM. There is no installer for the engine yet: you build it from
 source, which takes a few copy-and-paste steps and no `sudo` for FluxVM itself.
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](../LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](../NOTICE).
+
 ## Which version you get
 
 | How | What you get on a Mac |

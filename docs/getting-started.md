@@ -20,6 +20,12 @@ Words used on this page ("daemon", "node", "egress policy", "tenant") are explai
 
 ## Linux
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
+
 What you need: x86_64, `/dev/kvm`, glibc 2.35 or newer, root (`sudo`). The full table (RAM, disk, ports, aarch64) is in
 [install.md#requirements](install.md#requirements).
 
@@ -33,8 +39,7 @@ sudo apt-get update                    # a fresh cloud image has no package list
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.36
 ```
 
-(`https://zyvorai.github.io/zyvor-fluxvm/install.sh` is the documented short URL, but it returned HTTP 404 in the
-clean-room run because the GitHub Pages site was not published. Use it once the site is published.)
+(`https://zyvorai.github.io/zyvor-fluxvm/install.sh` serves the installer too.)
 
 Then check the host and the daemon:
 
@@ -155,6 +160,12 @@ sudo mkdir -p /usr/lib/fluxvm/bpf && sudo cp dist/bpf/*.o /usr/lib/fluxvm/bpf/
 daemon as a service from this build, see [install.md](install.md#alternatives-source).
 
 ## Mac
+
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
 
 | | Engine from source | FluxVM for Mac (the app) |
 |---|---|---|

@@ -12,6 +12,11 @@ snapshots and clones, persistent volumes, warm pools, tunnels (every port echoes
 > Want a real cluster rather than a simulation? Three commands from bare machines: [Cluster quickstart](cluster-quickstart.md)
 > (`install.sh --server`, then `install.sh --join URL` on each node).
 
+> **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
+> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
+> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
+> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+
 ## One command
 
 ```bash
