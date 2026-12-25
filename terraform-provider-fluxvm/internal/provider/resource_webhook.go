@@ -14,7 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/zyvorai/fluxvm/go/fleet"
+	"github.com/zyvorai/zyvor-fluxvm/go/fleet"
 )
 
 type webhookResource struct{ clientResource }

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zyvorai/fluxvm/go/fleet"
-	"github.com/zyvorai/fluxvm/go/fleet/fleettest"
+	"github.com/zyvorai/zyvor-fluxvm/go/fleet"
+	"github.com/zyvorai/zyvor-fluxvm/go/fleet/fleettest"
 )
 
 func fast(token string) []fleet.Option {

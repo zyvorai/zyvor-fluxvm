@@ -1,0 +1,146 @@
+name: release-sdks
+
+# Publishes the Python SDK to PyPI, the TypeScript SDK to npm and tags the Go SDK.
+# PyPI and npm use trusted publishing (GitHub OIDC): no registry token is stored.
+# One-time registry and environment setup: docs/sdk-publishing.md.
+#
+# Manual only. `dry_run` defaults to true: build and test the packages, keep them
+# as a run artifact, publish and tag nothing. A release runs from main.
+on:
+  workflow_dispatch:
+    inputs:
+      sdk:
+        description: "Which SDK to release"
+        type: choice
+        options: [all, python, typescript, go]
+        default: all
+      dry_run:
+        description: "Build and test only; publish and tag nothing"
+        type: boolean
+        default: true
+      go_version:
+        description: "Go SDK version to tag as go/vX.Y.Z (needed to release Go), e.g. 0.1.0"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-sdks
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the Go tag check needs the tags
+      - name: Check the inputs
+        env:
+          SDK: ${{ inputs.sdk }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GO_VERSION: ${{ inputs.go_version }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" != "true" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::a release runs from main, not $GITHUB_REF"; exit 1
+          fi
+          if [ -n "$GO_VERSION" ]; then
+            # v0 and v1 only: v2 and later need a /v2 suffix on the module path.
+            [[ "$GO_VERSION" =~ ^[01]\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] \
+              || { echo "::error::go_version must look like 0.1.0"; exit 1; }
+            if git rev-parse -q --verify "refs/tags/go/v$GO_VERSION" >/dev/null; then
+              echo "::error::tag go/v$GO_VERSION already exists"; exit 1
+            fi
+          elif [ "$DRY_RUN" != "true" ] && [ "$SDK" = "go" ]; then
+            echo "::error::set go_version to release the Go SDK"; exit 1
+          fi
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Test the SDKs
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s python/tests
+          (cd typescript && npm ci && npm test)
+          (cd go && go vet ./... && go test ./...)
+      - name: Build and install the packages
+        env:
+          SDK_DIST_DIR: dist-sdk
+        run: scripts/check-sdk-packages.sh
+      - name: Report what a release would publish
+        run: |
+          set -euo pipefail
+          ls -l dist-sdk/python dist-sdk/npm
+          npm publish --dry-run --access public ./dist-sdk/npm/*.tgz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-packages
+          path: dist-sdk/
+          if-no-files-found: error
+
+  pypi:
+    needs: build
+    if: ${{ !inputs.dry_run && (inputs.sdk == 'all' || inputs.sdk == 'python') }}
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # PyPI trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-packages
+          path: dist-sdk
+      # Pinned to a commit because this job can publish. 7245906 was release/v1 on 2026-12-25.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          packages-dir: dist-sdk/python/
+
+  npm:
+    needs: build
+    if: ${{ !inputs.dry_run && (inputs.sdk == 'all' || inputs.sdk == 'typescript') }}
+    runs-on: ubuntu-latest   # npm trusted publishing needs a GitHub-hosted runner
+    environment: npm
+    permissions:
+      id-token: write   # npm trusted publishing and provenance
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-packages
+          path: dist-sdk
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"   # no registry-url: it would write a token line to .npmrc
+      - name: Publish with provenance
+        run: |
+          set -euo pipefail
+          TGZ=(./dist-sdk/npm/*.tgz)
+          VERSION=$(tar -xOzf "${TGZ[0]}" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')
+          TAG=latest
+          case "$VERSION" in *-*) TAG=next ;; esac
+          npm publish "${TGZ[0]}" --access public --provenance --tag "$TAG"
+
+  go:
+    needs: build
+    if: ${{ !inputs.dry_run && (inputs.sdk == 'all' || inputs.sdk == 'go') && inputs.go_version != '' }}
+    runs-on: ubuntu-latest
+    environment: go-release
+    permissions:
+      contents: write   # push the go/vX.Y.Z tag
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag the Go SDK
+        env:
+          GO_VERSION: ${{ inputs.go_version }}
+        run: |
+          set -euo pipefail
+          git tag "go/v$GO_VERSION"
+          git push origin "go/v$GO_VERSION"

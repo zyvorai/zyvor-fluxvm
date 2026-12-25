@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zyvorai/fluxvm/go/fleet/fleettest"
+	"github.com/zyvorai/zyvor-fluxvm/go/fleet/fleettest"
 )
 
 func contains2(list []string, s string) bool {
