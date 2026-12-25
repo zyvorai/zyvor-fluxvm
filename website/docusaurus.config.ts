@@ -9,7 +9,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
   title: 'FluxVM',
-  tagline: 'Rust-native VM control plane — secure, isolated VMs via Firecracker, Cloud Hypervisor, QEMU/KVM, and the FluxVM hypervisor.',
+  tagline: 'Rust-native VM control plane — secure, isolated VMs via QEMU/KVM, Cloud Hypervisor, Firecracker and the FluxVM hypervisor on Linux, and Apple Virtualization.framework on a Mac.',
   favicon: 'img/favicon.svg',
 
   future: {
@@ -74,10 +74,12 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/fluxvm-share-card.png',
+    image: 'img/fluxvm-social-preview.png',
     metadata: [
       {name: 'keywords', content: 'FluxVM, Mac cloud, Mac mini, Mac Studio, Virtualization.framework, vz, macOS virtualization, VM API'},
       {name: 'twitter:card', content: 'summary_large_image'},
+      {property: 'og:image:width', content: '1280'},
+      {property: 'og:image:height', content: '640'},
     ],
     colorMode: {
       defaultMode: 'dark',

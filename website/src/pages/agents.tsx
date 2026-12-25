@@ -65,7 +65,7 @@ const MCP_STEPS = [
   '#   vm_fork {"vm": id, "count": 4}   ...   vm_delete',
 ].join('\n');
 
-// There is no published engine package or Homebrew formula, so both variants build from source. See README.md.
+// Both variants build from source (a Mac has no published engine package; Linux also has releases). See README.md.
 const CHECKOUT = [
   'git clone https://github.com/zyvorai/zyvor-fluxvm.git',
   'git clone https://github.com/zyvorai/zyvor-guestkit.git guestkit     # the directory name matters',
@@ -79,7 +79,7 @@ const INSTALL_TABS = [
     body: [
       'xcode-select --install && brew install hivex',
       ...CHECKOUT,
-      'cargo build -p fluxctl',
+      'cargo build -p fluxctl -p fluxvm-usernet',
       'export PATH="$PWD/target/debug:$PATH"',
       'fluxctl vz doctor',
     ].join('\n'),
@@ -413,8 +413,8 @@ function Install() {
               Build from source
             </Heading>
             <p className={styles.lead}>
-              There is no published engine package or Homebrew formula today. FluxVM builds with a stable Rust toolchain
-              and a GuestKit checkout next to it; <code>fluxctl agent --help</code> confirms your build has sessions.
+              Linux has prebuilt releases; a Mac has no engine package or Homebrew formula. Building from source takes a
+              stable Rust toolchain and a GuestKit checkout next to the repository; <code>fluxctl agent --help</code> confirms your build has sessions.
             </p>
           </div>
           <div className={styles.terminal} style={{maxWidth: 760, margin: '0 auto'}}>
@@ -441,7 +441,7 @@ function Install() {
           <p className={clsx(styles.footnote, 'text--center')}>
             macOS 14+ on Apple silicon, or Linux x86_64 with KVM.{' '}
             <Link href={`${REPO}#readme`}>Full steps</Link> ·{' '}
-            <Link to="/docs/install">The installer, for when a release exists</Link>
+            <Link to="/docs/install">Linux has prebuilt releases</Link>
           </p>
         </Reveal>
       </div>

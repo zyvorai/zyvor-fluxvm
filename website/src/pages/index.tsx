@@ -241,8 +241,8 @@ function Platform() {
         <div className={styles.platformCard}>
           <Heading as="h3">Source-available</Heading>
           <p>
-            Zyvor Production Licence v2.0, the whole repository: permitted for non-production use. Every claim on this site links to what has and has not been
-            verified.
+            Zyvor Production Licence v2.0. A paid Order is required before you copy, build, install or run it, including
+            for evaluation; a 30-day trial is available on request.
           </p>
           <Chevron href={REPO}>GitHub</Chevron>
         </div>
@@ -262,7 +262,7 @@ function Closing() {
           with one Mac.
         </Heading>
         <div className={styles.heroCtas}>
-          <Link className={styles.pillPrimary} to="/docs/install-macos">
+          <Link className={styles.pillPrimary} to="/docs/mac-quickstart">
             Install on a Mac
           </Link>
           <Link className={styles.pillGhost} href="mailto:sales@zyvor.dev">
