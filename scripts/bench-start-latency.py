@@ -20,6 +20,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -85,6 +86,16 @@ class Daemon:
     def tail(self, lines=40):
         with open(self.log_path, encoding="utf-8", errors="replace") as f:
             return "".join(f.readlines()[-lines:])
+
+    def start_phases(self):
+        """Where the last start from a snapshot spent its time, from the daemon's log. A build that does not log it
+        gives nothing."""
+        with open(self.log_path, encoding="utf-8", errors="replace") as f:
+            lines = [line for line in f if "snapshot start timing" in line]
+        if not lines:
+            return {}
+        line = re.sub(r"\x1b\[[0-9;]*m", "", lines[-1])
+        return {k: int(v) for k, v in re.findall(r"\b(disk_ms|vmm_ms)=(\d+)", line)}
 
     def exec(self, vm, command, timeout=15):
         r = self.call("POST", f"/v1/vms/{vm}/agent", {"command": command, "timeout_seconds": timeout})
@@ -181,7 +192,8 @@ def restore(d, args, backend, n, sample):
             d.call("POST", f"/v1/vms/{vm}/start-from-snapshot", {"tag": "warm"})
             api = ms(t0)
             d.first_output(vm)
-            sample(ms(t0), {"api_ms": api, "snapshot_save_ms": save})
+            total = ms(t0)
+            sample(total, {"api_ms": api, "snapshot_save_ms": save, **d.start_phases()})
     finally:
         d.delete(vm)
 
@@ -398,6 +410,10 @@ def markdown(report):
             )
         if r.get("error"):
             notes.append(f"- {r['runtime']} {r['scenario']}: {r['error'][:300]}")
+    for r in report["results"]:
+        if r.get("disk_p50_ms") is not None:
+            lines += ["", f"{r['runtime']} restore phases (p50 ms): disk copy {r['disk_p50_ms']:.0f}, "
+                      f"VMM start and memory load {r['vmm_p50_ms']:.0f}."]
     forks = [r for r in report["results"] if r["scenario"] == "fork" and r.get("p50_ms") is not None]
     for r in forks:
         lines += ["", f"Fork phases (p50 ms): parent snapshot {r['parent_snapshot_p50_ms']:.0f}, prepare "

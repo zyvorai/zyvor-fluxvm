@@ -1450,7 +1450,7 @@ if command -v cloud-init >/dev/null 2>&1; then $S cloud-init clean --logs >/dev/
 cards=$(ls /sys/class/net | grep -v '^lo$')
 if [ -n "$cards" ] && systemctl is-active --quiet systemd-networkd 2>/dev/null; then
   $S networkctl reload >/dev/null 2>&1
-  $S networkctl reconfigure $cards >/dev/null 2>&1 && step dhcp
+  {{ $S networkctl reconfigure $cards || $S systemctl restart systemd-networkd; }} >/dev/null 2>&1 && step dhcp
 else step dhcp; fi
 {{ $S ip neigh flush all; $S ip route flush cache; }} >/dev/null 2>&1 && step network-state
 exit 0

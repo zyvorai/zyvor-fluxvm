@@ -58,6 +58,21 @@ jobs:
         with:
           workspaces: fluxvm
           key: start-latency
+      # A pull request is compared with its base inside this one job: the two share the host, the guest image and
+      # the harness. A separate target directory, so neither build can reuse the other's artifacts.
+      - name: Build the base commit
+        if: github.event_name == 'pull_request'
+        working-directory: fluxvm
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth 1 origin "$BASE_SHA"
+          git worktree add ../fluxvm-base "$BASE_SHA"
+          cd ../fluxvm-base
+          cargo build --locked --release -p fluxctl -p fluxvm-hypervisor
+          mkdir -p "$RUNNER_TEMP/base-bin"
+          cp target/release/fluxctl target/release/fluxvm-hypervisor "$RUNNER_TEMP/base-bin/"
+          rm -rf target
       - name: Build
         working-directory: fluxvm
         run: |
@@ -76,6 +91,17 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/assets/base.img" "$BASE_URL"
           sudo scripts/build-native-guest-image.sh "$RUNNER_TEMP/assets/base.img" "$RUNNER_TEMP/assets/guest.raw" \
             "$PWD/target/x86_64-unknown-linux-musl/release/fluxvm-guest-agent"
+      - name: Measure the base commit (in-tree KVM restore)
+        if: github.event_name == 'pull_request'
+        working-directory: fluxvm
+        run: |
+          sudo python3 scripts/bench-start-latency.py \
+            --fluxctl "$RUNNER_TEMP/base-bin/fluxctl" --hypervisor "$RUNNER_TEMP/base-bin/fluxvm-hypervisor" \
+            --image "$RUNNER_TEMP/assets/guest.raw" --kernel "$RUNNER_TEMP/assets/vmlinux" \
+            --commit "$(git -C ../fluxvm-base rev-parse --short HEAD)" --label "base" \
+            --runtimes kvm --scenarios restore --out "$RUNNER_TEMP/results/base"
+          cat "$RUNNER_TEMP/results/base/results.md" >> "$GITHUB_STEP_SUMMARY"
+          sync
       - name: Measure
         working-directory: fluxvm
         run: |

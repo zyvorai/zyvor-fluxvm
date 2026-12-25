@@ -4347,6 +4347,7 @@ impl VmManager {
         let api = vm.workspace.join("fluxvm.sock");
         let log_path = vm.workspace.join("vm.log");
         let mut disk = None;
+        let mut disk_ms = 0;
         let restored: Result<()> = async {
             // A crash mid-copy leaves only this file, which `reconcile()` removes.
             let op = journal::OpGuard::begin(
@@ -4361,6 +4362,7 @@ impl VmManager {
             .context("journaling restore intent")?;
             let placed = snapshot_disk::SnapshotDisk::put_in_place(&meta, &vm.disk).await;
             op.finish();
+            disk_ms = started.elapsed().as_millis() as u64;
             let metadata = disk.insert(placed?).metadata().to_path_buf();
             let scope = self.prepare_scope(id, vm.backend, vm.request.memory_mib);
             let mut child = self
@@ -4433,7 +4435,9 @@ impl VmManager {
         if let Some(disk) = disk {
             disk.keep();
         }
-        metrics::record_vm_start(started.elapsed().as_millis() as u64);
+        let total_ms = started.elapsed().as_millis() as u64;
+        tracing::info!(vm = %id, disk_ms, vmm_ms = total_ms.saturating_sub(disk_ms), total_ms, "snapshot start timing");
+        metrics::record_vm_start(total_ms);
         Ok(vm)
     }
 
@@ -9568,13 +9572,17 @@ mod fluxvm_snapshot_start_tests {
         std::fs::read_to_string(dir.join(file)).unwrap()
     }
 
+    /// The disk from before is removed on a thread of its own, so this waits for that.
     fn assert_no_spare_disk(dir: &Path) {
-        for entry in std::fs::read_dir(dir.join("ws")).unwrap() {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            assert!(
-                !name.contains("before-restore") && !name.contains("restore.tmp"),
-                "{name} left behind"
-            );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let spare = std::fs::read_dir(dir.join("ws"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .find(|n| n.contains("before-restore") || n.contains("restore.tmp"));
+            let Some(name) = spare else { return };
+            assert!(std::time::Instant::now() < deadline, "{name} left behind");
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
 

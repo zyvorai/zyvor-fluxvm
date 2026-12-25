@@ -1461,7 +1461,11 @@ fn extras_dhcp(applied: &mut Vec<String>, failures: &mut Vec<String>) {
         let _ = run_tool("networkctl", &["reload"]);
         let mut args = vec!["reconfigure"];
         args.extend(ifaces.iter().map(String::as_str));
-        match run_tool("networkctl", &args) {
+        // `reconfigure` needs systemd 244; an older networkd (237 on Ubuntu
+        // 18.04) takes a new lease when it is restarted.
+        match run_tool("networkctl", &args)
+            .or_else(|e| run_tool("systemctl", &["restart", "systemd-networkd"]).map_err(|_| e))
+        {
             Ok(_) => applied.push("dhcp".to_string()),
             Err(e) => failures.push(e),
         }
@@ -1475,7 +1479,13 @@ fn extras_network_state(applied: &mut Vec<String>, failures: &mut Vec<String>) {
         ("ip", &["neigh", "flush", "all"][..]),
         ("ip", &["route", "flush", "cache"][..]),
     ] {
-        if let Err(e) = run_tool(cmd, args) {
+        // A flush fails with "dump interrupted" while networkd is still
+        // putting a restarted link back together, so it gets a second try.
+        let flushed = run_tool(cmd, args).or_else(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            run_tool(cmd, args)
+        });
+        if let Err(e) = flushed {
             failures.push(e);
             ok = false;
         }
