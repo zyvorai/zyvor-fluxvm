@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **An OpenAI Agents SDK sandbox provider** (`pip install "./python[openai-agents]"`, `fluxvm.openai_agents`, openai-agents 0.30.x): a sandbox agent's commands, files, snapshots and resume on a FluxVM VM. Tested against a stand-in API that runs commands on the test machine; **not yet run against a real daemon or guest**. See `docs/openai-agents-sandbox.md`.
 - **The Python, TypeScript and Go SDKs are ready to package; none has been published.** Each carries the licence text and registry metadata, README links are absolute, and `scripts/check-sdk-packages.sh` builds and installs all three from the built artifacts (CI runs it). The READMEs no longer say a timed-out command always returns a non-zero exit code: a VM guest agent answers with an error, which the SDKs raise. See `docs/sdk-publishing.md`.
 - **`fluxctl ssh` and `port-forward` work on a VM created with SSH keys and no user.** cloud-init puts such keys on its default account, `cloud`, but both commands logged in as `root` and were refused.
 - **`fluxctl start` relaunches a VM whose VMM crashed or was lost to a host reboot.** Until the daemon's reconcile saw it (never, without a daemon) the record stayed `running` and `start` answered without launching anything.

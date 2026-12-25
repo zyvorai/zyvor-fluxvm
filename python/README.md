@@ -102,6 +102,12 @@ for ev in session.watch_events():
 
 Interactive shell/PTY and the WebSocket proxy (`…/ws/{port}/…`) are not wrapped.
 
+## OpenAI Agents SDK sandbox
+
+`pip install "./python[openai-agents]"` (Python 3.10+) adds `fluxvm.openai_agents.FluxVMSandboxClient`, a sandbox
+provider for the OpenAI Agents SDK. Not yet run against a real daemon. See
+[docs/openai-agents-sandbox.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/openai-agents-sandbox.md).
+
 ## Fleet (Mac cloud) client
 
 `FleetClient(base_url, token)` talks to central's `/fleet/*` API: `create_lease`, `launch_from_catalog`, `exec_vm`,
