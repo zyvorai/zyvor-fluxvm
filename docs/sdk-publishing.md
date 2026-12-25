@@ -10,7 +10,7 @@ None of the SDKs has been published. This page says what is ready, what a releas
 
 ## Decide before the first release
 
-1. **Licence.** All three ship the [Zyvor Production Licence v2.0](../LICENSE), which requires a paid Order before the
+1. **Licence.** All three ship the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE), which requires a paid Order before the
    first copy or installation. A public registry lets anyone download the package. Confirm that is intended.
    pkg.go.dev does not render documentation for licences it does not recognise as redistributable.
 2. **Versions.** Python and TypeScript are `0.1.0`, independent of the FluxVM release number.
