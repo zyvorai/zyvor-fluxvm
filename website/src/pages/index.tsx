@@ -241,8 +241,8 @@ function Platform() {
         <div className={styles.platformCard}>
           <Heading as="h3">Source-available</Heading>
           <p>
-            Zyvor Production Licence v2.0. A paid Order is required before you copy, build, install or run it, including
-            for evaluation; a 30-day trial is available on request.
+            Zyvor Production Licence v2.0. Under the Free Use Addendum you may evaluate for 60 days and use
+            up to 3 nodes, production included, without an Order; beyond that a paid Order is required; a 30-day trial is available on request.
           </p>
           <Chevron href={REPO}>GitHub</Chevron>
         </div>

@@ -21,9 +21,9 @@ Words used on this page ("daemon", "node", "egress policy", "tenant") are explai
 ## Linux
 
 > **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
-> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
-> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
-> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+> Under the [Free Use Addendum](../FREE-USE-ADDENDUM.md), you may evaluate for 60 days on any number of nodes
+> (no production use) and use up to 3 nodes, production included, without an Order; beyond that, subject to its
+> terms (section 2), a paid Order is required. See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
 
 
 What you need: x86_64, `/dev/kvm`, glibc 2.35 or newer, root (`sudo`). The full table (RAM, disk, ports, aarch64) is in
@@ -162,9 +162,9 @@ daemon as a service from this build, see [install.md](install.md#alternatives-so
 ## Mac
 
 > **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
-> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
-> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
-> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+> Under the [Free Use Addendum](../FREE-USE-ADDENDUM.md), you may evaluate for 60 days on any number of nodes
+> (no production use) and use up to 3 nodes, production included, without an Order; beyond that, subject to its
+> terms (section 2), a paid Order is required. See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
 
 
 | | Engine from source | FluxVM for Mac (the app) |

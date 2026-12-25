@@ -33,4 +33,4 @@ Is this for you, and the questions people ask first.
 
 **How do I test security profiles without SNP/TDX hardware?** Run `./scripts/test-security-profiles.sh` (same suite as [CI](https://github.com/zyvorai/zyvor-fluxvm/blob/main/.github/workflows/security-profiles.yml)). Measured evidence is always `software-test` — see [docs/guides/security-profiles-howto.md](guides/security-profiles-howto.md).
 
-**What license is this under?** Zyvor Production Licence v2.0 for the whole repository. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order. See [License](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md#license).
+**What license is this under?** Zyvor Production Licence v2.0 for the whole repository. Under the [Free Use Addendum](../FREE-USE-ADDENDUM.md), evaluation is free for 60 days on any number of nodes (no production use), and use on up to 3 nodes for your own internal operations, production included, is free; beyond that a paid Order is needed. See [License](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md#license).

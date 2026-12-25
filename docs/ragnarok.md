@@ -53,7 +53,7 @@ No Ragnarok-specific CRD fields: anything you can `kubectl apply` as a `Disposab
 
 ## Auth note
 
-**FluxVM needs no Ragnarok license token.** Its own license is the Zyvor Production Licence v2.0 (a 30-day trial is available on request from sales@zyvor.dev; production and any other use needs a paid Order).
+**FluxVM needs no Ragnarok license token.** Its own license is the Zyvor Production Licence v2.0 (a 30-day trial is available on request from sales@zyvor.dev; use beyond the free grants of the [Free Use Addendum](../FREE-USE-ADDENDUM.md) needs a paid Order).
 
 SSO (Keycloak OIDC), local break-glass, LDAP, and the Ragnarok signed
 `trial.token` / commercial JWT live entirely in **Ragnarok** (proprietary).

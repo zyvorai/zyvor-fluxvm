@@ -32,9 +32,9 @@ Both need a [GuestKit](https://github.com/zyvorai/zyvor-guestkit) checkout next 
 <a id="quick-start"></a>
 
 > **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](LICENSE).
-> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
-> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
-> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](NOTICE).
+> Under the [Free Use Addendum](FREE-USE-ADDENDUM.md), you may evaluate for 60 days on any number of nodes
+> (no production use) and use up to 3 nodes, production included, without an Order; beyond that, subject to its
+> terms (section 2), a paid Order is required. See [NOTICE](NOTICE).
 
 <a id="quick-start"></a>
 
@@ -43,9 +43,9 @@ Both need a [GuestKit](https://github.com/zyvorai/zyvor-guestkit) checkout next 
 This is the Linux path, using the released installer. [Mac steps are below](#quickstart-on-a-mac). Options, requirements and troubleshooting: [docs/install.md](docs/install.md).
 
 > **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](LICENSE).
-> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
-> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
-> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](NOTICE).
+> Under the [Free Use Addendum](FREE-USE-ADDENDUM.md), you may evaluate for 60 days on any number of nodes
+> (no production use) and use up to 3 nodes, production included, without an Order; beyond that, subject to its
+> terms (section 2), a paid Order is required. See [NOTICE](NOTICE).
 
 ```bash
 sudo apt-get update
@@ -166,7 +166,7 @@ One host (k3s, Ubuntu 26.04, KVM), **QEMU backend only**. It is not a production
 
 **Free, with no order** ([FluxVM Free Use Addendum](FREE-USE-ADDENDUM.md)): evaluate on any number of nodes for 60 days (no production use), or run up to 3 nodes, production included. This applies where other text here says a paid order is needed.
 
-FluxVM is **source-available** under the [Zyvor Production Licence v2.0](LICENSE) (SPDX `LicenseRef-Zyvor-Production-2.0`) — see [NOTICE](NOTICE). Copyright 2026 Zyvor AI Labs. A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order under the Zyvor Production Licence v2.0. Contact: [sales@zyvor.dev](mailto:sales@zyvor.dev) · [zyvor.dev/buy](https://zyvor.dev/buy).
+FluxVM is **source-available** under the [Zyvor Production Licence v2.0](LICENSE) (SPDX `LicenseRef-Zyvor-Production-2.0`) — see [NOTICE](NOTICE). Copyright 2026 Zyvor AI Labs. Under the [Free Use Addendum](FREE-USE-ADDENDUM.md), evaluation is free for 60 days on any number of nodes (no production use), and use on up to 3 nodes for your own internal operations, production included, is free; beyond that a paid Order is needed. Contact: [sales@zyvor.dev](mailto:sales@zyvor.dev) · [zyvor.dev/buy](https://zyvor.dev/buy).
 
 **Zyvor Enterprise** adds what production teams ask for: supported releases, deployment and upgrade guidance, priority incident triage, a named technical contact and 24x7 critical intake. Plans and terms: [docs/SUBSCRIPTION-MODEL.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/SUBSCRIPTION-MODEL.md) · [Pricing](https://zyvor.dev/pricing?utm_source=github&utm_medium=fluxvm&utm_campaign=readme_license).
 
@@ -174,7 +174,7 @@ If FluxVM helps you, you can donate any amount you like: <https://rzp.io/rzp/utw
 
 ### FluxVM for Mac
 
-[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), `FluxVM-Mac-0.1.1.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine **0.4.21**, older than the engine you build from this repository (0.4.36 and `main`). **The app is proprietary; its source is not public.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
+[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) (release [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), `FluxVM-Mac-0.1.1.dmg`) is a separate, notarized menu-bar app that bundles the FluxVM engine **0.4.21**, older than the engine you build from this repository (0.4.36 and `main`). **The app is proprietary; its source is not public.** It starts with a 30-day trial. No data is lost when it ends; a commercial license is required beyond the free grants of the [Free Use Addendum](FREE-USE-ADDENDUM.md) to keep using it. After the trial the price is INR 2,999 per Mac per year incl. 18% GST in India (about US$30 excl. tax outside India) for an individual, or INR 2,549 per Mac per year (about US$26 excl. tax) for teams of 5 or more Macs (minimum 5 Macs, INR 12,745 or about US$129, by invoice). Prices: INR incl. 18% GST in India; US dollars excl. tax elsewhere (VAT, GST or sales tax added where applicable). Pay online by UPI, card or netbanking; international cards work (charged in rupees). Orders of USD 5,000 or more and quotes are invoiced in USD through Skydo. Custom pricing: contact sales@zyvor.dev. [Buy FluxVM for Mac](https://zyvor.dev/buy#fluxvm-mac) or request a trial key at [sales@zyvor.dev](mailto:sales@zyvor.dev). The engine and CLI in this repository are unaffected: they stay under the Zyvor Production Licence v2.0, and the Linux install is unchanged.
 
 <a href="https://www.nvidia.com/en-us/startups/"><img src="https://raw.githubusercontent.com/zyvorai/.github/f6458e5588d4b470199fd32dc8a45fe785273d02/profile/assets/nvidia-inception.svg" width="180" alt="NVIDIA Inception Program"></a>
 

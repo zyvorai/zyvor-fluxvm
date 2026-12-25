@@ -53,7 +53,7 @@ Evidence that nested KVM works for Kairon at all: "Host OS: Ubuntu 24.04, x86_64
 - Kairon is a hand-rolled API server client ("no client-go"); adding cloud SDKs inside it would break that posture.
   Keep cloud code out of Kairon: it should consume labels, Secrets and CRDs only.
 - Experimental status of backups, DR, hibernate and fencing means cloud claims should be limited to what has run.
-- Licensing: "a commercial license is required to run it" (`docs/SUBSCRIPTION-MODEL.md`); a hosted offering by anyone
+- Licensing: "a commercial license is required to run it beyond the free grants of the [Free Use Addendum](../../../FREE-USE-ADDENDUM.md)" (`docs/SUBSCRIPTION-MODEL.md`); a hosted offering by anyone
   needs a licence decision.
 
 ## Test plan
