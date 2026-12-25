@@ -1,10 +1,10 @@
 # @zyvorai/fluxvm (TypeScript client)
 
 A client for FluxVM's agent-sandbox REST API (`/v1/sandboxes`). No runtime dependencies: it uses the `fetch` built
-into Node 20 or later. It mirrors the [Python client](../python/README.md) call for call.
+into Node 20 or later. It mirrors the [Python client](https://github.com/zyvorai/zyvor-fluxvm/blob/main/python/README.md) call for call.
 
 ```bash
-cd typescript && npm ci && npm run build      # then depend on this folder, or copy dist/
+cd typescript && npm ci && npm pack           # the package is not on npm yet: install the .tgz this writes
 ```
 
 ```ts
@@ -44,8 +44,10 @@ await fx.withSandbox({ name: "demo", ttlSeconds: 600, memoryMib: 512 }, async (s
 Same behaviour as the Python client:
 
 - A sandbox is a VM record, so `delete()` uses `DELETE /v1/vms/{id}`. `withSandbox` ignores "already gone" (404).
-- `run` takes a shell string (`/bin/sh -c`); an array is shell-quoted and joined. A command that exceeds its
-  timeout returns a non-zero `exitCode` instead of throwing. The HTTP call waits the timeout plus 10 s.
+- `run` takes a shell string (`/bin/sh -c`); an array is shell-quoted and joined. What a command that exceeds its
+  timeout looks like depends on the backend: a process (`procbox`) sandbox returns a non-zero `exitCode`, while a VM
+  guest agent answers with an error, which `run` throws as `ApiError` with `status === 200`. The HTTP call waits the
+  timeout plus 10 s.
 - Files travel base64 inside JSON; the guest limit is 64 MiB, checked client-side (`RangeError`).
 - `http()` returns the guest's own status codes; call `raiseForStatus()` to throw on non-2xx.
 - Redirects are never followed, so a proxied guest 3xx passes through.
@@ -56,7 +58,7 @@ Same behaviour as the Python client:
 
 `new FleetClient({ baseUrl, token })` talks to central's `/fleet/*` API: `createLease`, `launchFromCatalog`, `execVm`,
 `createKey`, `createWebhook`, `billing`, `createVolume`, `createPool` and more, with typed answers. Errors add
-`Conflict` (409) and `ServiceUnavailable` (503). See [docs/fleet-sdk.md](../docs/fleet-sdk.md).
+`Conflict` (409) and `ServiceUnavailable` (503). See [docs/fleet-sdk.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fleet-sdk.md).
 
 ## Agent-session events and tests
 
@@ -69,9 +71,14 @@ Same behaviour as the Python client:
 - `import { FakeFluxVM } from "@zyvorai/fluxvm/testing"` starts an in-memory stand-in (sandbox create/run/delete, session
   events, token → tenant isolation) for your own unit tests. It is not the real server.
 
-Using this from a serverless backend: [docs/serverless-agent.md](../docs/serverless-agent.md).
+Using this from a serverless backend: [docs/serverless-agent.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/serverless-agent.md).
 
 ## Tests
 
 `npm test` builds and runs the unit tests against a local mock server (`test/client.test.ts`). It has not been run
 against a real FluxVM daemon; the Python and Go SDKs have live tests for that (`python/tests/live_*.py`).
+
+## Licence
+
+[Zyvor Production Licence v2.0](LICENSE) (`LicenseRef-Zyvor-Production-2.0`). It is not an open-source licence: it
+requires a paid Order before the first copy, installation or execution.
