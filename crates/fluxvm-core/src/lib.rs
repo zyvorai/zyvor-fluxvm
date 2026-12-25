@@ -56,5 +56,6 @@ pub mod up;
 pub mod usage;
 pub mod users;
 pub mod virtiofs;
+pub mod vmm_caps;
 pub mod vmm_http;
 pub mod vmm_seccomp;

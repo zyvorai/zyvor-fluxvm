@@ -225,10 +225,11 @@ fn join_cgroup(cmd: &mut Command, cgroup: Option<&Path>) {
 
 /// Spawn a QEMU or Cloud Hypervisor process.
 ///
-/// `netns` joins that network namespace in the child, then installs the
-/// seccomp allowlist, so the filter covers the VMM and not an `ip` wrapper.
-/// The API process is never filtered. The mode is captured here because
-/// reading the environment is not safe inside `pre_exec`.
+/// `netns` joins that network namespace in the child, then drops capabilities
+/// (`FLUXVM_VMM_CAPS`, off by default) and installs the seccomp allowlist, so
+/// both cover the VMM and not an `ip` wrapper. The API process is never
+/// restricted. The settings are captured here because reading the environment
+/// is not safe inside `pre_exec`.
 /// `cgroup` is joined first (see `join_cgroup`).
 pub async fn spawn_vmm(
     program: &str,
@@ -236,6 +237,18 @@ pub async fn spawn_vmm(
     log: &Path,
     netns: Option<&str>,
     cgroup: Option<&Path>,
+) -> Result<Child> {
+    let caps = crate::vmm_caps::from_env()?;
+    spawn_vmm_with_caps(program, args, log, netns, cgroup, caps).await
+}
+
+pub(crate) async fn spawn_vmm_with_caps(
+    program: &str,
+    args: &[String],
+    log: &Path,
+    netns: Option<&str>,
+    cgroup: Option<&Path>,
+    caps: crate::vmm_caps::VmmCaps,
 ) -> Result<Child> {
     // A guest console can echo what cloud-init was given.
     let stdout = OpenOptions::new()
@@ -261,14 +274,18 @@ pub async fn spawn_vmm(
         .stderr(Stdio::from(stderr))
         .process_group(0);
     join_cgroup(&mut cmd, cgroup);
-    if netns_fd.is_some() || install {
-        // SAFETY: pre_exec runs in the forked child. setns and the filter
-        // installer do not allocate. The netns file stays open until spawn
+    if netns_fd.is_some() || install || caps != crate::vmm_caps::VmmCaps::Inherit {
+        // SAFETY: pre_exec runs in the forked child. setns, the capability
+        // drop and the filter installer do not allocate. The netns file stays open until spawn
         // returns, which is after the child has called setns.
         unsafe {
             cmd.pre_exec(move || {
                 if let Some(fd) = netns_fd {
                     enter_netns(fd)?;
+                }
+                // After setns, which needs CAP_SYS_ADMIN.
+                if let crate::vmm_caps::VmmCaps::Keep(keep) = caps {
+                    crate::vmm_caps::restrict(keep)?;
                 }
                 if install {
                     crate::vmm_seccomp::install(mode)?;
