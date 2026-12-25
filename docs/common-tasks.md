@@ -2,7 +2,7 @@
 
 Everyday commands, and behaviour that changed on main.
 
-[Back to the README](../README.md)
+[Back to the README](https://github.com/zyvorai/zyvor-fluxvm/blob/main/README.md)
 
 ## Common tasks
 
@@ -63,7 +63,7 @@ Apple silicon only. Restoring a sleeping cluster needs an unlocked screen, and p
 fluxctl mcp install claude-code --allow-write     # register `fluxctl mcp serve` with an MCP client
 ```
 
-Read tools are served by default; `--allow-write` adds the ones that change things. [MCP](mcp.md) · [agent sessions](agent-platform/README.md) · [sandboxes and procbox](agent-sandbox-gaps.md) · [Mac sandboxes](macos-sandboxes.md) · [fork demo](../examples/agent-sandbox-demo/README.md) · [host Metal/MLX inference](host-inference.md). A skill folder for coding agents is in [skills/](../skills/README.md).
+Read tools are served by default; `--allow-write` adds the ones that change things. [MCP](mcp.md) · [agent sessions](agent-platform/README.md) · [sandboxes and procbox](agent-sandbox-gaps.md) · [Mac sandboxes](macos-sandboxes.md) · [fork demo](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/agent-sandbox-demo/README.md) · [host Metal/MLX inference](host-inference.md). A skill folder for coding agents is in [skills/](https://github.com/zyvorai/zyvor-fluxvm/blob/main/skills/README.md).
 
 <a id="your-own-mac-cloud"></a>
 
@@ -73,11 +73,11 @@ Read tools are served by default; `--allow-write` adds the ones that change thin
 
 ## Upgrading
 
-Behaviour that changed on `main` since 0.4.21. The [CHANGELOG](../CHANGELOG.md) has the full list.
+Behaviour that changed on `main` since 0.4.21. The [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) has the full list.
 
 | Change | What to do |
 |---|---|
-| `fluxvm.service` now keeps `/run/fluxvm` across a restart, so running QEMU VMs stay controllable after a daemon upgrade | Install the new unit file and run `sudo systemctl daemon-reload` before the next restart; replacing only the binary is not enough ([CHANGELOG](../CHANGELOG.md)) |
+| `fluxvm.service` now keeps `/run/fluxvm` across a restart, so running QEMU VMs stay controllable after a daemon upgrade | Install the new unit file and run `sudo systemctl daemon-reload` before the next restart; replacing only the binary is not enough ([CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md)) |
 | `fluxctl exec`, `qga exec`, `qga powershell`, `qga firewall-open`/`firewall-close` and `fleet exec`/`run` exit with the guest command's status (they could exit 0 on failure) | Scripts under `set -e` that read `exit_code` from the JSON need `\|\| true` |
 | The QEMU egress filter loads again on newer toolchains, so on hosts where it silently failed, user-mode guests are now limited to loopback | [Set a policy](qemu-egress.md#after-an-upgrade) and restart VMs that were already running |
 | LaunchAgents now carry the `--config`, `--state-dir`, `--server` and `--context` of the install command, and never a token | Run each agent's `install` again; put a token in a context first ([details](apple-k3s.md#what-an-installed-agent-is-told)) |
