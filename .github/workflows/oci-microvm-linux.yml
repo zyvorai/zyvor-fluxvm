@@ -11,6 +11,8 @@ on:
       - 'crates/fluxvm-oci-init/**'
       - 'crates/fluxvm-guest-agent/**'
       - 'crates/fluxvm-scheduler/src/oci_*.rs'
+      - 'crates/fluxvm-scheduler/src/microvm_egress.rs'
+      - 'crates/fluxvm-scheduler/src/container_egress.rs'
       - 'crates/fluxvm-scheduler/src/lib.rs'
       - 'crates/fluxvm-qemu/**'
       - 'crates/fluxvm-hypervisor/guest/oci-qemu-x86_64.config.fragment'
@@ -23,6 +25,8 @@ on:
       - 'crates/fluxvm-oci-init/**'
       - 'crates/fluxvm-guest-agent/**'
       - 'crates/fluxvm-scheduler/src/oci_*.rs'
+      - 'crates/fluxvm-scheduler/src/microvm_egress.rs'
+      - 'crates/fluxvm-scheduler/src/container_egress.rs'
       - 'crates/fluxvm-qemu/**'
       - 'crates/fluxvm-hypervisor/guest/oci-qemu-x86_64.config.fragment'
       - 'scripts/build-oci-boot.sh'
@@ -85,7 +89,7 @@ jobs:
         working-directory: fluxvm
         run: |
           cargo test --locked -p fluxvm-oci-init
-          cargo test --locked -p fluxvm-scheduler --lib oci_
+          cargo test --locked -p fluxvm-scheduler --lib -- oci_ microvm_egress container_egress
       - name: Build fluxctl
         working-directory: fluxvm
         run: cargo build --locked -p fluxctl

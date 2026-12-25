@@ -7,15 +7,16 @@ There is no single egress rule set yet. Read the row for the way your workload r
 | Path | Policy | Where it is enforced | Default |
 |---|---|---|---|
 | Native Linux container | `allow_hosts` | empty network namespace plus the daemon's proxy | no network |
+| Linux image microVM | `allow_hosts` | no network card plus the daemon's proxy over vsock | no network |
 | vz (macOS) microVM / VM | `allow_hosts` | no network card plus the runner's proxy | open NAT |
 | Linux VM on tap or bridge | `VmNetworkPolicy` | eBPF TC on the VM's interface (or nftables) | open (`default_allow = true`) |
 | Linux VM on QEMU user networking | egress rules | cgroup eBPF on the QEMU process | loopback only |
 | Sandbox egress proxy | `egress_allow_domains`, `egress_http_rules` | a proxy the client has to use | off |
 
-`allow_hosts` is the one rule that means the same thing in two places: native containers and vz sandboxes. It takes
-host names (`example.com`, `*.example.com` for names below it) and allows ports 80 and 443. On Linux, a **microVM**
-request with `allow_hosts` is refused (offline sandboxes are vz only), so it is never run without the list. The tap,
-bridge and QEMU paths below take CIDR and port rules instead.
+`allow_hosts` is the one rule that means the same thing in three places: native containers, Linux image microVMs and vz
+sandboxes. It takes host names (`example.com`, `*.example.com` for names below it) and allows ports 80 and 443. On Linux
+a microVM takes it for an image (`oci`) only; a VM sandbox without one refuses the request, so it is never run without
+the list. The tap, bridge and QEMU paths below take CIDR and port rules instead.
 
 ## Native Linux container with `allow_hosts`
 
@@ -52,6 +53,21 @@ Not covered:
 * The container cannot use port 3128 itself. Clients without proxy support have no network. Chunked request bodies over
   plain HTTP are refused.
 
+## Linux image microVM with `allow_hosts`
+
+The guest has only `lo`. Init relays `127.0.0.1:3128` over vsock to a host port of that VM's own, and the daemon serves
+it with the native container's proxy: the same names, ports, DNS and address rules, and the same limits on `CONNECT`
+tunnels, listed hosts and their DNS. Differences:
+
+* The boundary is the VM, not a shared kernel. A guest running as root can change its own relay and proxy settings; it
+  still has no card, and the host applies the list.
+* Any VM on the host can dial a host vsock port. A connection whose source CID is not the owner's is dropped.
+* vsock itself is not filtered: the guest can dial **other** host vsock listeners, with or without an allow-list. FluxVM
+  cannot speak for services it did not start.
+* A rootless daemon can enforce it (no namespace to enter). That is not tested.
+* Fail closed: the listener exists before the VM runs, and a create or start that cannot listen fails. It closes on stop
+  and delete. While no process holds it (daemon stopped) the guest has no way out; a restarted daemon reattaches it.
+
 ## vz (macOS)
 
 `allow_hosts`: no network card, and the runner's proxy over vsock. Same name and port rules. Differences: the runner does
@@ -84,6 +100,9 @@ nftables redirect it installs is on the host's `output` hook, which forwarded VM
 install it is only a warning. To confine a VM, pair it with a TC policy that allows only the proxy.
 
 ## Verification
+
+Linux image microVMs: `scripts/test-oci-microvm-linux.sh`, run by the `oci-microvm-linux` workflow on KVM; it uses a
+public site, so it records nothing on the far side.
 
 Native containers: `scripts/test-native-egress.sh`, run by the `Native container egress` workflow on a real kernel, with
 allowed and bypass traffic against servers that record what reaches them. The VM paths have their own tests; nothing

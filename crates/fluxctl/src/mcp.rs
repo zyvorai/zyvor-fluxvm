@@ -1095,7 +1095,7 @@ pub fn tools(remote: Arc<Remote>) -> Vec<Tool> {
                     "name": {"type": "string"},
                     "ttl_seconds": {"type": "integer", "minimum": 1},
                     "offline": {"type": "boolean", "description": "macOS only: no network card at all, so the sandbox cannot reach anything; commands and files still work. Slower to start (about 10 s)."},
-                    "allow_hosts": {"type": "array", "items": {"type": "string"}, "description": "macOS VMs and Linux native containers (root daemon): host names the sandbox may reach (example.com, *.example.com; ports 80/443) through a proxy on the host; everything else is refused. Implies offline."},
+                    "allow_hosts": {"type": "array", "items": {"type": "string"}, "description": "macOS VMs, Linux image microVMs and Linux native containers (root daemon): host names the sandbox may reach (example.com, *.example.com; ports 80/443) through a proxy on the host; everything else is refused. Implies offline."},
                 }),
                 &[],
             ),

@@ -8,8 +8,8 @@
 //! gets the layer blobs as an ext4 disk. Layers are unpacked inside that VM, so the host never parses an
 //! image's tar.
 //!
-//! The first version has no network card. Everything that needs one, and volumes, secrets and health checks,
-//! is refused.
+//! The guest has no network card. With `allow_hosts` its only way out is the host's allow-list proxy over vsock
+//! ([`crate::microvm_egress`]). Everything that needs a card, and volumes, secrets and health checks, is refused.
 
 use crate::VmManager;
 use crate::oci_images;
@@ -75,23 +75,31 @@ pub(crate) fn host_support(cfg: &Config) -> Result<(), String> {
 }
 
 /// The base initramfs plus this VM's `config.json` and agent token, written 0600 into its workspace.
-pub(crate) fn write_initrd(req: &CreateVmRequest, workspace: &Path) -> Result<PathBuf> {
+pub(crate) fn write_initrd(
+    req: &CreateVmRequest,
+    workspace: &Path,
+    guest_cid: Option<u32>,
+) -> Result<PathBuf> {
     let base = req
         .initrd
         .as_deref()
         .context("an OCI microVM needs an initrd")?;
-    let config = req
+    let mut config = req
         .apple
         .as_ref()
-        .and_then(|a| a.init_config.as_ref())
+        .and_then(|a| a.init_config.clone())
         .context("an OCI microVM needs an init config")?;
+    if config["egress_proxy"] == true {
+        let cid = guest_cid.context("an OCI microVM with allow_hosts needs a vsock CID")?;
+        config["egress_vsock_port"] = crate::microvm_egress::port_for(cid)?.into();
+    }
     let token = req
         .agent
         .as_ref()
         .and_then(|a| a.token.as_deref())
         .context("an OCI microVM needs an agent token")?;
     let dest = workspace.join("initrd");
-    write_initrd_to(base, &serde_json::to_vec(config)?, Some(token), &dest)?;
+    write_initrd_to(base, &serde_json::to_vec(&config)?, Some(token), &dest)?;
     Ok(dest)
 }
 
@@ -247,7 +255,6 @@ fn refuse_unsupported(req: &SandboxCreateRequest) -> Result<()> {
         (!oci.gateway_hosts.is_empty(), "gateway_hosts"),
         (!oci.networks.is_empty(), "private networks"),
         (!oci.hosts.is_empty(), "hosts entries"),
-        (!req.allow_hosts.is_empty(), "an egress allow-list"),
         (!req.volumes.is_empty(), "volumes"),
         (!oci.secret_env.is_empty(), "secret_env"),
         (oci.healthcheck.is_some(), "health checks"),
@@ -273,6 +280,7 @@ impl VmManager {
         launch: bool,
     ) -> Result<VmRecord> {
         refuse_unsupported(&req)?;
+        let allow_hosts = crate::container_egress::parse_allow_hosts(&req.allow_hosts)?;
         if !launch {
             bail!(
                 "creating a microVM for an image without starting it is not implemented on Linux"
@@ -317,7 +325,7 @@ impl VmManager {
             &oci,
             (vcpus, memory),
             true,
-            &[],
+            &allow_hosts,
             Vec::new(),
             (Vec::new(), Vec::new()),
         )?;
@@ -337,7 +345,15 @@ impl VmManager {
                     (crate::container_sandbox::RUNTIME_LABEL, "vm".to_owned()),
                     (
                         "fluxvm.runtime.reason",
-                        format!("{}; this microVM has no network card", decision.reason),
+                        format!(
+                            "{}; this microVM has no network card{}",
+                            decision.reason,
+                            if allow_hosts.is_empty() {
+                                ""
+                            } else {
+                                ", only the allow-list proxy"
+                            }
+                        ),
                     ),
                 ]
                 .map(|(k, v)| (k.to_owned(), Some(v))),
@@ -370,15 +386,38 @@ mod tests {
     }
 
     #[test]
-    fn what_needs_a_network_or_a_share_is_refused() {
+    fn what_needs_a_network_card_or_a_share_is_refused() {
         assert!(refuse_unsupported(&req(serde_json::json!({}))).is_ok());
+        assert!(
+            refuse_unsupported(&req(serde_json::json!({"allow_hosts": ["example.com"]}))).is_ok()
+        );
         for bad in [
             serde_json::json!({"oci": {"image": "a", "ports": ["8080:80"]}}),
             serde_json::json!({"oci": {"image": "a", "secret_env": {"K": "v"}}}),
             serde_json::json!({"oci": {"image": "a", "platform": "linux/arm64"}}),
-            serde_json::json!({"allow_hosts": ["example.com"]}),
+            serde_json::json!({"oci": {"image": "a", "expose": [80]}}),
         ] {
             assert!(refuse_unsupported(&req(bad.clone())).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_a_guest_with_an_allow_list_is_given_a_port() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("base"), b"BASE").unwrap();
+        for (egress_proxy, wanted) in [(true, true), (false, false)] {
+            let request: CreateVmRequest = serde_json::from_value(serde_json::json!({
+                "name": "m", "backend": "qemu", "image": "x", "initrd": dir.path().join("base"),
+                "agent": {"enabled": true, "token": "t"},
+                "apple": {"init_config": {"mode": "boot", "egress_proxy": egress_proxy}},
+            }))
+            .unwrap();
+            let out = std::fs::read(write_initrd(&request, dir.path(), Some(7)).unwrap()).unwrap();
+            let key = format!(
+                "\"egress_vsock_port\":{}",
+                crate::microvm_egress::port_for(7).unwrap()
+            );
+            assert_eq!(out.windows(key.len()).any(|w| w == key.as_bytes()), wanted);
         }
     }
 

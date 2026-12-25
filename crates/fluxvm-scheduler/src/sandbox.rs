@@ -78,7 +78,8 @@ pub struct SandboxCreateRequest {
     /// vsock). Cold-boots (the warm pool is for sandboxes with a network).
     #[serde(default)]
     pub offline: bool,
-    /// vz only: host names the sandbox may reach (`example.com`, `*.example.com`; ports 80 and 443). Implies `offline`: the guest has
+    /// vz, and on Linux native containers and image microVMs: host names the sandbox may reach (`example.com`,
+    /// `*.example.com`; ports 80 and 443). Implies `offline`: the guest has
     /// no network card, and the only way out is an HTTP(S) proxy on the host that refuses everything not listed. Enforced by the host.
     #[serde(default)]
     pub allow_hosts: Vec<String>,

@@ -1,7 +1,8 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Egress allow-list (`allow_hosts`) for native Linux containers.
+//! Egress allow-list (`allow_hosts`) for native Linux containers. Linux image microVMs use the same proxy and rules
+//! through [`crate::microvm_egress`].
 //!
 //! The container's network namespace has only loopback: no interface, no route, no resolver. The daemon listens on
 //! `127.0.0.1:3128` **inside** that namespace and connects out from the host's, so this proxy is the only way out and
@@ -29,7 +30,7 @@ use fluxvm_ctr::spec::{ContainerSpec, EGRESS_PROXY_PORT, Net};
 
 pub const MAX_ALLOW_HOSTS: usize = 256;
 const MAX_HEAD: usize = 16 * 1024;
-const MAX_CONNECTIONS: usize = 256;
+pub(crate) const MAX_CONNECTIONS: usize = 256;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -269,7 +270,7 @@ async fn dial(
 }
 
 /// Serve one client connection: one request, or one tunnel.
-async fn serve<S>(mut client: S, rules: Arc<Vec<String>>)
+pub(crate) async fn serve<S>(mut client: S, rules: Arc<Vec<String>>)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {

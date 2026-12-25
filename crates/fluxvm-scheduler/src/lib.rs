@@ -55,6 +55,7 @@ pub mod instancetypes;
 pub mod journal;
 mod kvm_disks;
 pub mod live_migration;
+mod microvm_egress;
 mod migration_relay;
 pub mod node_stats;
 pub mod oci_images;
@@ -1391,6 +1392,7 @@ pub struct VmManager {
     /// Listeners of native containers' published ports.
     pub(crate) container_ports: container_ports::ContainerPorts,
     pub(crate) container_egress: container_egress::ContainerEgress,
+    microvm_egress: microvm_egress::MicrovmEgress,
 }
 
 impl VmManager {
@@ -1436,6 +1438,7 @@ impl VmManager {
             scheduled_snapshots_busy: std::sync::atomic::AtomicBool::new(false),
             container_ports: Default::default(),
             container_egress: Default::default(),
+            microvm_egress: Default::default(),
         }))
     }
 
@@ -3664,7 +3667,7 @@ impl VmManager {
             record.disk = provisioned.disk.clone();
             // A Linux OCI microVM gets its config and agent token in the initramfs, not in the disk.
             if oci_init && req.backend == BackendKind::Qemu {
-                let initrd = oci_microvm::write_initrd(&req, &workspace)
+                let initrd = oci_microvm::write_initrd(&req, &workspace, guest_cid)
                     .context("writing the microVM's initramfs")?;
                 req.initrd = Some(initrd.clone());
                 record.request.initrd = Some(initrd);
@@ -3886,6 +3889,9 @@ impl VmManager {
                 machine_type: None,
                 cgroup: scope.as_ref().map(|s| s.path().to_path_buf()),
             };
+            // Before the guest runs: a microVM with an allow-list never starts without its proxy.
+            self.ensure_microvm_egress(id, &req, guest_cid, &workspace)
+                .await?;
             let launch = backend(req.backend)?.launch(&self.cfg, &req, &ctx).await?;
             record.pid = Some(launch.pid);
             record.control_socket = launch.control_socket;
@@ -3936,6 +3942,7 @@ impl VmManager {
         .await;
 
         if let Err(e) = result {
+            self.microvm_egress.release(id);
             let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
             if let Some(tap) = &record.tap_name {
                 let _ = fluxvm_network::cleanup(
@@ -5349,6 +5356,8 @@ impl VmManager {
                 }
                 _ => None,
             };
+            self.ensure_microvm_egress(id, &vm.request, vm.guest_cid, &vm.workspace)
+                .await?;
             let launched = backend(vm.backend)?
                 .launch(&self.cfg, &launch_req, &ctx)
                 .await;
@@ -5437,6 +5446,7 @@ impl VmManager {
                     let _ = mgr.remove();
                 }
             }
+            self.microvm_egress.release(id);
             let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
             if let Some(tap) = &vm.tap_name {
                 let _ = fluxvm_network::cleanup(
@@ -5600,6 +5610,7 @@ impl VmManager {
                 }
             }
         }
+        self.microvm_egress.release(id);
         let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
         if let Some(tap) = &vm.tap_name {
             let _ = fluxvm_network::cleanup(
@@ -6691,6 +6702,7 @@ impl VmManager {
                 process::terminate_pid(pid).await?;
             }
         }
+        self.microvm_egress.release(id);
         let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
         if let Some(tap) = &vm.tap_name {
             let _ = fluxvm_network::cleanup(
@@ -7012,6 +7024,7 @@ impl VmManager {
             .into_iter()
             .filter(|v| v.id != id)
             .collect();
+        self.microvm_egress.release(id);
         let _ = fluxvm_network::dataplane::remove_sandbox_policy(&self.cfg, id);
         let _ = fluxvm_network::dataplane::delete_policy(&self.cfg, id);
         let _ = fluxvm_network::qemu_egress::delete_vm_policy(&self.cfg.state_dir, id);
@@ -7791,6 +7804,7 @@ impl VmManager {
                 me.run_power_schedules().await;
                 me.sweep_captures().await;
                 me.sync_container_ports().await;
+                me.sync_microvm_egress().await;
                 // Opt-in (`FLUXVM_KEEPAWAKE_WHILE_RUNNING=1`): hold a sleep assertion only while a vz VM runs.
                 {
                     let running = me
