@@ -53,7 +53,7 @@ The Linux install guide, from a fresh host to a first VM, plus the installer ref
 | **Privileges** | root (`sudo`) for the service, `/etc/fluxvm.toml`, `/var/lib/fluxvm`, QEMU and the eBPF dataplane |
 | **Tools** | `curl`, `tar`; `libhivex0` and `libsystemd0` (Debian/Ubuntu) or `hivex` and `systemd-libs` (Fedora/RHEL); for VMs on x86_64: `qemu-system-x86`, `qemu-utils`, `cloud-image-utils` |
 | **Mac** | Apple silicon, build from source (macOS 14+ to run, Xcode 27 SDK to build the runner) or the separate app (macOS 27). No prebuilt macOS engine package and no Homebrew formula: [getting-started](getting-started.md#mac) |
-| Intel Macs, Windows | build from source: `cargo build --release -p fluxctl` |
+| Intel Macs, Windows | no package. The `vz` backend needs Apple silicon |
 
 | Port | What | Reachable from |
 |---|---|---|
@@ -275,7 +275,11 @@ your shell startup files: if `~/.local/bin` is not on your `PATH` it prints the 
 
 ## Options
 
-Pass them after `bash -s --`:
+Pass them after `bash -s --`.
+
+> **On a Mac the script no longer installs anything.** No macOS package is published, so an install (with or without
+> `--service`, `--client` or `--brew`) stops and points you at [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1)
+> or a source build ([Mac quickstart](mac-quickstart.md)). `--uninstall` still removes an earlier install.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.36 --client claude-code
@@ -285,13 +289,13 @@ curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/s
 |---|---|
 | `--version X`, `--version latest` | Install release `X` (a leading `v` is accepted). Default: latest published. |
 | `--prefix DIR` | Install under `DIR` instead of `~/.local` (it needs to be writable by you; for a system-wide prefix run the script as a user that may write there). |
-| `--service` | macOS: run `fluxctl service install` (a LaunchAgent that starts at login) and wait for `/healthz`. Linux: set up the daemon under systemd or OpenRC, whichever the host runs. As root it does it; otherwise it prints the exact `sudo` commands and runs none of them. An existing `/etc/fluxvm.toml` is never overwritten. |
+| `--service` | Linux: set up the daemon under systemd or OpenRC, whichever the host runs. As root it does it; otherwise it prints the exact `sudo` commands and runs none of them. An existing `/etc/fluxvm.toml` is never overwritten. |
 | `--agent` | Linux, with `--service`: also run the fleet node agent (`fluxvm-agent node`) as a service. Needs the four options below; the token is copied to `/etc/fluxvm/agent.token` (mode 0600) and passed to the agent as a file, never on a command line. On a Mac use `fluxctl node-agent install`. |
 | `--central URL`, `--node-name NAME`, `--advertise-url URL`, `--token-file FILE` | The central registry, this node's name (lowercase letters, digits, dashes, dots), the address central reaches this node's daemon on (not a loopback one), and the fleet or join token. All four are checked before anything is downloaded. |
 | `--detect` | Print what the installer found (distro family, package manager, init system, libc) and stop. Useful in a bug report. |
 | `--client NAME` | After installing, run `fluxctl mcp install NAME --allow-write` (`claude-code`, `codex`, `gemini`, `cursor`, `vscode`, ...). |
 | `--no-deps` | Do not try to install the runtime library. |
-| `--brew` | macOS: runs `brew install zyvorai/tap/fluxvm`. The formula was withdrawn after 0.4.21, so this does not give you a current FluxVM. |
+| `--brew` | macOS: only useful with `--uninstall`, for an install made with Homebrew before the formula was withdrawn after 0.4.21. |
 | `--uninstall` | Remove what this script installed. Combine with `--prefix` and `--brew` as you installed. |
 | `--dry-run` | Print the asset URL and what would run, then stop. Touches nothing, downloads nothing. |
 | `-h`, `--help` | Usage. |
@@ -403,7 +407,7 @@ starts a throwaway VM. For the API and for agents you want it running:
 
 | Where | How |
 |---|---|
-| macOS | `curl ... \| bash -s -- --service`, or `fluxctl service install` later. It is a LaunchAgent (starts at login) and needs a logged-in session for snapshots. `fluxctl service status`, `fluxctl service uninstall`. Check: `curl -s http://127.0.0.1:7788/healthz` |
+| macOS | `fluxctl service install` (from your source build; keep the checkout where it is). It is a LaunchAgent (starts at login) and needs a logged-in session for snapshots. `fluxctl service status`, `fluxctl service uninstall`. Check: `curl -s http://127.0.0.1:7788/healthz` |
 | Linux | `curl ... \| sudo bash -s -- --service` (systemd or OpenRC), or by hand: install the unit the package ships: `sudo install -m 0755 ~/.local/share/fluxvm/current/bin/fluxctl /usr/local/bin/`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/config.example.toml /etc/fluxvm.toml`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/systemd/fluxvm.service /etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm`. The daemon loads its eBPF objects from `/usr/lib/fluxvm/bpf` by default, and the installer does not put them there: `sudo mkdir -p /usr/lib/fluxvm && sudo cp -r ~/.local/share/fluxvm/current/lib/bpf /usr/lib/fluxvm/` ([linux-package.md](linux-package.md#installing)). Host preparation (QEMU, Cloud Hypervisor, a bridge): `scripts/bootstrap-host.sh` |
 
 There is no Homebrew formula or `brew services` path any more (withdrawn after 0.4.21). `fluxctl doctor` can still print a
