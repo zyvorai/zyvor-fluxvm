@@ -675,6 +675,25 @@ pub struct CloudInitSpec {
     /// MTU for the guest's DHCP-configured primary card (`apple.nat_mtu`), as a network-config `mtu`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mtu: Option<u16>,
+    /// The primary card, when the caller chooses its address: it goes into the seed's `network-config`, so the guest
+    /// never runs DHCP on it, not even on first boot. Cannot be combined with `static_network`, whose address FluxVM
+    /// chooses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_nic: Option<CloudInitPrimaryNic>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudInitPrimaryNic {
+    /// The card's MAC address, lower case, colon separated.
+    pub mac: String,
+    /// Address with prefix length, e.g. `192.168.1.20/24`.
+    pub address: String,
+    /// Default route. None leaves the guest with its subnet only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<String>,
+    /// DNS servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
