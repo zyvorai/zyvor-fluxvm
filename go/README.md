@@ -12,7 +12,7 @@ The module was `github.com/zyvorai/fluxvm/go` before the repository was renamed:
 used it.
 
 **This is not open-source software.** The [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE)
-requires a paid Order before the first copy, build or installation, `go get` included.
+allows 60 days of evaluation and use on up to 3 nodes, production included, without an Order ([Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md)); beyond that a paid Order is required.
 
 ```go
 import "github.com/zyvorai/zyvor-fluxvm/go"
@@ -146,5 +146,7 @@ also matches. Live check: `FLUXVM_LIVE_URL=http://127.0.0.1:PORT go test -tags l
 
 ## Licence
 
-[Zyvor Production Licence v2.0](LICENSE) (`LicenseRef-Zyvor-Production-2.0`). It is not an open-source licence: it
-requires a paid Order before the first copy, installation or execution.
+[Zyvor Production Licence v2.0](LICENSE) (`LicenseRef-Zyvor-Production-2.0`). It is not an open-source licence: 
+the [Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md) allows 60 days
+of evaluation and use on up to 3 nodes, production included, without an Order; beyond that a paid Order is
+required.

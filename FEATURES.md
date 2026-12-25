@@ -369,4 +369,4 @@ This mirrors the [maturity caveat](docs/proof-and-status.md#maturity-whats-real-
 
 ## License
 
-Zyvor Production Licence v2.0 (SPDX `LicenseRef-Zyvor-Production-2.0`). A 30-day trial is available on request from sales@zyvor.dev (a paid evaluation Order at no charge); production and any other use needs a paid Order. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Zyvor Production Licence v2.0 (SPDX `LicenseRef-Zyvor-Production-2.0`). Under the [Free Use Addendum](FREE-USE-ADDENDUM.md), evaluation is free for 60 days on any number of nodes (no production use), and use on up to 3 nodes for your own internal operations, production included, is free; beyond that a paid Order is needed. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

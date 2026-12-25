@@ -4,10 +4,10 @@ A small client for FluxVM's agent-sandbox REST API (`/v1/sandboxes`).
 Standard library only (`urllib`), Python 3.8+, no runtime dependencies.
 
 **This is not open-source software.** The [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE)
-requires a paid Order before the first copy, installation or execution. A download from a public registry grants no licence.
+allows 60 days of evaluation and use on up to 3 nodes, production included, without an Order ([Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md)); beyond that a paid Order is required. A download from a public registry grants no licence.
 
 ```bash
-pip install fluxvm          # once released; a paid Order is required first
+pip install fluxvm          # once released; a paid Order is needed only beyond the free grants of the [Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md)
 pip install ./python        # from a checkout
 ```
 
@@ -134,5 +134,7 @@ codes, auth rules and body shapes. They do not exercise a live FluxVM server.
 
 ## Licence
 
-[Zyvor Production Licence v2.0](LICENSE) (`LicenseRef-Zyvor-Production-2.0`). It is not an open-source licence: it
-requires a paid Order before the first copy, installation or execution.
+[Zyvor Production Licence v2.0](LICENSE) (`LicenseRef-Zyvor-Production-2.0`). It is not an open-source licence: 
+the [Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md) allows 60 days
+of evaluation and use on up to 3 nodes, production included, without an Order; beyond that a paid Order is
+required.
