@@ -1,8 +1,15 @@
 # FluxVM Go SDK
 
 A standard-library-only Go client for the FluxVM agent-sandbox API
-(`/v1/sandboxes`). It mirrors the [Python SDK](../python/README.md): same
+(`/v1/sandboxes`). It mirrors the [Python SDK](https://github.com/zyvorai/zyvor-fluxvm/blob/main/python/README.md): same
 surface, same semantics, Go 1.21+. You need a running daemon (`fluxctl serve`, `127.0.0.1:7788` by default).
+
+```bash
+go get github.com/zyvorai/fluxvm/go@main     # no go/vX.Y.Z release tag exists yet, so this pins a commit
+```
+
+The module path uses the repository's former name, `zyvorai/fluxvm`; `go get` works because GitHub redirects it to
+`zyvorai/zyvor-fluxvm`.
 
 ```go
 import "github.com/zyvorai/fluxvm/go"
@@ -39,7 +46,7 @@ Every call takes a `context.Context`.
 | `sb.WriteFile(ctx, path, data, WithMode(m))` | `POST …/fs/write` |
 | `sb.ReadFile(ctx, path)` → `[]byte`; `sb.ReadFileInfo` → `*FileContent{Data, Mode}` | `POST …/fs/read` |
 | `sb.Snapshot(ctx, path)` | `POST …/snapshot` |
-| `sb.Baseline(ctx, paths)` → `*BaselineSummary`; `sb.Changes(ctx, paths)` → `*ChangeSet` | `POST …/baseline`, `POST …/changes` (see [docs/sandbox-changes.md](../docs/sandbox-changes.md)) |
+| `sb.Baseline(ctx, paths)` → `*BaselineSummary`; `sb.Changes(ctx, paths)` → `*ChangeSet` | `POST …/baseline`, `POST …/changes` (see [docs/sandbox-changes.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/sandbox-changes.md)) |
 | `sb.HTTP(ctx, HTTPRequest{Port, Method, Path, Body, Header, Query, Timeout})` → `*HTTPResponse` | `ANY …/http/{port}/{path}`; `Port: 0` uses `ANY /sandbox/{id}/{path}` |
 | `sb.Refresh(ctx)`, `sb.Delete(ctx)` | `GET` / `DELETE /v1/vms/{id}` |
 
@@ -65,7 +72,7 @@ err := session.WatchEvents(ctx, fluxvm.WatchOptions{}, func(e fluxvm.SessionStre
 
 A non-success answer is an `*APIError` (`Status`, `Message`, raw `Body`,
 `RetryAfter` for 429). Newer servers also send a stable `code` (`NOT_FOUND`, `CONFLICT`, ...; see
-[docs/api.md](../docs/api.md#errors)) in `APIError.Code`. It also matches sentinels with `errors.Is`:
+[docs/api.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/api.md#errors)) in `APIError.Code`. It also matches sentinels with `errors.Is`:
 
 | Sentinel | Matches |
 |---|---|
@@ -93,8 +100,10 @@ if _, err := sb.Changes(ctx, nil); errors.Is(err, fluxvm.ErrNotFound) {
   use `defer sb.Delete(ctx)`.
 - **`Run`.** The server takes a shell string (`/bin/sh -c`); `RunArgs` quotes
   each argument like `shlex.join`. `WithExecTimeout` is the guest-side limit in
-  whole seconds (server default 30). A command that exceeds it returns a
-  non-zero `ExitCode`, not an error. The HTTP call waits the limit plus 10 s,
+  whole seconds (server default 30). What a command that exceeds it looks
+  like depends on the backend: a process (`procbox`) sandbox returns a
+  non-zero `ExitCode`, while a VM guest agent answers with an error, which
+  `Run` returns as an `*APIError` with `Status` 200. The HTTP call waits the limit plus 10 s,
   so a short client `WithTimeout` does not cut a long command off.
 - **Files** travel base64 inside JSON; the guest agent's limit is 64 MiB.
 - **`HTTP`** relays the guest's own status codes (a 4xx/5xx is a normal
@@ -112,7 +121,7 @@ if _, err := sb.Changes(ctx, nil); errors.Is(err, fluxvm.ErrNotFound) {
 
 `github.com/zyvorai/fluxvm/go/fleet` talks to central's `/fleet/*` API (tenants, keys, leases, VMs, networks,
 images, webhooks, billing, volumes, pools), and `go/fleet/fleettest` is a fake central for tests. See
-[docs/fleet-sdk.md](../docs/fleet-sdk.md).
+[docs/fleet-sdk.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fleet-sdk.md).
 
 ## Tests
 
@@ -131,3 +140,8 @@ handlers' status codes, auth rules and body shapes (a port of the Python SDK's
 copy of its workspace (or, for a native flux-vm sandbox, between a snapshot and a restore) and returns the changes. The server answers an unknown VM on
 `GET`/`DELETE /v1/vms/{id}` with `400 "VM not found"`, which `errors.Is(err, ErrNotFound)`
 also matches. Live check: `FLUXVM_LIVE_URL=http://127.0.0.1:PORT go test -tags live -run Live ./...`.
+
+## Licence
+
+[Zyvor Production Licence v2.0](LICENSE) (`LicenseRef-Zyvor-Production-2.0`). It is not an open-source licence: it
+requires a paid Order before the first copy, installation or execution.

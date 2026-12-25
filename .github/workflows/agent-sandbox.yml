@@ -17,6 +17,7 @@ on:
       - 'python/**'
       - 'go/**'
       - 'typescript/**'
+      - 'scripts/check-sdk-packages.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/agent-sandbox.yml'
@@ -31,6 +32,7 @@ on:
       - 'python/**'
       - 'go/**'
       - 'typescript/**'
+      - 'scripts/check-sdk-packages.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/agent-sandbox.yml'
@@ -225,6 +227,23 @@ jobs:
       - name: Unit tests (mock server)
         working-directory: typescript
         run: npm test
+
+  # Build the three SDK packages and use them from the built artifacts. Publishes nothing.
+  sdk-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Build and install the SDK packages
+        run: scripts/check-sdk-packages.sh
 
   # The SDKs against a real daemon: fluxctl serve as the unprivileged runner
   # user with [sandbox.procbox] enabled, then the same flow verified by hand on

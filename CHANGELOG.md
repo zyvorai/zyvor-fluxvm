@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The Python, TypeScript and Go SDKs are ready to package; none has been published.** Each carries the licence text and registry metadata, README links are absolute, and `scripts/check-sdk-packages.sh` builds and installs all three from the built artifacts (CI runs it). The READMEs no longer say a timed-out command always returns a non-zero exit code: a VM guest agent answers with an error, which the SDKs raise. See `docs/sdk-publishing.md`.
 - **`fluxctl ssh` and `port-forward` work on a VM created with SSH keys and no user.** cloud-init puts such keys on its default account, `cloud`, but both commands logged in as `root` and were refused.
 - **`fluxctl start` relaunches a VM whose VMM crashed or was lost to a host reboot.** Until the daemon's reconcile saw it (never, without a daemon) the record stayed `running` and `start` answered without launching anything.
 - **A failed `vz` start quotes only that launch's runner output**, not the events of earlier boots.

@@ -4,7 +4,7 @@ A small client for FluxVM's agent-sandbox REST API (`/v1/sandboxes`).
 Standard library only (`urllib`), Python 3.8+, no runtime dependencies.
 
 ```bash
-pip install ./python        # or add python/ to PYTHONPATH
+pip install ./python        # from a checkout; the package is not on PyPI yet
 ```
 
 ```python
@@ -29,7 +29,7 @@ with fx.create_sandbox(name="demo", ttl_seconds=600, memory_mib=512) as sb:
 | Call | Server route |
 |---|---|
 | `FluxVM(base_url, token=None, timeout=30, headers=None, ssl_context=None)` | – |
-| `fx.create_sandbox(name, template, spec, ttl_seconds, http_proxy_port, http_proxy_ports, volumes, vcpus, memory_mib, confidential, gpus)` → `Sandbox` (`gpus`: see [sandbox-gpus.md](../docs/sandbox-gpus.md)) | `POST /v1/sandboxes` |
+| `fx.create_sandbox(name, template, spec, ttl_seconds, http_proxy_port, http_proxy_ports, volumes, vcpus, memory_mib, confidential, gpus)` → `Sandbox` (`gpus`: see [sandbox-gpus.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/sandbox-gpus.md)) | `POST /v1/sandboxes` |
 | `fx.list_sandboxes()` → `[SandboxInfo]` | `GET /v1/sandboxes` |
 | `fx.get_sandbox(id)` → `Sandbox` | `GET /v1/vms/{id}` |
 | `fx.host_confidential()`, `fx.health()`, `fx.openapi()` | `GET /v1/host/confidential`, `/healthz`, `/v1/openapi.json` |
@@ -54,8 +54,11 @@ Behaviour worth knowing:
   anything else.
 - **`run`.** The server takes a shell string (`/bin/sh -c`); a list argument is
   joined with `shlex.join`. `timeout` is the guest-side limit in seconds
-  (server default 30). A command that exceeds it returns a non-zero
-  `exit_code`; it does not raise. The HTTP call waits `timeout + 10` s.
+  (server default 30). What a command that exceeds it looks like depends on
+  the backend: a process (`procbox`) sandbox returns a non-zero `exit_code`,
+  while a VM guest agent answers with an error, which `run` raises as
+  `ApiError` with `status == 200` and the message in `err.body["message"]`.
+  The HTTP call waits `timeout + 10` s.
 - **Files.** Content travels base64 inside JSON; the guest agent's limit is
   64 MiB per file, enforced client-side (`ValueError`). `write_file` accepts
   `str` (UTF-8) or bytes.
@@ -69,7 +72,7 @@ Behaviour worth knowing:
   scoping comes from the token; other tenants' sandbox ids answer 404. Behind a
   trusted mTLS frontend (a proxy that verifies the client certificate and strips client-supplied copies) pass its identity headers via
   `headers=`; the daemon reads them only with `tls.trust_proxy_headers = true` (0.4.21+, see
-  [docs/auth-oidc-mtls.md](../docs/auth-oidc-mtls.md)). When the daemon itself terminates mTLS, the identity comes from the client certificate.
+  [docs/auth-oidc-mtls.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/auth-oidc-mtls.md)). When the daemon itself terminates mTLS, the identity comes from the client certificate.
 - All sandbox routes that reach the guest need an `admin` token.
 
 ## Errors
@@ -79,7 +82,7 @@ response (the server maps most handler failures, including guest-agent errors
 and validation, to **400** with `{"error": "…"}`). Subclasses: `AuthError` (401),
 `ForbiddenError` (403, also an `AuthError`), `NotFound` (404), `RateLimited`
 (429, with `retry_after`). Newer servers also send a stable `code` next to `error`
-(`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, ...; see [docs/api.md](../docs/api.md#errors)); it is in
+(`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, ...; see [docs/api.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/api.md#errors)); it is in
 `err.code` (also in `err.body`). Branch on it, not on the message. Transport failures raise `RequestTimeout` or
 `ConnectionFailed`.
 
@@ -97,14 +100,13 @@ for ev in session.watch_events():
 
 ## Not covered yet
 
-Interactive shell/PTY, the WebSocket proxy (`…/ws/{port}/…`), and the change-set
-routes are not wrapped.
+Interactive shell/PTY and the WebSocket proxy (`…/ws/{port}/…`) are not wrapped.
 
 ## Fleet (Mac cloud) client
 
 `FleetClient(base_url, token)` talks to central's `/fleet/*` API: `create_lease`, `launch_from_catalog`, `exec_vm`,
 `create_key`, `create_webhook`, `billing`, `create_volume`, `create_pool` and more. Answers are dicts; errors add
-`Conflict` (409) and `ServiceUnavailable` (503). See [docs/fleet-sdk.md](../docs/fleet-sdk.md).
+`Conflict` (409) and `ServiceUnavailable` (503). See [docs/fleet-sdk.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/fleet-sdk.md).
 
 ## Tests
 
@@ -119,3 +121,8 @@ codes, auth rules and body shapes. They do not exercise a live FluxVM server.
   with `400 "VM not found"`, not 404; the SDK maps that message to `NotFound`.
 - **Live test.** `FLUXVM_LIVE_URL=http://127.0.0.1:PORT python3 -m unittest python/tests/live_procbox.py`
   against a daemon with `[sandbox.procbox] enabled = true`.
+
+## Licence
+
+[Zyvor Production Licence v2.0](LICENSE) (`LicenseRef-Zyvor-Production-2.0`). It is not an open-source licence: it
+requires a paid Order before the first copy, installation or execution.
