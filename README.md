@@ -5,7 +5,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/zyvorai/zyvor-fluxvm/ci.yml?branch=main&style=flat-square&labelColor=1d1d1f&label=CI)](https://github.com/zyvorai/zyvor-fluxvm/actions/workflows/ci.yml)
 [![License: Zyvor Production Licence v2.0](https://img.shields.io/github/license/zyvorai/zyvor-fluxvm?style=flat-square&color=0071e3&labelColor=1d1d1f)](LICENSE)
 
-<img src="docs/social/fluxvm-hero-dark.jpg" alt="FluxVM - Run real VMs. With a real API." width="100%">
+<img src="docs/social/fluxvm-social-preview.png" alt="FluxVM: Real VMs. Real API. One control plane for Linux and Apple silicon Macs: QEMU, Cloud Hypervisor, Firecracker, the FluxVM hypervisor and Virtualization.framework." width="100%">
 
 **Real VMs with a real API, on Linux and on Apple silicon Macs.**
 
