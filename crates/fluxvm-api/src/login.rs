@@ -1478,7 +1478,7 @@ mod tests {
         );
         // One hour of skew was added after sign-in; the end must not have moved with it.
         assert!(
-            (23 * 3600..=23 * 3600 + 2).contains(&(end - now)),
+            (23 * 3600 - 2..=23 * 3600).contains(&(end - now)),
             "activity does not slide the end: {} s left",
             end - now
         );
