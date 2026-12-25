@@ -68,9 +68,9 @@ Nothing other than the daemon's own port is opened by the installer.
 ## Install on a fresh Linux host
 
 > **Licence: an Order comes first.** FluxVM is source-available under the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE).
-> Subject to its terms (section 2), a paid Order is required before the first local copy, build, installation, execution,
-> modification or deployment, including for learning, development and evaluation. A 30-day trial is available on request from
-> sales@zyvor.dev (a paid evaluation Order at no charge). See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
+> Under the [Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md), you
+> may evaluate for 60 days on any number of nodes (no production use) and use up to 3 nodes, production
+> included, without an Order; beyond that, subject to its terms (section 2), a paid Order is required. See [NOTICE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/NOTICE).
 
 
 These are the steps a stranger followed on a **fresh Ubuntu 24.04 VM** (FluxVM 0.4.36, 4 vCPU, 10 GB, nested KVM),

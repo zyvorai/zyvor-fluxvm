@@ -130,7 +130,7 @@ Support staff should not hold standing admin tokens on tenant resources. Haven's
 Out of scope for engineering design but gating: terms of service and acceptable use, data processing terms, the
 cloud providers' acceptable use for nested virtualization and resale **[verify]**, Windows guest licensing (Kryton), and
 macOS licensing for Mac hosts (see [running-on-clouds.md](running-on-clouds.md#the-mac-cloud-is-a-different-track)).
-Zyvor's licence is the Zyvor Production Licence v2.0 and Kairon states "a commercial license is required to run it"
+Zyvor's licence is the Zyvor Production Licence v2.0 and Kairon states "a commercial license is required to run it beyond the free grants of the [Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md)"
 (`docs/SUBSCRIPTION-MODEL.md`); a hosted service by Zyvor and a hosted service by someone else are different
 questions: decision needed.
 

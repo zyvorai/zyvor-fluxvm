@@ -11,7 +11,7 @@ The three SDKs are to be published. **None has been published yet.**
 ## Licence
 
 All three ship the [Zyvor Production Licence v2.0](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE), which
-requires a paid Order before the first copy or installation. A public registry lets anyone download a package; the
+allows 60 days of evaluation and use on up to 3 nodes, production included, without an Order ([Free Use Addendum](https://github.com/zyvorai/zyvor-fluxvm/blob/main/FREE-USE-ADDENDUM.md)); beyond that a paid Order is required. A public registry lets anyone download a package; the
 download grants no licence. The package descriptions and READMEs say so. npm metadata reads `SEE LICENSE IN LICENSE`,
 Python `LicenseRef-Zyvor-Production-2.0`. pkg.go.dev does not render documentation for licences it does not recognise
 as redistributable.
