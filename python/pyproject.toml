@@ -1,6 +1,7 @@
 [build-system]
-requires = ["setuptools>=61"]
-build-backend = "setuptools.build_meta"
+# hatchling, not setuptools: it takes the SPDX licence expression and still builds on Python 3.8.
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "fluxvm"
@@ -8,11 +9,26 @@ version = "0.1.0"
 description = "Python client for the FluxVM agent-sandbox REST API (/v1/sandboxes)"
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "LicenseRef-Zyvor-Production-2.0" }
+license = "LicenseRef-Zyvor-Production-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Zyvor AI Labs Private Limited" }]
+keywords = ["fluxvm", "sandbox", "microvm", "agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
 dependencies = []
 
-[tool.setuptools]
+[project.urls]
+Homepage = "https://zyvor.dev"
+Source = "https://github.com/zyvorai/zyvor-fluxvm/tree/main/python"
+Documentation = "https://github.com/zyvorai/zyvor-fluxvm/blob/main/python/README.md"
+Issues = "https://github.com/zyvorai/zyvor-fluxvm/issues"
+
+[tool.hatch.build.targets.wheel]
 packages = ["fluxvm"]
 
-[tool.setuptools.package-data]
-fluxvm = ["py.typed"]
+[tool.hatch.build.targets.sdist]
+include = ["/fluxvm", "/README.md", "/LICENSE", "/pyproject.toml"]

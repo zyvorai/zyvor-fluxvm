@@ -3,18 +3,50 @@
   "version": "0.1.0",
   "description": "Client for FluxVM's agent-sandbox REST API (/v1/sandboxes). No runtime dependencies.",
   "license": "LicenseRef-Zyvor-Production-2.0",
+  "author": "Zyvor AI Labs Private Limited",
+  "homepage": "https://github.com/zyvorai/zyvor-fluxvm/tree/main/typescript#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zyvorai/zyvor-fluxvm.git",
+    "directory": "typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/zyvorai/zyvor-fluxvm/issues"
+  },
+  "keywords": [
+    "fluxvm",
+    "sandbox",
+    "microvm",
+    "agents"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./testing": { "types": "./dist/testing.d.ts", "import": "./dist/testing.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
+    "./package.json": "./package.json"
   },
-  "files": ["dist"],
-  "engines": { "node": ">=20" },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/client.test.js dist-test/test/fleet.test.js dist-test/test/events.test.js"
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/client.test.js dist-test/test/fleet.test.js dist-test/test/events.test.js",
+    "prepack": "npm run clean && npm run build"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
