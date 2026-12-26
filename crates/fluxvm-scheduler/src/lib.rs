@@ -3275,6 +3275,13 @@ impl VmManager {
         default_usb_input(&self.cfg, &mut req);
         default_builtin_cloud_init(&self.cfg, &mut req);
         validate_policy(&req, &self.cfg)?;
+        if crate::vz_guest::needs_daemon_ssh_key(&req) {
+            let (public_key, _) = self.sandbox_ssh_key()?;
+            let keys = &mut req.cloud_init.get_or_insert_default().ssh_authorized_keys;
+            if !keys.contains(&public_key) {
+                keys.push(public_key);
+            }
+        }
         validate_native_kvm_profile(&req, &self.cfg)?;
         validate_netns_extras(&req)?;
         validate_backend_support(&req)?;
