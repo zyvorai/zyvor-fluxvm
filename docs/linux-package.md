@@ -88,8 +88,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm
 
 The daemon looks for its eBPF objects in `/usr/lib/fluxvm/bpf` unless the config names others (`crates/fluxvm-core/src/config.rs`),
 and the unit runs `/usr/local/bin/fluxctl`. Copy the other binaries you use from `bin/` the same way. This block was written from
-the manifest and the unit, not run end to end on a fresh host. `scripts/install.sh --service` prints the `fluxctl`, config and unit steps and the
-`systemctl` line, but not the BPF directory (a gap in that script, not in the package).
+the manifest and the unit, not run end to end on a fresh host. `scripts/install.sh --service` does the `fluxctl`, BPF object, config and unit steps
+itself when it runs as root or with `sudo`, and prints them otherwise.
 
 Needs glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora and RHEL-family 10. EL9 (glibc 2.34) is not supported; the glibc
 gate in the release job is what enforces the floor. The aarch64 build is still labelled experimental in the workflow.
@@ -97,8 +97,10 @@ gate in the release job is what enforces the floor. The aarch64 build is still l
 ### Upgrading
 
 - **`scripts/install.sh`** keeps every unpacked version under `~/.local/share/fluxvm/<version>` and repoints `current`; run it again for
-  a newer version, or with `--version` to roll back ([install.md](install.md#upgrade-pin-roll-back-uninstall)). It never writes the
-  service, so after an upgrade copy the new `bin/fluxctl` over `/usr/local/bin/fluxctl` and `systemctl restart fluxvm` yourself.
+  a newer version, or with `--version` to roll back ([install.md](install.md#upgrade-pin-roll-back-uninstall)). Without `--service` it does
+  not write the service, so after an upgrade copy the new `bin/fluxctl` over `/usr/local/bin/fluxctl`, copy `lib/bpf/*.o` to
+  `/usr/lib/fluxvm/bpf` and `systemctl restart fluxvm` yourself. With `--service` it copies the binary, unit and eBPF objects
+  but does not restart a daemon that is already running.
 - **`fluxvm-bootstrap`** (the pull installer; mirror, signatures and waves in [fleet-install.md](fleet-install.md)) defaults to
   `INSTALL_MODE=tarball`: it unpacks to `/opt/fluxvm/<version>`, flips `/opt/fluxvm/current`, links each `bin/*` into
   `/usr/local/bin`, copies `share/systemd/*.service` to `/etc/systemd/system`, links `lib/bpf` at `/usr/lib/fluxvm/bpf`, restarts

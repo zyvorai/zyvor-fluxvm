@@ -168,7 +168,7 @@ daemon as a service from this build, see [install.md](install.md#alternatives-so
 |---|---|---|
 | Hardware | Apple silicon | Apple silicon |
 | macOS | 14 (Sonoma) or newer to run; the build needs the macOS 27 SDK (Xcode 27) for the `vz` runner ([macos.md](macos.md)) | 27 |
-| Engine version | the source you build (current `main` is 0.4.36 plus unreleased work) | bundles FluxVM 0.4.21 |
+| Engine version | the source you build (current `main`, which can be ahead of the newest release) | bundles FluxVM 0.4.21 |
 | Licence | Zyvor Production Licence v2.0, see [LICENSE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE) | proprietary app (30-day trial); the engine it bundles is under the same Zyvor Production Licence v2.0 |
 
 **There is no prebuilt macOS engine package, and no Homebrew formula for FluxVM.** Prebuilt macOS tarballs and the
