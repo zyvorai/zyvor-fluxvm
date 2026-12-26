@@ -90,13 +90,13 @@ The manifests under `deploy/k8s` name their image as
 applied by mistake. A release attaches an asset with real values (the image it names is not public, see above):
 
 ```sh
-kubectl apply -f fluxvm-k8s-0.4.36.yaml
+kubectl apply -f fluxvm-k8s-0.4.37.yaml
 ```
 
 or render it yourself for a version and digest you have verified:
 
 ```sh
-scripts/render-k8s.sh --version 0.4.36 --digest sha256:<digest> --out fluxvm-k8s-0.4.36.yaml
+scripts/render-k8s.sh --version 0.4.37 --digest sha256:<digest> --out fluxvm-k8s-0.4.37.yaml
 ```
 
 The script rejects a malformed digest, refuses to leave a placeholder behind, and checks that every image reference ends

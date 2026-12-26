@@ -2,7 +2,7 @@
 
 Task-oriented guides. FluxVM is a VM control plane with one REST API and CLI over QEMU/KVM, Cloud Hypervisor, Firecracker
 and the in-tree hypervisor on Linux, and Virtualization.framework (`vz`) on a Mac. Linux has prebuilt releases (the newest is
-v0.4.36); there is no prebuilt macOS engine package. Start from [getting started](../getting-started.md) or the [install guide](../install.md).
+v0.4.37); there is no prebuilt macOS engine package. Start from [getting started](../getting-started.md) or the [install guide](../install.md).
 
 | You want to… | Open |
 |--------------|------|

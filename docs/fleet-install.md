@@ -44,8 +44,8 @@ A tag publishes to `canary` at 100%. Promote with a manual run of the workflow (
 
 ```bash
 openssl genpkey -algorithm ed25519 -out release.key && openssl pkey -in release.key -pubout -out release.pub   # once
-scripts/make-release-manifest.sh --version 0.4.36 --artifacts target/package --key release.key --out mirror --channel stable --percent 5
-scripts/make-release-manifest.sh --promote --version 0.4.36 --key release.key --out mirror --channel stable --percent 25 --serial $(date +%s)
+scripts/make-release-manifest.sh --version 0.4.37 --artifacts target/package --key release.key --out mirror --channel stable --percent 5
+scripts/make-release-manifest.sh --promote --version 0.4.37 --key release.key --out mirror --channel stable --percent 25 --serial $(date +%s)
 ```
 
 Widen a wave by promoting again with a higher `--percent`. To stop one, publish the channel with `--percent 0` or `--revoke`.
@@ -59,7 +59,7 @@ fluxvm-bootstrap check       # what would happen, installs nothing
 fluxvm-bootstrap install     # what the timer runs
 fluxvm-bootstrap status      # status.json: state, installed version, serial, last result
 fluxvm-bootstrap rollback    # back to the previous version; the version is marked failed and not retried
-fluxvm-bootstrap pin 0.4.36  # hold this node; `unpin` releases it
+fluxvm-bootstrap pin 0.4.37  # hold this node; `unpin` releases it
 fluxvm-bootstrap verify      # installed files against the package's hashes (`MANIFEST.sha256` of the installed tree)
 ```
 

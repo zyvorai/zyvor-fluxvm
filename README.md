@@ -24,9 +24,9 @@
 
 <sub>The [Linux quickstart](#quickstart) as run in [CI](.github/workflows/quickstart.yml) on a GitHub-hosted runner, with the installer taken from the commit under test. Lines are selected and shortened; playback speed is not run time.</sub>
 
-> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) (`x86_64`; `aarch64` is experimental); the newest is [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36), installed by the [Linux quickstart](#quickstart). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source**: [Mac quickstart](docs/mac-quickstart.md).
+> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) (`x86_64`; `aarch64` is experimental); the newest is [v0.4.37](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.37), installed by the [Linux quickstart](#quickstart). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source**: [Mac quickstart](docs/mac-quickstart.md).
 
-> **This README describes `main`, which is ahead of the newest release.** Anything listed under *Unreleased* in the [CHANGELOG](CHANGELOG.md) (for example health checks, named volumes and published ports for native Linux containers) is not in 0.4.36: build from source to get it.
+> **This README describes `main`, which is ahead of the newest release.** Anything listed under *Unreleased* in the [CHANGELOG](CHANGELOG.md) is not in 0.4.37: build from source to get it.
 
 <a id="requirements"></a>
 
@@ -48,7 +48,7 @@ This is the Linux path, using the released installer. [Mac steps are below](#qui
 
 ```bash
 sudo apt-get update
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.36
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.37
 sudo fluxctl --config /etc/fluxvm.toml doctor      # prints a fix for each problem
 curl -s http://127.0.0.1:7788/readyz               # {"ok":true,...} when ready
 ```

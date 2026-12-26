@@ -1,6 +1,6 @@
 # The Linux package
 
-> **Current release:** [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36). Or [build from source](install.md#alternatives-source).
+> **Current release:** [v0.4.37](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.37). Or [build from source](install.md#alternatives-source).
 
 A release builds one tarball per architecture, `fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz` with a `.sha256`, in the
 ubuntu:22.04 build container (`.github/workflows/release-linux.yml`). Nothing is compiled on a node: the same files are
@@ -68,7 +68,7 @@ If the Linux run cannot start, the same tarball can be built by hand from the ta
 Per architecture, a release carries the tarball and its `.sha256`. Example on x86_64 (use `aarch64` on ARM):
 
 ```bash
-V=0.4.36; B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
+V=0.4.37; B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
 curl -fsSLO $B/fluxvm-$V-linux-x86_64.tar.gz && curl -fsSLO $B/fluxvm-$V-linux-x86_64.tar.gz.sha256
 sha256sum -c fluxvm-$V-linux-x86_64.tar.gz.sha256 && tar -xzf fluxvm-$V-linux-x86_64.tar.gz
 cd fluxvm-$V-linux-x86_64 && sha256sum -c --quiet MANIFEST.sha256     # every unpacked file against the package's own hashes
