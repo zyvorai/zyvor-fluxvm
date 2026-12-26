@@ -1707,6 +1707,14 @@ mod tests {
         );
     }
 
+    /// `demo` stands for another host, but its directories are on this machine's disk: drop what
+    /// was said about how full that is.
+    fn without_host_disk(d: &mut HostDetails) {
+        let mut reasons = d.readiness.reasons.clone();
+        reasons.retain(|r| !r.code.starts_with("disk-"));
+        d.readiness = verdict(reasons);
+    }
+
     #[test]
     fn golden_linux() {
         let t = tempfile::tempdir().unwrap();
@@ -1719,7 +1727,7 @@ mod tests {
             free_bytes: 468 * GIB,
             path: Some("/var/lib/fluxvm".into()),
         }];
-        d.readiness = verdict(d.readiness.reasons.clone());
+        without_host_disk(&mut d);
         for tl in &mut d.tools {
             tl.path = tl.path.as_ref().map(|p| p.to_string());
         }
@@ -1752,7 +1760,8 @@ mod tests {
     fn demo_host_details() {
         let t = tempfile::tempdir().unwrap();
         let ctx = demo(t.path());
-        let d = collect_linux(t.path(), &ctx, &NoProbe, &[]);
+        let mut d = collect_linux(t.path(), &ctx, &NoProbe, &[]);
+        without_host_disk(&mut d);
         assert_eq!(d.platform, "linux");
         assert_eq!(d.system.os_name.as_deref(), Some("Ubuntu 26.04.1 LTS"));
         assert_eq!(d.system.kernel.as_deref(), Some("7.0.0-48-generic"));

@@ -68,7 +68,8 @@ async fn a_clone_does_not_keep_its_sources_host_ports() {
             td.path().display()
         ),
     );
-    let qemu = td.path().join("qemu");
+    // Named for x86: an arm64 host would otherwise want UEFI firmware for this stand-in.
+    let qemu = td.path().join("qemu-system-x86_64");
     script(&qemu, FAKE_QEMU);
     let base = td.path().join("base.qcow2");
     let mut disk = vec![0; 4096];

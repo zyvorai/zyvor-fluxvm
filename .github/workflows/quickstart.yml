@@ -48,13 +48,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          path: src
+          # not "src": the README clones into the folder it runs in, under the repository's name
+          path: src/zyvor-fluxvm
 
       - name: Run the README quickstart up to the first VM
         run: |
-          python3 -I src/scripts/readme-quickstart.py 'Quickstart on a Mac' --readme src/README.md \
+          python3 -I src/zyvor-fluxvm/scripts/readme-quickstart.py 'Quickstart on a Mac' --readme src/zyvor-fluxvm/README.md \
             --drop 'xcode-select --install' --drop 'fluxctl run' --drop 'fluxctl ssh' \
-            --replace 'https://github.com/zyvorai/zyvor-fluxvm.git' '"$GITHUB_WORKSPACE/src"' \
+            --replace 'https://github.com/zyvorai/zyvor-fluxvm.git' '"$GITHUB_WORKSPACE/src/zyvor-fluxvm"' \
             > "$RUNNER_TEMP/quickstart.sh"
           cat "$RUNNER_TEMP/quickstart.sh"
           bash -euxo pipefail "$RUNNER_TEMP/quickstart.sh"

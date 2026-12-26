@@ -9683,7 +9683,8 @@ mod qemu_snapshot_start_tests {
             "qemu-io",
             &["-c", "write -P 0xab 0 64k", "-f", "qcow2", disk_str]
         ));
-        let binary = dir.join("qemu");
+        // Named for x86: an arm64 host would otherwise want UEFI firmware for this stand-in.
+        let binary = dir.join("qemu-system-x86_64");
         let script = format!("#!/bin/sh\n{script}")
             .replace("DIR", dir.to_str().unwrap())
             .replace("DISK", disk_str);
