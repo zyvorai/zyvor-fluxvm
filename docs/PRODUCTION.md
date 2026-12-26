@@ -16,7 +16,7 @@ images — not only the dataplane.
 - [x] `GET /healthz` for liveness; `/readyz` for readiness probes — DaemonSet wiring above
 - [ ] `auth.oidc_issuer` + `auth.oidc_audience` set together when using OIDC JWTs (or left unset)
 - [ ] People who open Studio from other machines: `fluxctl user add` (hashed passwords, not tokens in a browser), `auth.trusted_proxy = true` behind a TLS proxy or gateway (or `[tls]`), the port firewalled to the proxy, and a VPN or IP allow-list in front; the daemon refuses to start without TLS or a trusted proxy when it listens beyond loopback with users ([public-access.md](public-access.md))
-- [ ] Optional `[tls]` / `tls.client_ca` when terminating TLS on FluxVM itself. With `client_ca`, issue admin client certificates with `OU=fluxvm-role=admin` only to admins (0.4.21+); keep at least one token or OIDC configured; leave `tls.trust_proxy_headers = false` unless a proxy that strips the headers is the only way in ([auth-oidc-mtls.md](auth-oidc-mtls.md))
+- [ ] Optional `[tls]` / `tls.client_ca` when terminating TLS on FluxVM itself. With `client_ca`, issue admin client certificates with `OU=fluxvm-role=admin` only to admins; keep at least one token or OIDC configured; leave `tls.trust_proxy_headers = false` unless a proxy that strips the headers is the only way in ([auth-oidc-mtls.md](auth-oidc-mtls.md))
 - [ ] JSON audit target `fluxvm_audit` shipped to your collector
 - [x] Tutorials: [production/01-readyz-tenant-auth.md](tutorials/production/01-readyz-tenant-auth.md)
 - [x] Example: [examples/create-vm-prod.json](https://github.com/zyvorai/zyvor-fluxvm/blob/main/examples/create-vm-prod.json)
@@ -223,11 +223,9 @@ loader has a known intermittent "error parsing ELF data" load failure on at
 least one validation host (see [secure-containers-set9s.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/secure-containers-set9s.md)),
 not yet root-caused to a fix.
 
-## MVP-era roadmap notes (mostly resolved)
+## Implementation notes and open follow-ups
 
-Historical per-area status notes carried over from the original MVP README. Most
-items below are now implemented; kept here for the reasoning/context behind each,
-and to flag the few genuinely still-open follow-ups.
+Per-area status. Most items are implemented; the open follow-ups are named in each.
 
 1. **Firecracker jailer's own `--cgroup`/`--resource-limit` flags** — superseded: every VM already gets cgroup v2 resource control independent of the jailer (see [operations.md](operations.md#resource-control-cgroup-v2)). Wiring jailer-native limits remains optional hardening only.
 2. **Network namespace / Fabric** — nftables NAT + IPAM are implemented; native TC/eBPF Network Fabric (schema **v4**: L3+L4, rate limits, groups/CNP, observe/health/ipcache, FQDN refresh, optional XDP) is implemented and is the default dataplane (`mode = "ebpf"`, `required = true`; nftables only via explicit `mode = "legacy"` — see [primary-ebpf.md](primary-ebpf.md), [ebpf-cilium.md](ebpf-cilium.md), [network-fabric.md](network-fabric.md), [network-policy.md](network-policy.md), [production-dataplane.md](production-dataplane.md)). Follow-ups: Cilium-native VM endpoints / first-class Hubble attribution — see [ROADMAP-DENSITY.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/ROADMAP-DENSITY.md).
@@ -235,7 +233,7 @@ and to flag the few genuinely still-open follow-ups.
 4. **Storage abstraction** — already implemented and fully verified (qcow2/raw, LVM thin, NBD, Ceph RBD). NVMe-local as a distinct backend remains unnecessary. See [operations.md](operations.md#storage-backends).
 5. **Image catalog** — Ed25519 signing shipped; optional `catalog.cosign_identities` shells out to `cosign verify-blob`. See [operations.md](operations.md#image-catalog--signing).
 6. **Policy** — `allowed_network_modes` and `allow_extra_args` (default false) are enforced alongside existing vCPU/RAM/disk/TTL/backend/image-dir limits. See [operations.md](operations.md#policy-admission-limits).
-7. **Auth** — fail-closed off-loopback, JSON audit (`fluxvm_audit`), per-token quotas, VM/token `tenant`, `/readyz`. OIDC JWT validation (`auth.oidc_issuer` + `auth.oidc_audience`) and mTLS client-certificate identity (since 0.4.21, from the verified certificate; `tls.trust_proxy_headers` for a proxy) are implemented: see [auth-oidc-mtls.md](auth-oidc-mtls.md) and [api.md](api.md#auth--rbac). Not covered: step-up MFA for OIDC and mTLS identities, and certificate revocation.
+7. **Auth** — fail-closed off-loopback, JSON audit (`fluxvm_audit`), per-token quotas, VM/token `tenant`, `/readyz`. OIDC JWT validation (`auth.oidc_issuer` + `auth.oidc_audience`) and mTLS client-certificate identity (from the verified certificate; `tls.trust_proxy_headers` for a proxy) are implemented: see [auth-oidc-mtls.md](auth-oidc-mtls.md) and [api.md](api.md#auth--rbac). Not covered: step-up MFA for OIDC and mTLS identities, and certificate revocation.
 8. **Observability** — Prometheus `/metrics` now includes auth/egress deny counters and create/start latency; OpenTelemetry remains optional.
 9. **Kubernetes CRD/operator** — DaemonSet packaging, tap/macvtap CR fields, and optional `--enable-placement` are implemented; see the [Kubernetes CRD/operator](kubernetes-operator.md#kubernetes-crdoperator) section and `deploy/k8s/`.
 10. **Distributed node-agent** — TLS/auth, persisted registry, and residual-capacity placement are implemented; see [operations.md](operations.md#distributed-node-agent).

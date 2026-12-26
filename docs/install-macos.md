@@ -1,13 +1,11 @@
-> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21 (the tap no longer carries a `fluxvm` formula, and no later release has a macOS package), so `brew install zyvorai/tap/fluxvm` fails and the `brew install` steps below no longer work for new installs. A Homebrew install made earlier keeps working: `brew services` still manages it. Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
+> **Withdrawn.** The Homebrew formula and the prebuilt macOS tarballs were withdrawn (the tap no longer carries a `fluxvm` formula, and no current release has a macOS package), so `brew install zyvorai/tap/fluxvm` fails and the `brew install` steps below no longer work for new installs. A Homebrew install made earlier keeps working: `brew services` still manages it. Build from source ([README](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac)) or use [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1), a native app with a 30-day trial that bundles the engine. This page is kept as a reference for existing installs.
 
 # FluxVM on a Mac installed with Homebrew (existing installs only)
 
 This page describes a FluxVM installed with `brew install` before the formula was withdrawn: one package, the daemon as a
 background service, and an AI agent client wired to it over MCP. The last Homebrew package is **0.4.21**; the steps below
-cannot be repeated by a new user (`fluxctl agent`, `host_gpu` /
-[host-inference.md](host-inference.md) need 0.4.8 and later). Install, service, upgrade and uninstall were originally verified on an
-Apple M4 mini (macOS 27.2) against earlier 0.4.x packages from the tap; notes below that name `0.4.4` / `0.4.5` are
-historical (for example `/readyz` and Homebrew `opt` paths). A local model path was verified with the
+cannot be repeated by a new user. Install, service, upgrade and uninstall were originally verified on an
+Apple M4 mini (macOS 27.2) against packages from the tap. A local model path was verified with the
 agent-sandbox demo (`examples/agent-sandbox-demo/local-model.sh`).
 
 ## FluxVM for Mac (the app): uninstall
@@ -81,9 +79,6 @@ fluxctl serve --listen 127.0.0.1:7789 --state-dir /tmp/try   # or run one in the
 The guard checks the address you pass, so a second agent on a free port is accepted. Two daemons must never share a state
 directory.
 
-> `/readyz` answered `503` on a Mac in 0.4.4: it still asked for the Linux eBPF dataplane. It answers `200` from 0.4.5
-> (checked on a Homebrew install of the 0.4.5 package). Use `/healthz` for liveness on 0.4.4.
-
 ## 3. Run something
 
 ```bash
@@ -118,12 +113,6 @@ Tested end to end from a fresh `HOME`: the entry is written, then `fluxctl mcp s
 Write tools (`--allow-write`) can create, run commands in and delete VMs: leave them off for a read-only agent. A runnable
 agent loop with real timings is in [examples/agent-sandbox-demo](https://github.com/zyvorai/zyvor-fluxvm/tree/main/examples/agent-sandbox-demo).
 
-> **After `brew upgrade`:** an MCP entry (or `fluxctl service install` plist) written by 0.4.4 or earlier points at the
-> versioned path (`/opt/homebrew/Cellar/fluxvm/0.4.4/bin/fluxctl`). Homebrew removes the old version on upgrade, and the
-> entry then points at nothing: tested, an entry written by 0.4.1 was dead right after upgrading to 0.4.4. Re-run
-> `fluxctl mcp install`, or edit the entry to `/opt/homebrew/opt/fluxvm/bin/fluxctl`. 0.4.5 and later write the `opt`
-> path themselves.
-
 ## 5. Update and remove
 
 ```bash
@@ -137,9 +126,7 @@ brew uninstall zyvorai/tap/fluxvm
 State (VMs, images, snapshots) stays in `~/Library/Application Support/FluxVM`, and the log in
 `/opt/homebrew/var/log/fluxvm.log`; remove them yourself if you want them gone.
 
-Both were run for real: 0.4.1 installed from the tap, then `brew upgrade` to 0.4.4 (Homebrew removed 0.4.1, the running
-service kept serving until `brew services restart` started the new binary), and `brew uninstall` (formula, `opt` link
-and binaries gone, no LaunchAgent or daemon left behind).
+Upgrade and uninstall were both run for real from the tap.
 
 ## Optional: tab completion
 
@@ -200,7 +187,6 @@ Problems outside the Mac daemon (installer, Linux, `fluxctl` output) are collect
 
 | Symptom | Cause and fix |
 |---|---|
-| `curl 127.0.0.1:7788/readyz` gives `503` | Expected on 0.4.4 only (see above); upgrade, or use `/healthz`. |
 | `the Apple runner fluxvm-vz-runner was not found (looked at: …/target/debug/…)` | A VM record from a development build points at a path that no longer exists. Delete the VM (`fluxctl delete <id>`) and create it again. |
 | Snapshot restore or a warm slot fails | The login session is locked or absent. Unlock it, or set up the dedicated auto-login user. |
 | `brew services` shows `Running: false` and the log says `Address already in use` | A `fluxctl service install` agent (from a version before the guard, or installed with `--force`) already holds port 7788: `fluxctl service uninstall`, then `brew services restart zyvorai/tap/fluxvm`. |

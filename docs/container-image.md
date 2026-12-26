@@ -42,10 +42,11 @@ the Dockerfile). Until then the QEMU backend is the supported one in the contain
 ### Building by hand
 
 ```sh
-mkdir -p stage && tar -xzf fluxvm-0.4.8-linux-x86_64.tar.gz -C stage
+V=X.Y.Z    # a release whose tarball carries share/source/bpf (see above)
+mkdir -p stage && tar -xzf fluxvm-$V-linux-x86_64.tar.gz -C stage
 docker buildx build --platform linux/amd64 \
-  --build-context stage=stage/fluxvm-0.4.8-linux-x86_64 \
-  --build-arg VERSION=0.4.8 -t fluxvm:0.4.8 .
+  --build-context stage=stage/fluxvm-$V-linux-x86_64 \
+  --build-arg VERSION=$V -t fluxvm:$V .
 ```
 
 Use the tarball that matches `--platform`; the architectures are not interchangeable.
@@ -86,17 +87,16 @@ cosign verify ghcr.io/zyvorai/fluxvm@sha256:<digest> \
 
 The manifests under `deploy/k8s` name their image as
 `ghcr.io/zyvorai/fluxvm:__VERSION__@sha256:__DIGEST__`. The placeholders are deliberate: the checked-in files cannot be
-applied by mistake. A release attaches an asset with real values (no GitHub release carries one today; use
-[the GitOps directory](#gitops) or render your own):
+applied by mistake. A release attaches an asset with real values (the image it names is not public, see above):
 
 ```sh
-kubectl apply -f fluxvm-k8s-0.4.8.yaml
+kubectl apply -f fluxvm-k8s-0.4.36.yaml
 ```
 
 or render it yourself for a version and digest you have verified:
 
 ```sh
-scripts/render-k8s.sh --version 0.4.8 --digest sha256:<digest> --out fluxvm-k8s-0.4.8.yaml
+scripts/render-k8s.sh --version 0.4.36 --digest sha256:<digest> --out fluxvm-k8s-0.4.36.yaml
 ```
 
 The script rejects a malformed digest, refuses to leave a placeholder behind, and checks that every image reference ends

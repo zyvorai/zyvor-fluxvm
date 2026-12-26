@@ -4,10 +4,6 @@ This is the one page to read if you want to open FluxVM Studio, sign in, let som
 machine. It covers Linux (systemd) and macOS (launchd). The details of publishing behind TLS are in
 [public-access.md](public-access.md); the Studio pages themselves are in [ui.md](ui.md).
 
-> **Requires FluxVM 0.4.36 or newer** for `fluxctl user`, `fluxctl token`, Studio password sign-in,
-> persistent sessions and "Your sessions". The published v0.4.35 has none of them (`unrecognized subcommand 'user'`). Token
-> sign-in with `[[auth.tokens]]` written by hand works on older releases. [Which version has what](install.md#which-version-has-what).
-
 **Studio controls virtual machines**: it creates and deletes them, opens shells in them and reads their disks. Anyone who can
 sign in as an admin can do all of that. Treat every way of reaching it as a way into the host.
 
@@ -72,7 +68,7 @@ prefer a VPN or an allow-list over an open address. On a Mac use the manual Cadd
 | Log | `journalctl -u fluxvm` | `~/Library/Logs/fluxvm.log` (LaunchAgent), `/opt/homebrew/var/log/fluxvm.log` (Homebrew) |
 
 Only one of `fluxctl service install` and `brew services` should manage the daemon; `fluxctl service install` refuses when
-Homebrew already does (`--force` overrides). The Homebrew formula and the prebuilt macOS tarballs were withdrawn after 0.4.21
+Homebrew already does (`--force` overrides). The Homebrew formula and the prebuilt macOS tarballs were withdrawn
 (the tap has no `fluxvm` formula; see `packaging/homebrew/README.md`), so only a Homebrew install made earlier has a
 `sh.brew.fluxvm` job. If you built from source, use `fluxctl service install`.
 

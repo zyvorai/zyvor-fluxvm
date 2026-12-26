@@ -23,7 +23,7 @@ A k3s cluster **across** Macs needs the third as well: the fleet provides the pr
 Say these to yourself before buying hardware.
 
 - **There is no published macOS engine package.** `v0.4.36` holds Linux tarballs and a Kubernetes manifest only; the
-  Homebrew formula was withdrawn after 0.4.21; the *FluxVM for Mac* app bundles engine 0.4.21, which has no `fluxvm-agent`.
+  Homebrew formula was withdrawn; the *FluxVM for Mac* app bundles engine 0.4.21, which has no `fluxvm-agent`.
   Every Mac in a fleet needs a **build from source**, and `fluxctl mac-fleet --via release` has nothing to download.
 - **`mac-fleet --k3s` does not build one cluster.** Each Mac gets its own.
 - **Nodes joined from another Mac cannot be upgraded, drained or removed with one command.** See

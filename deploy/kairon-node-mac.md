@@ -17,7 +17,7 @@ fluxvm-agent node \
 ```
 
 To run the node agent as its own LaunchAgent (label `dev.zyvor.fluxvm-agent`, started at login, restarted if it exits) instead of by
-hand, once `fluxvm-agent` is next to `fluxctl` (the macOS package ships it after 0.4.21):
+hand, once `fluxvm-agent` is next to `fluxctl` (`cargo build -p fluxvm-agent`):
 
 ```bash
 fluxctl node-agent install --name studio-1 --central https://fleet.example:7790 \

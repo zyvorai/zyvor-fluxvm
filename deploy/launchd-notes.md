@@ -11,7 +11,7 @@ So on a headless Mac the daemon runs as a LaunchAgent of a logged-in user, not a
    loads it with `launchctl bootstrap gui/$(id -u)`. Running it again replaces and reloads the agent, for example after moving
    `fluxctl`. `fluxctl service status` shows whether it is loaded and its PID; `fluxctl service uninstall` unloads and deletes it.
 
-An older Homebrew install (the formula was withdrawn after 0.4.21; new installs cannot use it) has an equivalent LaunchAgent from `brew services start zyvorai/tap/fluxvm`, label `sh.brew.fluxvm`.
+An older Homebrew install (the formula was withdrawn; new installs cannot use it) has an equivalent LaunchAgent from `brew services start zyvorai/tap/fluxvm`, label `sh.brew.fluxvm`.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>

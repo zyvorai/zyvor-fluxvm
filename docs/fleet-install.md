@@ -17,9 +17,8 @@ channels/<channel>.json  + .sig     the pointer: version, serial, expiry, revoke
 releases/<version>/manifest.json + .sig, SHA256SUMS, sbom.cdx.json, the .tar.gz per architecture
 ```
 
-Releases are tarball-only since #739. `make-release-manifest.sh` lists the `fluxvm-<version>-linux-<arch>.tar.gz` files of the artifacts
-directory (the manifest keeps an artifact kind per architecture, now always `tarball`) and ignores any `.deb` or `.rpm` there. A mirror
-built from a release up to 0.4.21 keeps the `deb`/`rpm` entries it was signed with, but the installer no longer reads them.
+Releases are tarball-only. `make-release-manifest.sh` lists the `fluxvm-<version>-linux-<arch>.tar.gz` files of the artifacts
+directory (the manifest keeps an artifact kind per architecture, now always `tarball`) and ignores any `.deb` or `.rpm` there.
 
 Signatures are raw Ed25519 over the exact bytes of the file (`openssl pkeyutl -rawin`, openssl 3). The channel file names the
 release manifest and its sha256; the manifest names each package and its sha256. A node checks the signature **before** it
@@ -45,8 +44,8 @@ A tag publishes to `canary` at 100%. Promote with a manual run of the workflow (
 
 ```bash
 openssl genpkey -algorithm ed25519 -out release.key && openssl pkey -in release.key -pubout -out release.pub   # once
-scripts/make-release-manifest.sh --version 0.4.12 --artifacts target/package --key release.key --out mirror --channel stable --percent 5
-scripts/make-release-manifest.sh --promote --version 0.4.12 --key release.key --out mirror --channel stable --percent 25 --serial $(date +%s)
+scripts/make-release-manifest.sh --version 0.4.36 --artifacts target/package --key release.key --out mirror --channel stable --percent 5
+scripts/make-release-manifest.sh --promote --version 0.4.36 --key release.key --out mirror --channel stable --percent 25 --serial $(date +%s)
 ```
 
 Widen a wave by promoting again with a higher `--percent`. To stop one, publish the channel with `--percent 0` or `--revoke`.
@@ -60,18 +59,17 @@ fluxvm-bootstrap check       # what would happen, installs nothing
 fluxvm-bootstrap install     # what the timer runs
 fluxvm-bootstrap status      # status.json: state, installed version, serial, last result
 fluxvm-bootstrap rollback    # back to the previous version; the version is marked failed and not retried
-fluxvm-bootstrap pin 0.4.11  # hold this node; `unpin` releases it
+fluxvm-bootstrap pin 0.4.36  # hold this node; `unpin` releases it
 fluxvm-bootstrap verify      # installed files against the package's hashes (`MANIFEST.sha256` of the installed tree)
 ```
 
 It takes a lock, waits a stable per-node plus random delay, fetches with ETag and retries with backoff that honours
 `Retry-After`, verifies, downloads with resume into `/var/lib/fluxvm-bootstrap/cache`, checks the sha256 from the signed
 manifest, checks disk and `/dev/kvm`, installs, restarts the service and waits for the new version to answer. The install mode is
-`INSTALL_MODE` in `/etc/fluxvm/bootstrap.conf` or the environment, and **is `tarball`**, the only mode (it used to default to `deb` where dpkg exists, `rpm`
-where rpm and dnf/yum exist; #739 changed the default because releases no longer carry the packages, and the `deb` and `rpm` modes have been removed). Tarball mode unpacks to
+`INSTALL_MODE` in `/etc/fluxvm/bootstrap.conf` or the environment, and **is `tarball`**, the only mode. Tarball mode unpacks to
 `/opt/fluxvm/<version>`, flips an atomic `/opt/fluxvm/current` symlink, links `bin/*` into `/usr/local/bin`, copies the unit files to
 `/etc/systemd/system` and links `lib/bpf` at `/usr/lib/fluxvm/bpf`. `INSTALL_MODE=deb` or `rpm` makes the script exit with `INSTALL_MODE=... is no longer supported`.
-A node that runs a `.deb`/`.rpm` install and should follow newer releases must switch to tarball mode; see [Upgrading](linux-package.md#upgrading) for the steps and what is untested. If
+A node that runs a `.deb`/`.rpm` install must switch to tarball mode; see [Upgrading](linux-package.md#upgrading) for the steps and what is untested. If
 that fails it reinstalls the previous version, records the failed one, and exits 3. `FLUXVM_AUTO_UPGRADE=0` reports only.
 It writes `status.json` and, if `/var/lib/node_exporter/textfile_collector` exists, a metrics file.
 `systemctl enable --now fluxvm-bootstrap.timer` schedules it every 6 hours with randomized delay (off by default).

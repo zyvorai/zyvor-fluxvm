@@ -39,7 +39,7 @@ built and tested the same way, not assumed to work by analogy.
   whichever task was interrupted, so inbound packets were judged against an
   unrelated cgroup's (usually absent, i.e. deny-all) policy. It went unnoticed
   because container workloads were never actually inside their container cgroup
-  (see the CHANGELOG "Fixed" entry) and so were never subject to this policy. Maps: `fluxvm_cpol` (per-container policy
+  and so were never subject to this policy. Maps: `fluxvm_cpol` (per-container policy
   flags), `fluxvm_cid4`/`fluxvm_cid6` (peer allow/deny, mirroring Set 6S's
   `fluxvm_pid4`/`fluxvm_pid6` shape), `fluxvm_cdrops` (per-container drop
   counters).

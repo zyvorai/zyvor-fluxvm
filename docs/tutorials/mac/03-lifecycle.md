@@ -21,8 +21,7 @@ Each prints the VM record as JSON. `wait` prints one line:
 
 `wait` takes `--for running|stopped|paused|failed|ip|agent` and `--timeout` seconds (default 120). A VM that is "running"
 may not have reported an address yet, notably right after `restart`: before `ssh`, use `wait dev --for ip` (and allow a
-few more seconds for the SSH server). `ssh` refuses a paused or stopped VM and says which command brings it back. Builds
-up to 0.4.26-rc.2 have no `--for ip`, and their `ssh` hangs on a paused VM.
+few more seconds for the SSH server). `ssh` refuses a paused or stopped VM and says which command brings it back.
 
 ## Look at it
 

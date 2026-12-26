@@ -21,8 +21,7 @@ path = "$T/catalog.json"
 EOF
 ```
 
-Until the first entry is written, `fluxctl config check` warns that `catalog.path` does not exist (builds up to 0.4.26-rc.2
-report it as an error).
+Until the first entry is written, `fluxctl config check` warns that `catalog.path` does not exist.
 
 ```bash
 fluxctl catalog list                                  # []

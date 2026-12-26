@@ -66,4 +66,4 @@ checkouts. The installer's `--uninstall` on a Mac also stops the LaunchAgent and
 with the app ([install-macos.md](install-macos.md)).
 
 There is no Homebrew formula to uninstall any more; an old `brew install` is removed with `brew uninstall` / `brew services stop`
-(withdrawn after 0.4.21).
+(since withdrawn).

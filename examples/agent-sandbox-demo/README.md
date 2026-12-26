@@ -45,7 +45,7 @@ On an Apple M4 mini (16 GB, macOS 27.2), `debian-13` guest, daemon on loopback, 
 ## A local model, with no network card
 
 `local-model.sh` shows the other half of the privacy story: a sandbox with **no network device** (only `lo`) that still
-reaches an OpenAI-compatible server on the Mac. Prefer **`host_gpu: true`** (0.4.10+): the daemon installs the vsock
+reaches an OpenAI-compatible server on the Mac. Prefer **`host_gpu: true`**: the daemon installs the vsock
 forwarder, sets guest `OPENAI_BASE_URL`, and talks to `[apple].host_infer_port` (default 8080). See
 [docs/host-inference.md](../../docs/host-inference.md). Manual `apple.vsock_services` still works for older daemons.
 

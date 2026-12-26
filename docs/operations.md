@@ -24,8 +24,7 @@ clang llvm libbpf-dev bpftool   # build + load bpf/fluxvm_tc.bpf.c (+ optional f
 tc                              # iproute2 TC attach
 ```
 
-The release tarball declares no dependencies (releases up to 0.4.21 also shipped `.deb`/`.rpm` packages that did; the package scripts
-still do, see [linux-package.md](linux-package.md)). Install what the node needs yourself. What those packages required: the runtime libraries
+The release tarball declares no dependencies. Install what the node needs yourself: the runtime libraries
 `libhivex0` and `libsystemd0` (Debian/Ubuntu) or `hivex-libs` and `systemd-libs` (Fedora/RHEL), `iproute2`/`iproute`, QEMU with `qemu-img`
 (`qemu-system-x86` or `qemu-system-arm`, `qemu-utils`; `qemu-kvm`, `qemu-img` on Fedora/RHEL), and as optional extras `nftables`, `bpftool`,
 `dnsmasq`, `swtpm`, `cloud-image-utils` (or `xorriso` for the seed ISO). The config can point at each tool by path (`qemu_binary`,
@@ -385,8 +384,7 @@ sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml copy-to <id> ./local-file.
 sudo /usr/local/bin/fluxctl --config /etc/fluxvm.toml copy-from <id> /etc/app/config.yaml ./local-file.txt
 ```
 
-`--mode` is octal, as for `chmod` (`600`, `0755`). Builds up to 0.4.26-rc.2 read it as a **decimal** number, so
-`--mode 600` made a file with mode `1130`; `copy-from` then gave the host copy those bits. Fix such files with `chmod`.
+`--mode` is octal, as for `chmod` (`600`, `0755`).
 
 **machinectl-shaped guest access.** Beside `console`/`exec`/`copy-*`, fluxctl also speaks the verbs
 operators reach for from systemd-machined:
@@ -1515,7 +1513,7 @@ of a surprise landing somewhere else.
 Durable VM state lives under `state_dir` (Linux default `/var/lib/fluxvm`; on a Mac,
 `~/Library/Application Support/FluxVM`). **QMP and other Unix control sockets** are not kept
 under the long instance path: on macOS a `sockaddr_un` path must stay under ~104 bytes
-(`SUN_LEN`), and `…/instances/<uuid>/qmp.sock` overflows that. From **0.4.10** QEMU binds
+(`SUN_LEN`), and `…/instances/<uuid>/qmp.sock` overflows that. QEMU binds
 `run_dir/qmp/<id>.sock` (default `run_dir` is `/tmp/fluxvm-run-<uid>`), records it as
 `control_socket` on the VM record, and still accepts a legacy workspace `qmp.sock` for older
 VMs. Migration receiver workspaces use `run_dir/mr/<id>/`. Override with `[paths] run_dir` in

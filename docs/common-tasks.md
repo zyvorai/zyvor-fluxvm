@@ -73,16 +73,8 @@ Read tools are served by default; `--allow-write` adds the ones that change thin
 
 ## Upgrading
 
-Behaviour that changed on `main` since 0.4.21. The [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) has the full list.
+See [Upgrade FluxVM](upgrade.md). After an upgrade, check these:
 
-| Change | What to do |
-|---|---|
-| `fluxvm.service` now keeps `/run/fluxvm` across a restart, so running QEMU VMs stay controllable after a daemon upgrade | Install the new unit file and run `sudo systemctl daemon-reload` before the next restart; replacing only the binary is not enough ([CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md)) |
-| `fluxctl exec`, `qga exec`, `qga powershell`, `qga firewall-open`/`firewall-close` and `fleet exec`/`run` exit with the guest command's status (they could exit 0 on failure) | Scripts under `set -e` that read `exit_code` from the JSON need `\|\| true` |
-| The QEMU egress filter loads again on newer toolchains, so on hosts where it silently failed, user-mode guests are now limited to loopback | [Set a policy](qemu-egress.md#after-an-upgrade) and restart VMs that were already running |
-| LaunchAgents now carry the `--config`, `--state-dir`, `--server` and `--context` of the install command, and never a token | Run each agent's `install` again; put a token in a context first ([details](apple-k3s.md#what-an-installed-agent-is-told)) |
-| A Kali VM keeps its network after a stop and start; Kali VMs created earlier keep the old seed | Create them again, or enable `netplan-configure.service` in the guest ([how](macos.md#how-it-works)) |
-| Memory snapshots of Kali guests on a Mac could not be restored | Create Kali VMs made earlier again ([why](macos.md#snapshots)) |
-| Fixes to how a Mac sandbox is seeded and addressed | Recreate VMs made by earlier versions ([which guest the daemon talks to](macos.md#which-guest-the-daemon-talks-to)) |
-
-Coming from a version before 0.4.21 with mTLS: read the [upgrade notes](auth-oidc-mtls.md#upgrading-to-0421). Configs that omit the dataplane mode: read the [eBPF upgrade guide](primary-ebpf.md).
+- The QEMU egress filter may start to apply to user-mode guests where it did not load before: [set a policy](qemu-egress.md#after-an-upgrade) and restart VMs that were already running.
+- With mTLS, read [client certificates and proxy headers](auth-oidc-mtls.md#upgrading-to-0421).
+- Configs that omit the dataplane mode: read the [eBPF upgrade guide](primary-ebpf.md).

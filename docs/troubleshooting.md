@@ -19,9 +19,8 @@ Cannot sign in to Studio, 401 from the API, a lockout or a certificate warning: 
 | `fluxctl: command not found` | `~/.local/bin` is not on `PATH`. Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, or open a new shell. |
 | `dyld: Library not loaded: .../libhivex.dylib` | `brew install hivex` (the installer does it unless `--no-deps`). |
 | `error while loading shared libraries: libhivex.so.0` | `sudo apt-get install libhivex0` (Debian/Ubuntu) or `sudo dnf install hivex` (Fedora). |
-| `unrecognized subcommand 'agent'` | You installed a release older than 0.4.8. Install the current release (0.4.21) or any 0.4.11 or newer, or build from source. |
 | `skipped fluxctl: ... exists and is not a link` | A real file of yours is in the way. Move it, or use another `--prefix`. |
-| `path must be shorter than SUN_LEN` / QMP connect fails on a Mac | Unix socket path too long under `~/Library/Application Support/…`. Fixed in **0.4.10**: QMP binds under short `run_dir/qmp/<id>.sock`. Upgrade, or set a short `[paths] run_dir`. See [operations.md](operations.md#state-layout). |
+| `path must be shorter than SUN_LEN` / QMP connect fails on a Mac | Unix socket path too long under `~/Library/Application Support/…`. QMP binds under a short `run_dir/qmp/<id>.sock`; set a short `[paths] run_dir`. See [operations.md](operations.md#state-layout). |
 
 More: [install.md](install.md#troubleshooting).
 
@@ -31,9 +30,9 @@ More: [install.md](install.md#troubleshooting).
 |---|---|
 | `version 'GLIBC_2.35' not found` when starting a tarball binary | The host has glibc older than 2.35 (RHEL, Rocky, Alma 9 have 2.34): not supported. Use a newer OS or build from source ([linux-package.md](linux-package.md#installing)). |
 | The daemon starts but VM networking fails with a missing BPF object | The tarball's `lib/bpf` is not at `/usr/lib/fluxvm/bpf`, where the daemon looks by default: copy or link it there ([linux-package.md](linux-package.md#installing)). |
-| `fluxvm-bootstrap`: `INSTALL_MODE=deb is no longer supported` (or `rpm`) | Releases carry the tarball only (since 0.4.21) and the `deb`/`rpm` modes were removed. Remove the setting (the default is `tarball`) and read [Upgrading](linux-package.md#upgrading). |
+| `fluxvm-bootstrap`: `INSTALL_MODE=deb is no longer supported` (or `rpm`) | Releases carry the tarball only and the `deb`/`rpm` modes were removed. Remove the setting (the default is `tarball`) and see [the Linux package](linux-package.md#upgrading). |
 | A client certificate that was admin before 0.4.21 now gets `403` on writes | Identity now comes from the certificate: it needs `OU=fluxvm-role=admin`. Headers the client sends are ignored ([auth-oidc-mtls.md](auth-oidc-mtls.md#upgrading-to-0421)). |
-| Requests behind a TLS-terminating proxy got `401` after 0.4.21 | The `X-Client-Cert-*` headers are ignored unless `tls.trust_proxy_headers = true`; set it only if the proxy strips client-supplied copies. |
+| Requests behind a TLS-terminating proxy get `401` | The `X-Client-Cert-*` headers are ignored unless `tls.trust_proxy_headers = true`; set it only if the proxy strips client-supplied copies. |
 | `fluxctl serve` exits: `auth is required ... but no [[auth.tokens]] and OIDC is not configured` | mTLS alone does not count as a credential: configure a token or OIDC too, or bind loopback with `auth.require = false` ([auth-oidc-mtls.md](auth-oidc-mtls.md#when-the-certificate-identity-applies)). |
 
 ## The daemon on a Mac
@@ -43,7 +42,6 @@ More: [install.md](install.md#troubleshooting).
 | The daemon does not answer on `7788` | `fluxctl service status`; `tail ~/Library/Logs/fluxvm.log` (under Homebrew: `/opt/homebrew/var/log/fluxvm.log`). Make sure only one of `brew services` and `fluxctl service install` is in use. |
 | `brew services` shows `Running: false` and the log says `Address already in use` | A `fluxctl service install` agent (from a version before the guard, or installed with `--force`) already holds port 7788: `fluxctl service uninstall`, then `brew services restart zyvorai/tap/fluxvm`. |
 | `fluxctl service install` says FluxVM is managed by Homebrew, or that something already listens | The guard working: use `brew services start zyvorai/tap/fluxvm`, or stop the other daemon. `--force` installs anyway. |
-| `curl 127.0.0.1:7788/readyz` gives `503` | Expected on 0.4.4 only; upgrade, or use `/healthz` for liveness. |
 | The MCP client lost the `fluxvm` tools after `brew upgrade` | The entry points at the removed versioned path: run `fluxctl doctor --fix` (it changes only the `command`, so `--allow-write` and env stay), or re-run `fluxctl mcp install <client>`. |
 | The client does not list the `fluxvm` tools | Restart the client; `fluxctl mcp status` shows whether the entry is written. |
 
@@ -59,7 +57,7 @@ More: [install-macos.md](install-macos.md#troubleshooting).
 | `nothing was run: the machine answering at … does not hold this VM's SSH host key` | Another guest may be using the address. Stop the VM and start it again ([macos.md](macos.md#which-guest-the-daemon-talks-to)). |
 | `Connection timed out during banner exchange` after many commands in a short time, or an Ubuntu 24.04 guest that no longer answers SSH | The VM was made by an earlier version and keeps its old cloud-init seed. Delete it and create it again with a current build ([macos.md](macos.md#which-guest-the-daemon-talks-to)). |
 | A VM needs vmnet, bridged networking or USB | Not available in the ad hoc signed package; see [macos-signing.md](macos-signing.md). |
-| Offline sandbox cannot reach a local model | Prefer `host_gpu: true` / `fluxctl agent run --host-gpu` (0.4.10+) so the guest gets `OPENAI_BASE_URL` over vsock. Serve something on `[apple].host_infer_port` (default 8080); probe with `fluxctl infer status`. See [host-inference.md](host-inference.md). |
+| Offline sandbox cannot reach a local model | Prefer `host_gpu: true` / `fluxctl agent run --host-gpu` so the guest gets `OPENAI_BASE_URL` over vsock. Serve something on `[apple].host_infer_port` (default 8080); probe with `fluxctl infer status`. See [host-inference.md](host-inference.md). |
 
 ## Guests and images
 
@@ -76,7 +74,7 @@ More: [install-macos.md](install-macos.md#troubleshooting).
 | You see | Cause and fix |
 |---|---|
 | `-o table` has no effect on a command | `-o`/`--output-format` applies to the list-style commands (`list`, `list-images`, `snapshot-list`, `disk list`, `vm-template list`, `context list`, `events`, `sandbox list`) and to `doctor`; `fleet` prints tables on a terminal unless `-o` is given. Other commands print JSON. |
-| `no VM with id, name, or id prefix` | The message ends with where it looked: the daemon of `--server` / the context, else the state directory in use. Builds up to 0.4.26-rc.2 searched local state even with `--server`; there, pass the full ID. |
+| `no VM with id, name, or id prefix` | The message ends with where it looked: the daemon of `--server` / the context, else the state directory in use. |
 | Remote host, no results | `fluxctl --server http://host:7788 list`, or save it with `fluxctl context add` and `fluxctl context use`. Pass `--server-token` (or `FLUXVM_TOKEN`) if the daemon requires auth. |
 
 ## Exit codes

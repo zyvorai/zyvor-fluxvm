@@ -70,8 +70,7 @@ A clone is a new machine with the same disk contents, booted cold. Two things to
 
 - **The clone comes back already running.**
 - **Its port forwards get host ports of their own.** If `dev` publishes 18080, the clone publishes the next free port
-  above it (see `request.network.forwards` in `fluxctl get dev-copy`), and `dev` can run beside it. Up to 0.4.26-rc.2
-  the clone kept 18080 and `fluxctl start dev` failed with `Address already in use`.
+  above it (see `request.network.forwards` in `fluxctl get dev-copy`), and `dev` can run beside it.
 
 A running VM cannot be cloned from its live disk. You can clone from one of its snapshots instead (REST; the CLI
 `clone-vm` has no flag for it):
@@ -129,7 +128,7 @@ fluxctl branch start <branch-id> -n 1 --prefix job             # works after the
 ```
 
 Instead of `<branch-id>`, `show`, `start`, `delete`, `diff` and `export` also take the name (`clean-base`) or the start of
-the id. Builds up to 0.4.26-rc.2 need the full id.
+the id.
 
 ```console
 {

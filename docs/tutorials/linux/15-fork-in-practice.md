@@ -53,9 +53,8 @@ ip netns list                      # no eph-* namespaces from deleted children
 pgrep -af dnsmasq                  # no dnsmasq whose command line names a deleted VM's directory
 ```
 
-Release 0.4.34 fixes two leaks found this way: a netns child's tap needed an explicit MAC, and a second network
-prepare could leave the first `dnsmasq` running. On older builds, kill a stray `dnsmasq` only after reading its full
-command line to confirm it belongs to a VM that no longer exists.
+If a stray `dnsmasq` is left behind, kill it only after reading its full command line to confirm it belongs to a VM that no
+longer exists.
 
 ## Troubleshoot
 
@@ -68,7 +67,6 @@ command line to confirm it belongs to a VM that no longer exists.
 | `tap open ... errno 1` (EPERM) when a `flux-vm` VM starts | The `fluxvm-hypervisor` AppArmor profile had no `capability net_admin`, and the daemon runs the hypervisor confined by it. Fixed in the shipped profile (`deploy/apparmor/fluxvm`) after 0.4.34. | On a host that installed the profile earlier, add `capability net_admin,` to the `fluxvm-hypervisor` section of `/etc/apparmor.d/fluxvm` and run `sudo apparmor_parser -r /etc/apparmor.d/fluxvm`. |
 | Kernel log: `apparmor="DENIED" ... profile="fluxvm-hypervisor" name="/proc/<pid>/cgroup"` during a fork | The hypervisor's tokio runtime reads its own cgroup to size its worker pool; the profile did not allow it. Harmless: the runtime falls back to the CPU affinity mask and the fork works. | Ignore it, or add the `owner @{PROC}/@{pid}/cgroup`, `mountinfo` and `/sys/fs/cgroup/**/cpu.max` read rules from `deploy/apparmor/fluxvm` and run `sudo apparmor_parser -r /etc/apparmor.d/fluxvm`. |
 | `ip failed ... argument "vmbr0" is wrong: Device does not exist` | A tap in the host namespace (no `netns`) is attached to the bridge `vmbr0`, and the host has none. | Create the bridge (the Kairon install guide's `scripts/bootstrap-host.sh vmbr0` does; not tried here), or use `netns` networking. |
-| Children leave `eph-*` namespaces or `dnsmasq` behind | Older than 0.4.34. | Upgrade; clean up by hand as above. |
 
 `fluxctl doctor` and the support bundle in [chapter 14](14-troubleshooting-cleanup.md#support-bundle) cover everything
 else.
