@@ -256,6 +256,56 @@ pub(crate) fn check_chain(cfg: &Config, path: &Path, kind: DiskKind) -> Result<(
     bail!("backing chain is longer than {MAX_CHAIN} images")
 }
 
+/// The format QEMU may be told an existing disk has, judged by its contents. A
+/// qcow2 also needs [`check_named_files`] or [`check_linked_files`].
+pub fn disk_source_format(path: &Path) -> Result<&'static str> {
+    match disk_kind(path)? {
+        kind @ (DiskKind::Raw | DiskKind::Qcow2) => Ok(kind.qemu_name()),
+        kind => bail!(
+            "disk format {:?} is not supported (raw or qcow2)",
+            kind.qemu_name()
+        ),
+    }
+}
+
+/// Checks every file QEMU would open for the image at `path`: see [`check_chain`].
+pub fn check_named_files(cfg: &Config, path: &Path) -> Result<()> {
+    check_chain(cfg, path, disk_kind(path)?)
+}
+
+/// [`check_named_files`] for an image QEMU opens through a link elsewhere. It
+/// would look for a relative backing name beside the link, so one is refused.
+pub fn check_linked_files(cfg: &Config, image: &Path) -> Result<()> {
+    let real = image
+        .canonicalize()
+        .with_context(|| format!("resolving {}", image.display()))?;
+    if disk_kind(&real)? == DiskKind::Qcow2
+        && let Some((name, _)) = qcow2_backing(&real)?
+        && !Path::new(&name).is_absolute()
+    {
+        bail!("an attached image needs an absolute backing file name, not {name:?}");
+    }
+    check_named_files(cfg, &real)
+}
+
+/// [`check_named_files`] for a qcow2 overlay FluxVM wrote itself. The backing
+/// file it names was checked against the request that chose it, and may be
+/// anywhere; what that file names in turn is checked like any other image.
+pub fn check_overlay_files(cfg: &Config, overlay: &Path) -> Result<()> {
+    require_no_data_file(overlay)?;
+    let Some((name, declared)) = qcow2_backing(overlay)? else {
+        return Ok(());
+    };
+    if declared.as_deref() == Some("raw") {
+        return Ok(());
+    }
+    let backing = overlay
+        .parent()
+        .context("image has no directory")?
+        .join(name);
+    check_named_files(cfg, &backing)
+}
+
 /// Refuses a qcow2 whose guest data lives in another file.
 fn require_no_data_file(path: &Path) -> Result<()> {
     let head = bytes_at(&mut File::open(path)?, 0, 80)?;

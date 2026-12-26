@@ -7824,19 +7824,10 @@ impl VmManager {
             let dst_dir = fluxvm_qemu::disks::disks_dir(&created.workspace);
             tokio::fs::create_dir_all(&dst_dir).await?;
             for (disk, path) in data {
-                let out = tokio::process::Command::new(&self.cfg.qemu_img_binary)
-                    .args(["convert", "-O", "qcow2"])
-                    .arg(&path)
-                    .arg(dst_dir.join(format!("{disk}.qcow2")))
-                    .output()
-                    .await
-                    .with_context(|| format!("running {}", self.cfg.qemu_img_binary))?;
-                if !out.status.success() {
+                let dst = dst_dir.join(format!("{disk}.qcow2"));
+                if let Err(e) = fluxvm_qemu::disks::copy_data_disk(&self.cfg, &path, &dst).await {
                     let _ = self.delete(created.id).await;
-                    bail!(
-                        "copying data disk {disk:?}: {}",
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    );
+                    return Err(e.context(format!("copying data disk {disk:?}")));
                 }
                 let copy = dst_dir.join(format!("{disk}.qcow2"));
                 fluxvm_core::private_fs::restrict_disk(&copy)

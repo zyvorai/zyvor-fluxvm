@@ -10,6 +10,7 @@ description = "QEMU/KVM VmBackend implementation for Zyvor FluxVM"
 
 [dependencies]
 fluxvm-core = { path = "../fluxvm-core" }
+fluxvm-image = { path = "../fluxvm-image" }
 anyhow = "1"
 async-trait = "0.1"
 chrono = "0.4"

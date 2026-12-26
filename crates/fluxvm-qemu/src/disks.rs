@@ -818,26 +818,31 @@ async fn qemu_img(cfg: &Config, args: &[&str], path: &Path) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
-async fn virtual_size(cfg: &Config, path: &Path) -> Result<(u64, String)> {
-    let out = qemu_img(cfg, &["info", "-U", "--output=json"], path).await?;
+/// `format` is the one the VM opens the disk as, never probed: a guest can write an image header to a raw disk.
+async fn virtual_size(cfg: &Config, path: &Path, format: &str) -> Result<u64> {
+    let out = qemu_img(cfg, &["info", "-U", "-f", format, "--output=json"], path).await?;
     let v: serde_json::Value = serde_json::from_slice(&out).context("parsing qemu-img info")?;
-    Ok((
-        v.get("virtual-size").and_then(|s| s.as_u64()).unwrap_or(0),
-        v.get("format")
-            .and_then(|s| s.as_str())
-            .unwrap_or("raw")
-            .to_string(),
-    ))
+    Ok(v.get("virtual-size").and_then(|s| s.as_u64()).unwrap_or(0))
+}
+
+/// The format of the root disk file: only a qcow2 overlay is not raw.
+fn root_format(vm: &VmRecord) -> &'static str {
+    use fluxvm_core::model::StorageBackend;
+    match vm.request.storage {
+        StorageBackend::Default | StorageBackend::Nbd => disk_format(&vm.disk),
+        _ => "raw",
+    }
 }
 
 async fn disk_info(
     cfg: &Config,
     name: &str,
     path: &Path,
+    format: &str,
     bus: &str,
     throttle: Option<&DiskThrottle>,
 ) -> Result<VmDiskInfo> {
-    let (size_bytes, format) = virtual_size(cfg, path).await?;
+    let size_bytes = virtual_size(cfg, path, format).await?;
     let allocated_bytes = std::fs::metadata(path)
         .map(|m| {
             use std::os::unix::fs::MetadataExt;
@@ -848,7 +853,7 @@ async fn disk_info(
         name: name.to_string(),
         path: path.to_path_buf(),
         bus: bus.to_string(),
-        format,
+        format: format.to_string(),
         size_bytes,
         allocated_bytes,
         throttle: throttle.cloned(),
@@ -860,10 +865,20 @@ fn root_throttle(vm: &VmRecord) -> Option<&DiskThrottle> {
 }
 
 pub async fn list(cfg: &Config, vm: &VmRecord) -> Result<Vec<VmDiskInfo>> {
-    let mut out = vec![disk_info(cfg, ROOT_DISK, &vm.disk, "virtio", root_throttle(vm)).await?];
+    let root = disk_info(
+        cfg,
+        ROOT_DISK,
+        &vm.disk,
+        root_format(vm),
+        "virtio",
+        root_throttle(vm),
+    );
+    let mut out = vec![root.await?];
     for (name, path) in data_disks(&vm.workspace) {
         let io = disk_io(&vm.workspace, &name);
-        out.push(disk_info(cfg, &name, &path, bus_name(io.bus()), io.throttle()).await?);
+        let format = disk_format(&path);
+        let bus = bus_name(io.bus());
+        out.push(disk_info(cfg, &name, &path, format, bus, io.throttle()).await?);
     }
     Ok(out)
 }
@@ -928,6 +943,30 @@ fn is_live(vm: &VmRecord) -> bool {
     matches!(vm.status, VmStatus::Running | VmStatus::Paused)
 }
 
+/// Copy data disk `src` into the standalone qcow2 `dst`, for a clone of its VM.
+pub async fn copy_data_disk(cfg: &Config, src: &Path, dst: &Path) -> Result<()> {
+    // The format the VM opens the disk as: a raw disk's guest may have written an image header to it.
+    let format = disk_format(src);
+    if format == "qcow2" {
+        if is_external(src) {
+            fluxvm_image::check_linked_files(cfg, src)?;
+        } else {
+            fluxvm_image::check_overlay_files(cfg, src)?;
+        }
+    }
+    let out = tokio::process::Command::new(&cfg.qemu_img_binary)
+        .args(["convert", "-f", format, "-O", "qcow2"])
+        .arg(src)
+        .arg(dst)
+        .output()
+        .await
+        .with_context(|| format!("running {}", cfg.qemu_img_binary))?;
+    if !out.status.success() {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(())
+}
+
 /// Create a new qcow2 data disk and, when the VM is live, hot-add it.
 pub async fn attach(
     cfg: &Config,
@@ -967,7 +1006,7 @@ pub async fn attach(
         let _ = std::fs::remove_file(&path);
         return Err(e);
     }
-    disk_info(cfg, name, &path, bus_name(io.bus()), io.throttle()).await
+    disk_info(cfg, name, &path, "qcow2", bus_name(io.bus()), io.throttle()).await
 }
 
 /// Attach an existing qcow2/raw image or block device as data disk `name`
@@ -988,19 +1027,19 @@ pub async fn attach_existing(
     let meta =
         std::fs::metadata(source).with_context(|| format!("disk source {}", source.display()))?;
     let format = if is_block_device(source) {
-        "raw".to_string()
+        "raw"
     } else if meta.is_file() {
-        virtual_size(cfg, source).await?.1
+        fluxvm_image::disk_source_format(source)?
     } else {
         bail!(
             "disk source {} is neither a file nor a block device",
             source.display()
         );
     };
-    if format != "raw" && format != "qcow2" {
-        bail!("disk source format {format:?} is not supported (raw or qcow2)");
-    }
     let real = std::fs::canonicalize(source)?;
+    if format == "qcow2" {
+        fluxvm_image::check_linked_files(cfg, &real)?;
+    }
     if real.starts_with(std::fs::canonicalize(&vm.workspace)?) {
         bail!("disk source must live outside the VM workspace");
     }
@@ -1016,7 +1055,7 @@ pub async fn attach_existing(
         let _ = std::fs::remove_file(&link);
         return Err(e);
     }
-    disk_info(cfg, name, &link, bus_name(io.bus()), io.throttle()).await
+    disk_info(cfg, name, &link, format, bus_name(io.bus()), io.throttle()).await
 }
 
 /// Create data disk `name` as a qcow2 overlay on top of `backing` (a qcow2
@@ -1035,7 +1074,7 @@ pub async fn attach_overlay(
         let _ = std::fs::remove_file(&path);
         return Err(e);
     }
-    disk_info(cfg, name, &path, bus_name(io.bus()), io.throttle()).await
+    disk_info(cfg, name, &path, "qcow2", bus_name(io.bus()), io.throttle()).await
 }
 
 /// Create `disks/<name>.qcow2` in `workspace` as an overlay on `backing`.
@@ -1053,22 +1092,24 @@ pub async fn create_overlay(
             backing.display()
         );
     }
-    let format = if is_block_device(backing) {
-        "raw".to_string()
-    } else if std::fs::metadata(backing)
-        .with_context(|| format!("backing image {}", backing.display()))?
-        .is_file()
-    {
-        virtual_size(cfg, backing).await?.1
+    let meta = std::fs::metadata(backing)
+        .with_context(|| format!("backing image {}", backing.display()))?;
+    let (backing, format) = if is_block_device(backing) {
+        (backing.to_owned(), "raw")
+    } else if meta.is_file() {
+        // Resolved, so the names inside it are read from the same place here and by QEMU.
+        let real = std::fs::canonicalize(backing)?;
+        let format = fluxvm_image::disk_source_format(&real)?;
+        if format == "qcow2" {
+            fluxvm_image::check_named_files(cfg, &real)?;
+        }
+        (real, format)
     } else {
         bail!(
             "backing image {} is neither a file nor a block device",
             backing.display()
         );
     };
-    if format != "raw" && format != "qcow2" {
-        bail!("backing image format {format:?} is not supported (raw or qcow2)");
-    }
     if find_disk(workspace, name).is_some() {
         bail!("disk {name:?} already exists");
     }
@@ -1076,8 +1117,8 @@ pub async fn create_overlay(
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let path = dir.join(format!("{name}.qcow2"));
     let out = tokio::process::Command::new(&cfg.qemu_img_binary)
-        .args(["create", "-q", "-f", "qcow2", "-F", &format, "-b"])
-        .arg(backing)
+        .args(["create", "-q", "-f", "qcow2", "-F", format, "-b"])
+        .arg(&backing)
         .arg(&path)
         .output()
         .await
@@ -1414,7 +1455,12 @@ pub async fn resize(cfg: &Config, vm: &VmRecord, name: &str, size_gib: u64) -> R
     let new_bytes = size_gib
         .checked_mul(1 << 30)
         .context("disk size overflow")?;
-    let (cur, _) = virtual_size(cfg, &path).await?;
+    let format = if name == ROOT_DISK {
+        root_format(vm)
+    } else {
+        disk_format(&path)
+    };
+    let cur = virtual_size(cfg, &path, format).await?;
     if new_bytes <= cur {
         bail!("disk {name:?} is already {cur} bytes; resize only grows");
     }
@@ -1434,7 +1480,7 @@ pub async fn resize(cfg: &Config, vm: &VmRecord, name: &str, size_gib: u64) -> R
         }
     } else {
         let out = tokio::process::Command::new(&cfg.qemu_img_binary)
-            .arg("resize")
+            .args(["resize", "-f", format])
             .arg(&path)
             .arg(new_bytes.to_string())
             .output()
@@ -1447,7 +1493,7 @@ pub async fn resize(cfg: &Config, vm: &VmRecord, name: &str, size_gib: u64) -> R
             );
         }
     }
-    disk_info(cfg, name, &path, bus, throttle.as_ref()).await
+    disk_info(cfg, name, &path, format, bus, throttle.as_ref()).await
 }
 
 #[cfg(test)]
@@ -1847,5 +1893,288 @@ mod tests {
         let mut bad = ok;
         bad.iops_read = Some(0);
         assert!(bad.validate().is_err(), "zero");
+    }
+}
+
+/// Needs a real `qemu-img`; without one there is nothing to leak through and the tests return early.
+#[cfg(test)]
+mod named_file_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    const CANARY: u8 = b'S';
+    const LEN: usize = 1 << 20;
+
+    /// A run of the host file's bytes, which no header or path here holds.
+    fn leaked(disk: &[u8]) -> bool {
+        disk.windows(64).any(|w| w == [CANARY; 64])
+    }
+
+    struct Host {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        cfg: Config,
+        vm: VmRecord,
+        /// A host file no disk should be able to read.
+        secret: PathBuf,
+        images: PathBuf,
+    }
+
+    impl Host {
+        fn new() -> Option<Self> {
+            if std::process::Command::new("qemu-img")
+                .arg("--version")
+                .output()
+                .is_err()
+            {
+                eprintln!("skipped: no qemu-img");
+                return None;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let secret = root.join("secret.bin");
+            std::fs::write(&secret, vec![CANARY; LEN]).unwrap();
+            let images = root.join("images");
+            let workspace = root.join("state/instances/vm");
+            std::fs::create_dir_all(&images).unwrap();
+            std::fs::create_dir_all(disks_dir(&workspace)).unwrap();
+            let cfg = Config {
+                state_dir: root.join("state"),
+                ..Default::default()
+            };
+            let vm = serde_json::from_value(json!({
+                "id": "00000000-0000-0000-0000-000000000001",
+                "name": "vm", "backend": "qemu", "status": "stopped", "pid": null,
+                "created_at": chrono::Utc::now(), "expires_at": null,
+                "workspace": workspace, "disk": workspace.join("root.qcow2"),
+                "seed_disk": null, "tap_name": null, "control_socket": null,
+                "log_path": workspace.join("vm.log"), "error": null,
+                "request": {"name": "vm", "backend": "qemu", "image": "x.qcow2", "vcpus": 1, "memory_mib": 512},
+            }))
+            .unwrap();
+            Some(Self {
+                _dir: dir,
+                root,
+                cfg,
+                vm,
+                secret,
+                images,
+            })
+        }
+
+        fn raw(&self, name: &str, byte: u8) -> PathBuf {
+            let path = self.images.join(name);
+            std::fs::write(&path, vec![byte; LEN]).unwrap();
+            path
+        }
+
+        fn overlay(&self, path: &Path, backing: &str, format: &str) {
+            run(
+                &[
+                    "create", "-q", "-u", "-f", "qcow2", "-F", format, "-b", backing,
+                ],
+                &[path, Path::new("1M")],
+            );
+        }
+
+        fn over_secret(&self, name: &str) -> PathBuf {
+            let path = self.images.join(name);
+            self.overlay(&path, self.secret.to_str().unwrap(), "raw");
+            path
+        }
+
+        fn data_disk(&self, name: &str) -> PathBuf {
+            disks_dir(&self.vm.workspace).join(name)
+        }
+
+        /// What a guest reads from `disk` opened as `format`.
+        fn contents(&self, disk: &Path, format: &str) -> Vec<u8> {
+            let out = self.root.join("contents.raw");
+            let _ = std::fs::remove_file(&out);
+            run(&["convert", "-f", format, "-O", "raw"], &[disk, &out]);
+            std::fs::read(out).unwrap()
+        }
+
+        async fn copy(&self, src: &Path) -> Result<Vec<u8>> {
+            let dst = self.root.join("copy.qcow2");
+            let _ = std::fs::remove_file(&dst);
+            copy_data_disk(&self.cfg, src, &dst).await?;
+            Ok(self.contents(&dst, "qcow2"))
+        }
+
+        async fn attach(&self, source: &Path) -> Result<VmDiskInfo> {
+            for (_, path) in data_disks(&self.vm.workspace) {
+                std::fs::remove_file(path).unwrap();
+            }
+            attach_existing(&self.cfg, &self.vm, "d", source, &DiskIo::default()).await
+        }
+
+        async fn overlay_on(&self, backing: &Path) -> Result<PathBuf> {
+            for (_, path) in data_disks(&self.vm.workspace) {
+                std::fs::remove_file(path).unwrap();
+            }
+            create_overlay(&self.cfg, &self.vm.workspace, "o", backing).await
+        }
+
+        /// Neither way of attaching `source` may succeed, or leave a disk behind.
+        async fn refused(&self, source: &Path) {
+            let attached = self.attach(source).await;
+            assert!(attached.is_err(), "attached {}", source.display());
+            assert!(data_disks(&self.vm.workspace).is_empty());
+            let overlaid = self.overlay_on(source).await;
+            assert!(overlaid.is_err(), "overlaid {}", source.display());
+            assert!(data_disks(&self.vm.workspace).is_empty());
+            eprintln!("{:#}", attached.unwrap_err());
+            eprintln!("{:#}", overlaid.unwrap_err());
+        }
+    }
+
+    fn run(args: &[&str], paths: &[&Path]) {
+        let out = std::process::Command::new("qemu-img")
+            .args(args)
+            .args(paths)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "qemu-img {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// The guest of a raw data disk writes a qcow2 header to it, and the VM is then cloned.
+    #[tokio::test]
+    async fn cloning_a_raw_data_disk_copies_its_bytes_and_follows_nothing() {
+        let Some(host) = Host::new() else { return };
+        let header = std::fs::read(host.over_secret("header.qcow2")).unwrap();
+        let mut guest = vec![0u8; LEN];
+        guest[..header.len()].copy_from_slice(&header);
+        let own = host.data_disk("own.raw");
+        std::fs::write(&own, &guest).unwrap();
+        // Attached from an existing image: a symlink in `disks/`.
+        let volume = host.images.join("volume.raw");
+        std::fs::write(&volume, &guest).unwrap();
+        let linked = host.data_disk("linked.raw");
+        symlink(&volume, &linked).unwrap();
+        for disk in [own, linked] {
+            let copy = host.copy(&disk).await.unwrap();
+            assert!(!leaked(&copy), "{disk:?} leaked the canary");
+            assert_eq!(copy, guest);
+        }
+    }
+
+    #[tokio::test]
+    async fn cloning_refuses_a_qcow2_data_disk_that_reaches_a_host_file() {
+        let Some(host) = Host::new() else { return };
+        let linked = host.data_disk("linked.qcow2");
+        symlink(host.over_secret("evil.qcow2"), &linked).unwrap();
+        assert!(host.copy(&linked).await.is_err(), "external disk");
+        // The daemon's own overlay, on a backing that goes on to the host file.
+        let own = host.data_disk("own.qcow2");
+        host.overlay(
+            &own,
+            host.over_secret("middle.qcow2").to_str().unwrap(),
+            "qcow2",
+        );
+        assert!(host.copy(&own).await.is_err(), "overlay");
+    }
+
+    #[tokio::test]
+    async fn cloning_keeps_working_for_the_disks_the_daemon_makes() {
+        let Some(host) = Host::new() else { return };
+        // An overlay's own backing was chosen by the request, so it may be anywhere.
+        let golden = host.raw("golden.img", 0x11);
+        let own = host.data_disk("own.qcow2");
+        host.overlay(&own, golden.to_str().unwrap(), "raw");
+        assert_eq!(host.copy(&own).await.unwrap(), vec![0x11; LEN]);
+        let empty = host.data_disk("empty.qcow2");
+        run(&["create", "-q", "-f", "qcow2"], &[&empty, Path::new("1M")]);
+        assert_eq!(host.copy(&empty).await.unwrap(), vec![0; LEN]);
+        let raw = host.data_disk("plain.raw");
+        std::fs::write(&raw, vec![0x22; LEN]).unwrap();
+        assert_eq!(host.copy(&raw).await.unwrap(), vec![0x22; LEN]);
+    }
+
+    #[tokio::test]
+    async fn attaching_refuses_a_disk_that_reaches_a_host_file() {
+        let Some(host) = Host::new() else { return };
+        host.refused(&host.over_secret("evil.qcow2")).await;
+        let middle = host.over_secret("middle.qcow2");
+        let top = host.images.join("top.qcow2");
+        host.overlay(&top, middle.to_str().unwrap(), "qcow2");
+        host.refused(&top).await;
+        // A guest-written header on a raw disk handed to another VM.
+        let header = std::fs::read(host.over_secret("header.qcow2")).unwrap();
+        let written = host.images.join("written.raw");
+        std::fs::write(&written, header).unwrap();
+        host.refused(&written).await;
+        let flat = host.images.join("flat.vmdk");
+        std::fs::write(&flat, format!("# Disk DescriptorFile\nversion=1\nCID=1\nparentCID=ffffffff\ncreateType=\"vmfs\"\nRW 2048 VMFS \"{}\"\n", host.secret.display())).unwrap();
+        host.refused(&flat).await;
+    }
+
+    /// QEMU resolves a relative backing name from the link it opens, not from the image the link points to.
+    #[tokio::test]
+    async fn an_attached_image_may_not_reach_out_through_its_link() {
+        let Some(host) = Host::new() else { return };
+        // Three levels up from `disks/` is the state directory, where QEMU would find a file the check never saw.
+        let nested = host.root.join("a/b/c");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(host.root.join("a/b/target.img"), vec![0u8; LEN]).unwrap();
+        std::fs::write(
+            host.root.join("state/instances/target.img"),
+            vec![CANARY; LEN],
+        )
+        .unwrap();
+        let source = nested.join("relative.qcow2");
+        host.overlay(&source, "../../target.img", "raw");
+        let mut cfg_host = host;
+        cfg_host.cfg.policy.allowed_image_dirs = Some(vec![cfg_host.root.join("a")]);
+        assert!(cfg_host.attach(&source).await.is_err());
+        assert!(data_disks(&cfg_host.vm.workspace).is_empty());
+    }
+
+    #[tokio::test]
+    async fn attaching_standalone_images_and_legitimate_chains_still_works() {
+        let Some(mut host) = Host::new() else { return };
+        let golden = host.raw("golden.img", 0x33);
+        let qcow2 = host.images.join("standalone.qcow2");
+        run(&["convert", "-f", "raw", "-O", "qcow2"], &[&golden, &qcow2]);
+        let chain = host.images.join("chain.qcow2");
+        host.overlay(&chain, golden.to_str().unwrap(), "raw");
+        for (source, format) in [(&golden, "raw"), (&qcow2, "qcow2"), (&chain, "qcow2")] {
+            let info = host.attach(source).await.unwrap();
+            assert_eq!(info.format, format, "{source:?}");
+            assert_eq!(info.size_bytes, LEN as u64);
+            assert_eq!(host.contents(&info.path, format), vec![0x33; LEN]);
+            let overlay = host.overlay_on(source).await.unwrap();
+            assert_eq!(host.contents(&overlay, "qcow2"), vec![0x33; LEN]);
+        }
+
+        let elsewhere = host.root.join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        let far = elsewhere.join("far.qcow2");
+        host.overlay(&far, golden.to_str().unwrap(), "raw");
+        assert!(host.attach(&far).await.is_err());
+        host.cfg.policy.allowed_image_dirs = Some(vec![host.images.clone(), elsewhere]);
+        for source in [&far, &chain] {
+            let info = host.attach(source).await.unwrap();
+            assert_eq!(host.contents(&info.path, "qcow2"), vec![0x33; LEN]);
+            host.overlay_on(source).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_guest_written_header_does_not_change_how_a_raw_disk_is_inspected() {
+        let Some(host) = Host::new() else { return };
+        let header = std::fs::read(host.over_secret("header.qcow2")).unwrap();
+        let disk = host.data_disk("d.raw");
+        let mut guest = vec![0u8; LEN];
+        guest[..header.len()].copy_from_slice(&header);
+        std::fs::write(&disk, &guest).unwrap();
+        let info = disk_info(&host.cfg, "d", &disk, disk_format(&disk), "virtio", None)
+            .await
+            .unwrap();
+        assert_eq!((info.format.as_str(), info.size_bytes), ("raw", LEN as u64));
     }
 }

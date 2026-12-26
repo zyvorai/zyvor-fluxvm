@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Security: building or cloning a disk image could copy host files into the result.** `POST /v1/images/build`, `fluxctl image build` and VM creation handed images to `qemu-img` without checking the file names inside them (a qcow2 backing or data file, a VMDK extent or parent), and a guest could write such a header to its own raw disk before being cloned. **Behaviour change:** a backing file is followed only to a file in the same directory as the image that names it, or under `policy.allowed_image_dirs`; images named `.raw`/`.ext4` and downloaded images may not name any file; split or flat VMDK descriptors that only `qemu-img` could read are refused, as is a split VMDK used directly as a QEMU base. Flatten such an image with `qemu-img convert` first.
+- **Security: cloning a VM or attaching a disk could give a guest a host file.** A clone converted data disks without naming their format, so a qcow2 header written by a guest to its raw disk was followed, and attaching an existing image (or overlaying one) let QEMU follow any backing file inside it. Disks are now converted and inspected with the format they are opened as, and attached images pass the same backing-file rules as above. Disks attached before the upgrade are not re-checked at boot: review them.
 
 ## 0.4.39 (2026-12-28)
 

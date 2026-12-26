@@ -33,6 +33,9 @@ pub use windows::{FirewallPort, RunOnceEntry, WindowsAgentSpec, WindowsCustomize
 use anyhow::{Context, Result, bail};
 use fluxvm_core::{config::Config, model::BackendKind, process::run_checked};
 use import_guard::DiskKind;
+pub use import_guard::{
+    check_linked_files, check_named_files, check_overlay_files, disk_source_format,
+};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
