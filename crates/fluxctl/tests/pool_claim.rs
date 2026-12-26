@@ -77,7 +77,8 @@ fn a_one_shot_claim_leaves_the_pool_full_and_nothing_half_made() {
         .tempdir_in("/tmp")
         .unwrap();
     let root = td.path().canonicalize().unwrap();
-    script(&root.join("qemu"), QEMU);
+    // Named for x86: an arm64 host would otherwise want UEFI firmware for this stand-in.
+    script(&root.join("qemu-system-x86_64"), QEMU);
     script(&root.join("qemu-img"), QEMU_IMG);
     let mut disk = vec![0; 4096];
     disk[..4].copy_from_slice(b"QFI\xfb");
@@ -85,7 +86,7 @@ fn a_one_shot_claim_leaves_the_pool_full_and_nothing_half_made() {
     std::fs::write(
         root.join("config.toml"),
         format!(
-            "state_dir = \"{r}/s\"\nrun_dir = \"{r}/r\"\nqemu_binary = \"{r}/qemu\"\nqemu_img_binary = \"{r}/qemu-img\"\n",
+            "state_dir = \"{r}/s\"\nrun_dir = \"{r}/r\"\nqemu_binary = \"{r}/qemu-system-x86_64\"\nqemu_img_binary = \"{r}/qemu-img\"\n",
             r = root.display()
         ),
     )
