@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.37 (2026-12-26)
+
 - **`exec` and `identity=unique` forks work on `apple.usernet` guests made with `fluxctl create`.** Without a working guest agent they log in over vsock with the daemon's SSH key, which only sandbox guests received, so they failed with `Permission denied (publickey)`. **Behaviour change:** `create` now authorises that key, for the cloud-init user, in a Linux `apple.usernet` guest. Existing VMs are unchanged.
 - **`cloud_init.primary_nic` gives the primary card a static address from the first boot.** Its MAC, address, gateway and DNS go into the seed's `network-config`, so the guest never runs DHCP on it. Older daemons ignore the field. It cannot be combined with `static_network`.
 - **Breaking for Go users:** the Go SDK module is now `github.com/zyvorai/zyvor-fluxvm/go` (was `github.com/zyvorai/fluxvm/go`). Update `go.mod` and imports.
