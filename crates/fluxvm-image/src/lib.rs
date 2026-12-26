@@ -32,13 +32,13 @@ pub use windows::{FirewallPort, RunOnceEntry, WindowsAgentSpec, WindowsCustomize
 
 use anyhow::{Context, Result, bail};
 use fluxvm_core::{config::Config, model::BackendKind, process::run_checked};
+use import_guard::DiskKind;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs,
-    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 use tokio::{fs as async_fs, io::AsyncWriteExt};
@@ -161,6 +161,8 @@ pub async fn build_image(cfg: &Config, req: &BuildImageRequest) -> Result<BuildI
                 &cfg.qemu_img_binary,
                 &[
                     "resize".into(),
+                    "-f".into(),
+                    req.format.clone(),
                     req.output.display().to_string(),
                     format!("{}G", size),
                 ],
@@ -854,101 +856,86 @@ fn inject_guest_agent_token_blocking(disk: &Path, token: &str) -> Result<()> {
     Ok(())
 }
 
-async fn image_format(cfg: &Config, image: &Path) -> Result<String> {
-    let mut file =
-        fs::File::open(image).with_context(|| format!("opening base image {}", image.display()))?;
-    let mut magic = [0u8; 4];
-    file.read_exact(&mut magic)
-        .with_context(|| format!("reading base image {}", image.display()))?;
-    if magic == *b"QFI\xfb" {
-        return Ok("qcow2".into());
-    }
-    if magic == *b"KDMV" {
-        return Ok("vmdk".into());
-    }
-    if magic == *b"vhdx" {
-        return Ok("vhdx".into());
-    }
-    let len = file.metadata()?.len();
-    if len >= 512 {
-        file.seek(SeekFrom::End(-512))?;
-        let mut footer = [0u8; 8];
-        file.read_exact(&mut footer)?;
-        if footer == *b"conectix" {
-            return Ok("vpc".into());
-        }
-    }
-    if vmdk_descriptor::is_descriptor(image)? {
-        return Ok("vmdk".into());
-    }
-    // A named raw image can be cloned without installing any QEMU binary.
-    // For ambiguous extensions, ask qemu-img instead of silently treating
-    // VMDK/VHDX/other formats as raw sectors.
-    if matches!(
-        image.extension().and_then(|s| s.to_str()),
-        Some("raw" | "ext4")
-    ) {
-        return Ok("raw".into());
-    }
-    let output = fluxvm_core::process::output_checked(
-        &cfg.qemu_img_binary,
-        &[
-            "info".into(),
-            "--output=json".into(),
-            image.display().to_string(),
-        ],
-    )
-    .await
-    .with_context(|| {
-        format!(
-            "detecting format of {} (use .raw for a known raw image without qemu-img)",
-            image.display()
-        )
-    })?;
-    let parsed: serde_json::Value = serde_json::from_str(&output)?;
-    parsed["format"]
-        .as_str()
-        .map(str::to_owned)
-        .context("qemu-img info did not return an image format")
+/// Identified from the contents, so it needs no `qemu-img` and opens no file the image names.
+fn image_format(image: &Path) -> Result<&'static str> {
+    Ok(import_guard::disk_kind(image)?.qemu_name())
 }
 
-/// Import the common uncompressed sparse VMDK layout without a QEMU process.
-/// Complex VMDK variants retain qemu-img compatibility until native readers exist.
+/// Converts `src` to `format`. `qemu-img` follows any file name inside an image, so it is told the format and only gets
+/// an image whose names have been checked (see [`import_guard::check_chain`]).
 async fn convert_image(cfg: &Config, src: &Path, out: &Path, format: &str) -> Result<()> {
-    if format == "raw" && (vmdk::is_sparse_vmdk(src)? || vmdk_descriptor::is_descriptor(src)?) {
-        let source = src.to_owned();
-        let target = out.to_owned();
-        let result = tokio::task::spawn_blocking(move || {
-            if vmdk::is_sparse_vmdk(&source)? {
-                vmdk::convert_sparse_to_raw(&source, &target)
-            } else {
-                vmdk_descriptor::convert_descriptor_to_raw(&source, &target)
+    // Absolute and resolved, so `qemu-img` reads neither name as a protocol or an option.
+    let src = src
+        .canonicalize()
+        .with_context(|| format!("opening image {}", src.display()))?;
+    let out = std::path::absolute(out)?;
+    let kind = import_guard::disk_kind(&src)?;
+    if matches!(kind, DiskKind::VmdkSparse | DiskKind::VmdkDescriptor) {
+        // The native reader follows names inside the image's own directory, and `qemu-img` any path, so the native
+        // reader does the reading even when another format is wanted.
+        if import_guard::stands_alone(cfg, &src)? {
+            import_guard::require_self_contained(&src, kind)?;
+        }
+        let raw = if format == "raw" {
+            out.clone()
+        } else {
+            out.with_extension(format!("fluxvm-{}.raw", uuid::Uuid::new_v4()))
+        };
+        let converted = convert_native(&src, &raw, kind).await;
+        if format == "raw" {
+            if converted? {
+                return require_raw_output(&out);
             }
-        })
-        .await
-        .context("VMDK conversion worker panicked")?;
-        match result {
-            Ok(vmdk::ConvertResult::Converted) => return Ok(()),
-            Ok(vmdk::ConvertResult::Unsupported) => {}
-            Err(err) => return Err(err),
+        } else {
+            let result = match converted {
+                Ok(true) => Some(qemu_convert(cfg, &raw, "raw", &out, format).await),
+                Ok(false) => None,
+                Err(e) => Some(Err(e)),
+            };
+            let _ = fs::remove_file(&raw);
+            if let Some(result) = result {
+                return result;
+            }
         }
+    } else if format == "raw" && kind == DiskKind::Qcow2 && convert_native(&src, &out, kind).await?
+    {
+        return require_raw_output(&out);
     }
-    if format == "raw" && qcow2::is_qcow2(src)? {
-        let source = src.to_owned();
-        let target = out.to_owned();
-        let result = tokio::task::spawn_blocking(move || qcow2::convert_to_raw(&source, &target))
-            .await
-            .context("qcow2 conversion worker panicked")?;
-        match result {
-            Ok(vmdk::ConvertResult::Converted) => return Ok(()),
-            Ok(vmdk::ConvertResult::Unsupported) => {}
-            Err(err) => return Err(err),
-        }
+    import_guard::check_chain(cfg, &src, kind)?;
+    qemu_convert(cfg, &src, kind.qemu_name(), &out, format).await?;
+    if format == "raw" {
+        require_raw_output(&out)?;
     }
+    Ok(())
+}
+
+/// Whether the native reader for `kind` could convert `src` to the raw file `out`.
+async fn convert_native(src: &Path, out: &Path, kind: DiskKind) -> Result<bool> {
+    let (source, target) = (src.to_owned(), out.to_owned());
+    let result = tokio::task::spawn_blocking(move || match kind {
+        DiskKind::Qcow2 => qcow2::convert_to_raw(&source, &target),
+        DiskKind::VmdkSparse => vmdk::convert_sparse_to_raw(&source, &target),
+        DiskKind::VmdkDescriptor => vmdk_descriptor::convert_descriptor_to_raw(&source, &target),
+        _ => Ok(vmdk::ConvertResult::Unsupported),
+    })
+    .await
+    .context("disk conversion worker panicked")??;
+    Ok(matches!(result, vmdk::ConvertResult::Converted))
+}
+
+async fn qemu_convert(
+    cfg: &Config,
+    src: &Path,
+    src_format: &str,
+    out: &Path,
+    format: &str,
+) -> Result<()> {
     run_checked(
         &cfg.qemu_img_binary,
         &[
             "convert".into(),
+            "-f".into(),
+            src_format.into(),
             "-O".into(),
             format.into(),
             src.display().to_string(),
@@ -956,6 +943,15 @@ async fn convert_image(cfg: &Config, src: &Path, out: &Path, format: &str) -> Re
         ],
     )
     .await
+}
+
+/// Guest data that reads as an image header would be followed by whatever probes the raw disk next.
+fn require_raw_output(out: &Path) -> Result<()> {
+    if !matches!(import_guard::disk_kind(out), Ok(DiskKind::Raw)) {
+        let _ = fs::remove_file(out);
+        bail!("the converted disk holds another disk image, not a raw disk");
+    }
+    Ok(())
 }
 
 pub async fn clone_for_vm(
@@ -980,7 +976,7 @@ pub async fn clone_for_vm(
     let base_fmt = if backend == BackendKind::Vz {
         apple_image_format(base)?
     } else {
-        image_format(cfg, base).await?
+        image_format(base)?.to_owned()
     };
     if backend == BackendKind::FluxVm
         && cfg.fluxvm_engine == fluxvm_core::config::FluxVmEngine::Kvm
@@ -993,6 +989,9 @@ pub async fn clone_for_vm(
     }
     match backend {
         BackendKind::Qemu => {
+            // The guest reads through the base to every file it names.
+            let base = base.canonicalize()?;
+            import_guard::check_chain(cfg, &base, import_guard::disk_kind(&base)?)?;
             // Cheap disposable copy-on-write layer.
             run_checked(
                 &cfg.qemu_img_binary,
@@ -1003,7 +1002,7 @@ pub async fn clone_for_vm(
                     "-F".into(),
                     base_fmt,
                     "-b".into(),
-                    base.canonicalize()?.display().to_string(),
+                    base.display().to_string(),
                     out.display().to_string(),
                 ],
             )
@@ -1052,6 +1051,8 @@ pub async fn clone_for_vm(
                 &cfg.qemu_img_binary,
                 &[
                     "resize".into(),
+                    "-f".into(),
+                    "qcow2".into(),
                     out.display().to_string(),
                     format!("{}G", size),
                 ],
@@ -1235,39 +1236,30 @@ mod qemu_free_raw_tests {
         assert_eq!(fs::read(dest).unwrap(), fs::read(base).unwrap());
     }
 
-    #[tokio::test]
-    async fn qcow2_header_takes_precedence_over_raw_extension() {
+    #[test]
+    fn qcow2_header_takes_precedence_over_raw_extension() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("misnamed.raw");
         fs::write(&base, b"QFI\xfbpadding").unwrap();
-        assert_eq!(
-            image_format(&Config::default(), &base).await.unwrap(),
-            "qcow2"
-        );
+        assert_eq!(image_format(&base).unwrap(), "qcow2");
     }
 
-    #[tokio::test]
-    async fn vmdk_header_takes_precedence_over_raw_extension() {
+    #[test]
+    fn vmdk_header_takes_precedence_over_raw_extension() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("misnamed.raw");
         fs::write(&base, b"KDMVpadding").unwrap();
-        assert_eq!(
-            image_format(&Config::default(), &base).await.unwrap(),
-            "vmdk"
-        );
+        assert_eq!(image_format(&base).unwrap(), "vmdk");
     }
 
-    #[tokio::test]
-    async fn vhd_footer_takes_precedence_over_raw_extension() {
+    #[test]
+    fn vhd_footer_takes_precedence_over_raw_extension() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("misnamed.raw");
         let mut bytes = vec![0u8; 1024];
         bytes[512..520].copy_from_slice(b"conectix");
         fs::write(&base, bytes).unwrap();
-        assert_eq!(
-            image_format(&Config::default(), &base).await.unwrap(),
-            "vpc"
-        );
+        assert_eq!(image_format(&base).unwrap(), "vpc");
     }
 
     #[tokio::test]
@@ -1320,5 +1312,363 @@ mod mount_busy_tests {
         });
         assert!(failed.is_err());
         assert_eq!(tries, 1);
+    }
+}
+
+/// Needs a real `qemu-img`; without one there is nothing to leak through and the tests return early.
+#[cfg(test)]
+mod backing_file_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    const CANARY: u8 = b'S';
+    const LEN: usize = 1 << 20;
+    const RAW_BACKENDS: [BackendKind; 4] = [
+        BackendKind::CloudHypervisor,
+        BackendKind::Firecracker,
+        BackendKind::FluxVm,
+        BackendKind::Vz,
+    ];
+
+    struct Host {
+        dir: tempfile::TempDir,
+        cfg: Config,
+        /// A host file no image should be able to read.
+        secret: PathBuf,
+        /// Where the images under test live.
+        images: PathBuf,
+    }
+
+    impl Host {
+        fn new() -> Option<Self> {
+            if std::process::Command::new("qemu-img")
+                .arg("--version")
+                .output()
+                .is_err()
+            {
+                eprintln!("skipped: no qemu-img");
+                return None;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let secret = root.join("secret.bin");
+            fs::write(&secret, vec![CANARY; LEN]).unwrap();
+            let images = root.join("images");
+            fs::create_dir(&images).unwrap();
+            let cfg = Config {
+                state_dir: root.join("state"),
+                ..Default::default()
+            };
+            Some(Self {
+                dir,
+                cfg,
+                secret,
+                images,
+            })
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.images.join(name)
+        }
+
+        fn raw(&self, name: &str, byte: u8) -> PathBuf {
+            let path = self.path(name);
+            fs::write(&path, vec![byte; LEN]).unwrap();
+            path
+        }
+
+        fn convert(&self, src: &Path, name: &str, format: &str) -> PathBuf {
+            let out = self.path(name);
+            qemu_img(&["convert", "-f", "raw", "-O", format], &[src, &out]);
+            out
+        }
+
+        fn overlay(&self, name: &str, backing: &str, backing_format: &str) -> PathBuf {
+            let out = self.path(name);
+            qemu_img(
+                &[
+                    "create",
+                    "-q",
+                    "-f",
+                    "qcow2",
+                    "-F",
+                    backing_format,
+                    "-b",
+                    backing,
+                ],
+                &[&out],
+            );
+            out
+        }
+
+        fn over_secret(&self, name: &str) -> PathBuf {
+            self.overlay(name, self.secret.to_str().unwrap(), "raw")
+        }
+
+        async fn build(&self, src: &Path, format: &str) -> Result<PathBuf> {
+            let output = self.dir.path().join(format!("built.{format}"));
+            let _ = fs::remove_file(&output);
+            let req: BuildImageRequest = serde_json::from_value(serde_json::json!({
+                "source": src, "output": output, "format": format,
+            }))?;
+            build_image(&self.cfg, &req).await?;
+            Ok(output)
+        }
+
+        async fn clone(&self, base: &Path, backend: BackendKind) -> Result<PathBuf> {
+            let out = self.dir.path().join(format!("{backend:?}.disk"));
+            let _ = fs::remove_file(&out);
+            clone_for_vm(&self.cfg, base, backend, &out, None).await?;
+            Ok(out)
+        }
+
+        /// The disk as a guest reads it, whatever its format and chain.
+        fn contents(&self, disk: &Path) -> Vec<u8> {
+            let out = self.dir.path().join("contents.raw");
+            let _ = fs::remove_file(&out);
+            qemu_img(&["convert", "-O", "raw"], &[disk, &out]);
+            fs::read(out).unwrap()
+        }
+
+        async fn refused(&self, base: &Path) {
+            for backend in RAW_BACKENDS.into_iter().chain([BackendKind::Qemu]) {
+                match self.clone(base, backend).await {
+                    // `vz` takes anything but qcow2 as raw: the guest gets the file's own bytes and nothing is followed.
+                    Ok(out)
+                        if backend == BackendKind::Vz
+                            && !fs::read(base).unwrap().starts_with(b"QFI\xfb") =>
+                    {
+                        assert_eq!(fs::read(out).unwrap(), fs::read(base).unwrap());
+                    }
+                    Ok(out) => panic!(
+                        "{backend:?} clone of {} succeeded, canary leaked: {}",
+                        base.display(),
+                        self.contents(&out).contains(&CANARY)
+                    ),
+                    Err(e) => eprintln!("{backend:?}: {e:#}"),
+                }
+            }
+            for format in ["raw", "qcow2"] {
+                match self.build(base, format).await {
+                    Ok(out) => panic!(
+                        "build {format} of {} succeeded, canary leaked: {}",
+                        base.display(),
+                        self.contents(&out).contains(&CANARY)
+                    ),
+                    Err(e) => eprintln!("build {format}: {e:#}"),
+                }
+            }
+        }
+    }
+
+    fn qemu_img(args: &[&str], paths: &[&Path]) {
+        let out = std::process::Command::new("qemu-img")
+            .args(args)
+            .args(paths)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "qemu-img {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_backing_file_outside_the_image_directory_is_refused() {
+        let Some(host) = Host::new() else { return };
+        host.refused(&host.over_secret("evil.qcow2")).await;
+        // Relative, through a symlink beside the image, and one level down the chain.
+        host.refused(&host.overlay("relative.qcow2", "../secret.bin", "raw"))
+            .await;
+        symlink(&host.secret, host.path("link")).unwrap();
+        host.refused(&host.overlay("linked.qcow2", "link", "raw"))
+            .await;
+        host.over_secret("middle.qcow2");
+        host.refused(&host.overlay("top.qcow2", "middle.qcow2", "qcow2"))
+            .await;
+    }
+
+    #[tokio::test]
+    async fn other_formats_cannot_name_a_host_file_either() {
+        let Some(host) = Host::new() else { return };
+        let secret = host.secret.display().to_string();
+        let vmdk = host.path("flat.vmdk");
+        fs::write(&vmdk, format!("# Disk DescriptorFile\nversion=1\nCID=1\nparentCID=ffffffff\ncreateType=\"vmfs\"\nRW {} VMFS \"{secret}\"\n", LEN / 512)).unwrap();
+        host.refused(&vmdk).await;
+
+        let empty = host.path("empty.bin");
+        fs::write(&empty, b"").unwrap();
+        let data_file = host.path("datafile.qcow2");
+        qemu_img(
+            &[
+                "create",
+                "-q",
+                "-f",
+                "qcow2",
+                "-o",
+                &format!("data_file={},data_file_raw=on", empty.display()),
+            ],
+            &[&data_file, Path::new("1M")],
+        );
+        let mut image = fs::read(&data_file).unwrap();
+        // Point the data file at the canary; `create` itself would have truncated it.
+        let at = image
+            .windows(empty.as_os_str().len())
+            .position(|w| w == empty.as_os_str().as_encoded_bytes())
+            .unwrap();
+        image[at..at + secret.len()].copy_from_slice(secret.as_bytes());
+        image[at - 4..at].copy_from_slice(&(secret.len() as u32).to_be_bytes());
+        fs::write(&data_file, image).unwrap();
+        host.refused(&data_file).await;
+
+        let qed = host.path("evil.qed");
+        qemu_img(
+            &["create", "-q", "-f", "qed", "-F", "raw", "-b", &secret],
+            &[&qed],
+        );
+        host.refused(&qed).await;
+    }
+
+    /// A guest owns every byte of its raw disk, and a clone of that VM uses a copy of it as the base.
+    #[tokio::test]
+    async fn a_header_a_guest_wrote_to_its_raw_disk_is_not_followed() {
+        let Some(host) = Host::new() else { return };
+        let header = fs::read(host.over_secret("header.qcow2")).unwrap();
+        let disk = host.path("clone-base.raw");
+        fs::write(&disk, header).unwrap();
+        host.refused(&disk).await;
+        // Nor to a neighbour: another VM's clone base sits in the same directory.
+        host.raw("neighbour.raw", CANARY);
+        let header = fs::read(host.overlay("sibling.qcow2", "neighbour.raw", "raw")).unwrap();
+        fs::write(&disk, header).unwrap();
+        host.refused(&disk).await;
+    }
+
+    #[tokio::test]
+    async fn a_downloaded_image_cannot_name_another_file() {
+        let Some(host) = Host::new() else { return };
+        let downloads = host.cfg.state_dir.join("downloads");
+        fs::create_dir_all(&downloads).unwrap();
+        fs::write(downloads.join("theirs.img"), vec![CANARY; LEN]).unwrap();
+        host.raw("theirs.img", CANARY);
+        let mine = downloads.join("mine.qcow2");
+        fs::copy(host.overlay("o.qcow2", "theirs.img", "raw"), &mine).unwrap();
+        host.refused(&mine).await;
+    }
+
+    #[tokio::test]
+    async fn a_disk_that_converts_into_an_image_header_is_refused() {
+        let Some(host) = Host::new() else { return };
+        let header = fs::read(host.over_secret("header.qcow2")).unwrap();
+        let mut guest = vec![0u8; LEN];
+        guest[..header.len()].copy_from_slice(&header);
+        let raw = host.dir.path().join("guest.bin");
+        fs::write(&raw, guest).unwrap();
+        let wrapped = host.convert(&raw, "wrapped.qcow2", "qcow2");
+        assert!(host.build(&wrapped, "raw").await.is_err());
+        for backend in RAW_BACKENDS {
+            let e = host.clone(&wrapped, backend).await.unwrap_err();
+            assert!(format!("{e:#}").contains("another disk image"), "{e:#}");
+        }
+    }
+
+    #[tokio::test]
+    async fn standalone_images_of_every_format_still_work() {
+        let Some(host) = Host::new() else { return };
+        let raw = host.raw("base.img", 0x5a);
+        let mut sources = vec![raw.clone()];
+        for (name, format) in [
+            ("a.qcow2", "qcow2"),
+            ("a.vmdk", "vmdk"),
+            ("a.vhdx", "vhdx"),
+            ("a.vhd", "vpc"),
+            ("a.vdi", "vdi"),
+        ] {
+            sources.push(host.convert(&raw, name, format));
+        }
+        for (name, subformat) in [
+            ("split.vmdk", "twoGbMaxExtentSparse"),
+            ("stream.vmdk", "streamOptimized"),
+            ("monoflat.vmdk", "monolithicFlat"),
+        ] {
+            let out = host.path(name);
+            let option = format!("subformat={subformat}");
+            qemu_img(
+                &["convert", "-f", "raw", "-O", "vmdk", "-o", &option],
+                &[&raw, &out],
+            );
+            sources.push(out);
+        }
+        for source in &sources {
+            for format in ["raw", "qcow2"] {
+                let out = host
+                    .build(source, format)
+                    .await
+                    .unwrap_or_else(|e| panic!("{} to {format}: {e:#}", source.display()));
+                // VHD rounds the size up to its geometry.
+                assert_eq!(&host.contents(&out)[..LEN], &[0x5a; LEN], "{source:?}");
+            }
+        }
+        // vz takes only raw and qcow2.
+        for source in &sources {
+            for backend in RAW_BACKENDS {
+                if backend == BackendKind::Vz
+                    && !matches!(source.extension().unwrap().to_str(), Some("img" | "qcow2"))
+                {
+                    continue;
+                }
+                let out = host.clone(source, backend).await.unwrap();
+                assert_eq!(&fs::read(out).unwrap()[..LEN], &[0x5a; LEN], "{source:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn backing_chains_beside_the_image_or_in_allowed_dirs_still_work() {
+        let Some(mut host) = Host::new() else { return };
+        host.raw("golden.raw", 0x11);
+        host.overlay("golden.qcow2", "golden.raw", "raw");
+        host.overlay("mid.qcow2", "golden.qcow2", "qcow2");
+        // A relative name, then an absolute one.
+        let absolute = host.path("mid.qcow2").display().to_string();
+        let top = host.overlay("top.qcow2", &absolute, "qcow2");
+        symlink(&top, host.dir.path().join("current.qcow2")).unwrap();
+        for base in [top, host.dir.path().join("current.qcow2")] {
+            for format in ["raw", "qcow2"] {
+                let out = host.build(&base, format).await.unwrap();
+                assert_eq!(host.contents(&out), vec![0x11; LEN]);
+            }
+            for backend in RAW_BACKENDS.into_iter().chain([BackendKind::Qemu]) {
+                let out = host.clone(&base, backend).await.unwrap();
+                assert_eq!(host.contents(&out), vec![0x11; LEN], "{backend:?}");
+            }
+        }
+
+        let elsewhere = host.dir.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let far = elsewhere.join("far.qcow2");
+        let golden = host.path("golden.raw");
+        qemu_img(
+            &[
+                "create",
+                "-q",
+                "-f",
+                "qcow2",
+                "-F",
+                "raw",
+                "-b",
+                golden.to_str().unwrap(),
+            ],
+            &[&far],
+        );
+        assert!(host.clone(&far, BackendKind::Qemu).await.is_err());
+        host.cfg.policy.allowed_image_dirs = Some(vec![host.images.clone()]);
+        for backend in RAW_BACKENDS.into_iter().chain([BackendKind::Qemu]) {
+            let out = host.clone(&far, backend).await.unwrap();
+            assert_eq!(host.contents(&out), vec![0x11; LEN], "{backend:?}");
+        }
+        // The allowed directories do not open up the rest of the host.
+        host.refused(&host.over_secret("still-evil.qcow2")).await;
     }
 }

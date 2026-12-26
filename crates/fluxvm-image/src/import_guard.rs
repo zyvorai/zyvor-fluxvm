@@ -1,9 +1,10 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! Keeps an import inside the files it was given. The OVF descriptor and the
-//! disks come from whoever authored the image, and both can name other files:
-//! a disk href, a qcow2 backing or data file, a VMDK extent or parent.
+//! Keeps a disk conversion or clone inside the files it was given. An OVF
+//! descriptor and a disk come from whoever authored the image (for a VM's raw
+//! disk, the guest), and both can name other files: a disk href, a qcow2
+//! backing or data file, a VMDK extent or parent.
 //!
 //! The native readers only follow names inside the disk's own directory.
 //! `qemu-img` follows any path, so it only gets a disk that names no other
@@ -31,6 +32,26 @@ pub(crate) enum DiskKind {
     Vhdx,
     Vpc,
     Vdi,
+}
+
+/// Longest backing chain followed.
+const MAX_CHAIN: usize = 16;
+
+/// qcow2 header extension that names the backing file's format.
+const BACKING_FORMAT_EXTENSION: u32 = 0xe279_2aca;
+
+impl DiskKind {
+    /// The `qemu-img` driver for this format.
+    pub(crate) fn qemu_name(self) -> &'static str {
+        match self {
+            DiskKind::Raw => "raw",
+            DiskKind::Qcow2 => "qcow2",
+            DiskKind::VmdkSparse | DiskKind::VmdkDescriptor => "vmdk",
+            DiskKind::Vhdx => "vhdx",
+            DiskKind::Vpc => "vpc",
+            DiskKind::Vdi => "vdi",
+        }
+    }
 }
 
 /// The file an OVF disk href names: a bare name that resolves (symlinks
@@ -113,8 +134,142 @@ pub(crate) fn disk_kind(path: &Path) -> Result<DiskKind> {
     })
 }
 
+/// Images that may not name any file: one named as raw (a header inside it is
+/// data, and a clone of a VM's raw disk holds whatever the guest wrote), and a
+/// download, which arrives alone.
+pub(crate) fn stands_alone(cfg: &Config, path: &Path) -> Result<bool> {
+    let real = path
+        .canonicalize()
+        .with_context(|| format!("resolving {}", path.display()))?;
+    let raw_name = |p: &Path| {
+        matches!(
+            p.extension().and_then(|e| e.to_str()),
+            Some(e) if e.eq_ignore_ascii_case("raw") || e.eq_ignore_ascii_case("ext4")
+        )
+    };
+    Ok(raw_name(path)
+        || raw_name(&real)
+        || fluxvm_core::policy::path_within(&real, &cfg.state_dir.join("downloads")))
+}
+
+/// The backing file a qcow2 names, and the format it declares for it.
+fn qcow2_backing(path: &Path) -> Result<Option<(String, Option<String>)>> {
+    let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let head = bytes_at(&mut file, 0, 104)?;
+    if head.len() < 72 {
+        bail!("truncated qcow2 header");
+    }
+    let be32 = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+    let version = be32(&head[4..]);
+    let offset = u64::from(be32(&head[8..])) << 32 | u64::from(be32(&head[12..]));
+    if offset == 0 {
+        return Ok(None);
+    }
+    let size = u64::from(be32(&head[16..]));
+    // QEMU reads header extensions from the end of the header up to the name.
+    let mut at = match version {
+        2 => 72,
+        _ if head.len() >= 104 => u64::from(be32(&head[100..])),
+        _ => bail!("truncated qcow2 header"),
+    };
+    if size == 0 || size > 1023 || offset < at || offset > 1 << 21 {
+        bail!("invalid qcow2 backing file name");
+    }
+    let name = bytes_at(&mut file, offset, size)?;
+    if name.len() as u64 != size || name.contains(&0) {
+        bail!("invalid qcow2 backing file name");
+    }
+    let name = String::from_utf8(name).context("qcow2 backing file name is not UTF-8")?;
+    let mut format = None;
+    while at + 8 <= offset {
+        let extension = bytes_at(&mut file, at, 8)?;
+        if extension.len() != 8 || be32(&extension) == 0 {
+            break;
+        }
+        let len = u64::from(be32(&extension[4..]));
+        if len > offset - at - 8 {
+            bail!("invalid qcow2 header extension");
+        }
+        if be32(&extension) == BACKING_FORMAT_EXTENSION {
+            let value = bytes_at(&mut file, at + 8, len)?;
+            let value = value.split(|&b| b == 0).next().unwrap_or_default();
+            format = Some(String::from_utf8_lossy(value).into_owned());
+        }
+        at += 8 + len.next_multiple_of(8);
+    }
+    Ok(Some((name, format)))
+}
+
+/// Checks every file QEMU would open for `path`, which it takes from the image
+/// itself. A qcow2 backing file is followed only to a file in the directory of
+/// the image that names it, or under `policy.allowed_image_dirs`. Nothing else
+/// may name a file.
+pub(crate) fn check_chain(cfg: &Config, path: &Path, kind: DiskKind) -> Result<()> {
+    let (mut path, mut kind) = (path.to_owned(), kind);
+    for _ in 0..MAX_CHAIN {
+        if kind != DiskKind::Qcow2 {
+            return require_self_contained(&path, kind);
+        }
+        require_no_data_file(&path)?;
+        let Some((name, declared)) = qcow2_backing(&path)? else {
+            return Ok(());
+        };
+        let refused = || format!("{} names the backing file {name:?}", path.display());
+        if stands_alone(cfg, &path)? {
+            bail!(
+                "{}: a raw-named or downloaded image may not name another file",
+                refused()
+            );
+        }
+        // QEMU reads `json:` and `protocol:` names as something other than a path.
+        if name.split('/').next().is_some_and(|c| c.contains(':')) {
+            bail!("{}, which is not a plain path", refused());
+        }
+        // Joined as QEMU does it, so the next name resolves from the same place.
+        let directory = path.parent().context("image has no directory")?;
+        let next = directory.join(&name);
+        let real = next
+            .canonicalize()
+            .with_context(|| format!("{}, which is missing", refused()))?;
+        let beside = real.parent() == Some(directory.canonicalize()?.as_path());
+        let allowed = cfg
+            .policy
+            .allowed_image_dirs
+            .as_ref()
+            .is_some_and(|dirs| fluxvm_core::policy::image_within_allowed(&real, dirs));
+        if !(beside || allowed) || !real.is_file() {
+            bail!(
+                "{}, which is neither beside it nor under policy.allowed_image_dirs; flatten it with qemu-img convert",
+                refused()
+            );
+        }
+        // Declared raw: QEMU reads the bytes and follows nothing in them.
+        if declared.as_deref() == Some("raw") {
+            return Ok(());
+        }
+        kind = disk_kind(&real)?;
+        if declared.is_some_and(|d| d != kind.qemu_name()) {
+            bail!("{}, which is not in the declared format", refused());
+        }
+        path = next;
+    }
+    bail!("backing chain is longer than {MAX_CHAIN} images")
+}
+
+/// Refuses a qcow2 whose guest data lives in another file.
+fn require_no_data_file(path: &Path) -> Result<()> {
+    let head = bytes_at(&mut File::open(path)?, 0, 80)?;
+    let version = head.get(4..8).context("truncated qcow2 header")?;
+    // Incompatible feature bit 2: external data file.
+    if version != 2u32.to_be_bytes() && head.get(79).context("truncated qcow2 header")? & 0b100 != 0
+    {
+        bail!("qcow2 disk has an external data file");
+    }
+    Ok(())
+}
+
 /// Refuses a disk that would make `qemu-img` open another file.
-fn require_self_contained(path: &Path, kind: DiskKind) -> Result<()> {
+pub(crate) fn require_self_contained(path: &Path, kind: DiskKind) -> Result<()> {
     let mut file = File::open(path)?;
     match kind {
         DiskKind::Qcow2 => {
@@ -126,13 +281,9 @@ fn require_self_contained(path: &Path, kind: DiskKind) -> Result<()> {
                     .context("truncated qcow2 header")
             };
             if be64(8)? != 0 {
-                bail!("qcow2 disk has a backing file; flatten it before import");
+                bail!("qcow2 disk has a backing file; flatten it first");
             }
-            let version = head.get(4..8).context("truncated qcow2 header")?;
-            // Incompatible feature bit 2: guest data lives in an external file.
-            if version != 2u32.to_be_bytes() && be64(72)? & 0b100 != 0 {
-                bail!("qcow2 disk has an external data file");
-            }
+            require_no_data_file(path)?;
         }
         DiskKind::VmdkSparse => {
             let head = bytes_at(&mut file, 0, 512)?;
@@ -175,20 +326,12 @@ pub(crate) async fn convert_to_raw(
         return Ok(());
     }
     require_self_contained(src, kind)?;
-    let format = match kind {
-        DiskKind::Raw => "raw",
-        DiskKind::Qcow2 => "qcow2",
-        DiskKind::VmdkSparse | DiskKind::VmdkDescriptor => "vmdk",
-        DiskKind::Vhdx => "vhdx",
-        DiskKind::Vpc => "vpc",
-        DiskKind::Vdi => "vdi",
-    };
     crate::run_checked(
         &cfg.qemu_img_binary,
         &[
             "convert".into(),
             "-f".into(),
-            format.into(),
+            kind.qemu_name().into(),
             "-O".into(),
             "raw".into(),
             src.display().to_string(),
