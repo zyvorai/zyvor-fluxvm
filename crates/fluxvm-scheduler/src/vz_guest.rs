@@ -103,6 +103,18 @@ fn is_macos_guest(create: &CreateVmRequest) -> bool {
         .is_some_and(|a| a.guest_os == fluxvm_core::model::AppleGuest::Macos)
 }
 
+/// Whether `create` must authorise the daemon's SSH key in this guest. An `apple.usernet` address is unreachable from the
+/// Mac, so without a working guest agent `exec`, files and a fork's identity reset log in over vsock with that key.
+/// `agent.enabled` does not count: the image may not contain the agent. Cloud-init needs a named user, because that is
+/// the account the daemon logs in to.
+pub(crate) fn needs_daemon_ssh_key(create: &CreateVmRequest) -> bool {
+    create.backend == fluxvm_core::model::BackendKind::Vz
+        && create.apple.as_ref().is_some_and(|a| {
+            a.usernet.is_some() && a.guest_os == fluxvm_core::model::AppleGuest::Linux
+        })
+        && create.cloud_init.as_ref().is_some_and(|c| c.user.is_some())
+}
+
 /// How a request to `create`'s guest should try the agent.
 #[derive(Debug, PartialEq, Eq)]
 enum AgentPath {
@@ -482,6 +494,34 @@ fn inject_host_gpu_env(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_daemon_key_goes_to_usernet_linux_guests_with_a_named_user() {
+        let request = |v: serde_json::Value| -> CreateVmRequest {
+            let mut base = serde_json::json!({
+                "name": "a", "image": "debian-13", "backend": "vz",
+                "apple": {"usernet": {}}, "cloud_init": {"user": "dev"},
+            });
+            for (k, val) in v.as_object().unwrap() {
+                base[k] = val.clone();
+            }
+            serde_json::from_value(base).unwrap()
+        };
+        assert!(needs_daemon_ssh_key(&request(serde_json::json!({}))));
+        // An enabled agent may still be missing from the image.
+        assert!(needs_daemon_ssh_key(&request(
+            serde_json::json!({"agent": {"enabled": true}})
+        )));
+        for other in [
+            serde_json::json!({"backend": "qemu"}),
+            serde_json::json!({"apple": {}}),
+            serde_json::json!({"apple": {"usernet": {}, "guest_os": "macos"}}),
+            serde_json::json!({"cloud_init": null}),
+            serde_json::json!({"cloud_init": {}}),
+        ] {
+            assert!(!needs_daemon_ssh_key(&request(other.clone())), "{other}");
+        }
+    }
 
     fn create(image: &str, agent: Option<AgentSpec>) -> CreateVmRequest {
         let mut r: CreateVmRequest = serde_json::from_value(serde_json::json!({

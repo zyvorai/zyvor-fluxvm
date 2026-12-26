@@ -93,6 +93,10 @@ try (`POST /v1/vms/{id}/fork`, `fluxctl vm fork --identity`, MCP `vm_fork`):
 | `best-effort` | Try everything; a failed reset is logged (`vm.fork.identity-reset-failed`) and the child is kept. This was the only behaviour before fork v2, and is what speculation uses. |
 | `preserve` | Reset nothing (debugging, deterministic replay). |
 
+The SSH reset uses the daemon's key (`<state_dir>/sandbox_ed25519`). `create` authorises it for the cloud-init user of a
+Linux `apple.usernet` guest, as sandboxes already do; a guest with no cloud-init user, or one created before this, needs
+the public key added by hand.
+
 The host sends `AgentRequest::ResetIdentity` (retried for up to 15 s while the
 resumed agent starts answering) with the child's name as hostname, 32 bytes of
 host entropy, a fresh agent token and the flags below. The Linux agent does each
