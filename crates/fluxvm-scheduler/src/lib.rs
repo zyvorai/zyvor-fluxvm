@@ -40,6 +40,7 @@ pub mod container_sandbox;
 pub mod container_supervise;
 pub mod density;
 pub mod diagnostics;
+pub mod egress_report;
 pub mod event_feed;
 pub mod events;
 pub mod fork;
@@ -2997,12 +2998,83 @@ impl VmManager {
         } else {
             None
         };
+        let host_filters = self.host_filters_egress();
+        let enforced = egress_report::enforced(
+            &vm,
+            running,
+            vz_link_mode(&vm).as_deref(),
+            programmed.as_ref(),
+            host_filters,
+        );
+        // A policy that cannot apply to this VM is not reported as its policy.
+        let applies = egress_report::qemu_policy_applies(&vm, host_filters);
         Ok(serde_json::json!({
             "vm_id": id,
-            "policy": policy,
-            "source": source,
+            "policy": applies.then_some(policy),
+            "source": applies.then_some(source),
             "running": running,
             "programmed": programmed,
+            "enforced": enforced,
+        }))
+    }
+
+    /// Whether this host can filter a QEMU process's outbound traffic.
+    fn host_filters_egress(&self) -> bool {
+        cfg!(target_os = "linux")
+            && self.cfg.sandbox.dataplane.mode != fluxvm_core::config::DataplaneMode::Legacy
+    }
+
+    /// Whether the node default applies here, and what is enforced on the running machines.
+    pub async fn egress_node_enforced(&self) -> egress_report::NodeEnforced {
+        let host_filters = self.host_filters_egress();
+        let mut machines = egress_report::StateCounts::default();
+        for vm in self.list().await {
+            if !matches!(vm.status, VmStatus::Running | VmStatus::Paused) {
+                continue;
+            }
+            let programmed = if egress_report::qemu_policy_applies(&vm, host_filters) {
+                let cfg = self.cfg.sandbox.dataplane.clone();
+                let id = vm.id;
+                tokio::task::spawn_blocking(move || {
+                    fluxvm_network::qemu_cgroup::programmed_egress(&cfg, id).ok()
+                })
+                .await
+                .ok()
+                .flatten()
+            } else {
+                None
+            };
+            let link = vz_link_mode(&vm);
+            machines.add(
+                egress_report::enforced(
+                    &vm,
+                    true,
+                    link.as_deref(),
+                    programmed.as_ref(),
+                    host_filters,
+                )
+                .state,
+            );
+        }
+        let detail = if host_filters {
+            "the node default applies to QEMU user-mode guests only"
+        } else {
+            "this host does not apply the node default; see each machine's own network settings"
+        };
+        egress_report::NodeEnforced {
+            available: host_filters,
+            detail: detail.into(),
+            machines,
+        }
+    }
+
+    /// The node default as it is reported: no `policy` on a host that cannot apply one.
+    pub async fn qemu_egress_defaults_report(&self) -> Result<serde_json::Value> {
+        let policy = self.qemu_egress_defaults().await?;
+        let enforced = self.egress_node_enforced().await;
+        Ok(serde_json::json!({
+            "policy": enforced.available.then_some(policy),
+            "enforced": enforced,
         }))
     }
 
@@ -3118,7 +3190,13 @@ impl VmManager {
                 }
             }
         }
-        Ok(serde_json::json!({"policy": policy, "applied": applied, "failed": failed}))
+        let enforced = self.egress_node_enforced().await;
+        Ok(serde_json::json!({
+            "policy": policy,
+            "applied": applied,
+            "failed": failed,
+            "enforced": enforced,
+        }))
     }
 
     pub async fn network_status(
@@ -10558,6 +10636,17 @@ mod migration_tls_validation_tests {
         assert!(validate_migration_receiver_request(&req, &cfg).is_ok());
         req.listen_host.clear(); // defaults to 0.0.0.0
         assert!(validate_migration_receiver_request(&req, &cfg).is_ok());
+    }
+}
+
+/// The `vz` network link a machine was switched to, if any. An unreadable file is no claim either way.
+fn vz_link_mode(vm: &VmRecord) -> Option<String> {
+    if vm.backend != BackendKind::Vz {
+        return None;
+    }
+    match fluxvm_apple::netlink::stored(&vm.workspace) {
+        Ok(link) => link.map(|l| l.mode),
+        Err(_) => Some("unreadable".into()),
     }
 }
 

@@ -127,7 +127,7 @@ http.createServer((req, res) => {
     if ((m = u.pathname.match(/^\/v1\/vms\/([^/]+)\/logs$/))) { const v = machines().find((x) => x.id === m[1]); res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(v?.status === 'failed' ? `${v.error}\n` : `[    0.000000] Linux version 6.8.0 (fixture)\n[    1.204311] systemd[1]: Started Network Time Synchronization.\n[    2.911004] ${v?.name ?? 'guest'} login: (fixture log)\n`); }
     if (u.pathname === '/v1/cluster/health') return j(health());
     if (u.pathname === '/v1/events') return j(events());
-    if (u.pathname === '/v1/network/egress/defaults') return j({ policy: { mode: 'allowlist', rules: [{ cidr: '10.20.0.0/16', proto: 'tcp', port: 5432, note: 'database' }, { cidr: '140.82.112.0/20', proto: 'tcp', port: 443, note: 'github' }, { cidr: '91.189.91.0/24', proto: 'tcp', port: 443, note: 'ubuntu mirror' }] }, source: 'node', running: true });
+    if (u.pathname === '/v1/network/egress/defaults') return j({ policy: { mode: 'allowlist', rules: [{ cidr: '10.20.0.0/16', proto: 'tcp', port: 5432, note: 'database' }, { cidr: '140.82.112.0/20', proto: 'tcp', port: 443, note: 'github' }, { cidr: '91.189.91.0/24', proto: 'tcp', port: 443, note: 'ubuntu mirror' }] }, source: 'node', running: true, enforced: { available: true, machines: {} } });
     if (u.pathname === '/v1/netobs/summary') return j(SCENARIO === 'fleet' ? { flows: 18423, dns_queries: 6120, drops: 37, bytes: 41.2e9 } : {});
     // everything else: the e2e mock node
     const p = http.request({ host: '127.0.0.1', port: MOCK_PORT, path: req.url, method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode || 502, r.headers); r.pipe(res); });

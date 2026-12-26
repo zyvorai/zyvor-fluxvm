@@ -14,10 +14,10 @@ export function NetworkFlow() {
   const pol = useShared('net-egress-default', () => api.get<EgressView>('/v1/network/egress/defaults').catch(() => null), 10000);
   const sum = useShared('netobs', () => api.get<Record<string, unknown>>('/v1/netobs/summary').catch(() => null), 8000);
   if ((vms.loading && !vms.data) || (pol.loading && pol.data === null)) return <Card title="How traffic leaves"><Skeleton h={190} /></Card>;
-  const m = flowModel(vms.data?.items ?? [], pol.data?.policy, sum.data);
+  const m = flowModel(vms.data?.items ?? [], pol.data?.policy, sum.data, pol.data?.enforced);
   const stroke = m.edge === 'blocked' ? 'deny' : m.edge === 'unknown' ? '' : 'live';
   const counters = m.counters;
-  const text = `${m.machines.running} of ${m.machines.total} machines running (${m.machines.userMode} on user-mode NAT, ${m.machines.bridged} bridged) send traffic through the node default outbound policy, ${m.policy.label}: ${m.edgeLabel}. Datapath counters: ${n(counters.flows)} flows, ${n(counters.drops)} drops, ${n(counters.dns)} DNS queries.`;
+  const text = `${m.machines.running} of ${m.machines.total} machines running (${m.machines.userMode} on user-mode NAT, ${m.machines.bridged} bridged) have this outbound result: ${m.edgeLabel}. Node default policy: ${m.policy.label}. Datapath counters: ${n(counters.flows)} flows, ${n(counters.drops)} drops, ${n(counters.dns)} DNS queries.`;
   return (
     <Card title={<>How traffic leaves <Hint text="Egress policy is the node-wide rule for what machines may reach on the internet. The datapath is the part of the host's network stack (eBPF on Linux) that applies the rule and counts the packets." label="What do egress policy and datapath mean?" /></>}>
       <svg className="fx-flow" viewBox="0 30 760 140" role="img" aria-label={text}>
@@ -34,12 +34,12 @@ export function NetworkFlow() {
         <rect className="node policy" x="285" y="45" width="190" height="120" rx="16" />
         <text className="t1" x="380" y="85" textAnchor="middle">Egress policy</text>
         <text className="t2" x="380" y="106" textAnchor="middle">node default: {m.policy.label}</text>
-        <text className="t2" x="380" y="126" textAnchor="middle">{m.policy.mode === 'allowlist' ? `${m.policy.rules} rule${m.policy.rules === 1 ? '' : 's'}` : m.edgeLabel}</text>
+        <text className="t2" x="380" y="126" textAnchor="middle">{m.policy.mode === 'allowlist' && m.edge === 'filtered' ? `${m.policy.rules} rule${m.policy.rules === 1 ? '' : 's'}` : m.edgeLabel}</text>
         <path className={`edge ${stroke}`} d="M475 105H560" markerEnd={m.edge === 'blocked' ? 'url(#fx-arrow-red)' : 'url(#fx-arrow-blue)'} />
         <text className="t2" x="517" y="95" textAnchor="middle">{m.edge === 'blocked' ? `${n(counters.drops)} dropped` : counters.bytes !== null ? fmtBytes(counters.bytes) : ''}</text>
         <rect className="node net" x="560" y="55" width="190" height="100" rx="16" />
         <text className="t1" x="655" y="95" textAnchor="middle">Internet</text>
-        <text className="t2" x="655" y="116" textAnchor="middle">{m.edge === 'blocked' ? 'unreachable from machines' : m.edge === 'filtered' ? 'allowed destinations only' : m.edge === 'unknown' ? 'policy not reported' : 'reachable'}</text>
+        <text className="t2" x="655" y="116" textAnchor="middle">{m.edge === 'blocked' ? 'unreachable from machines' : m.edge === 'filtered' ? 'allowed destinations only' : m.edge === 'unknown' ? 'not confirmed' : 'reachable'}</text>
         <text className="t2" x="655" y="134" textAnchor="middle">{n(counters.dns)} DNS queries</text>
       </svg>
       <p className="fx-muted" style={{ margin: '8px 0 0', fontSize: 13 }}>{m.policy.blurb} Machines can override the node default; see Outbound below. Counters come from the datapath and are totals, not a time series.</p>

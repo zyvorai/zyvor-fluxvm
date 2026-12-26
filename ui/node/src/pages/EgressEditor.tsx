@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Eye, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { Button, Card, Pill, Segmented, api, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
-import { type EgressPolicy, type EgressRule, type EgressView, type ObservedFlow, type Proto, MODES, PRESETS, addRule, crowdedPrefixes, describeRule, fmtBytes, modeInfo, samePolicy } from '../lib/egress';
+import { type EgressPolicy, type EgressRule, type EgressView, type ObservedFlow, type Proto, MODES, PRESETS, addRule, crowdedPrefixes, describeRule, fmtBytes, modeInfo, samePolicy, statusPill } from '../lib/egress';
 
 /**
  * Egress policy for user-mode guests. `vmId` edits one VM (with observe → suggest → apply); without it this
@@ -14,8 +14,7 @@ import { type EgressPolicy, type EgressRule, type EgressView, type ObservedFlow,
 export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }) {
   const base = vmId ? `/v1/vms/${vmId}/network/egress` : '/v1/network/egress/defaults';
   const view = usePoll(async () => {
-    const r = vmId ? await api.get<EgressView>(`/v1/vms/${vmId}/network/egress`) : await api.get<EgressView | { policy: EgressPolicy }>(base);
-    return r as EgressView;
+    return vmId ? api.get<EgressView>(`/v1/vms/${vmId}/network/egress`) : api.get<EgressView>(base);
   }, 8000, [base]);
   const [draft, setDraft] = useState<EgressPolicy | null>(null);
   const [busy, setBusy] = useState('');
@@ -59,8 +58,17 @@ export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }
 
   if (view.loading && !draft) return <Card title="Outbound access"><p className="fx-muted">Loading…</p></Card>;
   if (view.error && !draft) return <Card title="Outbound access"><p className="fx-error">{view.error.message}</p></Card>;
+  if (view.data && !view.data.policy) {
+    const pill = statusPill(view.data, !!vmId);
+    return (
+      <Card title="Outbound access" action={<Pill tone={pill.tone}>{pill.label}</Pill>}>
+        <p className="fx-muted">{view.data.enforced?.detail ?? 'No outbound policy applies here.'}</p>
+      </Card>
+    );
+  }
   if (!draft) return null;
   const info = modeInfo(draft.mode);
+  const pill = view.data ? statusPill(view.data, !!vmId) : null;
 
   return (
     <>
@@ -69,7 +77,7 @@ export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }
         action={
           <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
             {vmId && view.data?.source ? <Pill tone="idle" dot={false} raw>{view.data.source.replace('_', ' ')}</Pill> : null}
-            <Pill tone={info.tone}>{info.label}</Pill>
+            {pill ? <Pill tone={pill.tone}>{pill.label}</Pill> : null}
           </span>
         }
       >
@@ -83,6 +91,7 @@ export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }
         </div>
         <Segmented label="Egress mode" value={draft.mode} onChange={(mode) => setDraft({ ...draft, mode })} options={MODES.map((m) => ({ value: m.value, label: m.label }))} />
         <p className="fx-muted" style={{ marginTop: 10 }}>{info.blurb}</p>
+        {view.data?.enforced?.detail ? <p className="fx-muted">Now: {view.data.enforced.detail}.</p> : null}
 
         {draft.mode === 'allowlist' || draft.mode === 'audit' ? (
           <>

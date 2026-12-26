@@ -15,11 +15,22 @@ export interface EgressPolicy {
   mode: EgressMode;
   rules: EgressRule[];
 }
+export type EnforcedState = 'isolated' | 'allowlist' | 'restricted' | 'recording' | 'open' | 'unknown';
+export type StateCounts = Partial<Record<EnforcedState, number>>;
+/** What the daemon says is really enforced: per machine (`state`), or for the node default (`available`, `machines`). */
+export interface Enforced {
+  state?: EnforcedState;
+  available?: boolean;
+  detail?: string;
+  machines?: StateCounts;
+}
 export interface EgressView {
-  policy: EgressPolicy;
-  source?: string;
+  /** Null when the policy cannot apply here (another backend, or a host that does not filter). */
+  policy: EgressPolicy | null;
+  source?: string | null;
   running?: boolean;
   programmed?: { mode?: string } | null;
+  enforced?: Enforced;
 }
 export interface ObservedFlow {
   dst: string;
@@ -41,6 +52,28 @@ export const MODES: { value: EgressMode; label: string; blurb: string; tone: 'ok
 ];
 
 export const modeInfo = (m: EgressMode) => MODES.find((x) => x.value === m) ?? MODES[0];
+
+type Tone = (typeof MODES)[number]['tone'];
+const STATES: Record<EnforcedState, { label: string; tone: Tone }> = {
+  isolated: { label: 'Isolated', tone: 'ok' },
+  allowlist: { label: 'Allow-list', tone: 'info' },
+  restricted: { label: 'Restricted', tone: 'warn' },
+  recording: { label: 'Learn', tone: 'warn' },
+  open: { label: 'Open', tone: 'bad' },
+  unknown: { label: 'Not confirmed', tone: 'warn' },
+};
+
+export const runningTotal = (c: StateCounts | undefined): number => Object.values(c ?? {}).reduce((a, b) => a + (b ?? 0), 0);
+
+/** The badge for a machine, or for the node default (which also answers for the machines it does not cover). */
+export function statusPill(view: EgressView, perMachine: boolean): { label: string; tone: Tone } {
+  const e = view.enforced;
+  if (perMachine) return STATES[e?.state ?? 'unknown'] ?? STATES.unknown;
+  if (!e?.available || !view.policy) return { label: 'Not enforced', tone: 'warn' };
+  const info = modeInfo(view.policy.mode);
+  const uncovered = view.policy.mode === 'loopback' && runningTotal(e.machines) > (e.machines?.isolated ?? 0);
+  return uncovered ? { label: 'Not all machines isolated', tone: 'warn' } : { label: info.label, tone: info.tone };
+}
 
 const OCTET = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const CIDR_RE = new RegExp(`^${OCTET}\\.${OCTET}\\.${OCTET}\\.${OCTET}(?:/(\\d|[12]\\d|3[0-2]))?$`);

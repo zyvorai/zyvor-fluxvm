@@ -49,7 +49,7 @@ fluxctl network egress-set-defaults --mode open          # every VM without a po
   In a create request, `"egress": {"mode": "open"}` (or `{"mode": "allowlist", "rules": [{"cidr": "10.0.0.0/8"}]}`)
   sets it from the first boot. For the whole host, use `qemu_egress_mode` in `[sandbox.dataplane]`.
 * **Check what is enforced** with `fluxctl network egress <vm>`: `programmed` is what the kernel has, and is absent
-  when no filter is attached.
+  when no filter is attached. `enforced.state` says what that means for the guest.
 
 ## Observe, suggest, apply
 

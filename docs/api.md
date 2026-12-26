@@ -179,7 +179,7 @@ PUT    /v1/vms/{uuid}/network/egress            # {"mode":"loopback|allowlist|au
 DELETE /v1/vms/{uuid}/network/egress            # back to the node default (admin)
 GET    /v1/vms/{uuid}/network/egress/observed   # destinations refused (or, in audit mode, that would be)
 POST   /v1/vms/{uuid}/network/egress/suggest    # rules that would allow what was observed; ?apply=true adds them (admin)
-GET    /v1/network/egress/defaults              # node default policy
+GET    /v1/network/egress/defaults              # node default policy (null where this host cannot apply it) and `enforced`
 PUT    /v1/network/egress/defaults              # ?apply_running=true re-programs running VMs without their own policy (admin)
 GET    /v1/vms/{uuid}/network/status
 GET    /v1/vms/{uuid}/network/stats
@@ -387,6 +387,13 @@ authentication mandatory, and `fluxctl serve` refuses to start in that case with
 - `admin` — everything: create/stop/pause/resume/exec/delete/build-image/resources/hotplug/freeze/thaw.
 - `read-only` — any `GET` route (`/v1/vms`, `/v1/vms/{uuid}`, `/metrics`, `/frozen`, `/stats`,
   `/pressure`, pool list/get) only; any mutating route (including `resources`/`hotplug`/`freeze`/`thaw`) returns 403.
+
+**Outbound status.** `GET /v1/vms/{id}/network/egress` (and `fluxctl network egress <vm>`) answers `enforced`
+(`state`: `isolated`, `allowlist`, `restricted`, `recording`, `open` or `unknown`, plus `detail`). Read that, not `policy`,
+to know what the guest can reach: `policy` is the stored QEMU egress policy, and is null for a VM it cannot apply to
+(another backend, such as `vz`, or a host that does not filter). `GET /v1/network/egress/defaults` answers `enforced`
+(`available`, `detail`, and running `machines` counted by state); its `policy` is null when `available` is false.
+`unknown` never means isolated.
 
 `POST /v1/egress/check` is admin-only despite looking like a read-only diagnostic. It returns
 `{"allow": bool, "reason": "..."}` for a host. A matching `[sandbox] credential_vault`
