@@ -49,7 +49,7 @@ export const PROBES: Probe[] = [
   { id: 'setup-status', area: 'Home', path: '/v1/setup/status', shape: { keys: { schema: 'number', platform: 'string', service_manager: 'string', version: 'string', listen: 'string', listen_loopback: 'boolean', tls: 'object', auth: 'object' } }, optional: true },
   { id: 'events', area: 'Home', path: '/v1/events?source=all&limit=12', shape: list() },
   { id: 'alerts', area: 'Home', path: '/v1/alerts', shape: { keys: { items: 'array' } } },
-  { id: 'egress', area: 'Network', path: '/v1/network/egress/defaults', shape: { keys: { policy: 'object' } } },
+  { id: 'egress', area: 'Network', path: '/v1/network/egress/defaults', shape: { keys: { policy: 'object?' } } },
   { id: 'netobs', area: 'Network', path: '/v1/netobs/summary', shape: { keys: {} }, optional: true },
   { id: 'vnets', area: 'Network', path: '/v1/network/vnets', shape: list(), optional: true },
   { id: 'groups', area: 'Network', path: '/v1/network/groups', shape: list(), optional: true },

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { describe, expect, it } from 'vitest';
-import { MAX_RULES, addRule, crowdedPrefixes, describeRule, fmtBytes, normalizeCidr, samePolicy, validateRule } from './egress';
+import { MAX_RULES, addRule, crowdedPrefixes, describeRule, fmtBytes, normalizeCidr, samePolicy, statusPill, validateRule } from './egress';
 
 describe('normalizeCidr', () => {
   it('accepts IPv4 and CIDR, defaulting to /32', () => {
@@ -51,5 +51,20 @@ describe('helpers', () => {
     expect(fmtBytes(512)).toBe('512 B');
     expect(fmtBytes(2048)).toBe('2.0 KiB');
     expect(fmtBytes(5 * (1 << 20))).toBe('5.0 MiB');
+  });
+});
+
+describe('statusPill', () => {
+  const loopback = { mode: 'loopback' as const, rules: [] };
+  it('shows what is enforced on a machine, not the stored policy', () => {
+    expect(statusPill({ policy: loopback, enforced: { state: 'open' } }, true).label).toBe('Open');
+    expect(statusPill({ policy: null, enforced: { state: 'allowlist' } }, true).label).toBe('Allow-list');
+    expect(statusPill({ policy: loopback }, true).label).toBe('Not confirmed');
+  });
+  it('does not call the node default isolated unless it holds', () => {
+    expect(statusPill({ policy: null, enforced: { available: false } }, false).label).toBe('Not enforced');
+    expect(statusPill({ policy: loopback }, false).label).toBe('Not enforced');
+    expect(statusPill({ policy: loopback, enforced: { available: true, machines: { isolated: 1, unknown: 1 } } }, false).label).toBe('Not all machines isolated');
+    expect(statusPill({ policy: loopback, enforced: { available: true, machines: { isolated: 2, open: 0 } } }, false).label).toBe('Isolated');
   });
 });

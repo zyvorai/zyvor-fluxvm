@@ -4889,7 +4889,10 @@ async fn suggest_vm_qemu_egress(
 async fn get_qemu_egress_defaults(
     State(m): State<Arc<VmManager>>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    Ok(Json(json!({"policy": m.qemu_egress_defaults().await?})))
+    let report = m.qemu_egress_defaults_report().await?;
+    Ok(Json(
+        json!({"policy": report["policy"], "enforced": report["enforced"]}),
+    ))
 }
 
 #[derive(Debug, Default, Deserialize)]

@@ -9423,7 +9423,15 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 println!("{}", output::json_pretty(&rules)?);
             }
             NetworkCommand::EgressDefaults => {
-                println!("{}", output::json_pretty(&m.qemu_egress_defaults().await?)?);
+                // Where the node default applies, print the policy itself (it round-trips into `--spec`).
+                if m.egress_node_enforced().await.available {
+                    println!("{}", output::json_pretty(&m.qemu_egress_defaults().await?)?);
+                } else {
+                    println!(
+                        "{}",
+                        output::json_pretty(&m.qemu_egress_defaults_report().await?)?
+                    );
+                }
             }
             NetworkCommand::EgressSetDefaults {
                 mode,

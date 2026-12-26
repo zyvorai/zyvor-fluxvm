@@ -289,6 +289,9 @@ fn vm_effects(
         (EgressMode::AllowListed, proxied)
     } else if matches!(vm.request.network, NetworkSpec::None) {
         (EgressMode::Blocked, Vec::new())
+    } else if vm.backend == fluxvm_core::model::BackendKind::Vz {
+        // Neither the VM network policy nor the node's domain list is enforced on a vz guest's card.
+        (EgressMode::Unrestricted, Vec::new())
     } else if let Some(effects) = policy.and_then(policy_effects) {
         // The network policy set on the running VM (`POST /v1/vms/{id}/network/policy`) is what the
         // dataplane enforces, so it decides what a speculative run could reach.
@@ -1266,6 +1269,21 @@ mod tests {
         p.default_allow = false;
         f(&mut p);
         p
+    }
+
+    #[test]
+    fn a_vz_guest_with_a_card_is_not_reported_as_blocked_by_a_network_policy() {
+        let vm: VmRecord = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::nil(), "name": "m", "backend": "vz", "status": "running",
+            "created_at": "2026-01-01T00:00:00Z", "workspace": "/w", "disk": "/d", "log_path": "/l",
+            "request": {"name": "m", "backend": "vz", "image": "x", "network": {"mode": "user"}},
+        }))
+        .unwrap();
+        let deny = policy(|_| {});
+        assert_eq!(
+            vm_effects(&vm, &["example.com".into()], Some(&deny)),
+            (EgressMode::Unrestricted, Vec::new())
+        );
     }
 
     #[test]

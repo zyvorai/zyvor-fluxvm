@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Outbound status now says what is enforced.** `fluxctl network egress`, `GET /v1/vms/{id}/network/egress`, `GET /v1/network/egress/defaults` and Studio's Network pages showed the stored QEMU egress policy (`loopback`, "Isolated") for guests it does not apply to, such as `vz` guests with ordinary NAT. They now answer `enforced` with the actual state, and `unknown` where it cannot be determined. **Behaviour change:** `policy` (and `source`) are null for a VM the QEMU policy cannot apply to, and the node default's `policy` is null on a host that cannot apply it (macOS, or the `legacy` dataplane). Changeset side effects of a `vz` guest with a network card are no longer declared `blocked` or `allow_listed` from a VM network policy or domain list. What is enforced has not changed.
+
 ## 0.4.37 (2026-12-26)
 
 - **Security: VM image import could copy host files into the imported disk.** A file name in the OVF descriptor, or inside a disk (qcow2 backing or data file, VMDK extent or parent), was followed outside the image. **Behaviour change:** such images are refused, as is a disk whose converted contents begin like another disk image. Single-file disks, and split VMDKs beside their descriptor, import as before. See `docs/import-vmware.md`.
