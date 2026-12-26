@@ -9,8 +9,7 @@ must do by hand on a Linux service, and how to go back.
 ## Before you start
 
 1. Read what changed: the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) (the *Unreleased* section
-   describes `main`), and the "Upgrading" table in the [README](https://github.com/zyvorai/zyvor-fluxvm#upgrading).
-   [Which version has what](install.md#which-version-has-what) lists what each release lacks.
+   describes `main`).
 2. **Back up** the configuration and state: [Back up the daemon](backup-daemon.md). At minimum `/etc/fluxvm.toml`, the users file,
    the state directory and `<state_dir>/studio-sessions.json`.
 3. Note what runs: `fluxctl list` and `fluxctl ps`.
@@ -19,7 +18,7 @@ must do by hand on a Linux service, and how to go back.
 
 ```bash
 # 1. the installer (idempotent: the old version stays on disk, nothing is overwritten except the links)
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version 0.4.36   # or the newer one
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version 0.4.36
 fluxctl --version
 ```
 
@@ -28,7 +27,7 @@ script too. See [install.md](install.md).)
 
 ### Linux service
 
-Re-running the installer does not replace the files the systemd service runs (documented for the 0.4.x installers). Check
+Re-running the installer does not replace the files the systemd service runs. Check
 which binary the unit starts, then update it, the unit and the eBPF objects:
 
 ```bash
@@ -47,8 +46,7 @@ keeps it. If you use the AppArmor profile, reinstall and reload it too:
 
 The unit sets `KillMode=process` and `RuntimeDirectoryPreserve=yes`, so running VMs (QEMU and the other runners) survive
 `systemctl restart fluxvm` and are re-attached. A unit from before that change does not: install the new unit **before**
-the restart ([README, Upgrading](https://github.com/zyvorai/zyvor-fluxvm#upgrading)). Replacing only the binary is not
-enough.
+the restart. Replacing only the binary is not enough.
 
 ### Check
 
@@ -59,7 +57,7 @@ fluxctl ps                                    # the VMs you noted are still ther
 ```
 
 Sign-in survives a restart by default: open sessions and the signing key are in `<state_dir>/studio-sessions.json`
-(`auth.persist_sessions`; needs FluxVM 0.4.36 or newer). Lockouts are in memory and are cleared by a restart.
+(`auth.persist_sessions`). Lockouts are in memory and are cleared by a restart.
 
 ### What is kept
 
@@ -77,7 +75,7 @@ installer does not merge them. `fluxctl config check` lints your file (typos, de
 ## Pin or roll back
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version 0.4.34
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version X.Y.Z    # an earlier published release
 ```
 
 If that version is already on disk this is a relink. Then repeat the "Linux service" block with the older `current`,

@@ -17,8 +17,7 @@ fluxctl explain --list              # error codes; `fluxctl explain CODE` for ca
 ```
 
 The `FluxVM:` row of `fluxctl status` asks the daemon (`GET /healthz` on `listen`); the other rows summarise the config
-and this host. Builds up to 0.4.26-rc.2 print `FluxVM: OK` with no daemon running: there, verify with
-`fluxctl healthz`.
+and this host.
 
 ## Symptoms
 
@@ -29,14 +28,13 @@ and this host. Builds up to 0.4.26-rc.2 print `FluxVM: OK` with no daemon runnin
 | `network policy ... NOT enforced` (warning) | user NAT | use `tap` with a working dataplane if you need policy |
 | `state_dir is too long` on create or start | `state_dir` is longer than 48 characters (43 for Firecracker) | use a shorter `state_dir` |
 | VM `running`, SSH never answers | still booting, or QEMU exited later | `ps -p <pid>`, `fluxctl logs`, `fluxctl serial` |
-| `QEMU exited during startup` ... `Could not set up host forwarding rule` | host port in use (up to 0.4.26-rc.2 often by a clone) | stop the other VM or change the port |
+| `QEMU exited during startup` ... `Could not set up host forwarding rule` | host port in use | stop the other VM or change the port |
 | `qemu-img: Use the --shrink option` on create | `disk_size_gib` below the image size | raise it |
 | `launching guestfs: I/O error: Permission denied` | guest agent injection without root | remove `agent`, or use an image that has it and a root daemon |
 | `spawning virtiofsd ... No such file` | `virtiofsd` not installed, or installed in an unusual place | install it, or set `virtiofsd_binary` |
 | `spawning firecracker ... No such file` | backend not installed | install it, or use `qemu` |
-| `fluxctl run` stuck on `waiting for the guest's address` (up to 0.4.26-rc.2) | no loopback SSH forward on Linux | upgrade, or add `-p 127.0.0.1:PORT:22` |
 | `guest agent is not enabled for this VM` | spec has no `agent` | use `ssh`, or see chapter 04 |
-| live backup fails with `QMP ... timed out` | slow disk (releases up to 0.4.26-rc.2 gave saving the memory only 120 s) | `fluxctl resume` if the VM is paused, then retry or back up while stopped |
+| live backup fails with `QMP ... timed out` | slow disk | `fluxctl resume` if the VM is paused, then retry or back up while stopped |
 | a VM vanishes | its `ttl_seconds` expired | check `fluxctl -o table events` |
 
 More cases: [troubleshooting reference](../../troubleshooting.md), [doctor](../../doctor.md),

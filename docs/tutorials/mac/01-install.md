@@ -9,7 +9,7 @@
 | [`vX.Y.Z`](https://github.com/zyvorai/zyvor-fluxvm/releases) (v0.4.36, 2026-12-18) | Linux `x86_64` and `aarch64` tarballs and a Kubernetes manifest | No, Linux only |
 | [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) | `FluxVM-Mac-0.1.1.dmg` and its `.sha256` | Yes: [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm#fluxvm-for-mac), a separate, proprietary menu-bar app with a 30-day trial. It bundles engine 0.4.21 |
 
-There is **no prebuilt macOS engine package**, and the Homebrew formula was withdrawn after 0.4.21. The
+There is **no prebuilt macOS engine package**, and the Homebrew formula was withdrawn. The
 [Homebrew page](../../install-macos.md) is kept for people who already installed that way. To follow this tutorial,
 build from source.
 
@@ -40,8 +40,7 @@ fluxctl --version
 | `fluxvm-vz-switch` | private networks between guests |
 | `fluxvm-agent` | the fleet (chapter 13) |
 
-`fluxvm-usernet` is a separate binary that FluxVM looks for next to `fluxctl` (or at `FLUXVM_USERNET`), so build it too
-(the README up to 0.4.26-rc.2 built only `fluxctl`).
+`fluxvm-usernet` is a separate binary that FluxVM looks for next to `fluxctl` (or at `FLUXVM_USERNET`), so build it too.
 
 On the binaries used for this series (a current build reports 0.4.36 or newer):
 
@@ -139,8 +138,6 @@ Two daemons must never share a state directory.
 
 A VM name or ID prefix is looked up where the command acts: with `--server`, `FLUXVM_URL` or a context, on that daemon;
 otherwise in the state directory in use (`--state-dir`, `FLUXVM_STATE_DIR`, else the config file's `state_dir`).
-Builds up to 0.4.26-rc.2 read the **local** config file's state directory even with `--server`: there, use the full ID
-(from `fluxctl --server URL list`) for remote commands.
 
 ### Start at login
 

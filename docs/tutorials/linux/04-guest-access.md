@@ -26,8 +26,7 @@ Python 3.12.3
 the host key. Arguments after `--` go to the OpenSSH client; leave out the command for an interactive shell.
 
 `fluxctl ssh` exits with the remote command's status (255 when `ssh` itself could not connect), so a script can branch on
-it. Builds up to 0.4.26-rc.2 exit **1** for any failure (`Error: ssh exited with exit status: 7`): there, call `ssh`
-directly.
+it.
 
 Copy files with `scp`:
 
@@ -118,8 +117,7 @@ from-guest
 The last line comes from `cat` on the host. Add `"read_only": true` to a share the guest should not change.
 
 FluxVM finds `virtiofsd` on `PATH` or where distributions install it (`/usr/libexec/virtiofsd` on Ubuntu); set
-`virtiofsd_binary` for any other place. Releases up to 0.4.26-rc.2 looked on `PATH` only, so on Ubuntu they need
-`virtiofsd_binary = "/usr/libexec/virtiofsd"`, or the create fails:
+`virtiofsd_binary` for any other place. If it is not found, the create fails:
 
 ```console
 Error: spawning virtiofsd for shared_folders[0] (/home/you/fluxvm-tutorial/share)
@@ -153,7 +151,7 @@ With a root daemon and an image that has the agent, the commands are:
 fluxctl ping my-vm
 fluxctl exec my-vm --timeout-seconds 30 -- uname -a    # JSON result; exits with the guest command's status
 fluxctl console my-vm                                  # interactive shell over vsock
-fluxctl copy-to my-vm ./local.conf /etc/app.conf --mode 600   # octal; builds up to 0.4.26-rc.2 read it as decimal
+fluxctl copy-to my-vm ./local.conf /etc/app.conf --mode 600   # octal
 fluxctl copy-from my-vm /var/log/app.log ./app.log
 ```
 

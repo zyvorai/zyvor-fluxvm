@@ -38,8 +38,7 @@ fluxctl serve                                                # or `fluxctl servi
 curl -s http://127.0.0.1:7788/healthz                        # {"ok":true}
 ```
 
-Sessions are in 0.4.8 and later (`fluxctl agent --help` lists the verbs). The one-line installer described in
-[install.md](../install.md) works only once a release exists.
+`fluxctl agent --help` lists the session verbs.
 
 ## 60 seconds
 

@@ -303,8 +303,7 @@ pins and metadata of every VM it has no record of, so with the default
 directories this one and a `fluxvm` service on the same host would remove each
 other's.
 Use a **short** `run_dir` (under `/tmp`) so QMP sockets stay within the macOS
-`sockaddr_un` limit; production does the same (`run_dir/qmp/<id>.sock` from 0.4.10 —
-see [operations.md](operations.md#state-layout)).
+`sockaddr_un` limit; production does the same (`run_dir/qmp/<id>.sock`; see [operations.md](operations.md#state-layout)).
 VMM cleanup is `pkill -9 -f "<temp state>/instances"`, scoped to that path.
 
 ### Baseline namespaces and taps

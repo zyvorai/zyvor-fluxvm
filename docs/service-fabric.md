@@ -266,17 +266,3 @@ Production readiness (control + Network Fabric health + Service Fabric pins; opt
 - cgroup/connect{4,6} is fail-open (miss → unchanged connect; TC/XDP remain canonical);
   affinity hits use Ready|Draining like TC; Maglev selection requires Ready;
 - map pressure hard threshold clears generation markers and reloads pins.
-
-## Roadmap history
-
-| Phase | Status | Doc |
-|-------|--------|-----|
-| v1 east-west Maglev | shipped | — |
-| v2 dual-stack DSR/SNAT/XDP | shipped | [phase-2 archive](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase-2.md) |
-| v3 affinity/health/drain/HA ads | shipped | — |
-| v4 EDT / FluxScope / host-routing | shipped | [phase4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase4.md) |
-| v5 HA deltas / durable leases / incremental reconcile | shipped | [phase5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) |
-| v6 identity policy / Envoy L7 / HA mutation queue | shipped | [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) · [v6 notes](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-v6-phase6.md) |
-| gen7 connect / pressure / offload / site fencing | shipped | [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) |
-| gen8 connect6 + map-tier ELFs + SLO gates | **current** | [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) |
-| Later | candidates | remaining bullets in [phase6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md) |

@@ -130,7 +130,7 @@ warning vcpu  unknown key, ignored by the daemon (did you mean `vcpus`?)
 ```
 
 Built-in names such as `debian-13` and the names in your catalog (of `--config` / `FLUXVM_CONFIG`) are accepted as
-images. Builds up to 0.4.26-rc.2 warn that they "do not exist on this machine"; that warning is wrong.
+images.
 
 Create it, wait for the agent, run a command:
 

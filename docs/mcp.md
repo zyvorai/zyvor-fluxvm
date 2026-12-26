@@ -122,7 +122,7 @@ stdio. The image is built from `Dockerfile.mcp`; its entrypoint is
 URL:
 
 ```sh
-docker run -i --rm -e FLUXVM_URL=http://host:7788 -e FLUXVM_TOKEN ghcr.io/zyvorai/fluxvm-mcp:0.4.8
+docker run -i --rm -e FLUXVM_URL=http://host:7788 -e FLUXVM_TOKEN ghcr.io/zyvorai/fluxvm-mcp:<version>
 ```
 
 The image is not public: an anonymous pull is refused (checked 2026-12-25), so `docker login ghcr.io` with an account that may

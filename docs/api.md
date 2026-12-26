@@ -409,8 +409,7 @@ List with `GET /v1/vms?tenant=acme`.
 Three credential types are accepted, in this order: a static bearer token, an agent-session token (`fxst_...`, confined to one
 session's routes), then an OIDC JWT when `auth.oidc_issuer` and `auth.oidc_audience` are both set (role, tenant and actor come from
 claims). With no `Authorization` header, a client certificate verified by `tls.client_ca` supplies the identity (CN, `OU=fluxvm-role=admin`,
-`OU=fluxvm-tenant=<name>`), and the `X-Client-Cert-*` headers are read only with `tls.trust_proxy_headers = true`
-(since 0.4.21). Details, claim mapping and the upgrade notes: [auth-oidc-mtls.md](auth-oidc-mtls.md).
+`OU=fluxvm-tenant=<name>`), and the `X-Client-Cert-*` headers are read only with `tls.trust_proxy_headers = true`. Details, claim mapping and the upgrade notes: [auth-oidc-mtls.md](auth-oidc-mtls.md).
 
 The same tenant scoping applies to `/v1/sandboxes` (a sandbox is a `VmRecord` like any other):
 `POST /v1/sandboxes` inherits/enforces the caller's token `tenant` on the resolved spec exactly
@@ -932,9 +931,6 @@ higher (page cache) or lower (pages another cgroup had already touched, such as 
 file). `GET /v1/vms/{uuid}/memory` reports the process's PSS and private memory.
 
 The VMM joins `fluxvm.slice/{id}.scope` before it executes, so its memory is charged and limited there from the start.
-A VM started by FluxVM 0.4.32 or earlier was moved there after it had started, and cgroup v2 does not move charges: what
-it had already allocated (nearly all guest memory after a snapshot restore) stays charged to `fluxvm.service`, outside
-the VM's `memory.max`, until the VM is stopped and started again. Restarting the daemon does not change that.
 
 ### Node stats
 

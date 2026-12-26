@@ -52,7 +52,7 @@ admin@mini-2.local    ok     0.4.21   up      0    0/2    starting joining
    your own; otherwise this step fails and says so): `--release` (default: the version of the `fluxctl` you are running; `latest` is refused). The package
    and its published `.sha256` are downloaded on the Mac and compared; `--sha256 HEX` also pins the hash you recorded. Unpacked under
    `~/.local/share/fluxvm/<version>`, linked into `~/.local/bin`. `--release-base` points at a mirror, `--via brew` uses Homebrew (the tap was
-   withdrawn after 0.4.21 and cannot pin a version).
+   withdrawn and cannot pin a version).
 3. **Daemon**: `fluxctl service install`, then waits for `/healthz`.
 4. **Enroll** (with `--central`): the join token is written to `~/.config/fluxvm/agent.token` (mode 0600) from ssh **stdin**, `fluxctl node-agent
    install --token-file` starts the node agent, and once the node holds its own credential the token file is deleted. A Mac that is already enrolled
@@ -144,4 +144,4 @@ Not run on any real Mac, so read the commands with `--dry-run` first:
 - the upgrade rewrite of the LaunchAgent plists (`sed` of the versioned path, then `launchctl bootout` and `bootstrap`);
 - `--via brew` (the tap is withdrawn).
 
-Releases up to 0.4.21 do not ship `fluxvm-agent`, so enrolling needs a later release (`doctor --enroll` says so).
+No published macOS package ships `fluxvm-agent`, so enrolling needs a source build (`doctor --enroll` says when it is missing).

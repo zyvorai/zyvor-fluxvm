@@ -6,7 +6,7 @@ table of contents as a cookbook.
 
 **Install first:** on Linux, the [released installer](install.md); on a Mac,
 [build from source](install.md#alternatives-source) (no macOS engine package is published).
-Sessions are in 0.4.8 and later; `fluxctl agent --help` confirms your build has them. On a Mac, `--host-gpu` reaches the
+`fluxctl agent --help` lists the session verbs. On a Mac, `--host-gpu` reaches the
 host Metal/MLX server from an offline guest ([host-inference.md](host-inference.md)).
 
 Every example uses `fluxctl agent ...` (REST: `/v1/agents/sessions/...`). Replace `$S` with a session id.

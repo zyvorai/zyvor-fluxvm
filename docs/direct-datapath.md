@@ -55,7 +55,7 @@ Two attach modes share one mechanism:
   or cold: the grace period, then containerd's 5 s `shim delete` limit against the daemon's graceful guest power-off,
   then kubelet's retry.
   **Pod teardown:** deleting a Secure Container Pod originally hung (Terminating indefinitely) in both `direct`
-  and `bridge` mode. That was three agent/shim bugs, not the datapath (see the CHANGELOG "Fixed" entry); with them
+  and `bridge` mode. That was three agent/shim bugs, not the datapath; with them
   fixed a direct-mode Pod is fully deleted in ~13 s and leaves no tap/veth links, netns aliases, QEMU or VM
   records or shim processes behind (a per-Pod shim leak, caused by the `Shutdown` handler being cancelled
   mid-teardown when containerd closed the connection, is fixed too).

@@ -46,7 +46,7 @@ fluxctl --config ~/.config/fluxvm/fluxvm.toml service install   # writes and loa
 fluxctl service status                                         # loaded? PID?
 ```
 
-An older Homebrew install (the formula was withdrawn after 0.4.21, see
+An older Homebrew install (the formula was withdrawn, see
 [packaging/homebrew](https://github.com/zyvorai/zyvor-fluxvm/tree/main/packaging/homebrew)) has an equivalent LaunchAgent from `brew services start zyvorai/tap/fluxvm`.
 
 Keep VM templates and VM state on the same APFS volume so clones stay instant (`cp -c`); a clone across volumes is a full copy.

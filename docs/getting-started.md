@@ -14,9 +14,6 @@ The one path from nothing to a running VM, on Linux or on a Mac. Pick your platf
 Words used on this page ("daemon", "node", "egress policy", "tenant") are explained in the [glossary](glossary.md).
 
 > **Version note.** The newest Linux release is [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36).
-> Some commands in these docs (`fluxctl user`, `fluxctl token`, Studio password sign-in) need
-> **FluxVM 0.4.36 or newer** and are missing from 0.4.35. Each place says so. The table is in
-> [install.md](install.md#which-version-has-what).
 
 ## Linux
 
@@ -131,7 +128,7 @@ flag: [CLI reference](cli-reference.md). Details of scheduled snapshots, disks, 
 
 ### 7. Next
 
-- Sign in to Studio and add users and tokens: [Studio access](studio-access.md) (needs 0.4.36 or newer for `user` and `token`).
+- Sign in to Studio and add users and tokens: [Studio access](studio-access.md).
 - What each Studio page does: [Studio guide](studio-guide.md).
 - Something is red: [Troubleshooting](troubleshooting.md).
 - Upgrading and removing: [Upgrade](upgrade.md), [Uninstall](uninstall.md).
@@ -175,7 +172,7 @@ daemon as a service from this build, see [install.md](install.md#alternatives-so
 | Licence | Zyvor Production Licence v2.0, see [LICENSE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE) | proprietary app (30-day trial); the engine it bundles is under the same Zyvor Production Licence v2.0 |
 
 **There is no prebuilt macOS engine package, and no Homebrew formula for FluxVM.** Prebuilt macOS tarballs and the
-Homebrew formula were withdrawn after 0.4.21. `brew services` is not a supported way to run the daemon. (Homebrew is
+Homebrew formula were withdrawn. `brew services` is not a supported way to run the daemon. (Homebrew is
 still how you install the `hivex` library the build needs, `brew install hivex`.) The verified record on hardware is in
 [macos.md](macos.md#what-is-verified) (macOS 27.2 and 27.3).
 

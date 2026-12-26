@@ -16,7 +16,7 @@ fluxctl wait tut-web --for running --timeout 60
 
 `wait --for` accepts `running`, `stopped`, `paused`, `failed`, `ip` or `agent`. `running` only means the VMM runs: before
 `ssh`, wait for `ip` (running, with a guest address or a loopback forward of port 22). `ssh` refuses a paused or stopped
-VM and names the command that brings it back. Builds up to 0.4.26-rc.2 have neither. It exits non-zero on timeout:
+VM and names the command that brings it back. `wait` exits non-zero on timeout:
 
 ```console
 $ fluxctl wait tut-web --for agent --timeout 5
@@ -153,8 +153,7 @@ Deleting removes the VM's disks and its snapshots. Backups are separate files
 
 - **`create` or `start` fails with `QEMU exited during startup`.** The message ends with the last lines of the VM's
   log, for example `Could not set up host forwarding rule` when a forwarded host port is already in use. Fix the cause
-  and run it again. Releases up to 0.4.26-rc.2 reported `running` here and `get` kept saying so: check with
-  `ps -p <pid>` and `fluxctl logs <vm>`.
+  and run it again.
 - **A VM left in `creating` or `failed`** can be removed with `fluxctl delete`. Starting the daemon also rolls back
   operations that were interrupted.
 - **`no VM with id, name, or id prefix`**: the message ends with where it looked. With `--server` or a context that is the

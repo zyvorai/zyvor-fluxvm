@@ -9,10 +9,6 @@ The Linux install guide, from a fresh host to a first VM, plus the installer ref
 > app), it falls back to the newest `vX.Y.Z` release. `main` is ahead of the release: see *Unreleased* in the
 > [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md).
 
-> **Requires FluxVM 0.4.36 or newer** for `fluxctl user`, `fluxctl token` and Studio password
-> sign-in. The older v0.4.35 fails with `unrecognized subcommand 'user'` (clean-room run, 2026-12). See
-> [Which version has what](#which-version-has-what).
-
 > **The install URL.** `https://zyvorai.github.io/zyvor-fluxvm/install.sh` (the documentation site) and the
 > `raw.githubusercontent.com` URL used on this page both serve the installer:
 >
@@ -35,7 +31,6 @@ The Linux install guide, from a fresh host to a first VM, plus the installer ref
 - [Options](#options)
 - [Examples](#examples)
 - [Install without piping to a shell](#install-without-piping-to-a-shell)
-- [Which version has what](#which-version-has-what)
 - [Upgrade, pin, roll back, uninstall](#upgrade-pin-roll-back-uninstall)
 - [Run the daemon](#run-the-daemon)
 - [Connect an agent](#connect-an-agent)
@@ -99,9 +94,8 @@ QEMU until it was installed. That is the next section.
 
 ### If doctor or readyz complains
 
-> **You should not need this block.** The installer from `main` (used with 0.4.36 in a second clean-room run) runs
-> `apt-get update`, installs QEMU, copies the eBPF objects and fetches the base image. The older 0.4.35-era installer
-> copied only the binary, the config and the unit. If `doctor` and `/readyz` are green, skip it.
+> **You should not need this block.** The installer runs `apt-get update`, installs QEMU, copies the eBPF objects and fetches
+> the base image. If `doctor` and `/readyz` are green, skip it.
 
 | You see | Fix (verified in the clean-room run) |
 |---|---|
@@ -192,9 +186,6 @@ is present) is enforced for `sudo fluxctl`.
 
 ## First admin, TLS and publishing, tokens
 
-> **Requires FluxVM 0.4.36 or newer** for everything in this section that uses
-> `fluxctl user` or `fluxctl token`. Published v0.4.35 has neither.
-
 **First admin.** There is no default user or password. On the host that runs the daemon:
 
 ```bash
@@ -244,7 +235,7 @@ glibc build for all of them; the family decides which command installs its two r
 | Other | anything else | install the hivex and systemd shared libraries with your package manager (no names are guessed) | systemd, OpenRC, or the command to run by hand |
 
 OpenRC hosts (Gentoo, Artix, Devuan) get `share/openrc/fluxvm` and `fluxvm-agent` installed under `/etc/init.d`; those scripts
-are in releases after 0.4.21 and have not been run on a live OpenRC host yet. The glibc floor (2.35) is checked too, so
+ship in the Linux package and have not been run on a live OpenRC host yet. The glibc floor (2.35) is checked too, so
 RHEL-family 9 hosts get a plain message instead of a loader error. The family detection and the commands above are
 unit-tested against fake `os-release` files; the package names themselves have not been checked by installing them on a real
 host of each family.
@@ -295,7 +286,7 @@ curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/s
 | `--detect` | Print what the installer found (distro family, package manager, init system, libc) and stop. Useful in a bug report. |
 | `--client NAME` | After installing, run `fluxctl mcp install NAME --allow-write` (`claude-code`, `codex`, `gemini`, `cursor`, `vscode`, ...). |
 | `--no-deps` | Do not try to install the runtime library. |
-| `--brew` | macOS: only useful with `--uninstall`, for an install made with Homebrew before the formula was withdrawn after 0.4.21. |
+| `--brew` | macOS: only useful with `--uninstall`, for an install made with Homebrew before the formula was withdrawn. |
 | `--uninstall` | Remove what this script installed. Combine with `--prefix` and `--brew` as you installed. |
 | `--dry-run` | Print the asset URL and what would run, then stop. Touches nothing, downloads nothing. |
 | `-h`, `--help` | Usage. |
@@ -343,45 +334,6 @@ fluxctl --version
 (The installer unpacks into `.../<version>` rather than the package's own directory name; the layout inside is the
 same.)
 
-## Which version has what
-
-The installer installs the newest **published** engine release. Check the
-[releases page](https://github.com/zyvorai/zyvor-fluxvm/releases) first: a version can be installed only if it is listed
-there with a `linux-*` tarball. On 2026-12-25 the releases page listed Linux tarballs for 0.4.27 to 0.4.31 and
-0.4.33 to 0.4.36, and no older engine release.
-
-| You run | What it has | What it lacks |
-|---|---|---|
-| **0.4.35** (published 2026-12-16) | the daemon, `fluxctl run/create/exec`, `doctor`, `/readyz`, Network Fabric, QEMU egress filter, Studio (token sign-in), agent sessions, MCP | `fluxctl user`, `fluxctl token`, `token create --kube-secret`: `unrecognized subcommand 'user'` (clean-room run). The Studio changes listed under *0.4.36* in the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md) (password sign-in, persistent sessions, "Your sessions", the setup guide, Home tiles) |
-| **0.4.36 or newer** (published 2026-12-18) | everything above, plus `fluxctl user add/list/remove/passwd`, `fluxctl token list/create/rotate/revoke` (with `--kube-secret`), Studio password sign-in, sessions that survive a restart (`auth.persist_sessions`), "Your sessions" / "Sign out other devices", the first-run setup guide, the "FluxVM is restarting, retrying..." banner | |
-| building `main` yourself | the same as the newest release plus whatever came after it | may change before release |
-| 0.4.22 to 0.4.34 | see the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md); 0.4.27 to 0.4.31, 0.4.33 and 0.4.34 have published Linux tarballs | |
-| 0.4.21 | last release with `.deb` and `.rpm`; last Homebrew package; the engine bundled in FluxVM for Mac 0.1.1 | |
-
-Everything in these docs that needs a feature from the second row says **Requires FluxVM 0.4.36 or newer**.
-
-History up to 0.4.21 (these releases are no longer listed on the releases page, so they cannot be installed with `--version`):
-
-| Release | Has |
-|---|---|
-| `0.4.7` and earlier | sandboxes, snapshots, fork, speculative execution, MCP, the fleet. **No `fluxctl agent`.** |
-| `0.4.8` and `0.4.9` | agent sessions: enforced filesystem policy, scoped tokens, supervised jobs, approvals, per-session HTTP rules, budgets, resumable transfer, fork/evaluate/promote. See the [session guide](agent-sessions-guide.md). |
-| `0.4.10` | host_gpu / `fluxctl infer`, QMP under short `run_dir`, Linux package in `ubuntu:22.04`. macOS asset was re-uploaded for notarization and hivex Hardened Runtime. |
-| `0.4.11` | clean cut of the above: Developer ID **notarized** macOS package with Homebrew `libhivex` load fixed; speculate egress from network policy. |
-| `0.4.12` to `0.4.18` | see the [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md): Studio, Kubernetes on a Mac, Linux tarballs with `.deb`/`.rpm` packages. |
-| `0.4.19` | published **without** Linux packages (the pin check failed; see [releasing](linux-package.md#releasing-the-guestkit-pin)). |
-| `0.4.20` | the first release with Linux packages since 0.4.18: tarballs, `.deb` and `.rpm` for x86_64 and aarch64, and the macOS arm64 tarball. |
-| `0.4.21` | security patch: mTLS identity taken from the verified client certificate (`tls.trust_proxy_headers` opt-in for proxies; [compatibility notes](auth-oidc-mtls.md#upgrading-to-0421)), guest-agent pre-auth read bounds ([limits](vsock-agent.md#request-limits)). The last release that carries `.deb` and `.rpm`. |
-| after `0.4.21` | Linux releases ship the tarball only; `fluxvm-bootstrap` defaults to tarball mode. |
-
-Check what you have:
-
-```bash
-fluxctl --version
-fluxctl user --help         # "unrecognized subcommand 'user'" means a release before 0.4.36
-fluxctl agent --help        # "unrecognized subcommand 'agent'" means a release older than 0.4.8
-```
-
 ## Upgrade, pin, roll back, uninstall
 
 Full pages: [Upgrade](upgrade.md) and [Uninstall](uninstall.md). The short version:
@@ -410,7 +362,7 @@ starts a throwaway VM. For the API and for agents you want it running:
 | macOS | `fluxctl service install` (from your source build; keep the checkout where it is). It is a LaunchAgent (starts at login) and needs a logged-in session for snapshots. `fluxctl service status`, `fluxctl service uninstall`. Check: `curl -s http://127.0.0.1:7788/healthz` |
 | Linux | `curl ... \| sudo bash -s -- --service` (systemd or OpenRC), or by hand: install the unit the package ships: `sudo install -m 0755 ~/.local/share/fluxvm/current/bin/fluxctl /usr/local/bin/`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/config.example.toml /etc/fluxvm.toml`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/systemd/fluxvm.service /etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm`. The daemon loads its eBPF objects from `/usr/lib/fluxvm/bpf` by default, and the installer does not put them there: `sudo mkdir -p /usr/lib/fluxvm && sudo cp -r ~/.local/share/fluxvm/current/lib/bpf /usr/lib/fluxvm/` ([linux-package.md](linux-package.md#installing)). Host preparation (QEMU, Cloud Hypervisor, a bridge): `scripts/bootstrap-host.sh` |
 
-There is no Homebrew formula or `brew services` path any more (withdrawn after 0.4.21). `fluxctl doctor` can still print a
+There is no Homebrew formula or `brew services` path. `fluxctl doctor` can still print a
 Homebrew restart hint on a Mac: a known issue in the CLI text, not fixed in these docs.
 
 ## Connect an agent
@@ -498,18 +450,16 @@ On a Mac the build also builds and ad hoc signs the `vz` runner.
 | You see | Cause and fix |
 |---|---|
 | `No FluxVM package for Linux/riscv64` / `Apple silicon only (found x86_64)` | There is no package for this CPU. Build from source. |
-| `Download failed ... may not have a package for linux-x86_64` | The release has no Linux asset (releases before the Linux workflow, 0.4.19, or a draft). Pick a newer `--version`, or build from source. |
+| `Download failed ... may not have a package for linux-x86_64` | The release has no Linux asset for this platform, or is a draft. Pick a newer `--version`, or build from source. |
 | `Could not reach .../releases/latest` | No network, a proxy, or no published release. Set `HTTPS_PROXY`, or pass `--version`. |
 | `Checksum mismatch ... Nothing was installed.` | The download was altered or truncated. Run it again; if it repeats, do not use that release and report it. |
 | `fluxctl: command not found` | `~/.local/bin` is not on `PATH`. Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, or open a new shell. |
 | `dyld: Library not loaded: .../libhivex.dylib` | `brew install hivex` (the installer does it unless `--no-deps`). |
 | `error while loading shared libraries: libhivex.so.0` | `sudo apt-get install libhivex0` (Debian/Ubuntu) or `sudo dnf install hivex` (Fedora). |
 | `version 'GLIBC_2.3x' not found` | The package needs glibc 2.35 or newer; the host is older. Upgrade the OS, or build from source. |
-| `unrecognized subcommand 'agent'` | You installed a release older than the session work. Install a newer one, or build from source. |
 | `skipped fluxctl: ... exists and is not a link` | A real file of yours is in the way. Move it, or use another `--prefix`. |
 | The macOS daemon does not answer on `7788` | `fluxctl service status`; `tail ~/Library/Logs/fluxvm.log` (under Homebrew: `/opt/homebrew/var/log/fluxvm.log`); make sure only one of `brew services` and `fluxctl service install` is in use. |
 | VMs will not start on a Mac | Virtualization needs a logged-in, unlocked session for some features; see [install-macos.md](install-macos.md#troubleshooting). |
-| `unrecognized subcommand 'user'` (or `'token'`) | Published 0.4.35 does not have them. They need FluxVM 0.4.36 or newer: run the installer again with `--version 0.4.36`. |
 | `/readyz` is `ok:false`: `missing BPF object ...` | [Copy the eBPF objects](#if-doctor-or-readyz-complains). |
 | `doctor` red for QEMU or cloud-image-utils | [Install them](#if-doctor-or-readyz-complains). |
 | `create --spec` as root: `Permission denied` on a file under `/home` | The AppArmor `fluxctl` profile: [move the spec to /var/lib/fluxvm](#apparmor). |

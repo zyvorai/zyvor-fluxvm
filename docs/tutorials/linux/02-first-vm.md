@@ -169,8 +169,8 @@ deleting tut-run…
 
 > A user-NAT guest has no address of its own, so on Linux `run` adds a forward from a free port in 22000-22999 on
 > `127.0.0.1` to the guest's port 22; the `-p` above only chooses that port. `-p HOST:GUEST` listens on 127.0.0.1; name
-> an address (`-p 0.0.0.0:8080:80`) to let other machines in. Up to 0.4.26-rc.2 `run` hung on `still waiting for the
-> guest's address` without `-p 127.0.0.1:<port>:22`, and a `-p` without an address listened on all interfaces.
+> an address (`-p 0.0.0.0:8080:80`) to let other machines in. Up to 0.4.26-rc.2 a `-p` without
+> an address listened on all interfaces.
 
 `--keep` retains the VM. See `fluxctl run --help` for `--cpus`, `--user` and `-v HOST:GUEST[:ro]`.
 

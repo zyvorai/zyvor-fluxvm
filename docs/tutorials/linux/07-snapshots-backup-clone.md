@@ -32,7 +32,6 @@ fluxctl ssh tut-web -- -i $T/id "cat ~/marker"       # before
 ```
 
 > `start-from-snapshot` refuses a **running** or paused VM (`is running; stop it before starting it from a snapshot`).
-> Releases up to 0.4.26-rc.2 returned success there and changed nothing.
 
 Anything written after the snapshot is discarded.
 
@@ -116,8 +115,7 @@ fluxctl get tut-copy
 The clone booted with hostname `tut-copy`, a copy of the disk and a new MAC address, with the same labels.
 
 The clone's port forwards get **host ports of their own** (the next free ones above the source's), so both can run.
-`fluxctl get tut-copy` shows them under `request.network.forwards`. Up to 0.4.26-rc.2 the clone kept the source's ports
-(here `127.0.0.1:47722`) and `tut-web` could not start beside it.
+`fluxctl get tut-copy` shows them under `request.network.forwards`.
 
 ```bash
 fluxctl delete tut-copy
@@ -151,7 +149,7 @@ A file kept in `/dev/shm` (memory only) was still there after resuming. See [hib
 
 | You see | Fix |
 |---|---|
-| `snapshot 'backup-...' failed, and the VM also failed to resume afterward` | `fluxctl resume` it, then retry or back up while stopped. Releases up to 0.4.26-rc.2 gave saving the memory 120 s, so a slow disk could leave the VM paused (`QMP cont timed out`). |
+| `snapshot 'backup-...' failed, and the VM also failed to resume afterward` | `fluxctl resume` it, then retry or back up while stopped. |
 | `stop the VM before restoring a backup` | `fluxctl stop` first |
 | `backup "first" not found` | use the full name from `fluxctl backups`, with `.qcow2` |
 

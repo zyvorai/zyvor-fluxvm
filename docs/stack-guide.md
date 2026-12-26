@@ -23,7 +23,7 @@ nested KVM) and the result is in the clean-room log. Everything else is marked *
 
 | Product | Version to use | Where it comes from | Note |
 |---|---|---|---|
-| FluxVM | **0.4.36** | GitHub release `zyvorai/zyvor-fluxvm` (x86_64 and aarch64 tarballs) | `user` and `token` commands need 0.4.36 or newer; 0.4.35 does not have them |
+| FluxVM | **0.4.36** | GitHub release `zyvorai/zyvor-fluxvm` (x86_64 and aarch64 tarballs) | |
 | Kairon | **0.10.14** (0.10.12 works only without FluxVM auth) | GitHub release `zyvorai/zyvor-kairon`, `kaironctl` binary with the chart embedded | 0.10.12 cannot authenticate to FluxVM (see below); 0.10.13 and newer can; 0.10.14 also makes `install --wait` wait for the node agent |
 | Veyron | **0.7.1** | Public container image `ghcr.io/zyvorai/veyron:0.7.1` (no pull Secret) with the Helm chart `charts/veyron` at tag `v0.7.1` of `zyvorai/veyron`; the release binary `veyron-linux-amd64` is the alternative | The image is **public**. Signing in with Haven needs 0.7.1 or newer: 0.7.0 has no ES256 support. The end-to-end run of this guide used the 0.7.0 **binary**, see [what is proven](#what-is-proven-and-what-is-not) |
 | k3s | tested with v1.37.4 | `get.k3s.io` | "Tested with", not a minimum |
@@ -80,7 +80,7 @@ sudo env HOME=$HOME fluxctl --config /etc/fluxvm.toml run \
   /var/lib/fluxvm/images/debian-13-genericcloud-amd64.qcow2 --name first -l guide -- uname -a
 ```
 
-Only if that file is missing (the installer ran without root, or an installer older than 0.4.36), fetch it yourself:
+Only if that file is missing (the installer ran without root), fetch it yourself:
 `sudo mkdir -p /var/lib/fluxvm/images && sudo curl -fL -o /var/lib/fluxvm/images/debian-13-genericcloud-amd64.qcow2 https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2`.
 
 A guest has **no outbound internet** by default (egress mode `loopback`). Open it per VM when the guest needs
@@ -357,7 +357,7 @@ Verified once in a browser and with API calls on 2026-12-19; a production Haven 
 | Symptom | Cause | Fix |
 |---|---|---|
 | `Unable to locate package libhivex0` during install | a fresh image has no package lists | `sudo apt-get update`, then re-run the installer |
-| `/readyz` is `ok:false` (missing BPF object) | eBPF objects were not copied (older installer) | install 0.4.36 with the current installer, or see [install](install.md#if-doctor-or-readyz-complains) |
+| `/readyz` is `ok:false` (missing BPF object) | eBPF objects were not copied | run the current installer, or see [install](install.md#if-doctor-or-readyz-complains) |
 | Kairon Machines `Error`, `HTTP 401` in `kairon-node` logs | FluxVM has auth on and Kairon cannot send a token (Kairon 0.10.12 or no `fluxvm.tokenSecretName`) | use Kairon 0.10.13 with `fluxvm.tokenSecretName`, or turn FluxVM auth off (loopback only) |
 | Guest cannot reach the internet | egress mode `loopback` is the default | [open egress for that VM](install.md#your-first-vm-and-the-egress-default) |
 | `kubectl` says it cannot read `k3s.yaml` | the file is root-only | `sudo env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl ...` |

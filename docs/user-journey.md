@@ -11,7 +11,7 @@ paths are shown.
 | Linux x86_64 (arm64 is experimental) | `curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh \| bash` (add `--dry-run` first to see what it changes; `--version X.Y.Z` pins) | [install.md](install.md) |
 | Several Linux machines | `install.sh --server` on the first, `install.sh --join URL` on the others | [install.md](install.md) |
 | Linux, offline | Populate a mirror and set `FLUXVM_RELEASE_BASE=file:///path`, then run `install.sh` | [install.md](install.md) |
-| Apple silicon Mac | Build from source (`cargo build -p fluxctl`), or use the FluxVM for Mac app. The Homebrew formula and prebuilt macOS tarballs were withdrawn after 0.4.21. | [macos.md](macos.md), [install-macos.md](install-macos.md) |
+| Apple silicon Mac | Build from source (`cargo build -p fluxctl`), or use the FluxVM for Mac app. The Homebrew formula and prebuilt macOS tarballs were withdrawn. | [macos.md](macos.md), [install-macos.md](install-macos.md) |
 | Source build on Linux | Clone the repo and the sibling `guestkit` checkout at `packaging/guestkit.ref`, then `sudo ./scripts/bootstrap-host.sh vmbr0` and `cargo build --release` | [getting-started.md](getting-started.md) |
 
 Releases are tarball-only: there is no `.deb` or `.rpm` ([linux-package.md](linux-package.md)).

@@ -15,9 +15,9 @@ and `*.localhost` names, and the loop from a saved file to a running pod takes a
 
 ![The Mac, 127.0.0.1 and the cluster VM: ports, names and commands](assets/kube/mac-like-linux.svg)
 
-## What 0.4.17 adds, in one picture
+## Commands around the cluster VM
 
-![The commands 0.4.17 puts around the cluster VM](assets/kube/kube-0417-map.svg)
+![The commands around the cluster VM](assets/kube/kube-0417-map.svg)
 
 Three groups, all talking to the same single-node cluster VM:
 

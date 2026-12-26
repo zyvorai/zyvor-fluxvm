@@ -160,7 +160,7 @@ fluxctl branch delete <branch>
 ```
 
 `<branch>` is a branch id, its name, or at least 4 characters of its id. Names are unique per source VM only: a name used
-by branches of two VMs is refused with their ids. Builds up to 0.4.26-rc.2 accept only the full id.
+by branches of two VMs is refused with their ids.
 
 REST: `POST /v1/vms/{id}/branches {"name", "labels"}`, `GET /v1/vms/{id}/branches`, `GET /v1/branches[/{id}]`,
 `DELETE /v1/branches/{id}`, `POST /v1/branches/{id}/start` (the body and the response are the fork spec and report),
