@@ -27,8 +27,10 @@ script too. See [install.md](install.md).)
 
 ### Linux service
 
-Re-running the installer does not replace the files the systemd service runs. Check
-which binary the unit starts, then update it, the unit and the eBPF objects:
+Re-running the installer without `--service` does not replace the files the systemd service
+runs. With `--service` it replaces `/usr/local/bin/fluxctl`, the unit and the eBPF objects but does not restart a daemon
+that is already running, so run `sudo systemctl restart fluxvm` afterwards. To do it by hand, check which binary the unit
+starts, then update it, the unit and the eBPF objects:
 
 ```bash
 systemctl cat fluxvm | grep ExecStart                    # usually /usr/local/bin/fluxctl --config /etc/fluxvm.toml serve

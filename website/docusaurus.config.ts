@@ -60,7 +60,6 @@ const config: Config = {
             'secure-containers-set*.md',
             'fluxmesh-phase*.md',
             'NEXT-FEATURES.md',
-            'macos-vz-completion.md',
             'macos-vz27-remaining-complete.md',
           ],
           editUrl: 'https://github.com/zyvorai/zyvor-fluxvm/tree/main/docs/',

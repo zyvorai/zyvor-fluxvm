@@ -4,7 +4,7 @@ The [Docusaurus](https://docusaurus.io/) site at https://zyvorai.github.io/zyvor
 
 | Content | Where |
 |---|---|
-| Documentation pages | the repository's [`docs/`](../docs) folder (`docs.path: '../docs'`); every file becomes a page |
+| Documentation pages | the repository's [`docs/`](../docs) folder (`docs.path: '../docs'`); every file becomes a page except those listed under `exclude` in `docusaurus.config.ts` |
 | Landing pages | `src/pages/` |
 | Static files, including `install.sh` | `static/`; `install.sh` must stay identical to `scripts/install.sh` |
 

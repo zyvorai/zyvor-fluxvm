@@ -88,14 +88,14 @@ curl -s http://127.0.0.1:7788/readyz           # readiness: eBPF objects loaded,
 sudo fluxctl --config /etc/fluxvm.toml doctor  # "Is this host ready?" with a fix for each problem
 ```
 
-`/healthz` answering does not mean the host is ready. On a clean run `/readyz` was `ok:false` with
+`/healthz` answering does not mean the host is ready. On an earlier clean run `/readyz` was `ok:false` with
 `missing BPF object /usr/lib/fluxvm/bpf/fluxvm_tc.bpf.o` until the eBPF objects were copied, and `doctor` was red for
 QEMU until it was installed. That is the next section.
 
 ### If doctor or readyz complains
 
-> **You should not need this block.** The installer runs `apt-get update`, installs QEMU, copies the eBPF objects and fetches
-> the base image. If `doctor` and `/readyz` are green, skip it.
+> **You should not need this block.** With `--service`, the installer runs `apt-get update`, installs QEMU, copies the eBPF
+> objects and fetches the base image. If `doctor` and `/readyz` are green, skip it.
 
 | You see | Fix (verified in the clean-room run) |
 |---|---|
@@ -360,7 +360,7 @@ starts a throwaway VM. For the API and for agents you want it running:
 | Where | How |
 |---|---|
 | macOS | `fluxctl service install` (from your source build; keep the checkout where it is). It is a LaunchAgent (starts at login) and needs a logged-in session for snapshots. `fluxctl service status`, `fluxctl service uninstall`. Check: `curl -s http://127.0.0.1:7788/healthz` |
-| Linux | `curl ... \| sudo bash -s -- --service` (systemd or OpenRC), or by hand: install the unit the package ships: `sudo install -m 0755 ~/.local/share/fluxvm/current/bin/fluxctl /usr/local/bin/`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/config.example.toml /etc/fluxvm.toml`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/systemd/fluxvm.service /etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm`. The daemon loads its eBPF objects from `/usr/lib/fluxvm/bpf` by default, and the installer does not put them there: `sudo mkdir -p /usr/lib/fluxvm && sudo cp -r ~/.local/share/fluxvm/current/lib/bpf /usr/lib/fluxvm/` ([linux-package.md](linux-package.md#installing)). Host preparation (QEMU, Cloud Hypervisor, a bridge): `scripts/bootstrap-host.sh` |
+| Linux | `curl ... \| sudo bash -s -- --service` (systemd or OpenRC), or by hand: install the unit the package ships: `sudo install -m 0755 ~/.local/share/fluxvm/current/bin/fluxctl /usr/local/bin/`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/config.example.toml /etc/fluxvm.toml`, `sudo install -m 0644 ~/.local/share/fluxvm/current/share/systemd/fluxvm.service /etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now fluxvm`. The daemon loads its eBPF objects from `/usr/lib/fluxvm/bpf` by default. The installer copies them there only with `--service` (or `--server` / `--join`), so by hand also run: `sudo mkdir -p /usr/lib/fluxvm && sudo cp -r ~/.local/share/fluxvm/current/lib/bpf /usr/lib/fluxvm/` ([linux-package.md](linux-package.md#installing)). Host preparation (QEMU, Cloud Hypervisor, a bridge): `scripts/bootstrap-host.sh` |
 
 There is no Homebrew formula or `brew services` path. `fluxctl doctor` can still print a
 Homebrew restart hint on a Mac: a known issue in the CLI text, not fixed in these docs.

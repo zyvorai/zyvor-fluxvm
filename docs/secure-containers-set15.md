@@ -136,8 +136,7 @@ is a deployment gate, not a reason for the observer to mutate host state.
 
 Set 15 includes Go microbenchmarks. During packaging, the Prometheus rendering
 path was optimized after the first benchmark exposed avoidable allocation
-pressure. The final benchmark result is recorded in `BENCHMARK_RESULTS.txt` and
-`TEST_REPORT.md`.
+pressure.
 
 The dominant real-node cost is expected to be `bpftool` process execution and
 map dumping, not string rendering. A production node benchmark with realistic

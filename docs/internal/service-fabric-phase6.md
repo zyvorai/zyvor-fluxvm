@@ -88,7 +88,7 @@ Harness scripts:
 Fabric WireGuard underlay e2e: `fabric/scripts/test-wireguard-service-fabric.sh`.
 
 Operator doc: [service-fabric.md](../service-fabric.md) ·
-[v6 notes](service-fabric-v6-phase6.md) · Fabric:
+Fabric:
 [ebpf-service-fabric.md](https://github.com/zyvorai/fabric/blob/main/docs/ebpf-service-fabric.md).
 
 ## Remaining candidates

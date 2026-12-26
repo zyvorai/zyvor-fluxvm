@@ -126,7 +126,7 @@ fluxctl docker down                                       # --purge also deletes
 
 `--share` is fixed when the engine VM is created. Note that `fluxctl docker up` also creates a `fluxvm` docker CLI
 context. Read [Docker engine](../../docker-engine.md), [container sandboxes](../../oci-sandboxes.md),
-[replacing Docker](../../REPLACE-DOCKER.md) and [migrating](../../MIGRATE-OFF-DOCKER.md).
+[what works without Docker and what does not](../../DOCKER-FREE.md).
 
 ## What can go wrong
 
