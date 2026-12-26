@@ -14,6 +14,20 @@ curl -X POST "$API/v1/images/import" -H "Authorization: Bearer $TOKEN" \
 The source path is on the FluxVM host. When `policy.allowed_image_dirs` is set
 the source must be under one of those directories. The route is admin-only.
 
+## Files an import may read
+
+The descriptor and disks come from whoever made the image, so an import reads
+only the files it was given:
+
+- an OVF disk href must be a bare file name that resolves beside the
+  descriptor (and, for an `.ovf`, under `allowed_image_dirs` when set);
+- split and snapshot VMDKs may name extents and parents only in their own
+  directory;
+- a qcow2 with a backing or external data file, or a VMDK that only
+  `qemu-img` can read and that names another file, is refused. Flatten it
+  before importing;
+- a disk whose converted contents begin like another disk image is refused.
+
 ## What it does
 
 1. Extracts the OVA (plain files with bare names only; anything with a path
@@ -22,7 +36,7 @@ the source must be under one of those directories. The route is admin-only.
 2. Converts every disk to raw under
    `<state_dir>/images/imported/<name>/disk<N>.raw`. Sparse and
    stream-optimized VMDKs are read natively; other formats go through
-   `qemu-img`. `disk0.raw` is the boot disk.
+   `qemu-img`, with the format stated. `disk0.raw` is the boot disk.
 3. With `repair` (default on), mounts the boot disk and:
    - disables `vmtoolsd`, `open-vm-tools`, `vmware-tools`, `vgauth` and
      related units. `remove_vmware_tools: true` also purges the packages

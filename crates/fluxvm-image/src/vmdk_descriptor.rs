@@ -272,6 +272,11 @@ mod tests {
             bytes[512..516].copy_from_slice(&2u32.to_le_bytes());
             bytes[1024..1028].copy_from_slice(&3u32.to_le_bytes());
             bytes[1536..2560].fill(value);
+            // qemu-img reserves a blank embedded descriptor in each extent.
+            if name.ends_with("2.vmdk") {
+                bytes[28..36].copy_from_slice(&5u64.to_le_bytes());
+                bytes[36..44].copy_from_slice(&1u64.to_le_bytes());
+            }
             fs::write(dir.path().join(name), bytes).unwrap();
         }
         fs::write(&desc, "# Disk DescriptorFile\nCID=11111111\nparentCID=ffffffff\ncreateType=\"twoGbMaxExtentSparse\"\nRW 2 SPARSE \"disk-s001.vmdk\"\nRW 2 SPARSE \"disk-s002.vmdk\"\n").unwrap();

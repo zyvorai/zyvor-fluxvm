@@ -174,8 +174,19 @@ fn convert_sparse_inner(
     }
     let mut parent: Option<PathBuf> = None;
     if let Some(expected) = extent_sectors {
-        if capacity != expected || descriptor_sectors != 0 {
+        if capacity != expected || descriptor_sectors > 2048 {
             return Ok(ConvertResult::Unsupported);
+        }
+        // qemu-img reserves a blank descriptor in each split extent.
+        if descriptor_sectors != 0 {
+            let len = descriptor_sectors * SECTOR;
+            let offset = sector_offset(descriptor_offset, len, file_len)?;
+            let mut reserved = vec![0; len as usize];
+            input.seek(SeekFrom::Start(offset))?;
+            input.read_exact(&mut reserved)?;
+            if reserved.iter().any(|&b| b != 0) {
+                return Ok(ConvertResult::Unsupported);
+            }
         }
     } else {
         let desc_len = descriptor_sectors

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Security: VM image import could copy host files into the imported disk.** A file name in the OVF descriptor, or inside a disk (qcow2 backing or data file, VMDK extent or parent), was followed outside the image. **Behaviour change:** such images are refused, as is a disk whose converted contents begin like another disk image. Single-file disks, and split VMDKs beside their descriptor, import as before. See `docs/import-vmware.md`.
+
 ## 0.4.37 (2026-12-26)
 
 - **`exec` and `identity=unique` forks work on `apple.usernet` guests made with `fluxctl create`.** Without a working guest agent they log in over vsock with the daemon's SSH key, which only sandbox guests received, so they failed with `Permission denied (publickey)`. **Behaviour change:** `create` now authorises that key, for the cloud-init user, in a Linux `apple.usernet` guest. Existing VMs are unchanged.

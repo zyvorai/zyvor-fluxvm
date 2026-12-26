@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod cloudinit;
 pub mod image_load;
 pub mod import;
+mod import_guard;
 pub mod ipsw;
 pub mod oci;
 pub mod oci_boot;

@@ -9,6 +9,7 @@
 //! NIC names dropped and a DHCP fallback added. Windows guests get the
 //! virtio-win drivers injected offline when `virtio_win_dir` is configured.
 
+use crate::import_guard::{DiskKind, convert_to_raw, disk_in, disk_kind};
 use crate::ova::{OvfSummary, extract_ova, parse_ovf};
 use anyhow::{Context, Result, bail};
 use fluxvm_core::config::Config;
@@ -107,22 +108,23 @@ async fn import_into(cfg: &Config, req: &ImportRequest, out_dir: &Path) -> Resul
         let disks = summary
             .disks
             .iter()
-            .map(|d| staging.join(&d.href))
-            .collect();
+            .map(|d| disk_in(&staging, &d.href))
+            .collect::<Result<_>>()?;
         (Some(summary), disks)
     } else if lower.ends_with(".ovf") {
         let summary = parse_ovf(&fs::read_to_string(&req.source)?)?;
         let base = req.source.parent().unwrap_or(Path::new("."));
         let mut disks = Vec::new();
         for d in &summary.disks {
-            if d.href.contains('/') || d.href.contains("..") {
-                bail!("OVF disk href {:?} must be a bare file name", d.href);
-            }
-            disks.push(base.join(&d.href));
+            let disk = disk_in(base, &d.href)?;
+            // A symlinked descriptor must not lead outside the allowed directories.
+            check_source_allowed(cfg, &disk)?;
+            disks.push(disk);
         }
         (Some(summary), disks)
     } else {
-        (None, vec![req.source.clone()])
+        // Absolute, so qemu-img can't read the name as a protocol or an option.
+        (None, vec![std::path::absolute(&req.source)?])
     };
     if sources.is_empty() {
         bail!("no disks found in {}", req.source.display());
@@ -134,13 +136,17 @@ async fn import_into(cfg: &Config, req: &ImportRequest, out_dir: &Path) -> Resul
             bail!("disk {} is missing", src.display());
         }
         let out = out_dir.join(format!("disk{i}.raw"));
-        let format = crate::image_format(cfg, src).await?;
-        if format == "raw" {
+        let kind = disk_kind(src)?;
+        if kind == DiskKind::Raw {
             copy_raw(src, &out)?;
         } else {
-            crate::convert_image(cfg, src, &out, "raw")
+            convert_to_raw(cfg, src, kind, &out)
                 .await
-                .with_context(|| format!("converting {} ({format}) to raw", src.display()))?;
+                .with_context(|| format!("converting {} ({kind:?}) to raw", src.display()))?;
+        }
+        // Guest data that reads as an image header would be followed by whatever probes this disk next.
+        if disk_kind(&out)? != DiskKind::Raw {
+            bail!("disk {} holds another disk image, not a raw disk", i);
         }
         outputs.push(out);
     }
@@ -833,5 +839,232 @@ mod tests {
                 .to_string()
                 .contains("allowed_image_dirs")
         );
+    }
+
+    /// A state dir and a host file nothing should be able to read.
+    fn host() -> (tempfile::TempDir, Config, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            state_dir: dir.path().join("state"),
+            ..Default::default()
+        };
+        let secret = dir.path().join("secret.raw");
+        fs::write(&secret, vec![b'S'; 4096]).unwrap();
+        (dir, cfg, secret)
+    }
+
+    fn descriptor_for(href: &str) -> String {
+        format!(
+            r#"<Envelope><References><File id="f" href="{href}"/></References><DiskSection><Disk diskId="d" fileRef="f"/></DiskSection></Envelope>"#
+        )
+    }
+
+    /// An OVA whose members are written with their names taken as is.
+    fn ova(path: &Path, members: &[(&str, tar::EntryType, &[u8])]) {
+        let mut b = tar::Builder::new(fs::File::create(path).unwrap());
+        for (name, kind, data) in members {
+            let mut h = tar::Header::new_gnu();
+            h.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+            h.set_entry_type(*kind);
+            h.set_size(data.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append(&h, *data).unwrap();
+        }
+        b.finish().unwrap();
+    }
+
+    async fn refused(cfg: &Config, source: &Path, name: &str) -> String {
+        let req = ImportRequest {
+            source: source.to_owned(),
+            name: name.into(),
+            repair: false,
+            remove_vmware_tools: false,
+        };
+        let err = import_image(cfg, &req).await.unwrap_err();
+        assert!(
+            !cfg.state_dir.join("images/imported").join(name).exists(),
+            "a refused import leaves nothing behind"
+        );
+        format!("{err:#}")
+    }
+
+    /// Runs `disk` through both an OVA and an .ovf and returns the two errors.
+    async fn refused_disk(cfg: &Config, dir: &Path, name: &str, disk: &[u8]) -> [String; 2] {
+        let ovf = descriptor_for("d.img");
+        let archive = dir.join(format!("{name}.ova"));
+        ova(
+            &archive,
+            &[
+                ("a.ovf", tar::EntryType::Regular, ovf.as_bytes()),
+                ("d.img", tar::EntryType::Regular, disk),
+            ],
+        );
+        let beside = dir.join(name);
+        fs::create_dir(&beside).unwrap();
+        fs::write(beside.join("a.ovf"), &ovf).unwrap();
+        fs::write(beside.join("d.img"), disk).unwrap();
+        [
+            refused(cfg, &archive, &format!("{name}-ova")).await,
+            refused(cfg, &beside.join("a.ovf"), &format!("{name}-ovf")).await,
+        ]
+    }
+
+    #[tokio::test]
+    async fn an_ovf_disk_href_cannot_leave_its_directory() {
+        let (dir, cfg, secret) = host();
+        let absolute = secret.display().to_string();
+        for (i, href) in [
+            absolute.as_str(),
+            "../../../../../secret.raw",
+            "..",
+            ".",
+            "",
+            "sub/d.raw",
+            "./d.raw",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let ovf = descriptor_for(href);
+            let archive = dir.path().join(format!("{i}.ova"));
+            ova(
+                &archive,
+                &[("a.ovf", tar::EntryType::Regular, ovf.as_bytes())],
+            );
+            let e = refused(&cfg, &archive, &format!("ova{i}")).await;
+            assert!(e.contains("bare file name"), "{href:?}: {e}");
+            let beside = dir.path().join(format!("{i}.ovf"));
+            fs::write(&beside, ovf).unwrap();
+            let e = refused(&cfg, &beside, &format!("ovf{i}")).await;
+            assert!(e.contains("bare file name"), "{href:?}: {e}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ova_links_and_traversal_members_do_not_become_disks() {
+        let (dir, cfg, _secret) = host();
+        let ovf = descriptor_for("d.raw");
+        for (i, kind) in [tar::EntryType::Symlink, tar::EntryType::Link]
+            .iter()
+            .enumerate()
+        {
+            let archive = dir.path().join(format!("link{i}.ova"));
+            ova(
+                &archive,
+                &[
+                    ("a.ovf", tar::EntryType::Regular, ovf.as_bytes()),
+                    ("d.raw", *kind, b""),
+                ],
+            );
+            let e = refused(&cfg, &archive, &format!("link{i}")).await;
+            assert!(e.contains("missing"), "{e}");
+        }
+        for (i, member) in ["../d.raw", "/tmp/d.raw", "x/d.raw"].iter().enumerate() {
+            let archive = dir.path().join(format!("name{i}.ova"));
+            ova(&archive, &[(member, tar::EntryType::Regular, b"data")]);
+            let e = refused(&cfg, &archive, &format!("name{i}")).await;
+            assert!(e.contains("unsafe path"), "{member}: {e}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_symlinked_disk_beside_an_ovf_stays_inside_and_inside_the_policy() {
+        let (dir, mut cfg, secret) = host();
+        let images = dir.path().join("images");
+        fs::create_dir(&images).unwrap();
+        fs::write(images.join("a.ovf"), descriptor_for("d.raw")).unwrap();
+        std::os::unix::fs::symlink(&secret, images.join("d.raw")).unwrap();
+        let e = refused(&cfg, &images.join("a.ovf"), "out").await;
+        assert!(e.contains("does not name a file beside"), "{e}");
+
+        // The descriptor itself is a link from an allowed directory to one that isn't.
+        let allowed = dir.path().join("allowed");
+        fs::create_dir(&allowed).unwrap();
+        fs::write(allowed.join("a.ovf"), descriptor_for("d.raw")).unwrap();
+        std::os::unix::fs::symlink(allowed.join("a.ovf"), dir.path().join("a.ovf")).unwrap();
+        fs::write(dir.path().join("d.raw"), [1u8; 512]).unwrap();
+        cfg.policy.allowed_image_dirs = Some(vec![allowed]);
+        let e = refused(&cfg, &dir.path().join("a.ovf"), "policy").await;
+        assert!(e.contains("allowed_image_dirs"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_qcow2_that_names_another_file_is_refused() {
+        let (dir, cfg, _secret) = host();
+        let mut backed = vec![0u8; 65536];
+        backed[..4].copy_from_slice(b"QFI\xfb");
+        backed[4..8].copy_from_slice(&3u32.to_be_bytes());
+        backed[20..24].copy_from_slice(&16u32.to_be_bytes());
+        backed[24..32].copy_from_slice(&65536u64.to_be_bytes());
+        backed[100..104].copy_from_slice(&104u32.to_be_bytes());
+        let mut data_file = backed.clone();
+        backed[8..16].copy_from_slice(&512u64.to_be_bytes());
+        data_file[72..80].copy_from_slice(&4u64.to_be_bytes());
+        for e in refused_disk(&cfg, dir.path(), "backing", &backed).await {
+            assert!(e.contains("backing file"), "{e}");
+        }
+        for e in refused_disk(&cfg, dir.path(), "datafile", &data_file).await {
+            assert!(e.contains("external data file"), "{e}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_vmdk_that_names_another_file_is_refused() {
+        let (dir, cfg, secret) = host();
+        let secret = secret.display();
+        // Each of these is something the native readers leave to qemu-img, which follows absolute paths.
+        let vmfs = format!(
+            "# Disk DescriptorFile\nversion=1\nCID=1\nparentCID=ffffffff\ncreateType=\"vmfs\"\nRW 8 VMFS \"{secret}\"\n"
+        );
+        let headerless =
+            format!("version=1\ncreateType=\"monolithicFlat\"\nRW 8 FLAT \"{secret}\" 0\n");
+        for (name, text) in [("vmfs", vmfs.clone()), ("headerless", headerless)] {
+            for e in refused_disk(&cfg, dir.path(), name, text.as_bytes()).await {
+                assert!(e.contains("unsupported VMDK descriptor"), "{e}");
+            }
+        }
+        // A sparse file with capacity 0 is read as the descriptor it embeds.
+        let mut empty = vec![0u8; 21 * 512];
+        empty[..4].copy_from_slice(b"KDMV");
+        empty[4..8].copy_from_slice(&1u32.to_le_bytes());
+        // A flag the native reader does not know, so this one reaches the qemu-img check.
+        empty[8..12].copy_from_slice(&8u32.to_le_bytes());
+        empty[28..36].copy_from_slice(&1u64.to_le_bytes());
+        empty[36..44].copy_from_slice(&20u64.to_le_bytes());
+        empty[512..512 + vmfs.len()].copy_from_slice(vmfs.as_bytes());
+        for e in refused_disk(&cfg, dir.path(), "nocapacity", &empty).await {
+            assert!(e.contains("no capacity"), "{e}");
+        }
+        let mut child = empty.clone();
+        child[12..20].copy_from_slice(&8u64.to_le_bytes());
+        let parent = format!("# Disk DescriptorFile\nparentFileNameHint=\"{secret}\"\n");
+        child[512..].fill(0);
+        child[512..512 + parent.len()].copy_from_slice(parent.as_bytes());
+        for e in refused_disk(&cfg, dir.path(), "parent", &child).await {
+            assert!(e.contains("parent disk"), "{e}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_image_header_inside_a_converted_disk_is_refused() {
+        let (dir, cfg, _secret) = host();
+        // A qcow2 whose only guest cluster starts with another qcow2 header.
+        let cluster = 65536usize;
+        let mut img = vec![0u8; 4 * cluster];
+        img[..4].copy_from_slice(b"QFI\xfb");
+        img[4..8].copy_from_slice(&3u32.to_be_bytes());
+        img[20..24].copy_from_slice(&16u32.to_be_bytes());
+        img[24..32].copy_from_slice(&(cluster as u64).to_be_bytes());
+        img[36..40].copy_from_slice(&1u32.to_be_bytes());
+        img[40..48].copy_from_slice(&(cluster as u64).to_be_bytes());
+        img[100..104].copy_from_slice(&104u32.to_be_bytes());
+        img[cluster..cluster + 8].copy_from_slice(&((2 * cluster) as u64).to_be_bytes());
+        img[2 * cluster..2 * cluster + 8].copy_from_slice(&((3 * cluster) as u64).to_be_bytes());
+        img[3 * cluster..3 * cluster + 4].copy_from_slice(b"QFI\xfb");
+        let src = dir.path().join("nested.qcow2");
+        fs::write(&src, img).unwrap();
+        let e = refused(&cfg, &src, "nested").await;
+        assert!(e.contains("holds another disk image"), "{e}");
     }
 }
