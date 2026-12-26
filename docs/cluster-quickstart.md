@@ -8,7 +8,7 @@ Kubernetes is not involved. [k3s](#optional-add-ons) is an add-on you can switch
 > end to end on a real Linux or Mac pair**: expect a rough edge, and use `--dry-run` first. See
 > [What is verified, and what is not](#what-is-verified-and-what-is-not).
 
-> **Version.** The newest Linux release is `v0.4.36`. Add `--version 0.4.36` to pin it. Without it the installer takes GitHub's
+> **Version.** The newest Linux release is `v0.4.37`. Add `--version 0.4.37` to pin it. Without it the installer takes GitHub's
 > "latest" release, and if that is a FluxVM for Mac tag it falls back to the newest `vX.Y.Z` release. No macOS engine package
 > is published.
 > Worked layouts, and what has been tested: [Cluster guide](cluster-guide.md).

@@ -22,10 +22,10 @@ sudo usermod -aG kvm "$USER"      # then log out and in again
 ## Option A: the prebuilt release
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.36
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.37
 ```
 
-`--version` pins the release (0.4.36 is the newest). Read [the data-loss notes](#before-you-upgrade-an-existing-host) first if the host already has VMs.
+`--version` pins the release (0.4.37 is the newest). Read [the data-loss notes](#before-you-upgrade-an-existing-host) first if the host already has VMs.
 
 **Not run while writing this:** nothing was downloaded. What follows is a dry run of the repository's `scripts/install.sh`
 (trimmed):

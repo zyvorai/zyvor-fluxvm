@@ -74,7 +74,7 @@ variable "studio_port" {
 variable "fluxvm_version" {
   description = "FluxVM release to install. 0.4.36 or newer is required for fluxctl user/token."
   type        = string
-  default     = "0.4.36"
+  default     = "0.4.37"
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.fluxvm_version))

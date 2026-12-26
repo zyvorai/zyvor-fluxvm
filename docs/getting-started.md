@@ -13,7 +13,7 @@ The one path from nothing to a running VM, on Linux or on a Mac. Pick your platf
 
 Words used on this page ("daemon", "node", "egress policy", "tenant") are explained in the [glossary](glossary.md).
 
-> **Version note.** The newest Linux release is [v0.4.36](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.36).
+> **Version note.** The newest Linux release is [v0.4.37](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.37).
 
 ## Linux
 
@@ -33,7 +33,7 @@ step needed a workaround, it is written down here. Commands marked *not verified
 
 ```bash
 sudo apt-get update                    # a fresh cloud image has no package lists yet
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.36
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.37
 ```
 
 (`https://zyvorai.github.io/zyvor-fluxvm/install.sh` serves the installer too.)

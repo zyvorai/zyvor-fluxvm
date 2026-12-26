@@ -18,7 +18,7 @@ must do by hand on a Linux service, and how to go back.
 
 ```bash
 # 1. the installer (idempotent: the old version stays on disk, nothing is overwritten except the links)
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version 0.4.36
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --version 0.4.37
 fluxctl --version
 ```
 
