@@ -494,7 +494,7 @@ pub(super) async fn open_tunnel(
             }
         })?;
 
-    let node_ws = connect_node(&fleet, &url, &node, &id, port).await?;
+    let node_ws = connect_node(&url, node_token(&fleet, &target_node), &node, &id, port).await?;
     record(
         &fleet,
         &caller,
@@ -514,10 +514,18 @@ pub(super) async fn open_tunnel(
         }))
 }
 
+/// The node's own token when one is configured, else the fleet token.
+fn node_token<'a>(fleet: &'a Fleet, target: &NodeInfo) -> Option<&'a str> {
+    fleet
+        .node_auth
+        .token_for(&target.name, &target.fluxvm_url)
+        .or(fleet.token.as_deref())
+}
+
 /// Opens the node's side of the tunnel, turning the node's refusal into an error the client can act on.
 async fn connect_node(
-    fleet: &Fleet,
     url: &str,
+    token: Option<&str>,
     node: &str,
     id: &str,
     port: u16,
@@ -525,7 +533,7 @@ async fn connect_node(
     let mut req = url
         .into_client_request()
         .map_err(|e| refuse(StatusCode::BAD_GATEWAY, format!("bad node address: {e}")))?;
-    if let Some(t) = &fleet.token {
+    if let Some(t) = token {
         let v: tungstenite::http::HeaderValue = format!("Bearer {t}")
             .parse()
             .map_err(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "unusable fleet token"))?;
@@ -560,8 +568,8 @@ async fn connect_node(
                 401 | 403 => refuse(
                     StatusCode::BAD_GATEWAY,
                     format!(
-                        "node '{node}' refused central's tunnel ({status}); give the node's API the fleet token as \
-                         an admin token"
+                        "node '{node}' refused central's tunnel ({status}); add this node's admin token to \
+                         central's node-tokens.json"
                     ),
                 ),
                 _ => refuse(
@@ -881,7 +889,7 @@ pub(super) async fn open_screen(
             "access to this VM was revoked",
         ));
     }
-    let node_ws = connect_node_screen(&fleet, &target_node.fluxvm_url, &node, &id).await?;
+    let node_ws = connect_node_screen(&fleet, &target_node, &node, &id).await?;
     record(
         &fleet,
         &caller,
@@ -904,17 +912,18 @@ pub(super) async fn open_screen(
 /// Opens the VM's VNC socket on its node: asks for a node ticket, then connects to it.
 async fn connect_node_screen(
     fleet: &Fleet,
-    fluxvm_url: &str,
+    target: &NodeInfo,
     node: &str,
     id: &str,
 ) -> Result<NodeSocket, AppError> {
-    let base = fluxvm_url.trim_end_matches('/');
+    let base = target.fluxvm_url.trim_end_matches('/');
     let esc = escape_segment(id);
     let mut post = fleet
         .http
         .post(format!("{base}/v1/vms/{esc}/ws-ticket"))
         .json(&json!({"kind": "vnc"}));
-    if let Some(t) = &fleet.token {
+    let token = node_token(fleet, target);
+    if let Some(t) = token {
         post = post.bearer_auth(t);
     }
     let resp = tokio::time::timeout(NODE_CONNECT_TIMEOUT, post.send())
@@ -952,8 +961,8 @@ async fn connect_node_screen(
             401 | 403 => refuse(
                 StatusCode::BAD_GATEWAY,
                 format!(
-                    "node '{node}' refused central's request ({status}); give the node's API the fleet token as an \
-                     admin token"
+                    "node '{node}' refused central's request ({status}); add this node's admin token to central's \
+                     node-tokens.json"
                 ),
             ),
             _ => refuse(
@@ -979,8 +988,8 @@ async fn connect_node_screen(
         )
     })?;
     connect_node(
-        fleet,
         &format!("{ws_base}/console/ws/{node_ticket}"),
+        token,
         node,
         id,
         0,
@@ -1057,6 +1066,7 @@ mod tests {
         Fleet {
             nodes: Default::default(),
             http: reqwest::Client::new(),
+            node_auth: Default::default(),
             persist_path: None,
             lock_path: None,
             token: None,

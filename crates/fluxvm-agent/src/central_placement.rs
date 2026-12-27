@@ -525,6 +525,7 @@ mod tests {
         Fleet {
             nodes: Arc::new(Mutex::new(nodes)),
             http: reqwest::Client::new(),
+            node_auth: Default::default(),
             persist_path: None,
             lock_path: None,
             token: None,

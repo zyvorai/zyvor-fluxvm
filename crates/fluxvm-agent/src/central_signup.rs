@@ -1849,6 +1849,7 @@ mod tests {
         let fleet = Fleet {
             nodes: Arc::default(),
             http: reqwest::Client::builder().no_proxy().build().unwrap(),
+            node_auth: Default::default(),
             persist_path: None,
             lock_path: None,
             token: Some("op".into()),

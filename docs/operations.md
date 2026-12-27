@@ -1257,6 +1257,18 @@ a second implementation of any of it.
 `last_seen`). Unaddressed creates use residual CPU/memory capacity scoring (not
 only fewest-VMs).
 
+**Nodes whose daemon requires a token.** When a node's `fluxctl serve` has `[[auth.tokens]]`, give both halves a
+token. Central reads `node-tokens.json` from its `--state-dir` at start (mode 0600; with HA, one copy per central):
+
+```json
+{"nodes": [{"name": "worker-1", "url": "http://worker-1.internal:7788", "token": "..."}]}
+```
+
+A token is sent only when both the node's name and the address it advertises match the entry. Use a different admin
+token on each node. The node agent reads the token for its own local daemon from
+`--fluxvm-token-file` (`FLUXVM_API_TOKEN_FILE`). Central sends these tokens over whatever scheme `url` names, so use
+`https` across a network you do not trust.
+
 **Cordon a node for planned maintenance** without deregistering it, waiting out
 `HEALTHY_WINDOW_SECS` for a heartbeat timeout, or draining/evicting anything
 already running on it:

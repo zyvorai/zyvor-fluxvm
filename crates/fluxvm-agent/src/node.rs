@@ -26,6 +26,8 @@ pub struct NodeConfig {
     pub interval: Duration,
     /// Bearer token shared with `fluxvm-agent central --token`.
     pub token: Option<String>,
+    /// The token the local daemon wants, when it requires one (`--fluxvm-token-file`). Sent only to `fluxvm_url`.
+    pub fluxvm_token: Option<String>,
     /// Operator-set labels (`--label key=value`, repeatable) carried on
     /// every heartbeat -- see `central::NodeInfo::labels` for what they're
     /// used for (`nodeSelector`-based placement).
@@ -64,6 +66,13 @@ pub async fn run(mut cfg: NodeConfig) {
         .timeout(REQUEST_TIMEOUT)
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
+    let local = match local_client(cfg.fluxvm_token.as_deref()) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!(error = %format!("{e:#}"), "cannot use the local daemon's token");
+            return;
+        }
+    };
     // A join token is exchanged once for this node's own credential, which is used from then on and renewed daily.
     let state_dir = cfg
         .state_dir
@@ -125,7 +134,7 @@ pub async fn run(mut cfg: NodeConfig) {
         crate::node_fence::spawn_watchdog(
             fence_beat.clone(),
             after,
-            http.clone(),
+            local.clone(),
             cfg.fluxvm_url.clone(),
         );
     }
@@ -147,7 +156,7 @@ pub async fn run(mut cfg: NodeConfig) {
             }
             last_renew = std::time::Instant::now();
         }
-        let outcome = beat(&http, &cfg, preferred).await;
+        let outcome = beat(&http, &local, &cfg, preferred).await;
         let backoff = outcome
             .as_ref()
             .err()
@@ -264,12 +273,35 @@ pub fn central_urls(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// The client for this host's own daemon: its token, if any, on every request, and no redirects.
+fn local_client(token: Option<&str>) -> Result<reqwest::Client> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(t) = token {
+        let mut v = reqwest::header::HeaderValue::from_str(&format!("Bearer {t}"))
+            .context("the token has characters a header cannot carry")?;
+        v.set_sensitive(true);
+        headers.insert(reqwest::header::AUTHORIZATION, v);
+    }
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .context("building the HTTP client")
+}
+
 /// Sends one heartbeat, starting with central `preferred` (the one that answered last time) and trying the others
 /// in order when it is down or a standby. Returns the index of the central that took it.
-async fn beat(http: &reqwest::Client, cfg: &NodeConfig, preferred: usize) -> Result<Sent> {
+async fn beat(
+    http: &reqwest::Client,
+    local_http: &reqwest::Client,
+    cfg: &NodeConfig,
+    preferred: usize,
+) -> Result<Sent> {
     // A daemon that cannot be reached is reported, not hidden: the node still heartbeats (so it
     // is visibly alive and says why it cannot take work) instead of just going stale.
-    let (local, daemon) = match local_vm_stats(http, &cfg.fluxvm_url).await {
+    let (local, daemon) = match local_vm_stats(local_http, &cfg.fluxvm_url).await {
         Ok(l) => (l, json!({"reachable": true})),
         Err(e) => (
             LocalVmStats::default(),
@@ -289,8 +321,8 @@ async fn beat(http: &reqwest::Client, cfg: &NodeConfig, preferred: usize) -> Res
     };
     let (security, density) = if reachable {
         (
-            fetch_node_security(http, &cfg.fluxvm_url).await,
-            fetch_density(http, &cfg.fluxvm_url).await,
+            fetch_node_security(local_http, &cfg.fluxvm_url).await,
+            fetch_density(local_http, &cfg.fluxvm_url).await,
         )
     } else {
         (NodeSecurityCapabilities::standard_only(), None)
@@ -303,8 +335,8 @@ async fn beat(http: &reqwest::Client, cfg: &NodeConfig, preferred: usize) -> Res
         caps.health = fetch_host_health().await;
     }
     if let (Some(caps), true, None) = (apple.as_mut(), reachable, &cfg.sim) {
-        caps.images = fetch_cached_images(http, &cfg.fluxvm_url).await;
-        caps.macos_pool_idle = fetch_macos_pool_idle(http, &cfg.fluxvm_url).await;
+        caps.images = fetch_cached_images(local_http, &cfg.fluxvm_url).await;
+        caps.macos_pool_idle = fetch_macos_pool_idle(local_http, &cfg.fluxvm_url).await;
     }
     let allocated = reachable
         .then(|| json!({"vcpus": local.allocated_vcpus, "memory_mib": local.allocated_memory_mib}));

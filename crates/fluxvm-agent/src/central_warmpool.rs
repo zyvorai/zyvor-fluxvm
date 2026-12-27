@@ -802,8 +802,7 @@ fn pool_event(
 
 async fn list_node(fleet: &Fleet, n: &NodeInfo) -> Result<HashMap<String, Value>, String> {
     let resp = fleet
-        .http
-        .get(format!("{}/v1/vms", n.fluxvm_url))
+        .node_request(n, reqwest::Method::GET, "/v1/vms")
         .timeout(NODE_TIMEOUT)
         .send()
         .await
@@ -825,8 +824,7 @@ async fn list_node(fleet: &Fleet, n: &NodeInfo) -> Result<HashMap<String, Value>
 /// `PATCH {node}/v1/vms/{id}` (rename, labels); the node's updated record.
 async fn patch_vm(fleet: &Fleet, n: &NodeInfo, id: &str, body: &Value) -> Result<Value, String> {
     let resp = fleet
-        .http
-        .patch(format!("{}/v1/vms/{id}", n.fluxvm_url))
+        .node_request(n, reqwest::Method::PATCH, format!("/v1/vms/{id}"))
         .json(body)
         .timeout(NODE_TIMEOUT)
         .send()
@@ -1283,6 +1281,7 @@ mod tests {
                 nodes.into_iter().map(|n| (n.name.clone(), n)).collect(),
             )),
             http: reqwest::Client::new(),
+            node_auth: Default::default(),
             persist_path: None,
             lock_path: None,
             token: Some("admin".into()),

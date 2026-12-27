@@ -86,10 +86,7 @@ async fn node_call(
     body: Option<Value>,
     timeout: Duration,
 ) -> Result<(reqwest::StatusCode, Value), AppError> {
-    let mut req = fleet
-        .http
-        .request(method, format!("{}{path}", node.fluxvm_url))
-        .timeout(timeout);
+    let mut req = fleet.node_request(node, method, path).timeout(timeout);
     if let Some(b) = body {
         req = req.json(&b);
     }

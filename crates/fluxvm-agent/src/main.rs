@@ -206,6 +206,10 @@ enum Command {
         /// credential once and uses that afterwards.
         #[arg(long, env = "FLUXVM_AGENT_STATE_DIR")]
         state_dir: Option<PathBuf>,
+        /// File holding the token the local daemon requires (an admin or operator token from its `[[auth.tokens]]`).
+        /// Sent only to `--fluxvm-url`.
+        #[arg(long, env = "FLUXVM_API_TOKEN_FILE")]
+        fluxvm_token_file: Option<PathBuf>,
         /// Label this node reports on every heartbeat, as `key=value`.
         /// Repeatable. Lets `fluxctl fleet create --node-selector
         /// key=value` (or a plain `POST /fleet/vms` `"nodeSelector"`
@@ -601,6 +605,7 @@ async fn main() -> Result<()> {
             token,
             token_file,
             state_dir,
+            fluxvm_token_file,
             labels,
             no_overlay_sync,
         } => {
@@ -622,6 +627,16 @@ async fn main() -> Result<()> {
                 }
                 None => token,
             };
+            let fluxvm_token = match fluxvm_token_file {
+                Some(file) => {
+                    let t = std::fs::read_to_string(&file)
+                        .with_context(|| format!("reading the token file {}", file.display()))?;
+                    let t = t.trim().to_string();
+                    anyhow::ensure!(!t.is_empty(), "the token file {} is empty", file.display());
+                    Some(t)
+                }
+                None => None,
+            };
             let advertise_url = advertise_url.unwrap_or_else(|| fluxvm_url.clone());
             fluxvm_agent::node::run(fluxvm_agent::node::NodeConfig {
                 name,
@@ -630,6 +645,7 @@ async fn main() -> Result<()> {
                 advertise_url,
                 interval: Duration::from_secs(interval_secs.max(1)),
                 token,
+                fluxvm_token,
                 labels: labels.into_iter().collect(),
                 overlay_config: (!no_overlay_sync).then(fluxvm_apple::vznet::overlay_config_path),
                 sim: None,
@@ -660,6 +676,7 @@ mod help_secrets {
         "FLUXVM_AGENT_TLS_CERT",
         "FLUXVM_AGENT_TLS_KEY",
         "FLUXVM_AGENT_TOKEN_FILE",
+        "FLUXVM_API_TOKEN_FILE",
         "FLUXVM_GHA_CONFIG",
         "FLUXVM_NODE_AUTH",
         "FLUXVM_OIDC_CLIENT_ID",
