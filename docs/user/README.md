@@ -2,7 +2,7 @@
 
 Task-oriented guides. FluxVM is a VM control plane with one REST API and CLI over QEMU/KVM, Cloud Hypervisor, Firecracker
 and the in-tree hypervisor on Linux, and Virtualization.framework (`vz`) on a Mac. Linux has prebuilt releases (the newest is
-v0.4.37); there is no prebuilt macOS engine package. Start from [getting started](../getting-started.md) or the [install guide](../install.md).
+v0.4.38); there is no prebuilt macOS engine package. Start from [getting started](../getting-started.md) or the [install guide](../install.md).
 
 | You want to… | Open |
 |--------------|------|
@@ -18,6 +18,5 @@ v0.4.37); there is no prebuilt macOS engine package. Start from [getting started
 | MicroVMs on Kubernetes | [MicroVM tutorials](../tutorials/microvm/README.md) |
 | Secure Containers (containerd RuntimeClass) | [secure-containers.md](../secure-containers.md) |
 | See what it is used for | [Use cases](use-cases.md) |
-| Find a topic | [Page index](PAGE_INDEX.md) · [page guides](pages/README.md) |
 
 [Product page](https://zyvor.dev/fluxvm) · [GitHub](https://github.com/zyvorai/zyvor-fluxvm)

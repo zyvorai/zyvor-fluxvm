@@ -126,13 +126,12 @@ for (const file of walk(USER_DOCS)) {
   written++
 }
 
-writeFileSync(
-  join(TARGET, 'pages/_category_.json'),
-  JSON.stringify({ label: 'Page-by-page guides', position: 6, collapsed: true, key: `${MANUAL_DIR}-pages` }, null, 2) + '\n',
-)
-
 const pagesDir = join(TARGET, 'pages')
 if (existsSync(pagesDir)) {
+  writeFileSync(
+    join(pagesDir, '_category_.json'),
+    JSON.stringify({ label: 'Page-by-page guides', position: 6, collapsed: true, key: `${MANUAL_DIR}-pages` }, null, 2) + '\n',
+  )
   let i = 2
   for (const dir of readdirSync(pagesDir).sort()) {
     const full = join(pagesDir, dir)

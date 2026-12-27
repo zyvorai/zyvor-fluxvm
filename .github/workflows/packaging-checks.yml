@@ -96,7 +96,7 @@ jobs:
       - name: The Linux backend live-test script's logic holds against a stub daemon (offline; runs no VM)
         run: scripts/test-live-linux-backends-logic.sh
 
-  # The suites of scripts/test-release-e2e.sh that need no KVM and no root on the host. docs/release-test-report.md has the rest.
+  # The suites of scripts/test-release-e2e.sh that need no KVM and no root on the host. That script lists the rest.
   e2e-scripts:
     runs-on: ubuntu-latest
     steps:
