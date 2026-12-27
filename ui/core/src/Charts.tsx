@@ -5,7 +5,7 @@
 // what the numbers are, and a table behind a disclosure for the line chart), shows values on hover and on keyboard focus,
 // and says plainly when it has no data.
 
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { Info } from 'lucide-react';
 import { areaPath, fmtPct, linePath, loadTone, nearest, niceCeil, ringDash, spanLabel, summarize, xOf, yOf, type Frame, type Point } from './chartMath';
 
@@ -74,16 +74,17 @@ export interface ChartSeries {
   tone?: ChartTone;
 }
 
-function useWidth(ref: React.RefObject<HTMLElement | null>, fallback = 600): number {
+/** The width of `el`. It takes the element (from a callback ref), not a ref object: a chart with no data yet has no box, and
+ *  the observer must attach when the box appears. */
+function useWidth(el: HTMLElement | null, fallback = 600): number {
   const [w, setW] = useState(fallback);
   useEffect(() => {
-    const el = ref.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(([e]) => setW(Math.max(160, Math.round(e.contentRect.width))));
     ro.observe(el);
     setW(Math.max(160, Math.round(el.clientWidth || fallback)));
     return () => ro.disconnect();
-  }, [ref, fallback]);
+  }, [el, fallback]);
   return w;
 }
 
@@ -92,7 +93,7 @@ function useWidth(ref: React.RefObject<HTMLElement | null>, fallback = 600): num
  * `empty` is what to say when there is nothing to draw, and `note` is the honest label for where the data comes from.
  */
 export function LineChart({ title, series, format = (v) => v.toFixed(1), max, height = 168, empty, note, unit = '' }: { title: string; series: ChartSeries[]; format?: (v: number) => string; max?: number; height?: number; empty: string; note?: string; unit?: string }) {
-  const box = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   const w = useWidth(box);
   const [at, setAt] = useState<number | null>(null);
   const uid = useId();
@@ -116,7 +117,7 @@ export function LineChart({ title, series, format = (v) => v.toFixed(1), max, he
   const idx = at === null ? null : Math.min(at, main.length - 1);
   const sel = idx === null ? null : main[idx];
   const pick = (clientX: number) => {
-    const r = box.current?.getBoundingClientRect();
+    const r = box?.getBoundingClientRect();
     if (!r) return;
     const t = t0 + ((clientX - r.left - f.l) / Math.max(1, w - f.l - f.r)) * (t1 - t0);
     setAt(nearest(main, t));
@@ -140,7 +141,7 @@ export function LineChart({ title, series, format = (v) => v.toFixed(1), max, he
         <b>{title}</b>
         {note ? <small>{note}</small> : null}
       </figcaption>
-      <div ref={box} className="fx-chart-box" style={{ height }}>
+      <div ref={setBox} className="fx-chart-box" style={{ height }}>
         <svg
           width={w}
           height={height}

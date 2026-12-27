@@ -10,7 +10,7 @@ import type { Notify } from '../App';
 import {
   type PromotionPlan, type ReplayStep, type RewindState, type Step, REWIND_TRIGGERS, detailText, droppedBy, filterSteps, pointTitle, planWords, replayTone, stepTone, undoTarget,
 } from '../lib/agentSession';
-import { Confirm, Err, ReadOnlyNote, useBusy, useMay } from './agentUi';
+import { Confirm, Err, ReadOnlyNote, useBusy, useMay, WriteButton } from './agentUi';
 
 type HSec = 'rewind' | 'timeline' | 'replay' | 'promote';
 export interface SessionLite { id: string; agent: string; state: string; parent?: string | null; children?: string[]; capabilities?: { snapshot?: boolean } }
@@ -234,7 +234,7 @@ function ReplaySection({ id, notify }: { id: string; notify: Notify }) {
           <Field label="From (optional)">{(i) => <input id={i} className="fx-input" type="datetime-local" value={since} onChange={(e) => setSince(e.target.value)} />}</Field>
           <Field label="Until (optional)">{(i) => <input id={i} className="fx-input" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />}</Field>
         </div>
-        <div style={{ marginTop: 10 }}><Button busy={busy === 'dry'} onClick={() => void list()}>Show what would run</Button></div>
+        <div style={{ marginTop: 10 }}><WriteButton busy={busy === 'dry'} onClick={() => void list()}>Show what would run</WriteButton></div>
         {dry ? (
           <div style={{ marginTop: 14 }}>
             {dry.steps.length === 0 ? <p className="fx-muted">No commands in that range.</p> : <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>#</th><th>Command</th><th>Exited</th></tr></thead><tbody>{dry.steps.map((s) => <tr key={s.step}><td>{s.step}</td><td className="fx-mono">{s.command}</td><td className="fx-muted">{s.recorded_exit_code ?? '—'}</td></tr>)}</tbody></table></div>}

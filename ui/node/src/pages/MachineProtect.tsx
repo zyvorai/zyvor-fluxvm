@@ -50,7 +50,7 @@ function BranchBundles({ vm, notify, admin }: ToolProps) {
   const [imp, setImp] = useState(false);
   const rows = list.data ?? [];
   return (
-    <Card title="Branch details and bundles" action={<Button size="sm" onClick={() => setImp(true)}>Import a bundle…</Button>}>
+    <Card title="Branch details and bundles" action={<AdminButton admin={admin} size="sm" onClick={() => setImp(true)}>Import a bundle…</AdminButton>}>
       {rows.length === 0 ? <p className="fx-muted">{list.loading ? 'Loading…' : 'No branches of this machine. Create one in the Branches card above, then export it as a bundle to move it to another node.'}</p> : (
         <ul className="fx-feed">{rows.map((b) => <li key={b.id}><b>{b.name}</b><span className="fx-mono fx-muted">{String(b.id).slice(0, 8)}</span><span className="fx-row-actions"><Button size="sm" onClick={() => setDetail(b.id)}>Details</Button><AdminButton admin={admin} size="sm" onClick={() => setExp(b)}><Download size={14} />Export…</AdminButton></span></li>)}</ul>
       )}

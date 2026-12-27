@@ -7,11 +7,13 @@ import { Button, Card, EmptyState, Field, Pill, Sheet, Skeleton, api, ago, usePo
 import type { Notify } from '../App';
 import { type KubeCheckpoint, type KubeSnapshot, checkpointLabelNow, checkpointLabelOk, checkpointsOf } from '../lib/kube';
 import { rowsOf } from '../lib/generic';
+import { WriteButton, useMay } from './agentUi';
 
 const KIND: Record<KubeCheckpoint['kind'], string> = { sleep: 'asleep', auto: 'automatic', try: 'before a try', manual: '' };
 
 /** A single-node cluster's checkpoints: snapshots of its server machine tagged `kube-<label>`, the same ones `fluxctl kube checkpoint` makes. */
 export function KubeCheckpoints({ cluster, workers, notify }: { cluster: string; workers: boolean; notify: Notify }) {
+  const { may, why } = useMay();
   const vm = usePoll(async () => (await api.get<{ items: { id: string; name: string; status: string }[] }>('/v1/vms')).items?.find((v) => v.name === cluster) ?? null, 8000, [cluster]);
   const id = vm.data?.id;
   const snaps = usePoll(async () => (id ? (rowsOf(await api.get<unknown>(`/v1/vms/${id}/snapshots`), 'snapshots') as unknown as KubeSnapshot[]) : []), 6000, [id]);
@@ -59,19 +61,19 @@ export function KubeCheckpoints({ cluster, workers, notify }: { cluster: string;
   const dup = list.some((c) => c.label === label);
   return (
     <Card title="Checkpoints" action={<span className="fx-row-actions">
-      {asleep ? <Button size="sm" busy={busy === 'wake'} onClick={wakeNow}><Sun size={14} />Wake</Button> : <Button size="sm" busy={busy === 'sleep'} disabled={!running || list.some((c) => c.kind === 'sleep')} onClick={sleepNow}><Moon size={14} />Sleep</Button>}
-      <Button size="sm" variant="primary" disabled={!running} onClick={() => { setLabel(checkpointLabelNow(new Date())); setSheet(true); }}><Camera size={14} />Save checkpoint</Button></span>}>
+      {asleep ? <WriteButton size="sm" busy={busy === 'wake'} onClick={wakeNow}><Sun size={14} />Wake</WriteButton> : <WriteButton size="sm" busy={busy === 'sleep'} disabled={!running || list.some((c) => c.kind === 'sleep')} onClick={sleepNow}><Moon size={14} />Sleep</WriteButton>}
+      <WriteButton size="sm" variant="primary" disabled={!running} onClick={() => { setLabel(checkpointLabelNow(new Date())); setSheet(true); }}><Camera size={14} />Save checkpoint</WriteButton></span>}>
       {lastTry ? (
         <div className="kx-undo">
           <span>A <code>fluxctl kube try</code> saved the cluster {lastTry.created_at ? ago(lastTry.created_at) : 'earlier'}. Undo puts it back as it was, running pods included.</span>
-          <Button size="sm" busy={busy === 'undo'} onClick={undoTry}><RotateCcw size={14} />Undo it</Button>
+          <WriteButton size="sm" busy={busy === 'undo'} onClick={undoTry}><RotateCcw size={14} />Undo it</WriteButton>
         </div>
       ) : null}
       {list.length > 1 ? (
         <ol className="kx-timeline" aria-label="Checkpoints, oldest to newest">
           {[...list].reverse().map((c) => (
             <li key={c.tag}>
-              <button type="button" className={`kx-tl-dot kx-tl-${c.kind}`} title={`Go back to ${c.label}`} onClick={() => setConfirm({ kind: 'restore', c })}><span className="kx-tl-label">{c.label}</span><span className="kx-tl-when">{c.created_at ? ago(c.created_at) : ''}</span></button>
+              <button type="button" className={`kx-tl-dot kx-tl-${c.kind}`} disabled={!may} title={may ? `Go back to ${c.label}` : why} onClick={() => setConfirm({ kind: 'restore', c })}><span className="kx-tl-label">{c.label}</span><span className="kx-tl-when">{c.created_at ? ago(c.created_at) : ''}</span></button>
             </li>
           ))}
         </ol>
@@ -83,8 +85,8 @@ export function KubeCheckpoints({ cluster, workers, notify }: { cluster: string;
               <td className="vm-name">{c.label}{KIND[c.kind] ? <Pill tone="info" dot={false} raw>{KIND[c.kind]}</Pill> : null}</td>
               <td className="fx-muted">{c.created_at ? ago(c.created_at) : '—'}</td>
               <td><span className="fx-row-actions">
-                <Button size="sm" onClick={() => setConfirm({ kind: 'restore', c })}><RotateCcw size={14} />Restore</Button>
-                <Button size="sm" variant="ghost" aria-label={`Delete ${c.label}`} onClick={() => setConfirm({ kind: 'delete', c })}><Trash2 size={14} /></Button>
+                <WriteButton size="sm" onClick={() => setConfirm({ kind: 'restore', c })}><RotateCcw size={14} />Restore</WriteButton>
+                <WriteButton size="sm" variant="ghost" aria-label={`Delete ${c.label}`} onClick={() => setConfirm({ kind: 'delete', c })}><Trash2 size={14} /></WriteButton>
               </span></td>
             </tr>
           ))}

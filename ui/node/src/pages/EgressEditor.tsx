@@ -6,6 +6,7 @@ import { Eye, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { Button, Card, Pill, Segmented, api, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { type EgressPolicy, type EgressRule, type EgressView, type ObservedFlow, type Proto, MODES, PRESETS, addRule, crowdedPrefixes, describeRule, fmtBytes, modeInfo, samePolicy, statusPill } from '../lib/egress';
+import { WriteButton } from './agentUi';
 
 /**
  * Egress policy for user-mode guests. `vmId` edits one VM (with observe → suggest → apply); without it this
@@ -125,9 +126,9 @@ export function EgressEditor({ vmId, notify }: { vmId?: string; notify: Notify }
           <label className="fx-check"><input type="checkbox" checked={applyRunning} onChange={(e) => setApplyRunning(e.target.checked)} /> Re-program running VMs that use the node default</label>
         ) : null}
         <div className="fx-actions" style={{ marginTop: 18 }}>
-          <Button variant="primary" busy={busy === 'save'} disabled={!dirty} onClick={save}>{dirty ? 'Apply changes' : 'Up to date'}</Button>
+          <WriteButton variant="primary" busy={busy === 'save'} disabled={!dirty} onClick={save}>{dirty ? 'Apply changes' : 'Up to date'}</WriteButton>
           {dirty ? <Button variant="ghost" onClick={() => setDraft(null)}>Discard</Button> : null}
-          {vmId && view.data?.source === 'vm' ? <Button variant="ghost" busy={busy === 'reset'} onClick={reset}><RotateCcw size={14} />Use node default</Button> : null}
+          {vmId && view.data?.source === 'vm' ? <WriteButton variant="ghost" busy={busy === 'reset'} onClick={reset}><RotateCcw size={14} />Use node default</WriteButton> : null}
         </div>
         {vmId && view.data?.running === false ? <p className="fx-muted" style={{ marginTop: 12 }}>The machine is stopped. The policy is saved and programmed when it starts.</p> : null}
       </Card>
@@ -177,8 +178,8 @@ function Observed({ vmId, mode, notify, onApplied }: { vmId: string; mode?: stri
         </div>
       )}
       <div className="fx-actions" style={{ marginTop: 16 }}>
-        <Button busy={busy === 'suggest'} disabled={list.length === 0} onClick={() => suggest(false)}><Eye size={14} />Preview rules</Button>
-        <Button variant="primary" busy={busy === 'apply'} disabled={list.length === 0} onClick={() => suggest(true)}><Sparkles size={14} />Allow what was seen</Button>
+        <WriteButton busy={busy === 'suggest'} disabled={list.length === 0} onClick={() => suggest(false)}><Eye size={14} />Preview rules</WriteButton>
+        <WriteButton variant="primary" busy={busy === 'apply'} disabled={list.length === 0} onClick={() => suggest(true)}><Sparkles size={14} />Allow what was seen</WriteButton>
       </div>
       {sug ? (
         <div style={{ marginTop: 14 }}>

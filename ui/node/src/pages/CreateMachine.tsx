@@ -168,7 +168,7 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
   }, [open]);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const body = useMemo(() => buildRequest(d), [d]);
-  const limits = useSizeLimits(!!host);
+  const limits = useSizeLimits();
   const problem = validate(d, step, limits);
   const choices = useMemo(() => imageChoices(catalog, builtins), [catalog, builtins]);
   const gaps = loginGaps(d, builtins, !!host);

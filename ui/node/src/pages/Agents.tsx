@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Card, EmptyState, Field, Hero, KV, Pill, Segmented, Sheet, Skeleton, Tabs, ago, api, left, navigate, streamEvents, useRoute, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
-import { errText } from './agentUi';
+import { errText, WriteButton } from './agentUi';
 import { ttlProblem } from '../lib/sandboxForm';
 import { TerminalView } from './TerminalView';
 import { Confirm, ReadOnlyNote, useMay } from './agentUi';
@@ -212,7 +212,7 @@ function Jobs({ id, live, notify }: { id: string; live: boolean; notify: Notify 
             <tbody>{(list.data ?? []).map((j) => (
               <tr key={j.job} className="is-clickable" onClick={() => setSel(j.job)}>
                 <td className="fx-mono">{j.command}</td><td><Pill tone={tone(j.state)}>{j.state}</Pill></td><td className="fx-muted">{j.exit_code ?? '—'}</td>
-                <td><span className="fx-row-actions">{j.state === 'running' ? <Button size="sm" onClick={(e) => { e.stopPropagation(); void kill(j); }}>Stop</Button> : null}</span></td>
+                <td><span className="fx-row-actions">{j.state === 'running' ? <WriteButton size="sm" onClick={(e) => { e.stopPropagation(); void kill(j); }}>Stop</WriteButton> : null}</span></td>
               </tr>))}</tbody></table></div>
         )}
       </Card>

@@ -11,6 +11,7 @@ import { NetworkFlow } from './NetworkFlow';
 import { CaptureTab, ObserveTab } from './NetworkObserve';
 import { NftablesCard } from './NetworkMore';
 import { FlowsTab, GroupsTab, InspectTab, PoliciesTab, ServicesTab, VnetsTab } from './NetworkTabs';
+import { WriteButton } from './agentUi';
 
 type NetTab = 'outbound' | 'vnets' | 'groups' | 'policies' | 'services' | 'flows' | 'observe' | 'capture' | 'inspect';
 const NET_TABS: { value: NetTab; label: string }[] = [
@@ -98,7 +99,7 @@ export function BackupsPage({ notify }: { notify: Notify }) {
                       <td className="fx-muted">{typeof b.size_bytes === 'number' ? fmtMiB(Math.round(b.size_bytes / 1048576)) : '—'}</td>
                       <td className="fx-muted">{b.live ? 'live' : 'offline'}{b.quiesced ? ' · quiesced' : ''}</td>
                       <td className="fx-muted">{typeof b.created_at === 'string' ? ago(b.created_at) : '—'}</td>
-                      <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label={`Delete ${name}`} onClick={() => setDel(name)}><Trash2 size={14} /></Button></span></td>
+                      <td><span className="fx-row-actions"><WriteButton size="sm" variant="ghost" aria-label={`Delete ${name}`} onClick={() => setDel(name)}><Trash2 size={14} /></WriteButton></span></td>
                     </tr>
                   );
                 })}

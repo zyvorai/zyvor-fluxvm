@@ -3,10 +3,11 @@
 
 import { useRef, useState } from 'react';
 import { Download, Play, Upload } from 'lucide-react';
-import { Button, Card, Field, Pill, api } from '@fluxvm/ui-core';
+import { Card, Field, Pill, api } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { SshKeysCard } from './SshKeysCard';
 import { type ExecResult, MAX_UPLOAD_BYTES, baseName, download, execFailure, execTone, fromBase64, isAbsPath, toBase64 } from '../lib/exec';
+import { WriteButton } from './agentUi';
 
 /** Run commands and move files through the guest agent. */
 export function GuestTab({ id, running, qga, notify }: { id: string; running: boolean; qga: boolean; notify: Notify }) {
@@ -76,10 +77,10 @@ export function GuestTab({ id, running, qga, notify }: { id: string; running: bo
   if (!running) return <Card title="Guest"><p className="fx-muted">Start the machine to run commands and transfer files through its agent.</p></Card>;
   return (
     <div className="fx-grid cols-2">
-      <Card title="Run a command" action={<Button size="sm" busy={busy === 'ping'} onClick={ping}>Ping agent</Button>}>
+      <Card title="Run a command" action={<WriteButton size="sm" busy={busy === 'ping'} onClick={ping}>Ping agent</WriteButton>}>
         <Field label="Command">{(i) => <input id={i} className="fx-input fx-mono" value={cmd} onChange={(e) => setCmd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && run()} />}</Field>
         <Field label="Timeout (seconds)">{(i) => <input id={i} className="fx-input" inputMode="numeric" value={timeout} onChange={(e) => setTimeoutS(e.target.value.replace(/\D/g, ''))} />}</Field>
-        <Button variant="primary" busy={busy === 'exec'} disabled={!cmd.trim()} onClick={run}><Play size={14} />Run</Button>
+        <WriteButton variant="primary" busy={busy === 'exec'} disabled={!cmd.trim()} onClick={run}><Play size={14} />Run</WriteButton>
         {err ? <div className="fx-error" role="alert" style={{ marginTop: 12 }}>{err}</div> : null}
         {res ? (
           <div style={{ marginTop: 16 }}>
@@ -91,11 +92,11 @@ export function GuestTab({ id, running, qga, notify }: { id: string; running: bo
       </Card>
       <Card title="Files">
         <Field label="Download from the guest">{(i) => <input id={i} className="fx-input fx-mono" value={path} onChange={(e) => setPath(e.target.value)} />}</Field>
-        <Button busy={busy === 'get'} onClick={get}><Download size={14} />Download</Button>
+        <WriteButton busy={busy === 'get'} onClick={get}><Download size={14} />Download</WriteButton>
         <h3 className="fx-subhead">Upload to the guest</h3>
         <Field label="Destination" hint="End with / to keep the file's name.">{(i) => <input id={i} className="fx-input fx-mono" value={dest} onChange={(e) => setDest(e.target.value)} />}</Field>
         <input ref={pick} type="file" hidden aria-label="Choose a file to upload" onChange={(e) => e.target.files?.[0] && put(e.target.files[0])} />
-        <Button busy={busy === 'put'} onClick={() => pick.current?.click()}><Upload size={14} />Choose a file…</Button>
+        <WriteButton busy={busy === 'put'} onClick={() => pick.current?.click()}><Upload size={14} />Choose a file…</WriteButton>
       </Card>
       {qga ? <SshKeysCard id={id} notify={notify} /> : null}
     </div>

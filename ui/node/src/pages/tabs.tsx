@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Camera, HardDrive, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
 import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMiB, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
-import { useMay } from './agentUi';
+import { useMay, WriteButton } from './agentUi';
 import { EgressEditor } from './EgressEditor';
 import { MacNetworkCard, MacOutboundCard } from './MacCards';
 import { GenericTable, rowsOf } from '../lib/generic';
@@ -97,7 +97,7 @@ export function StorageTab({ id, notify }: { id: string; notify: Notify }) {
   const sizeOf = (d: Disk) => (d.size_gib != null ? `${d.size_gib} GiB` : d.size_bytes != null ? `${(d.size_bytes / 2 ** 30).toFixed(1)} GiB` : '—');
   return (
     <>
-      <Card title="Disks" action={<Button size="sm" variant="primary" onClick={() => { setName(''); setAdd(true); }}><Plus size={14} />Add disk</Button>}>
+      <Card title="Disks" action={<WriteButton size="sm" variant="primary" onClick={() => { setName(''); setAdd(true); }}><Plus size={14} />Add disk</WriteButton>}>
         {list.length === 0 ? <p className="fx-muted">{disks.loading ? 'Loading…' : 'No disks reported.'}</p> : (
           <div className="fx-table-wrap">
             <table className="fx-table">
@@ -108,7 +108,7 @@ export function StorageTab({ id, notify }: { id: string; notify: Notify }) {
                     <td><HardDrive size={14} style={{ verticalAlign: -2, marginRight: 8 }} />{d.name}{d.name === 'root' ? <Pill tone="info" dot={false} raw>boot</Pill> : null}</td>
                     <td>{sizeOf(d)}</td>
                     <td className="fx-mono fx-muted">{d.path ?? '—'}</td>
-                    <td><span className="fx-row-actions"><Button size="sm" onClick={() => { setResize(d); setNewSize(String(d.size_gib ?? (d.size_bytes != null ? Math.ceil(d.size_bytes / 2 ** 30) : ''))); }}>Resize</Button>{d.name !== 'root' ? <Button size="sm" variant="ghost" aria-label={`Delete ${d.name}`} onClick={() => setDel(d)}><Trash2 size={14} /></Button> : null}</span></td>
+                    <td><span className="fx-row-actions"><WriteButton size="sm" onClick={() => { setResize(d); setNewSize(String(d.size_gib ?? (d.size_bytes != null ? Math.ceil(d.size_bytes / 2 ** 30) : ''))); }}>Resize</WriteButton>{d.name !== 'root' ? <WriteButton size="sm" variant="ghost" aria-label={`Delete ${d.name}`} onClick={() => setDel(d)}><Trash2 size={14} /></WriteButton> : null}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -244,8 +244,8 @@ export function MigrationTab({ id, backend, running, notify }: { id: string; bac
             {m.error ? <div className="fx-error" role="alert" style={{ marginTop: 12 }}>{m.error}</div> : null}
             {active ? (
               <div className="fx-actions" style={{ marginTop: 16 }}>
-                {m.phase === 'active' ? <Button onClick={() => run('post', () => api.post(`/v1/vms/${id}/migration/postcopy`), 'Switched to post-copy')} busy={busy === 'post'}>Switch to post-copy</Button> : null}
-                <Button variant="danger" busy={busy === 'cancel'} onClick={() => run('cancel', () => api.post(`/v1/vms/${id}/migration/cancel`), 'Migration cancelled')}>Cancel</Button>
+                {m.phase === 'active' ? <WriteButton onClick={() => run('post', () => api.post(`/v1/vms/${id}/migration/postcopy`), 'Switched to post-copy')} busy={busy === 'post'}>Switch to post-copy</WriteButton> : null}
+                <WriteButton variant="danger" busy={busy === 'cancel'} onClick={() => run('cancel', () => api.post(`/v1/vms/${id}/migration/cancel`), 'Migration cancelled')}>Cancel</WriteButton>
               </div>
             ) : null}
           </>
@@ -258,7 +258,7 @@ export function MigrationTab({ id, backend, running, notify }: { id: string; bac
             <Field label="Mode">{() => <Segmented label="Migration mode" value={mode} onChange={setMode} options={[{ value: 'pre-copy', label: 'Pre-copy' }, { value: 'post-copy', label: 'Post-copy' }]} />}</Field>
             <Field label="Bandwidth limit (Mbps)" hint="Optional.">{(i) => <input id={i} className="fx-input" inputMode="numeric" value={bw} onChange={(e) => setBw(e.target.value.replace(/\D/g, ''))} />}</Field>
             <Field label="Max downtime (ms)" hint="Optional.">{(i) => <input id={i} className="fx-input" inputMode="numeric" value={down} onChange={(e) => setDown(e.target.value.replace(/\D/g, ''))} />}</Field>
-            <Button variant="primary" busy={busy === 'start'} disabled={!dest.trim() || active} onClick={() => run('start', () => api.post(`/v1/vms/${id}/migration/start`, { destination: dest.trim(), mode, ...(bw ? { bandwidth_mbps: Number(bw) } : {}), ...(down ? { max_downtime_ms: Number(down) } : {}) }), 'Migration started')}>Start migration</Button>
+            <WriteButton variant="primary" busy={busy === 'start'} disabled={!dest.trim() || active} onClick={() => run('start', () => api.post(`/v1/vms/${id}/migration/start`, { destination: dest.trim(), mode, ...(bw ? { bandwidth_mbps: Number(bw) } : {}), ...(down ? { max_downtime_ms: Number(down) } : {}) }), 'Migration started')}>Start migration</WriteButton>
           </>
         )}
       </Card>

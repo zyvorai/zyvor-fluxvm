@@ -57,6 +57,12 @@ afterEach(async () => { await actFn?.(async () => root?.unmount()); root = null;
 const disabled = async (name: RegExp, want: boolean) => { await waitFor(() => expect(button(name)?.disabled).toBe(want)); };
 
 describe('read-only and unsupported controls', () => {
+  it.each([/Import OVA/, /Build image/, /Clean up/])('the image catalog keeps %s off for read-only', async (label) => {
+    fake({ admin: false });
+    await mount('images', 'ImagesPage');
+    await disabled(label, true);
+  });
+
   it.each([['volumes', 'VolumesPage', /Create volume/], ['images', 'ImagesPage', /Add image/], ['network', 'VnetsTab', /New network/]] as const)('%s is off for read-only', async (module, name, label) => {
     fake({ admin: false });
     await mount(module, name);
@@ -104,7 +110,9 @@ describe('forms', () => {
     expect(validate({ ...d, memory_mib: 32768 }, 1, mac)).toBe('');
     expect(limitsFor({ cpus: 10, memory_total_mib: 32768 }, false).vcpus).toBe(255);
     expect(sizeLimitProblem({ vcpus: 1, memory_mib: 1024, disk: 1e9 }, mac)).toMatch(/disk/);
-    expect(typeProblems({ ...emptyTypeDraft(), name: 'a', memory_mib: '99999999' }, mac.memoryMib).memory_mib).toMatch(/At most/);
+    expect(typeProblems({ ...emptyTypeDraft(), name: 'a', memory_mib: '99999999' }, mac).memory_mib).toMatch(/At most/);
+    expect(typeProblems({ ...emptyTypeDraft(), name: 'a', vcpus: '13' }, mac).vcpus).toBe('At most 10 vCPUs on this host.');
+    expect(typeProblems({ ...emptyTypeDraft(), name: 'a', vcpus: '13' }).vcpus).toBeUndefined();
   });
 
   it('makes a hostname as the daemon does', () => {

@@ -10,7 +10,7 @@ import { type DaemonVolume, volumeGrowProblem, volumeNameProblem } from '../lib/
 import { fmtBytes } from '../lib/egress';
 import { rowsOf } from '../lib/generic';
 import { VolumeDetailSheet } from './CatalogDetails';
-import { ReadOnlyNote, useMay } from './agentUi';
+import { ReadOnlyNote, useMay, WriteButton } from './agentUi';
 
 const enc = encodeURIComponent;
 
@@ -46,8 +46,8 @@ export function VolumesPage({ notify }: { notify: Notify }) {
                 <td>{v.attached_to.length ? v.attached_to.map((a) => <Pill key={a} tone="info">{a}</Pill>) : <Pill tone="idle">unused</Pill>}</td>
                 <td><span className="fx-row-actions">
                   <Button size="sm" variant="ghost" onClick={() => setDetail(v.name)}>Details</Button>
-                  <Button size="sm" variant="ghost" onClick={() => (setGrow(v), setNext(String(v.size_gib + 10)))}>Grow</Button>
-                  <Button size="sm" variant="ghost" aria-label={`Delete ${v.name}`} onClick={() => setDel(v)}><Trash2 size={14} /></Button>
+                  <WriteButton size="sm" variant="ghost" onClick={() => (setGrow(v), setNext(String(v.size_gib + 10)))}>Grow</WriteButton>
+                  <WriteButton size="sm" variant="ghost" aria-label={`Delete ${v.name}`} onClick={() => setDel(v)}><Trash2 size={14} /></WriteButton>
                 </span></td>
               </tr>
             ))}

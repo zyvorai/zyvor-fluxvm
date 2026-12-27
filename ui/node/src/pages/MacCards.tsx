@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useState } from 'react';
-import { Button, Card, KV, Pill, api, usePoll, type Vm } from '@fluxvm/ui-core';
+import { Card, KV, Pill, api, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { useAct } from '../lib/act';
 import { statusPill, type EgressView } from '../lib/egress';
 import { SCREEN_SIZES, canMove, cliNetwork, cliResize, hasCustomVirtio, isMacGuest, linkBadge, linkText, recoveryOn, type NetworkLink } from '../lib/macvm';
 import { CopyCmd } from './Images';
+import { WriteButton } from './agentUi';
 
 /** What limits the machine's outbound traffic right now, as the daemon reports it. */
 export function MacOutboundCard({ vm }: { vm: Vm }) {
@@ -34,14 +35,14 @@ export function MacNetworkCard({ vm, notify }: { vm: Vm; notify: Notify }) {
       <p>{badge && <Pill tone={badge.tone}>{badge.label}</Pill>} {linkText(link.data, vm)}</p>
       {link.error ? <p className="fx-error">{link.error.message}</p> : null}
       <div className="fx-actions">
-        <Button variant={mode === 'off' ? 'secondary' : 'danger'} busy={busy === 'off'} disabled={mode === 'off'} onClick={() => set('off')}>Unplug network</Button>
-        <Button variant={mode === 'off' ? 'primary' : 'secondary'} busy={busy === 'on'} disabled={mode === 'default'} onClick={() => set('on')}>Reconnect</Button>
-        {canMove(vm) && <Button busy={busy === 'nat'} disabled={mode === 'nat'} onClick={() => set('nat')}>Move to NAT</Button>}
+        <WriteButton variant={mode === 'off' ? 'secondary' : 'danger'} busy={busy === 'off'} disabled={mode === 'off'} onClick={() => set('off')}>Unplug network</WriteButton>
+        <WriteButton variant={mode === 'off' ? 'primary' : 'secondary'} busy={busy === 'on'} disabled={mode === 'default'} onClick={() => set('on')}>Reconnect</WriteButton>
+        {canMove(vm) && <WriteButton busy={busy === 'nat'} disabled={mode === 'nat'} onClick={() => set('nat')}>Move to NAT</WriteButton>}
       </div>
       {canMove(vm) && (
         <div className="fx-actions" style={{ marginTop: 10 }}>
           <input className="fx-input" style={{ maxWidth: 140 }} aria-label="Host interface" value={iface} onChange={(e) => setIface(e.target.value)} />
-          <Button busy={busy === 'bridge'} disabled={!iface.trim()} onClick={() => set('bridge')}>Move to bridge</Button>
+          <WriteButton busy={busy === 'bridge'} disabled={!iface.trim()} onClick={() => set('bridge')}>Move to bridge</WriteButton>
         </div>
       )}
       <p className="fx-muted" style={{ marginTop: 10 }}>No reboot. The choice stays after a restart until you reconnect. After a move the guest may need to renew its address.</p>
@@ -56,7 +57,7 @@ export function ScreenSizeCard({ vm, notify }: { vm: Vm; notify: Notify }) {
   return (
     <Card title="Screen size" action={<CopyCmd cmd={cliResize(vm.name, 1920, 1080)} notify={notify} />}>
       <div className="fx-actions">
-        {SCREEN_SIZES.map(([w, h]) => <Button key={w} size="sm" busy={busy === `${w}x${h}`} disabled={vm.status !== 'running'} onClick={() => resize(w, h)}>{w} × {h}</Button>)}
+        {SCREEN_SIZES.map(([w, h]) => <WriteButton key={w} size="sm" busy={busy === `${w}x${h}`} disabled={vm.status !== 'running'} onClick={() => resize(w, h)}>{w} × {h}</WriteButton>)}
       </div>
       <p className="fx-muted" style={{ marginTop: 10 }}>This changes the display’s preferred mode. The guest follows when its desktop switches to it; a guest without a desktop keeps its current mode.</p>
     </Card>
@@ -82,11 +83,11 @@ export function MacFeaturesCard({ vm, notify, refresh }: { vm: Vm; notify: Notif
       <KV rows={rows} />
       <div className="fx-actions" style={{ marginTop: 10 }}>
         {isMacGuest(vm) && (
-          <Button busy={busy === 'recovery'} disabled={!stopped} title={stopped ? '' : 'Stop the machine first'} onClick={() => run('recovery', () => api.post(`/v1/vms/${vm.id}/vz/recovery`, { enabled: !recoveryOn(vm) }), recoveryOn(vm) ? 'Starts normally again' : 'Next start goes to macOS Recovery', async () => { await refresh(); })}>
+          <WriteButton busy={busy === 'recovery'} disabled={!stopped} title={stopped ? '' : 'Stop the machine first'} onClick={() => run('recovery', () => api.post(`/v1/vms/${vm.id}/vz/recovery`, { enabled: !recoveryOn(vm) }), recoveryOn(vm) ? 'Starts normally again' : 'Next start goes to macOS Recovery', async () => { await refresh(); })}>
             {recoveryOn(vm) ? 'Start normally' : 'Start in Recovery'}
-          </Button>
+          </WriteButton>
         )}
-        {hasCustomVirtio(vm) && <Button busy={busy === 'reset'} disabled={!running} onClick={() => run('reset', () => api.post(`/v1/vms/${vm.id}/vz/custom-virtio/reset`, {}), 'virtio-flux reset requested')}>Reset virtio-flux</Button>}
+        {hasCustomVirtio(vm) && <WriteButton busy={busy === 'reset'} disabled={!running} onClick={() => run('reset', () => api.post(`/v1/vms/${vm.id}/vz/custom-virtio/reset`, {}), 'virtio-flux reset requested')}>Reset virtio-flux</WriteButton>}
       </div>
     </Card>
   );

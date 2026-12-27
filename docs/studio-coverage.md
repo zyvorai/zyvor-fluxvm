@@ -135,7 +135,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/environment` | read-only | wired | `lib/studioTest.ts`, `pages/Detected.tsx`, `pages/Setup.tsx` |
 | GET | `/v1/events` | read-only | wired | `lib/events.ts`, `lib/shared.ts`, `lib/studioTest.ts` +2 |
 | GET | `/v1/events/stream` | read-only | wired | `pages/MachineDetail.tsx`, `pages/Overview.tsx` |
-| GET | `/v1/host/apple` | read-only | wired | `pages/CreateMachine.tsx`, `pages/HostHw.tsx` |
+| GET | `/v1/host/apple` | read-only | wired | `lib/sizeLimits.ts`, `pages/CreateMachine.tsx`, `pages/HostHw.tsx` |
 | GET | `/v1/host/apple/capabilities` | read-only | wired | `pages/HostHw.tsx` |
 | GET | `/v1/host/apple/ipsw` | read-only | wired | `pages/HostHw.tsx` |
 | POST | `/v1/host/apple/ipsw` | admin | wired | `pages/HostHw.tsx` |

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Plug, Unplug } from 'lucide-react';
 import { Button, Pill } from '@fluxvm/ui-core';
 import { type ResizeFormat, resizeMessage, termTheme, wsUrl } from '../lib/ws';
+import { WriteButton } from './agentUi';
 
 type State = 'idle' | 'connecting' | 'open' | 'closed';
 
@@ -82,7 +83,7 @@ export function TerminalView({ connect, resize = 'none', readOnly = false, hint,
         <Pill tone={state === 'open' ? 'ok' : state === 'connecting' ? 'info' : 'idle'}>{state === 'idle' ? 'not connected' : state}</Pill>
         {hint ? <span className="fx-muted">{hint}</span> : null}
         <span style={{ marginLeft: 'auto' }}>
-          {state === 'open' || state === 'connecting' ? <Button size="sm" onClick={() => ref.current?.stop()}><Unplug size={14} />Disconnect</Button> : <Button size="sm" variant="primary" onClick={() => void ref.current?.start()}><Plug size={14} />{state === 'closed' ? 'Reconnect' : 'Connect'}</Button>}
+          {state === 'open' || state === 'connecting' ? <Button size="sm" onClick={() => ref.current?.stop()}><Unplug size={14} />Disconnect</Button> : <WriteButton size="sm" variant="primary" onClick={() => void ref.current?.start()}><Plug size={14} />{state === 'closed' ? 'Reconnect' : 'Connect'}</WriteButton>}
         </span>
       </div>
       {err ? <div className="fx-error" role="alert">{err}</div> : null}

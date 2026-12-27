@@ -27,11 +27,14 @@ export function sizeLimitProblem(s: { vcpus: number; memory_mib: number; disk: n
   return '';
 }
 
-export function useSizeLimits(mac: boolean): Limits {
+/** The bounds on this host. `GET /v1/host/apple` answers only on a Mac, so every size form decides the same way. */
+export function useSizeLimits(): Limits {
   const [host, setHost] = useState<NodeStats['host'] | null>(null);
+  const [mac, setMac] = useState(false);
   useEffect(() => {
     let live = true;
     api.get<NodeStats>('/v1/stats').then((r) => live && setHost(r?.host ?? null)).catch(() => undefined);
+    api.get<unknown>('/v1/host/apple').then((r) => live && setMac(!!r)).catch(() => undefined);
     return () => { live = false; };
   }, []);
   return limitsFor(host, mac);

@@ -5,7 +5,7 @@
 // named machine sizes (vCPUs, memory, limits) and device defaults (disk bus, secure boot, TPM). The rules here are the daemon's
 // (`fluxvm_core::instancetype`), so a form says what is wrong before the request; the daemon's own text is still shown if it refuses.
 
-import { NO_HOST_LIMITS } from './sizeLimits';
+import { NO_HOST_LIMITS, type Limits as HostLimits } from './sizeLimits';
 
 export interface Limits { net_mbit_limit?: number; net_pps_limit?: number; blk_mbit_limit?: number; blk_ops_limit?: number }
 export interface TypeSpec { vcpus: number; memory_mib: number; max_vcpus?: number; max_memory_mib?: number; hugepages?: boolean; cpu_model?: string; limits?: Limits }
@@ -52,17 +52,17 @@ export function draftFrom(t: InstanceType): TypeDraft {
 const whole = (raw: string): number | null => (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
 
 /** Every problem the daemon would refuse the draft for, keyed by field, in the daemon's words. */
-export function typeProblems(d: TypeDraft, maxMemoryMib: number = NO_HOST_LIMITS.memoryMib): Record<string, string> {
+export function typeProblems(d: TypeDraft, limits: HostLimits = NO_HOST_LIMITS): Record<string, string> {
   const p: Record<string, string> = {};
   const name = classNameProblem(d.name);
   if (name) p.name = name;
   if (d.version.trim() && (whole(d.version) === null || whole(d.version)! < 1)) p.version = 'Versions start at 1. Leave it empty for the next free one.';
   const v = whole(d.vcpus);
   if (v === null || v < 1) p.vcpus = 'At least 1 vCPU.';
-  else if (v > 255) p.vcpus = 'At most 255 vCPUs.';
+  else if (v > limits.vcpus) p.vcpus = limits.vcpus < NO_HOST_LIMITS.vcpus ? `At most ${limits.vcpus} vCPUs on this host.` : `At most ${limits.vcpus} vCPUs.`;
   const m = whole(d.memory_mib);
   if (m === null || m < 128) p.memory_mib = 'At least 128 MiB.';
-  else if (m > maxMemoryMib) p.memory_mib = `At most ${maxMemoryMib} MiB, the memory of this host.`;
+  else if (m > limits.memoryMib) p.memory_mib = `At most ${limits.memoryMib} MiB, the memory of this host.`;
   if (d.max_vcpus.trim()) {
     const x = whole(d.max_vcpus);
     if (x === null || x > 255) p.max_vcpus = 'A whole number up to 255.';

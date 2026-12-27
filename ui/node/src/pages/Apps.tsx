@@ -10,6 +10,7 @@ import { type App, type Apps, type RunForm, appCommands, appTone, appsPath, apps
 import { type KubeClusterItem, kubeProblem, shortImage } from '../lib/kube';
 import { PodWindow, type PodTab } from './PodWindow';
 import { CopyCmd } from './Images';
+import { WriteButton } from './agentUi';
 
 /** Images that run on a cluster like `docker run`: start one, watch it, read its logs, scale it, remove it. */
 export function AppsPage({ notify }: { notify: Notify }) {
@@ -89,7 +90,7 @@ export function AppsPage({ notify }: { notify: Notify }) {
             </div>
             {problem ? <p className="fx-muted" role="status">{problem}</p> : null}
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <Button variant="primary" busy={busy === 'run'} disabled={!form.image.trim() || !!problem || !!busy} onClick={() => void run()}><Play size={14} />Run</Button>
+              <WriteButton variant="primary" busy={busy === 'run'} disabled={!form.image.trim() || !!problem || !!busy} onClick={() => void run()}><Play size={14} />Run</WriteButton>
               <Button variant="ghost" onClick={() => void copy(runCommand(current, form))}><Copy size={14} />Copy as fluxctl</Button>
             </div>
           </Card>
@@ -124,13 +125,13 @@ export function AppsPage({ notify }: { notify: Notify }) {
                       <td className="fx-mono">{a.port ?? '—'}</td>
                       <td><span className="fx-row-actions">
                         <Button size="sm" variant="ghost" aria-label={`Logs of ${a.name}`} disabled={!first} onClick={() => setOpen({ app: a, tab: 'logs' })}><ScrollText size={14} />Logs</Button>
-                        <Button size="sm" variant="ghost" aria-label={`Shell in ${a.name}`} disabled={!first} onClick={() => setOpen({ app: a, tab: 'shell' })}><SquareTerminal size={14} />Shell</Button>
-                        <Button size="sm" variant="ghost" aria-label={`Fewer copies of ${a.name}`} disabled={!!busy || a.desired <= 0} busy={busy === key + 'scale'} onClick={() => void scale(a, a.desired - 1)}><Minus size={14} /></Button>
-                        <Button size="sm" variant="ghost" aria-label={`More copies of ${a.name}`} disabled={!!busy} onClick={() => void scale(a, a.desired + 1)}><Plus size={14} /></Button>
+                        <WriteButton size="sm" variant="ghost" aria-label={`Shell in ${a.name}`} disabled={!first} onClick={() => setOpen({ app: a, tab: 'shell' })}><SquareTerminal size={14} />Shell</WriteButton>
+                        <WriteButton size="sm" variant="ghost" aria-label={`Fewer copies of ${a.name}`} disabled={!!busy || a.desired <= 0} busy={busy === key + 'scale'} onClick={() => void scale(a, a.desired - 1)}><Minus size={14} /></WriteButton>
+                        <WriteButton size="sm" variant="ghost" aria-label={`More copies of ${a.name}`} disabled={!!busy} onClick={() => void scale(a, a.desired + 1)}><Plus size={14} /></WriteButton>
                         {confirm === key ? (
-                          <Button size="sm" variant="danger" aria-label={`Confirm removing ${a.name}`} busy={busy === key + 'delete'} onClick={() => void remove(a)}>Remove {a.name}?</Button>
+                          <WriteButton size="sm" variant="danger" aria-label={`Confirm removing ${a.name}`} busy={busy === key + 'delete'} onClick={() => void remove(a)}>Remove {a.name}?</WriteButton>
                         ) : (
-                          <Button size="sm" variant="ghost" aria-label={`Remove ${a.name}`} disabled={!!busy} onClick={() => setConfirm(key)}><Trash2 size={14} />Remove</Button>
+                          <WriteButton size="sm" variant="ghost" aria-label={`Remove ${a.name}`} disabled={!!busy} onClick={() => setConfirm(key)}><Trash2 size={14} />Remove</WriteButton>
                         )}
                         <Button size="sm" variant="ghost" aria-label={`Copy fluxctl logs command for ${a.name}`} title={cmd.logs} onClick={() => void copy(cmd.logs)}><Copy size={14} />Copy as fluxctl</Button>
                       </span></td>
