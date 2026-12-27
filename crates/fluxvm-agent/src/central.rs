@@ -21,6 +21,8 @@ mod failover;
 mod ha_rt;
 #[path = "central_metrics.rs"]
 mod metrics;
+#[path = "central_node_auth.rs"]
+mod node_auth;
 #[path = "central_notify.rs"]
 mod notify;
 #[path = "central_pair.rs"]
@@ -325,6 +327,7 @@ impl<E: std::fmt::Display> From<E> for AppError {
 struct Fleet {
     nodes: Arc<Mutex<HashMap<String, NodeInfo>>>,
     http: reqwest::Client,
+    node_auth: Arc<node_auth::NodeAuth>,
     persist_path: Option<PathBuf>,
     lock_path: Option<PathBuf>,
     /// Shared secret; when `Some`, all `/fleet/*` routes require Bearer.
@@ -352,6 +355,19 @@ struct Fleet {
 }
 
 impl Fleet {
+    /// A request to a node's API, carrying that node's own token when one is configured (see [`node_auth`]).
+    fn node_request(
+        &self,
+        node: &NodeInfo,
+        method: reqwest::Method,
+        path: impl std::fmt::Display,
+    ) -> reqwest::RequestBuilder {
+        let req = self
+            .http
+            .request(method, format!("{}{path}", node.fluxvm_url));
+        self.node_auth.authorize(&node.name, &node.fluxvm_url, req)
+    }
+
     /// Writes `fleet-tenancy.json` (no-op for an in-memory test fleet).
     fn persist_tenancy(&self, state: &TenancyState) {
         if let (Some(path), Some(lock)) = (&self.tenancy_path, &self.lock_path) {
@@ -871,6 +887,7 @@ pub fn router_with_flush(
     let fleet = Fleet {
         nodes: Arc::new(Mutex::new(initial)),
         http: reqwest::Client::new(),
+        node_auth: Arc::new(node_auth::NodeAuth::load(&cfg.state_dir)),
         persist_path: Some(persist_path),
         lock_path: Some(lock_path),
         token: cfg.token,
@@ -1779,8 +1796,7 @@ async fn dispatch_create(
     body: &Value,
 ) -> Result<Value, DispatchError> {
     let resp = fleet
-        .http
-        .post(format!("{}/v1/vms", target.fluxvm_url))
+        .node_request(target, reqwest::Method::POST, "/v1/vms")
         .json(body)
         .send()
         .await
@@ -2342,8 +2358,16 @@ async fn list_vms_all(fleet: &Fleet) -> Json<Value> {
     // All nodes at once (bounded); a node that cannot answer is named in `unreachable_nodes`, never dropped silently.
     let answers = registry::bounded(targets, |node| {
         let http = fleet.http.clone();
+        let auth = fleet.node_auth.clone();
         async move {
-            let r = http.get(format!("{}/v1/vms", node.fluxvm_url)).send().await;
+            let r = auth
+                .authorize(
+                    &node.name,
+                    &node.fluxvm_url,
+                    http.get(format!("{}/v1/vms", node.fluxvm_url)),
+                )
+                .send()
+                .await;
             let outcome = match r {
                 Ok(resp) => {
                     let status = resp.status();
@@ -2417,8 +2441,7 @@ async fn node_vms(
         })?
     };
     let resp = fleet
-        .http
-        .get(format!("{}/v1/vms", target.fluxvm_url))
+        .node_request(&target, reqwest::Method::GET, "/v1/vms")
         .send()
         .await?;
     let status = resp.status();
@@ -2484,8 +2507,7 @@ async fn delete_vm_on_node(fleet: &Fleet, node: &str, id: &str) -> Result<Status
         })?
     };
     let resp = fleet
-        .http
-        .delete(format!("{}/v1/vms/{}", target.fluxvm_url, id))
+        .node_request(&target, reqwest::Method::DELETE, format!("/v1/vms/{}", id))
         .send()
         .await?;
     let status = resp.status();
@@ -3350,6 +3372,7 @@ mod tests {
         Fleet {
             nodes: Arc::new(Mutex::new(nodes)),
             http: reqwest::Client::new(),
+            node_auth: Default::default(),
             persist_path: None,
             lock_path: None,
             token: None,
@@ -3423,6 +3446,52 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         (format!("http://{addr}"), hits)
+    }
+
+    #[tokio::test]
+    async fn each_node_gets_only_its_own_token() {
+        use std::os::unix::fs::PermissionsExt;
+        let echo = axum::Router::new().route(
+            "/v1/vms",
+            axum::routing::get(|h: axum::http::HeaderMap| async move {
+                h.get(axum::http::header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("none")
+                    .to_owned()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, echo).await.unwrap() });
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(node_auth::FILE_NAME);
+        std::fs::write(
+            &path,
+            json!({"nodes": [{"name": "a", "url": url, "token": "ta"}]}).to_string(),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mut fleet = test_fleet(HashMap::new());
+        fleet.token = Some("fleet".into());
+        fleet.node_auth = Arc::new(node_auth::NodeAuth::load(dir.path()));
+
+        for (name, want) in [("a", "Bearer ta"), ("b", "none")] {
+            let node: NodeInfo = serde_json::from_value(json!({
+                "name": name, "fluxvm_url": url, "vcpus_total": 1, "memory_mib_total": 1,
+                "vm_count": 0, "last_seen": Utc::now(),
+            }))
+            .unwrap();
+            let sent = fleet
+                .node_request(&node, reqwest::Method::GET, "/v1/vms")
+                .send()
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap();
+            assert_eq!(sent, want, "{name}");
+        }
     }
 
     #[tokio::test]

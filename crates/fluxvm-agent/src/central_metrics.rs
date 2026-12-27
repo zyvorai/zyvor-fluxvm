@@ -413,10 +413,17 @@ pub(super) fn spawn_collector(fleet: Fleet) {
     });
 }
 
-async fn fetch_stats(http: &reqwest::Client, url: &str) -> Result<NodeStats, String> {
+async fn fetch_stats(
+    http: &reqwest::Client,
+    url: &str,
+    token: Option<&str>,
+) -> Result<NodeStats, String> {
     let work = async {
-        let mut resp = http
-            .get(format!("{url}/v1/stats"))
+        let mut req = http.get(format!("{url}/v1/stats"));
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        let mut resp = req
             .timeout(POLL_TIMEOUT)
             .send()
             .await
@@ -454,7 +461,12 @@ pub(super) async fn collect_once(fleet: &Fleet) -> (usize, usize) {
     fleet.metrics.retain_nodes(&registered);
     let results = super::registry::bounded(targets, |(name, url)| {
         let http = fleet.http.clone();
-        async move { (name, fetch_stats(&http, &url).await) }
+        let auth = fleet.node_auth.clone();
+        async move {
+            let token = auth.token_for(&name, &url).map(str::to_owned);
+            let stats = fetch_stats(&http, &url, token.as_deref()).await;
+            (name, stats)
+        }
     })
     .await;
     let (mut polled, mut failed) = (0, 0);

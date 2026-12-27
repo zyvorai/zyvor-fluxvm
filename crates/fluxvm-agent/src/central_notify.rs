@@ -877,6 +877,7 @@ mod tests {
         let fleet = Fleet {
             nodes: Default::default(),
             http: reqwest::Client::new(),
+            node_auth: Default::default(),
             persist_path: None,
             lock_path: None,
             token: None,

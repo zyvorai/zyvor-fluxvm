@@ -244,11 +244,11 @@ pub(super) async fn screen(
     };
     let width = q.max_width.unwrap_or(1280).clamp(160, 3840);
     let resp = fleet
-        .http
-        .get(format!(
-            "{}/v1/vms/{id}/screenshot?max_width={width}",
-            target.fluxvm_url
-        ))
+        .node_request(
+            &target,
+            reqwest::Method::GET,
+            format!("/v1/vms/{id}/screenshot?max_width={width}"),
+        )
         .send()
         .await?;
     let status = resp.status();

@@ -51,8 +51,7 @@ async fn node_by_name(fleet: &Fleet, name: &str) -> Result<NodeInfo, AppError> {
 /// `GET {node}/v1/vms` items.
 async fn fetch_node_vms(fleet: &Fleet, node: &NodeInfo) -> Result<Vec<Value>, AppError> {
     let resp = fleet
-        .http
-        .get(format!("{}/v1/vms", node.fluxvm_url))
+        .node_request(node, reqwest::Method::GET, "/v1/vms")
         .send()
         .await
         .map_err(|e| {
@@ -1131,8 +1130,7 @@ pub(super) async fn macos_pool_checkout(
     let mut last = String::new();
     for n in &order {
         let resp = match fleet
-            .http
-            .post(format!("{}/v1/macos-pool/checkout", n.fluxvm_url))
+            .node_request(n, reqwest::Method::POST, "/v1/macos-pool/checkout")
             .send()
             .await
         {
@@ -1172,8 +1170,11 @@ pub(super) async fn macos_pool_return(
     }
     let target = node_by_name(&fleet, &node).await?;
     let resp = fleet
-        .http
-        .post(format!("{}/v1/macos-pool/{id}/return", target.fluxvm_url))
+        .node_request(
+            &target,
+            reqwest::Method::POST,
+            format!("/v1/macos-pool/{id}/return"),
+        )
         .send()
         .await
         .map_err(|e| {
@@ -1675,12 +1676,11 @@ pub(super) async fn vm_power(
     }
     let target = node_by_name(&fleet, &node).await?;
     let resp = fleet
-        .http
-        .post(format!(
-            "{}/v1/vms/{}/{action}",
-            target.fluxvm_url,
-            path_segment(&id)
-        ))
+        .node_request(
+            &target,
+            reqwest::Method::POST,
+            format!("/v1/vms/{}/{action}", path_segment(&id)),
+        )
         .send()
         .await?;
     let status = resp.status();
@@ -1727,12 +1727,11 @@ pub(super) async fn vm_input(
     }
     let target = node_by_name(&fleet, &node).await?;
     let resp = fleet
-        .http
-        .post(format!(
-            "{}/v1/vms/{}/input",
-            target.fluxvm_url,
-            path_segment(&id)
-        ))
+        .node_request(
+            &target,
+            reqwest::Method::POST,
+            format!("/v1/vms/{}/input", path_segment(&id)),
+        )
         .json(&body)
         .send()
         .await?;
@@ -1776,12 +1775,11 @@ pub(super) async fn vm_logs(
     let lines = q.lines.unwrap_or(200).clamp(1, 5000);
     let target = node_by_name(&fleet, &node).await?;
     let resp = fleet
-        .http
-        .get(format!(
-            "{}/v1/vms/{}/logs?lines={lines}",
-            target.fluxvm_url,
-            path_segment(&id)
-        ))
+        .node_request(
+            &target,
+            reqwest::Method::GET,
+            format!("/v1/vms/{}/logs?lines={lines}", path_segment(&id)),
+        )
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await?;
@@ -1841,12 +1839,11 @@ pub(super) async fn exec_vm(
     }
     let target = node_by_name(&fleet, &node).await?;
     let resp = fleet
-        .http
-        .post(format!(
-            "{}/v1/vms/{}/agent",
-            target.fluxvm_url,
-            path_segment(&id)
-        ))
+        .node_request(
+            &target,
+            reqwest::Method::POST,
+            format!("/v1/vms/{}/agent", path_segment(&id)),
+        )
         .json(&body)
         .send()
         .await?;
@@ -2075,6 +2072,7 @@ mod tests {
                 nodes.into_iter().map(|n| (n.name.clone(), n)).collect(),
             )),
             http: reqwest::Client::new(),
+            node_auth: Default::default(),
             persist_path: None,
             lock_path: None,
             token: Some("admin-token".into()),

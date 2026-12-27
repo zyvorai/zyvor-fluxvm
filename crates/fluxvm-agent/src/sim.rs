@@ -1053,6 +1053,7 @@ pub async fn run(cfg: SimConfig) -> Result<()> {
         fluxvm_url: url.clone(),
         advertise_url: url,
         interval: cfg.interval,
+        fluxvm_token: None,
         token: cfg.token,
         labels: cfg.labels,
         overlay_config: cfg.overlay_config,

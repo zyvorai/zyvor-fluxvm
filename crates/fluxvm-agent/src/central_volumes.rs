@@ -223,8 +223,7 @@ pub(super) async fn create_volume(
     let f = fleet.clone();
     let task = tokio::spawn(async move {
         let sent = f
-            .http
-            .post(format!("{}/v1/volumes", target.fluxvm_url))
+            .node_request(&target, reqwest::Method::POST, "/v1/volumes")
             .json(&json!({"name": volume.id, "size_gib": volume.size_gib}))
             .send()
             .await;
@@ -289,8 +288,7 @@ pub(super) async fn delete_volume(
             // A Mac that was deregistered took the file with it.
             None => Ok(()),
             Some(n) => match f
-                .http
-                .delete(format!("{}/v1/volumes/{}", n.fluxvm_url, v.id))
+                .node_request(&n, reqwest::Method::DELETE, format!("/v1/volumes/{}", v.id))
                 .send()
                 .await
             {
@@ -364,8 +362,11 @@ pub(super) async fn resize_volume(
     let f = fleet.clone();
     let task = tokio::spawn(async move {
         let done: Result<(), AppError> = match f
-            .http
-            .post(format!("{}/v1/volumes/{}/resize", target.fluxvm_url, v.id))
+            .node_request(
+                &target,
+                reqwest::Method::POST,
+                format!("/v1/volumes/{}/resize", v.id),
+            )
             .json(&json!({"size_gib": size}))
             .send()
             .await
