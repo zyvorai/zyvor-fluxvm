@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: zyvorai/guestkit
-          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          ref: v1.3.6   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
           path: guestkit
 
       # The zyvor-build runners run as one user on one machine, so they share $HOME/.cargo. rust-cache cleans
@@ -108,7 +108,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: zyvorai/guestkit
-          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          ref: v1.3.6   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
           path: guestkit
 
       - name: Install Rust
@@ -163,7 +163,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: zyvorai/guestkit
-          ref: v1   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
+          ref: v1.3.6   # packaging/guestkit.ref; checked by scripts/check-guestkit-pin.sh
           path: guestkit
 
       - name: Install Rust
