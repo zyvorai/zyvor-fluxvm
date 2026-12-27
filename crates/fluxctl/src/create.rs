@@ -40,7 +40,8 @@ pub struct CreateArgs {
     #[arg(long, value_name = "NAME")]
     pub user: Option<String>,
     /// File holding an SSH public key for that user, repeatable. With a built-in image and no spec file the default
-    /// is your first `~/.ssh` key (one is generated if you have none).
+    /// is your first `~/.ssh` key (one is generated if you have none). Without one, a `vz` Linux guest with a user
+    /// still authorises the daemon's key, which `exec`, `ssh` and `port-forward` on this machine log in with.
     #[arg(long = "ssh-key", value_name = "FILE")]
     pub ssh_key: Vec<PathBuf>,
     /// Guest host name (default for a built-in image: the VM name).

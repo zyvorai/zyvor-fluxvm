@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`fluxctl ssh` and `port-forward` log in to a `vz` VM with the daemon's SSH key too**, as `exec` does, when the VM authorises it. A VM made with `create --spec ... --user NAME` and no `--ssh-key` failed with `Permission denied (publickey)`. Existing VMs work without being recreated. This applies to the local daemon; a remote one keeps its key.
+- **`poweroff` and `reboot` work on `vz` Linux guests without the guest agent**, over SSH. `ping` and the interactive `console` still need the agent; their error and the help of `exec`, `copy-to`, `copy-from`, `ping`, `console`, `poweroff` and `reboot` now say what needs it.
+- **A balloon that leaves a `vz` guest under 256 MiB is refused** (CLI and `POST /v1/vms/{id}/balloon`). `balloon --set-mib 768` on a 768 MiB VM was accepted and the guest stopped answering. **Behaviour change:** idle reclaim also stops at 256 MiB on `vz`. `balloon --help` no longer says KVM engine only.
+
 ## 0.4.38 (2026-12-27)
 
 - **Security: fleet central could send the fleet operator token to a node.** For a node without an entry in `node-tokens.json`, tunnels and the VNC screen fell back to the operator token and sent it to the URL the node itself reported. Only the configured per-node token is sent now, so a node that requires authentication and has no entry refuses tunnels and screens. Releases 0.4.26 to 0.4.37 sent the fleet token to the node's address on every tunnel and screen; they have no `node-tokens.json`, so until you upgrade, turn tunnels off (`tunnels.enabled = false` in the fleet policy). Rotate the fleet token if a node you do not trust may have received it.

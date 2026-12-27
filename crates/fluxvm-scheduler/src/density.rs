@@ -19,7 +19,9 @@ use anyhow::{Context, Result, bail};
 use chrono::{Duration, Utc};
 use fluxvm_core::model::{BackendKind, VmRecord, VmStatus};
 use fluxvm_core::pressure_admission::{PressureLevel, check_pressure, is_enabled, sample_host};
-use fluxvm_hypervisor::balloon_ctl::{BalloonStatus, MIN_GUEST_MIB};
+use fluxvm_hypervisor::balloon_ctl::{
+    BalloonStatus, MIN_GUEST_MIB, VZ_MIN_GUEST_MIB, check_balloon_floor,
+};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
@@ -78,10 +80,19 @@ pub fn parse_smaps_rollup(text: &str) -> Result<MemUsage> {
 }
 
 /// Balloon size an idle sandbox is inflated to: `percent` of its memory,
-/// never leaving the guest under the balloon floor. 0 when disabled.
-pub fn idle_balloon_target_mib(memory_mib: u64, percent: u8) -> u64 {
+/// never leaving the guest under `min_guest_mib`. 0 when disabled.
+pub fn idle_balloon_target_mib(memory_mib: u64, percent: u8, min_guest_mib: u64) -> u64 {
     let pct = u64::from(percent.min(90));
-    (memory_mib * pct / 100).min(memory_mib.saturating_sub(MIN_GUEST_MIB))
+    (memory_mib * pct / 100).min(memory_mib.saturating_sub(min_guest_mib))
+}
+
+/// Guest memory the balloon never takes on `backend`.
+pub fn balloon_floor_mib(backend: BackendKind) -> u64 {
+    if backend == BackendKind::Vz {
+        VZ_MIN_GUEST_MIB
+    } else {
+        MIN_GUEST_MIB
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,6 +245,7 @@ impl VmManager {
                 ReclaimAction::Inflate => idle_balloon_target_mib(
                     vm.request.memory_mib,
                     self.cfg.sandbox.idle_balloon_percent,
+                    balloon_floor_mib(vm.backend),
                 ),
                 ReclaimAction::Deflate => 0,
                 ReclaimAction::Nothing => continue,
@@ -287,6 +299,10 @@ pub fn inflated_balloons() -> usize {
 async fn balloon_request(vm: &VmRecord, balloon_mib: Option<u64>) -> Result<BalloonStatus> {
     crate::require_live(vm, false)?;
     if vm.backend == BackendKind::Vz {
+        // The runner only clamps to Virtualization.framework's own minimum, which no booted guest survives.
+        if let Some(mib) = balloon_mib {
+            check_balloon_floor(vm.request.memory_mib, mib, VZ_MIN_GUEST_MIB)?;
+        }
         let s = fluxvm_apple::balloon_control(vm, balloon_mib).await?;
         return Ok(BalloonStatus {
             memory_mib: s.memory_mib,
@@ -368,12 +384,17 @@ Swap:               512 kB
 
     #[test]
     fn idle_target_is_a_percentage_with_a_floor() {
-        assert_eq!(idle_balloon_target_mib(1024, 50), 512);
-        assert_eq!(idle_balloon_target_mib(1024, 0), 0);
+        assert_eq!(idle_balloon_target_mib(1024, 50, MIN_GUEST_MIB), 512);
+        assert_eq!(idle_balloon_target_mib(1024, 0, MIN_GUEST_MIB), 0);
         // Clamped to 90 percent, then to memory minus the guest floor.
-        assert_eq!(idle_balloon_target_mib(1024, 200), 921);
-        assert_eq!(idle_balloon_target_mib(100, 90), 36);
-        assert_eq!(idle_balloon_target_mib(32, 50), 0);
+        assert_eq!(idle_balloon_target_mib(1024, 200, MIN_GUEST_MIB), 921);
+        assert_eq!(idle_balloon_target_mib(100, 90, MIN_GUEST_MIB), 36);
+        assert_eq!(idle_balloon_target_mib(32, 50, MIN_GUEST_MIB), 0);
+        assert_eq!(
+            idle_balloon_target_mib(768, 90, balloon_floor_mib(BackendKind::Vz)),
+            512
+        );
+        assert_eq!(balloon_floor_mib(BackendKind::FluxVm), MIN_GUEST_MIB);
     }
 
     #[test]

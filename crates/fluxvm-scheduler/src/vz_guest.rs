@@ -112,6 +112,23 @@ pub(crate) fn needs_daemon_ssh_key(create: &CreateVmRequest) -> bool {
         && create.cloud_init.as_ref().is_some_and(|c| c.user.is_some())
 }
 
+/// Whether `poweroff` and `reboot` go over SSH: a `vz` Linux guest without the agent. A container sandbox runs no sshd.
+pub(crate) fn power_over_ssh(vm: &VmRecord) -> bool {
+    vm.backend == fluxvm_core::model::BackendKind::Vz
+        && !crate::oci_sandbox::is_oci(vm)
+        && !is_macos_guest(&vm.request)
+        && agent_path(&vm.request) == AgentPath::Skip
+}
+
+/// The guest script for `verb` (`poweroff` or `reboot`). `--no-block` lets ssh return before sshd is stopped, and a login
+/// without root or password-less sudo fails instead of looking like success.
+fn power_script(verb: &str) -> String {
+    format!(
+        "S=; [ \"$(id -u)\" = 0 ] || S='sudo -n'; if command -v systemctl >/dev/null 2>&1; then $S systemctl --no-block \
+         {verb}; else $S {verb}; fi"
+    )
+}
+
 /// How a request to `create`'s guest should try the agent.
 #[derive(Debug, PartialEq, Eq)]
 enum AgentPath {
@@ -368,6 +385,29 @@ impl VmManager {
         })
     }
 
+    pub(crate) async fn vz_ssh_power(&self, vm: &VmRecord, verb: &str) -> Result<()> {
+        let out = ssh::exec(
+            &self.vz_guest(vm).await?,
+            &power_script(verb),
+            Duration::from_secs(30),
+        )
+        .await?;
+        if ssh_key_refused(vm, out.exit_code, &out.stderr) {
+            bail!(
+                "{verb} needs the guest agent, or SSH with the daemon's key, and this VM has neither: use `fluxctl ssh` \
+                 and run `sudo {verb}`, or `fluxctl stop`"
+            );
+        }
+        if out.exit_code != 0 {
+            bail!(
+                "{verb} over SSH failed with exit status {}: {}",
+                out.exit_code,
+                out.stderr.trim()
+            );
+        }
+        Ok(())
+    }
+
     /// How to reach a vz Linux guest with plain `ssh`: the user, `vsock` with the runner's proxy socket (or the address and
     /// how to check who answers there) and the shared sandbox key on this host.
     pub async fn ssh_target(&self, vm: &VmRecord) -> Result<GuestSsh> {
@@ -491,6 +531,16 @@ fn inject_host_gpu_env(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn power_commands_need_root_or_passwordless_sudo_and_do_not_wait() {
+        let script = power_script("reboot");
+        assert!(script.contains("sudo -n"), "{script}");
+        assert!(
+            script.contains("$S systemctl --no-block reboot"),
+            "{script}"
+        );
+    }
 
     #[test]
     fn the_daemon_key_goes_to_linux_guests_with_a_named_user() {

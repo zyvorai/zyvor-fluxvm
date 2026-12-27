@@ -6883,10 +6883,13 @@ impl VmManager {
         fluxvm_vsock_client::ping(&vm, fluxvm_vsock_client::DEFAULT_CALL_TIMEOUT).await
     }
 
-    /// Ask the guest agent to power the guest off (`shutdown -h now`).
+    /// Ask the guest to power itself off: through the agent, or over SSH on a `vz` Linux guest without one.
     /// Distinct from [`Self::stop`], which tears down the VMM from the host.
     pub async fn agent_poweroff(&self, id: Uuid) -> Result<()> {
         let vm = self.get(id).await?;
+        if vz_guest::power_over_ssh(&vm) {
+            return self.vz_ssh_power(&vm, "poweroff").await;
+        }
         match fluxvm_vsock_client::call(
             &vm,
             AgentRequest::Shutdown,
@@ -6904,6 +6907,10 @@ impl VmManager {
     /// drops mid-reboot are treated as success — the guest is often already
     /// tearing the agent down.
     pub async fn agent_reboot(&self, id: Uuid) -> Result<()> {
+        let vm = self.get(id).await?;
+        if vz_guest::power_over_ssh(&vm) {
+            return self.vz_ssh_power(&vm, "reboot").await;
+        }
         match self.exec(id, "reboot".into(), Some(10)).await {
             Ok(AgentResponse::Exec { .. }) | Ok(AgentResponse::ShuttingDown) => Ok(()),
             Ok(AgentResponse::Error { message }) => {

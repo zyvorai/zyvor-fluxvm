@@ -48,9 +48,12 @@ impl std::fmt::Display for AgentClosedConnection {
 
 impl std::error::Error for AgentClosedConnection {}
 
-/// What `exec`, `ping` and the file copies say when the VM has no guest agent, with the way forward: the stock cloud images
-/// (`debian-13`, ...) do not carry it, so on a fresh host these commands fail until an image built with the agent is used.
-const AGENT_OFF: &str = "guest agent is not enabled for this VM. The stock images do not carry the FluxVM guest agent: `fluxctl ssh` works without it; for exec, ping and file copy use an image built with the agent (docs/guest-images.md)";
+/// What a command that needs the guest agent says when the VM has none: the stock cloud images (`debian-13`, ...) do not
+/// carry it. It names what still works, because on a `vz` Linux guest most of the everyday commands go over SSH instead.
+const AGENT_OFF: &str = "guest agent is not enabled for this VM, and this command needs it (the stock images do not carry \
+the FluxVM guest agent). Without it, `fluxctl ssh` gives a shell, and on a vz Linux guest `exec`, `copy-to`, `copy-from`, \
+`console <vm> -- CMD`, `poweroff` and `reboot` work over SSH. For `ping` and an interactive `console`, use an image built \
+with the agent (docs/guest-images.md)";
 
 pub async fn call(
     vm: &VmRecord,
