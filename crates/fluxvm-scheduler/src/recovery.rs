@@ -353,6 +353,13 @@ fn id_from_short(short: &str) -> Option<Uuid> {
 /// directory was written to within the snapshot deadline ceiling. A crashed
 /// hypervisor's staging directory ages out and is then removed with the tag.
 pub(crate) fn snapshot_still_writing(intent: &OpIntent) -> bool {
+    intent.resources.iter().any(|r| match r {
+        Resource::SnapshotDir { path } => dir_still_written(path),
+        _ => false,
+    })
+}
+
+fn dir_still_written(dir: &Path) -> bool {
     let max_age = fluxvm_hypervisor::control::SNAPSHOT_SAVE_TIMEOUT_CEILING;
     let now = std::time::SystemTime::now();
     let fresh = |p: &Path| {
@@ -360,49 +367,109 @@ pub(crate) fn snapshot_still_writing(intent: &OpIntent) -> bool {
             .and_then(|m| m.modified())
             .is_ok_and(|t| now.duration_since(t).map_or(true, |age| age < max_age))
     };
-    intent.resources.iter().any(|r| match r {
-        Resource::SnapshotDir { path } => fs::read_dir(path).is_ok_and(|rd| {
-            rd.flatten()
-                .filter(|e| {
-                    e.file_name()
-                        .to_string_lossy()
-                        .starts_with(".fluxvm-snapshot-")
-                })
-                .any(|e| {
-                    fresh(&e.path())
-                        || fs::read_dir(e.path())
-                            .is_ok_and(|f| f.flatten().any(|f| fresh(&f.path())))
-                })
-        }),
-        _ => false,
+    fs::read_dir(dir).is_ok_and(|rd| {
+        rd.flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".fluxvm-snapshot-")
+            })
+            .any(|e| {
+                fresh(&e.path())
+                    || fs::read_dir(e.path()).is_ok_and(|f| f.flatten().any(|f| fresh(&f.path())))
+            })
     })
 }
 
+/// A journaled snapshot in progress. Dropping it without [`Self::succeeded`] or [`Self::failed`] leaves the intent
+/// for `reconcile()`.
+pub(crate) struct SnapshotOp {
+    guard: OpGuard,
+    /// The directory this operation created, if it created one.
+    dir: Option<PathBuf>,
+    /// The caller is a fork: the snapshot is temporary and stays marked as the fork's.
+    temporary: bool,
+}
+
+impl SnapshotOp {
+    pub(crate) fn succeeded(self) {
+        if !self.temporary
+            && let Some(dir) = &self.dir
+            && let Err(e) = journal::commit_snapshot_dir(dir)
+        {
+            tracing::warn!(error = %format!("{e:#}"), "marking a snapshot complete");
+        }
+        self.guard.finish();
+    }
+
+    /// Removes what this operation made and clears its intent, unless that has to wait or did not work.
+    pub(crate) fn failed(self) {
+        if let Some(dir) = &self.dir {
+            if dir_still_written(dir) {
+                return;
+            }
+            if let Err(e) = journal::remove_owned_snapshot_dir(dir, self.guard.op_id()) {
+                tracing::warn!(error = %format!("{e:#}"), "removing a failed snapshot");
+                return;
+            }
+        }
+        self.guard.finish();
+    }
+}
+
 impl VmManager {
-    /// Journals a snapshot of `id` under `tag`. The snapshot directory is
-    /// listed for rollback only when this snapshot is what creates it (a
-    /// pre-existing tag is never removed), and only for backends that keep
-    /// snapshots as a directory (QEMU stores them inside the disk image).
-    pub(crate) async fn begin_snapshot_op(&self, id: Uuid, tag: &str) -> Result<OpGuard> {
-        let resources = match self.get(id).await {
-            Ok(vm) if vm.backend != BackendKind::Qemu => {
-                let dir = vm.workspace.join("snapshots").join(tag);
-                if dir.exists() {
-                    Vec::new()
-                } else {
-                    vec![Resource::SnapshotDir { path: dir }]
+    /// Journals a snapshot of `id` under `tag`. For backends that keep snapshots as a directory (QEMU stores them
+    /// inside the disk image) a new tag's directory is created here, marked as this operation's: only that one is ever
+    /// rolled back. `fork` is the id of the fork taking a temporary snapshot, so that the fork's own intent can remove
+    /// it too.
+    pub(crate) async fn begin_snapshot_op(
+        &self,
+        id: Uuid,
+        tag: &str,
+        fork: Option<Uuid>,
+    ) -> Result<SnapshotOp> {
+        let vm = self.get(id).await?;
+        let dir =
+            (vm.backend != BackendKind::Qemu).then(|| vm.workspace.join("snapshots").join(tag));
+        let new_dir = match &dir {
+            Some(dir) if dir.symlink_metadata().is_ok() => {
+                anyhow::ensure!(
+                    !journal::snapshot_dir_unfinished(dir),
+                    "snapshot {tag:?} has an unfinished earlier attempt; delete it, or use another tag"
+                );
+                anyhow::ensure!(
+                    vm.backend != BackendKind::Vz,
+                    "snapshot {tag:?} already exists for this VM"
+                );
+                None
+            }
+            _ => dir,
+        };
+        let op_id = fork.unwrap_or_else(Uuid::new_v4);
+        let resources = new_dir
+            .iter()
+            .map(|path| Resource::SnapshotDir { path: path.clone() })
+            .collect();
+        let guard = OpGuard::begin(&self.cfg.state_dir, OpKind::Snapshot, op_id, id, resources)
+            .context("journaling snapshot intent")?;
+        if let Some(dir) = &new_dir {
+            match journal::claim_snapshot_dir(dir, op_id) {
+                Ok(true) => {}
+                Ok(false) => {
+                    guard.finish();
+                    anyhow::bail!("snapshot {tag:?} already exists for this VM");
+                }
+                Err(e) => {
+                    guard.finish();
+                    return Err(e);
                 }
             }
-            _ => Vec::new(),
-        };
-        OpGuard::begin(
-            &self.cfg.state_dir,
-            OpKind::Snapshot,
-            Uuid::new_v4(),
-            id,
-            resources,
-        )
-        .context("journaling snapshot intent")
+        }
+        Ok(SnapshotOp {
+            guard,
+            dir: new_dir,
+            temporary: fork.is_some(),
+        })
     }
 
     /// Rolls back operation intents whose owner is gone. Safe to call on
@@ -531,6 +598,19 @@ impl VmManager {
         ok
     }
 
+    /// Removes a journaled snapshot directory, if this operation is the one that made it.
+    fn remove_snapshot_of(&self, intent: &OpIntent, path: &Path) -> bool {
+        let removed = journal::remove_owned_snapshot_dir(path, intent.op_id);
+        if path.exists() {
+            tracing::warn!(
+                vm = %intent.vm_id,
+                path = %path.display(),
+                "keeping a snapshot directory: it is not marked as made by the operation being rolled back"
+            );
+        }
+        removed.is_ok()
+    }
+
     /// Snapshot and restore leave partial files, nothing else.
     fn rollback_files(&self, intent: &OpIntent) -> bool {
         let mut ok = true;
@@ -539,7 +619,7 @@ impl VmManager {
                 continue;
             }
             match r {
-                Resource::SnapshotDir { path } => ok &= journal::remove_tree(path).is_ok(),
+                Resource::SnapshotDir { path } => ok &= self.remove_snapshot_of(intent, path),
                 Resource::TempFile { path } => match fs::remove_file(path) {
                     Ok(()) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -578,7 +658,7 @@ impl VmManager {
                 if let Resource::SnapshotDir { path } = r
                     && resource_is_ours(&self.cfg.state_dir, intent.vm_id, r)
                 {
-                    ok &= journal::remove_tree(path).is_ok();
+                    ok &= self.remove_snapshot_of(intent, path);
                 }
             }
             return ok;
@@ -1017,6 +1097,100 @@ mod tests {
         serde_json::from_value(v).unwrap()
     }
 
+    /// A stopped `vz` VM with a disk, which takes disk-only snapshots without a runner.
+    async fn stopped_vz_vm(m: &VmManager) -> (Uuid, PathBuf) {
+        let id = Uuid::new_v4();
+        let ws = m.cfg.state_dir.join("instances").join(id.to_string());
+        fs::create_dir_all(&ws).unwrap();
+        let mut vm = creating_record(id, &ws, 0);
+        vm.backend = BackendKind::Vz;
+        vm.status = VmStatus::Stopped;
+        vm.disk = ws.join("root.raw");
+        fs::write(&vm.disk, b"disk").unwrap();
+        m.store.insert_with_cid(vm, false, 3).await.unwrap();
+        (id, ws)
+    }
+
+    #[tokio::test]
+    async fn a_refused_snapshot_never_costs_a_later_one_of_the_same_tag() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let (id, ws) = stopped_vz_vm(&m).await;
+        // Saving memory needs a running guest.
+        m.create_vm_snapshot(id, "t1").await.unwrap_err();
+        let left = journal::pending_ops(&m.cfg.state_dir).len();
+        m.create_vm_snapshot_with(id, "t1", false).await.unwrap();
+        m.replay_pending_ops().await;
+        assert!(
+            ws.join("snapshots/t1/disk.raw").is_file(),
+            "rollback removed a successful snapshot"
+        );
+        assert_eq!(left, 0, "the refused request left a journal entry");
+    }
+
+    #[tokio::test]
+    async fn a_stale_entry_never_removes_a_snapshot_it_did_not_create() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        let (id, ws) = stopped_vz_vm(&m).await;
+        let dir = ws.join("snapshots").join("t1");
+        // What earlier versions left on disk: the tag listed, the directory unmarked.
+        let resources = vec![Resource::SnapshotDir { path: dir.clone() }];
+        drop(OpGuard::begin(&sd, OpKind::Snapshot, Uuid::new_v4(), id, resources.clone()).unwrap());
+        // And an attempt of this version whose tag was since deleted and taken again.
+        drop(claimed_snapshot(&sd, id, &dir));
+        m.delete_vm_snapshot(id, "t1").await.unwrap();
+        m.create_vm_snapshot_with(id, "t1", false).await.unwrap();
+        // A fork entry gets no more say over it.
+        drop(OpGuard::begin(&sd, OpKind::Fork, Uuid::new_v4(), id, resources).unwrap());
+        m.replay_pending_ops().await;
+        assert!(dir.join("disk.raw").is_file());
+        assert!(journal::pending_ops(&sd).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_snapshot_holds_its_tag_until_it_is_rolled_back() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        let (id, ws) = stopped_vz_vm(&m).await;
+        let dir = ws.join("snapshots").join("t1");
+        drop(claimed_snapshot(&sd, id, &dir));
+        let refused = m.create_vm_snapshot_with(id, "t1", false).await;
+        assert!(format!("{:#}", refused.unwrap_err()).contains("unfinished"));
+        m.replay_pending_ops().await;
+        assert!(!dir.exists());
+        m.create_vm_snapshot_with(id, "t1", false).await.unwrap();
+        assert!(!journal::snapshot_dir_unfinished(&dir));
+        // A second request for a completed tag is refused and leaves it, and no entry, behind.
+        m.create_vm_snapshot_with(id, "t1", false)
+            .await
+            .unwrap_err();
+        assert!(dir.join("disk.raw").is_file());
+        assert!(journal::pending_ops(&sd).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_fork_or_restore_leaves_no_entry() {
+        let td = tempfile::tempdir().unwrap();
+        let m = manager(td.path());
+        let sd = m.cfg.state_dir.clone();
+        // A "running" vz guest with no runner: the fork's snapshot fails.
+        let (id, ws) = stopped_vz_vm(&m).await;
+        let mut vm = m.get(id).await.unwrap();
+        vm.status = VmStatus::Running;
+        m.store.update(vm.clone()).await.unwrap();
+        m.fork_vm(id, 1, None, None).await.unwrap_err();
+        assert!(journal::pending_ops(&sd).is_empty());
+        assert_eq!(fs::read_dir(ws.join("snapshots")).unwrap().count(), 0);
+        // An in-place restore of a snapshot that is not there.
+        vm.backend = BackendKind::FluxVm;
+        m.store.update(vm).await.unwrap();
+        m.restore_vm_snapshot(id, "nope").await.unwrap_err();
+        assert!(journal::pending_ops(&sd).is_empty());
+    }
+
     #[tokio::test]
     async fn a_running_record_whose_runner_died_is_not_taken_as_running() {
         let td = short_tempdir();
@@ -1165,6 +1339,17 @@ mod tests {
         assert!(journal::pending_ops(&sd).is_empty());
     }
 
+    /// A journaled snapshot of `vm` that has made `dir` and not finished.
+    fn claimed_snapshot(sd: &Path, vm: Uuid, dir: &Path) -> OpGuard {
+        let op_id = Uuid::new_v4();
+        let resources = vec![Resource::SnapshotDir {
+            path: dir.to_path_buf(),
+        }];
+        let guard = OpGuard::begin(sd, OpKind::Snapshot, op_id, vm, resources).unwrap();
+        assert!(journal::claim_snapshot_dir(dir, op_id).unwrap());
+        guard
+    }
+
     #[tokio::test]
     async fn abandoned_snapshot_loses_its_partial_dir_only() {
         let td = tempfile::tempdir().unwrap();
@@ -1174,18 +1359,8 @@ mod tests {
         let ws = sd.join("instances").join(vm.to_string());
         let partial = ws.join("snapshots").join("t1");
         let good = ws.join("snapshots").join("t0");
-        fs::create_dir_all(&partial).unwrap();
         fs::create_dir_all(&good).unwrap();
-        let guard = journal::OpGuard::begin(
-            &sd,
-            OpKind::Snapshot,
-            Uuid::new_v4(),
-            vm,
-            vec![Resource::SnapshotDir {
-                path: partial.clone(),
-            }],
-        )
-        .unwrap();
+        let guard = claimed_snapshot(&sd, vm, &partial);
         drop(guard);
         m.replay_pending_ops().await;
         assert!(!partial.exists());
@@ -1202,16 +1377,9 @@ mod tests {
         let ws = sd.join("instances").join(vm.to_string());
         let tag = ws.join("snapshots").join("t1");
         let stage = tag.join(".fluxvm-snapshot-abc");
+        let guard = claimed_snapshot(&sd, vm, &tag);
         fs::create_dir_all(&stage).unwrap();
         fs::write(stage.join("rootfs"), b"partial").unwrap();
-        let guard = journal::OpGuard::begin(
-            &sd,
-            OpKind::Snapshot,
-            Uuid::new_v4(),
-            vm,
-            vec![Resource::SnapshotDir { path: tag.clone() }],
-        )
-        .unwrap();
         drop(guard);
         m.replay_pending_ops().await;
         assert!(stage.exists(), "rolled back under a live writer");
@@ -1236,11 +1404,12 @@ mod tests {
             .join(parent.to_string())
             .join("snapshots")
             .join("fork-t");
-        fs::create_dir_all(&snap).unwrap();
+        let op_id = Uuid::new_v4();
+        assert!(journal::claim_snapshot_dir(&snap, op_id).unwrap());
         let g = journal::OpGuard::begin(
             sd,
             OpKind::Fork,
-            Uuid::new_v4(),
+            op_id,
             parent,
             vec![Resource::SnapshotDir { path: snap.clone() }],
         )

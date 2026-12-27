@@ -187,6 +187,83 @@ pub fn remove_tree(path: &Path) -> Result<()> {
     }
 }
 
+/// Marker in a snapshot directory holding the id of the operation that created it and has not completed. A tag is
+/// only a name, and may since have been taken by another snapshot: rollback removes a directory only when this marker
+/// says it made it. A completed snapshot has no marker.
+pub const SNAPSHOT_OWNER_FILE: &str = ".fluxvm-owner";
+
+fn claim_path(dir: &Path, owner: Uuid) -> PathBuf {
+    dir.with_file_name(format!(".fluxvm-claim-{owner}"))
+}
+
+fn owned_by(dir: &Path, owner: Uuid) -> bool {
+    fs::read_to_string(dir.join(SNAPSHOT_OWNER_FILE)).is_ok_and(|s| s == owner.to_string())
+}
+
+/// Creates the snapshot directory `dir` as `owner`'s, appearing with its marker already in it. `false`: something is
+/// already there, and nothing was changed.
+pub fn claim_snapshot_dir(dir: &Path, owner: Uuid) -> Result<bool> {
+    if let Some(parent) = dir.parent() {
+        fluxvm_core::private_fs::create_dir(parent)?;
+    }
+    if dir.symlink_metadata().is_ok() {
+        return Ok(false);
+    }
+    let staging = claim_path(dir, owner);
+    fluxvm_core::private_fs::create_dir(&staging)?;
+    let claimed = fs::write(staging.join(SNAPSHOT_OWNER_FILE), owner.to_string())
+        .and_then(|()| fs::rename(&staging, dir));
+    match claimed {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            if dir.symlink_metadata().is_ok() {
+                Ok(false)
+            } else {
+                Err(e).with_context(|| format!("creating {}", dir.display()))
+            }
+        }
+    }
+}
+
+/// True when `dir` belongs to a snapshot that has not completed.
+pub fn snapshot_dir_unfinished(dir: &Path) -> bool {
+    dir.join(SNAPSHOT_OWNER_FILE).symlink_metadata().is_ok()
+}
+
+/// The snapshot in `dir` is complete: no rollback may remove it any more.
+pub fn commit_snapshot_dir(dir: &Path) -> Result<()> {
+    match fs::remove_file(dir.join(SNAPSHOT_OWNER_FILE)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("committing {}", dir.display())),
+    }
+}
+
+/// Removes what `owner` created at `dir`, and nothing else: a directory without its marker is left alone.
+pub fn remove_owned_snapshot_dir(dir: &Path, owner: Uuid) -> Result<()> {
+    remove_tree(&claim_path(dir, owner))?;
+    // Moved aside before it is removed, so that what is removed is what was checked even if the tag is deleted and
+    // taken again meanwhile.
+    let aside = dir.with_file_name(format!(".fluxvm-rollback-{owner}"));
+    if owned_by(&aside, owner) {
+        remove_tree(&aside)?;
+    }
+    if !owned_by(dir, owner) {
+        return Ok(());
+    }
+    match fs::rename(dir, &aside) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).with_context(|| format!("removing {}", dir.display())),
+    }
+    if owned_by(&aside, owner) {
+        remove_tree(&aside)
+    } else {
+        fs::rename(&aside, dir).with_context(|| format!("putting back {}", dir.display()))
+    }
+}
+
 /// Which mutating operation an [`OpIntent`] belongs to.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -232,7 +309,9 @@ pub enum Resource {
     /// time captured right after it was spawned; rollback kills the pid
     /// only when the live process still has exactly that start time.
     NbdPid { pid: u32, start_time: Option<u64> },
-    /// `<workspace>/snapshots/<tag>`, only when this operation creates it.
+    /// `<workspace>/snapshots/<tag>`, listed when the tag did not exist at the
+    /// start. The listing alone never justifies removing it: rollback also
+    /// requires the directory to carry this operation's [`SNAPSHOT_OWNER_FILE`].
     SnapshotDir { path: PathBuf },
     /// A fork child VM id, recorded before its workspace is created.
     ForkChild { vm_id: Uuid },
@@ -424,6 +503,11 @@ impl OpGuard {
         })
     }
 
+    /// The operation's id, which marks what it creates.
+    pub fn op_id(&self) -> Uuid {
+        self.op_id
+    }
+
     /// Appends `resource` to the intent (durably) before it is allocated.
     pub fn record(&self, resource: Resource) -> Result<()> {
         let _serialise = self.record_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -587,6 +671,37 @@ mod tests {
         g.finish();
         assert_eq!(pending_deletes(td.path()).len(), 1);
         assert!(pending_ops(td.path()).is_empty());
+    }
+
+    #[test]
+    fn only_one_claim_of_a_tag_wins_and_only_its_owner_removes_it() {
+        let td = tempfile::tempdir().unwrap();
+        let dir = td.path().join("snapshots").join("t1");
+        let ids: Vec<Uuid> = (0..16).map(|_| Uuid::new_v4()).collect();
+        let won: Vec<bool> = std::thread::scope(|s| {
+            let handles: Vec<_> = ids
+                .iter()
+                .map(|id| {
+                    let dir = &dir;
+                    s.spawn(move || claim_snapshot_dir(dir, *id).unwrap())
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(won.iter().filter(|w| **w).count(), 1);
+        let owner = ids[won.iter().position(|w| *w).unwrap()];
+        for id in ids.iter().filter(|id| **id != owner) {
+            remove_owned_snapshot_dir(&dir, *id).unwrap();
+        }
+        assert!(snapshot_dir_unfinished(&dir));
+        assert_eq!(fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+        remove_owned_snapshot_dir(&dir, owner).unwrap();
+        assert!(!dir.exists());
+        // Committed: not even the operation that made it may remove it.
+        assert!(claim_snapshot_dir(&dir, owner).unwrap());
+        commit_snapshot_dir(&dir).unwrap();
+        remove_owned_snapshot_dir(&dir, owner).unwrap();
+        assert!(dir.is_dir());
     }
 
     #[test]

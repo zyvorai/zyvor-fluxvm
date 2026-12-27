@@ -397,7 +397,11 @@ impl VmManager {
         .context("journaling fork intent")?;
         op.fork_expect(count).context("journaling fork size")?;
         let snap_started = Instant::now();
-        self.create_vm_snapshot(id, &tag).await?;
+        if let Err(e) = self.create_fork_snapshot(id, &tag, op.op_id()).await {
+            // The snapshot cleans up after itself, or journals what it could not.
+            op.finish();
+            return Err(e);
+        }
         let parent_snapshot_ms = snap_started.elapsed().as_millis() as u64;
         let meta = src.workspace.join("snapshots").join(&tag).join("snap");
         let result = self
@@ -536,7 +540,12 @@ impl VmManager {
         );
         op.fork_expect(count).context("journaling fork size")?;
         let snap_started = Instant::now();
-        self.create_vm_snapshot(id, &tag).await?;
+        if let Err(e) = self.create_fork_snapshot(id, &tag, op.op_id()).await {
+            if let Ok(op) = Arc::try_unwrap(op) {
+                op.finish();
+            }
+            return Err(e);
+        }
         let parent_snapshot_ms = snap_started.elapsed().as_millis() as u64;
 
         let src = Arc::new(src);
