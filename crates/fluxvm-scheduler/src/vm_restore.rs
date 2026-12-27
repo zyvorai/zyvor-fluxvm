@@ -370,18 +370,21 @@ impl VmManager {
         let _guard = BusyGuard::acquire(id)?;
         // The only file a crashed restore can leave is the disk copy it was
         // about to rename into place; `reconcile()` removes it.
+        let tmp = vm.disk.with_extension("restore.tmp");
         let op = crate::journal::OpGuard::begin(
             &self.cfg.state_dir,
             crate::journal::OpKind::Restore,
             Uuid::new_v4(),
             id,
-            vec![crate::journal::Resource::TempFile {
-                path: vm.disk.with_extension("restore.tmp"),
-            }],
+            vec![crate::journal::Resource::TempFile { path: tmp.clone() }],
         )
         .context("journaling restore intent")?;
         let out = self.restore_fluxvm_in_place(id, tag).await;
-        if out.is_ok() {
+        // A refused or failed restore leaves no intent behind, unless its temporary copy cannot be removed now.
+        let clean = out.is_ok()
+            || std::fs::remove_file(&tmp)
+                .map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |()| true);
+        if clean {
             op.finish();
         }
         drop(lock);

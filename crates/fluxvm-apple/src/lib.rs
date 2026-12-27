@@ -606,6 +606,12 @@ fn save_files(
     Ok(())
 }
 
+/// Whether `dir` has snapshot files in it. The directory alone does not count: the caller may have made it, to mark
+/// it as its own, before asking for the snapshot.
+fn holds_snapshot(dir: &std::path::Path) -> bool {
+    dir.join(STATE_FILE).exists() || dir.join("disk.raw").exists()
+}
+
 /// Saves the running guest's memory and device state plus a matching copy of its disk under
 /// `<workspace>/snapshots/<tag>/`. The guest is paused while both are taken, then continues if it was running.
 pub async fn snapshot_save(vm: &VmRecord, tag: &str) -> Result<()> {
@@ -614,7 +620,7 @@ pub async fn snapshot_save(vm: &VmRecord, tag: &str) -> Result<()> {
         .as_deref()
         .context("VM has no runner control socket recorded")?;
     let dir = snapshot_dir(&vm.workspace, tag);
-    if dir.exists() {
+    if holds_snapshot(&dir) {
         bail!("snapshot {tag:?} already exists for this VM");
     }
     // Ask the runner whether this device set can be saved at all (`validateSaveRestoreSupport`) before touching the disk,
@@ -748,7 +754,7 @@ pub fn snapshot_has_state(workspace: &std::path::Path, tag: &str) -> bool {
 /// resumed; a stopped or already paused guest is left as it is. Restoring it boots the guest cold from that disk.
 pub async fn snapshot_save_disk(vm: &VmRecord, tag: &str, running: bool) -> Result<()> {
     let dir = snapshot_dir(&vm.workspace, tag);
-    if dir.exists() {
+    if holds_snapshot(&dir) {
         bail!("snapshot {tag:?} already exists for this VM");
     }
     std::fs::create_dir_all(&dir)?;

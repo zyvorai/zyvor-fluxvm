@@ -5253,6 +5253,26 @@ impl VmManager {
         tag: &str,
         memory: bool,
     ) -> Result<vm_ops::Detached<()>> {
+        self.spawn_snapshot(id, tag, memory, None)
+    }
+
+    /// The temporary memory snapshot of fork `fork`, marked as that fork's so that its rollback can remove it.
+    pub(crate) async fn create_fork_snapshot(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+        fork: Uuid,
+    ) -> Result<()> {
+        self.spawn_snapshot(id, tag, true, Some(fork))?.wait().await
+    }
+
+    fn spawn_snapshot(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+        memory: bool,
+        fork: Option<Uuid>,
+    ) -> Result<vm_ops::Detached<()>> {
         validate_snapshot_tag(tag)?;
         if tag.starts_with(fluxvm_qemu::topology::GUARD_PREFIX) {
             bail!(
@@ -5262,11 +5282,17 @@ impl VmManager {
         }
         let (m, owned) = (self.clone(), tag.to_string());
         vm_ops::detach(id, vm_ops::VmOpKind::Snapshot, tag, async move {
-            m.take_vm_snapshot(id, &owned, memory).await
+            m.take_vm_snapshot(id, &owned, memory, fork).await
         })
     }
 
-    async fn take_vm_snapshot(self: &Arc<Self>, id: Uuid, tag: &str, memory: bool) -> Result<()> {
+    async fn take_vm_snapshot(
+        self: &Arc<Self>,
+        id: Uuid,
+        tag: &str,
+        memory: bool,
+        fork: Option<Uuid>,
+    ) -> Result<()> {
         // A macOS guest's checkpoint is an APFS clone plus (with memory) the guest's RAM: refuse early, in plain words, when the
         // volume is too full to take it. An unreadable free-space figure never blocks.
         if let Ok(vm) = self.get(id).await
@@ -5284,13 +5310,17 @@ impl VmManager {
                 bail!(why);
             }
         }
-        let op = self.begin_snapshot_op(id, tag).await?;
-        if memory {
-            self.create_vm_snapshot_inner(id, tag).await?;
+        let op = self.begin_snapshot_op(id, tag, fork).await?;
+        let taken = if memory {
+            self.create_vm_snapshot_inner(id, tag).await
         } else {
-            self.create_vm_disk_snapshot_inner(id, tag).await?;
+            self.create_vm_disk_snapshot_inner(id, tag).await
+        };
+        if let Err(e) = taken {
+            op.failed();
+            return Err(e);
         }
-        op.finish();
+        op.succeeded();
         audit_event(
             "vm.snapshot",
             &[
@@ -5365,17 +5395,10 @@ impl VmManager {
                 // failed snapshot is listed as a snapshot of size 0.
                 fluxvm_cloud_hypervisor::check_ch_remote(&self.cfg)?;
                 let dest = vm.workspace.join("snapshots").join(tag);
-                let created = !dest.exists();
                 tokio::fs::create_dir_all(&dest).await?;
                 // Cloud Hypervisor saves memory and devices only; the disk is copied while the VM is paused.
                 let disk = snapshot_disk::cloud_hypervisor_disk(&vm);
-                let result =
-                    fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest, disk.as_deref())
-                        .await;
-                if result.is_err() && created {
-                    let _ = tokio::fs::remove_dir_all(&dest).await;
-                }
-                result
+                fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest, disk.as_deref()).await
             }
             BackendKind::Firecracker => {
                 let dest = vm.workspace.join("snapshots").join(tag);
@@ -5384,7 +5407,6 @@ impl VmManager {
             }
             BackendKind::FluxVm => {
                 let dest = vm.workspace.join("snapshots").join(tag);
-                let created = !dest.exists();
                 tokio::fs::create_dir_all(&dest).await?;
                 // Metadata JSON path; hypervisor writes sibling .mem/.vmstate/.rootfs.
                 let meta = dest.join("snap");
@@ -5402,24 +5424,14 @@ impl VmManager {
                     vm.request.memory_mib,
                     disk_bytes,
                 );
-                let result =
-                    match fluxvm_hypervisor::control::request_with_timeout(sock, &req, timeout)
-                        .await
-                    {
-                        Ok(fluxvm_hypervisor::ApiResponse::Ok { .. }) => Ok(()),
-                        Ok(fluxvm_hypervisor::ApiResponse::Error { message }) => {
-                            Err(anyhow::anyhow!("{message}"))
-                        }
-                        Ok(other) => {
-                            Err(anyhow::anyhow!("unexpected snapshot response: {other:?}"))
-                        }
-                        Err(e) => Err(e),
-                    };
-                // A failed snapshot must not leave a directory that looks like a tag.
-                if result.is_err() && created && !dest.join("snap").exists() {
-                    let _ = tokio::fs::remove_dir_all(&dest).await;
+                match fluxvm_hypervisor::control::request_with_timeout(sock, &req, timeout).await {
+                    Ok(fluxvm_hypervisor::ApiResponse::Ok { .. }) => Ok(()),
+                    Ok(fluxvm_hypervisor::ApiResponse::Error { message }) => {
+                        Err(anyhow::anyhow!("{message}"))
+                    }
+                    Ok(other) => Err(anyhow::anyhow!("unexpected snapshot response: {other:?}")),
+                    Err(e) => Err(e),
                 }
-                result
             }
             _ => unreachable!("snapshot_backend_error already rejected every other backend"),
         }
