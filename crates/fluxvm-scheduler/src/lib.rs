@@ -787,6 +787,70 @@ fn validate_snapshot_tag(tag: &str) -> Result<()> {
     Ok(())
 }
 
+/// Why [`VmManager::create`] would refuse `req`, as far as the spec and this config can tell, as `(key, reason)`. It
+/// runs the create path's own checks, for `fluxctl vm-spec check`. `local`: also check what depends on this machine
+/// (`image_known` says whether `image` is a name the daemon resolves).
+pub fn create_refusals(
+    req: &CreateVmRequest,
+    cfg: &Config,
+    local: bool,
+    image_known: &dyn Fn(&str) -> bool,
+) -> Vec<(&'static str, String)> {
+    let mut req = req.clone();
+    req.backend = resolve_backend(&req, cfg);
+    let mut out = Vec::new();
+    let mut check = |key: &'static str, r: Result<()>| {
+        if let Err(e) = r {
+            out.push((key, format!("{e:#}")));
+        }
+    };
+    if req.backend == BackendKind::Vz {
+        check("apple", fluxvm_apple::validate_request(&req));
+    }
+    check("network", validate_netns_extras(&req));
+    check("backend", validate_backend_support(&req));
+    if !req.cdroms.is_empty() && req.backend != BackendKind::Qemu {
+        check(
+            "cdroms",
+            Err(anyhow::anyhow!("cdroms requires backend qemu")),
+        );
+    }
+    if local {
+        if matches!(req.backend, BackendKind::Firecracker | BackendKind::FluxVm) {
+            check(
+                "kernel",
+                cfg.guest_kernel(req.backend, req.kernel.as_deref())
+                    .map(|_| ())
+                    .map_err(anyhow::Error::msg),
+            );
+        }
+        let name = req.image.to_string_lossy().into_owned();
+        if !image_known(&name) {
+            if !req.storage.is_ceph_rbd() {
+                check("image", refuse_unresolved_image_name(&req.image));
+            }
+            // A catalog name is resolved to its file before the policy sees it, so only a path is checked here.
+            check("policy", validate_policy(&req, cfg));
+        }
+    }
+    out
+}
+
+/// A rename onto a name another VM of the same tenant has (REST: 409).
+#[derive(Debug)]
+pub struct NameTaken {
+    pub name: String,
+    pub id: Uuid,
+}
+
+impl std::fmt::Display for NameTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a VM named {:?} already exists ({})", self.name, self.id)
+    }
+}
+
+impl std::error::Error for NameTaken {}
+
 fn validate_vm_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.len() > 63
@@ -1411,12 +1475,20 @@ impl VmManager {
         // Linux only: macOS has no cgroups, and the warning would show on every `fluxctl` command there.
         #[cfg(target_os = "linux")]
         if let Err(e) = fluxvm_cgroup::ensure_delegation() {
-            tracing::warn!(
-                error = %e,
-                "failed to delegate cgroup controllers — VM resource control/metrics will be unavailable. \
-                 Run the daemon as a systemd unit with Delegate=yes (packaging/systemd/fluxvm.service) or as root; \
-                 `fluxctl doctor` shows what is missing. Native containers are not affected: each runs as its own transient unit"
-            );
+            use std::os::unix::fs::MetadataExt;
+            // Every `fluxctl` command builds a manager: an ordinary user who may not touch the slice is not warned.
+            if std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() != 0)
+                && matches!(&e, fluxvm_cgroup::CgroupError::WriteFailed { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied)
+            {
+                tracing::debug!(error = %e, "cgroup controllers are not delegated to this user");
+            } else {
+                tracing::warn!(
+                    error = %e,
+                    "failed to delegate cgroup controllers — VM resource control/metrics will be unavailable. \
+                     Run the daemon as a systemd unit with Delegate=yes (packaging/systemd/fluxvm.service) or as root; \
+                     `fluxctl doctor` shows what is missing. Native containers are not affected: each runs as its own transient unit"
+                );
+            }
         }
         if let Err(e) = fluxvm_network::xdp::ensure(&cfg.sandbox.dataplane) {
             if cfg.sandbox.dataplane.xdp.required {
@@ -1888,6 +1960,12 @@ impl VmManager {
     }
 
     fn cgroup_manager(&self, vm: &VmRecord) -> Result<fluxvm_cgroup::CgroupManager> {
+        if !cfg!(target_os = "linux") {
+            bail!(
+                "freeze, resource limits and cgroup statistics need Linux cgroups, which this host does not have \
+                 (`fluxctl pause` stops a VM's CPUs on any host)"
+            );
+        }
         let path = vm.cgroup_path.clone().with_context(|| {
             format!(
                 "VM {} has no cgroup (not running, or cgroup setup failed at launch)",
@@ -4103,6 +4181,12 @@ impl VmManager {
             .collect()
     }
 
+    /// [`Self::list`], failing instead of reading an unreadable store as empty.
+    pub async fn try_list(&self) -> Result<Vec<VmRecord>> {
+        let all = self.store.try_list().await?;
+        Ok(all.into_iter().map(Self::with_guest_ip).collect())
+    }
+
     /// Per-token `max_vms_per_token`/`max_memory_mib_per_token` enforcement
     /// for `create_vm` and `create_sandbox` (`fluxvm-api`) alike -- shared
     /// here rather than duplicated per call site since both need the exact
@@ -5788,11 +5872,24 @@ impl VmManager {
 
     /// Rename and/or edit labels (`PATCH /v1/vms/{id}`).
     pub async fn patch(&self, id: Uuid, patch: fluxvm_core::model::VmPatch) -> Result<VmRecord> {
+        // Held across the check and the write, so two renames cannot both take one name.
+        static RENAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _renaming = match patch.name {
+            Some(_) => Some(RENAMING.lock().await),
+            None => None,
+        };
         let mut vm = self.get(id).await?;
         let mut changed = Vec::new();
         if let Some(name) = patch.name {
             validate_vm_name(&name)?;
             if name != vm.name {
+                if let Some(other) =
+                    self.list().await.into_iter().find(|o| {
+                        o.id != id && o.name == name && o.request.tenant == vm.request.tenant
+                    })
+                {
+                    return Err(NameTaken { name, id: other.id }.into());
+                }
                 changed.push(format!("name:{}->{}", vm.name, name));
                 vm.name = name.clone();
                 vm.request.name = name;

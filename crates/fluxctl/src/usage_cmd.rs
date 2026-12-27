@@ -45,6 +45,10 @@ pub async fn run(r: &Remote, a: &UsageArgs, local: &UsageConfig) -> Result<()> {
         let m = format!("{e:#}");
         if m.contains("USAGE_BAD_QUERY") {
             e
+        } else if let Some(e) =
+            crate::remote::unauthorized(&format!("could not read usage from the daemon: {m}"))
+        {
+            e
         } else {
             coded(
                 format!("could not read usage from the daemon: {m}"),

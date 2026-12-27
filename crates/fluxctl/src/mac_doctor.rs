@@ -284,7 +284,7 @@ fn daemon_checks(f: &Facts) -> Vec<Check> {
             "daemon",
             Status::Warn,
             "no daemon address configured (run, ps, build and exec need one; image commands do not)",
-            Some("pass --server http://127.0.0.1:7788 (and --server-token), or `fluxctl context add`; start it with `fluxvm serve`"),
+            Some("pass --server http://127.0.0.1:7788 (and --server-token), or `fluxctl context add`; start it with `fluxctl serve`"),
         ));
         return out;
     };
@@ -293,7 +293,7 @@ fn daemon_checks(f: &Facts) -> Vec<Check> {
             "daemon",
             Status::Fail,
             "the daemon did not answer /healthz",
-            Some("start it (`fluxvm serve`, or `brew services start fluxvm`) and check --server / --server-token / FLUXVM_URL"),
+            Some("start it (`fluxctl serve`, or `brew services start fluxvm`) and check --server / --server-token / FLUXVM_URL"),
         ));
         return out;
     }

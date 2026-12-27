@@ -5321,6 +5321,9 @@ fn run_context(command: ContextCommand, format: output::OutputFormat) -> Result<
             if name == remote::LOCAL_CONTEXT {
                 anyhow::bail!("'{name}' is reserved for local mode");
             }
+            if c.contexts.contains_key(&name) {
+                eprintln!("replacing the existing context {name:?}");
+            }
             c.add(
                 &name,
                 contexts::Endpoint {
@@ -6414,11 +6417,19 @@ async fn run_remote(
             if cwd {
                 ssh_args = ssh_cwd::ssh_args(&vm, &std::env::current_dir()?, &ssh_args)?;
             }
-            let ip = run::ssh_address(&vm).with_context(|| {
+            let route = run::ssh_route(&vm)?.with_context(|| {
                 format!("VM has no guest_ip yet; wait for it: fluxctl wait {id} --for ip")
             })?;
             let user = user.unwrap_or_else(|| run::login_user(&vm));
-            run::ssh_session(&ip, &user, port, vm["backend"] == "vz", &ssh_args).await?;
+            let ssh_args = run::proxied_args(&route, ssh_args);
+            run::ssh_session(
+                &route.address,
+                &user,
+                port,
+                vm["backend"] == "vz",
+                &ssh_args,
+            )
+            .await?;
         }
         Command::Up {
             file,
@@ -6658,10 +6669,18 @@ fn vm_source(cli: &Cli) -> Result<output::VmSource, String> {
 
 #[inline(never)]
 fn parse_args(color: ColorChoice) -> (Cli, bool) {
-    let mut cmd = Cli::command()
+    let grouped = styles::after_help();
+    let base = Cli::command();
+    let mut help = grouped.clone();
+    let at = help
+        .find("Exit codes")
+        .and_then(|i| help[..i].rfind("\n\n"))
+        .unwrap_or(help.len());
+    help.insert_str(at, &styles::other_commands(&base, &grouped));
+    let mut cmd = base
         .color(color)
         .override_usage("fluxctl [OPTIONS] <COMMAND>")
-        .after_help(styles::after_help())
+        .after_help(help)
         // Clap cannot group subcommands into sections (Cobra can). Hide the
         // flat Commands list so our Cilium-style grouped after_help is the
         // only command listing; parsing/completions are unaffected.
@@ -6892,7 +6911,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     }
     if let Command::Config { command } = &cli.command {
         let config = default_config::effective(cli.config.as_deref());
-        if matches!(command, config_check::ConfigCommand::Check(_)) {
+        // With a FILE argument, that file is checked and the output names it.
+        if matches!(command, config_check::ConfigCommand::Check(a) if a.file.is_none()) {
             eprintln!("{}", default_config::describe_now(cli.config.as_deref()));
         }
         std::process::exit(config_check::run(command, config.as_deref())?);
@@ -8364,7 +8384,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             println!("{}", output::json_pretty(&vm)?);
         }
         Command::List { selector, all } => {
-            let mut items = m.list().await;
+            let mut items = m.try_list().await.context("reading the VM state")?;
             items.retain(|vm| fluxvm_scheduler::vm_listed(vm, all, selector.as_deref()));
             if let Some(sel) = selector.as_deref() {
                 let sel = fluxvm_core::model::LabelSelector::parse(sel)?;
@@ -8732,6 +8752,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                     .exec(id, agent_session::guest_command(&command), None)
                     .await?;
                 println!("{}", output::json_pretty(&response)?);
+                guest_exit::set(guest_exit::of_response(&response));
             } else {
                 run_console_session(&m, id, cols, rows).await?;
             }
@@ -8811,13 +8832,21 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             if cwd {
                 ssh_args = ssh_cwd::ssh_args(&record, &std::env::current_dir()?, &ssh_args)?;
             }
-            let ip = run::ssh_address(&record).with_context(|| {
+            let route = run::ssh_route(&record)?.with_context(|| {
                 format!(
                     "VM has no guest_ip yet; wait for it (fluxctl wait {id} --for ip), or use `console`/`login` over vsock"
                 )
             })?;
             let user = user.unwrap_or_else(|| run::login_user(&record));
-            run::ssh_session(&ip, &user, port, vm.backend == BackendKind::Vz, &ssh_args).await?;
+            let ssh_args = run::proxied_args(&route, ssh_args);
+            run::ssh_session(
+                &route.address,
+                &user,
+                port,
+                vm.backend == BackendKind::Vz,
+                &ssh_args,
+            )
+            .await?;
         }
         Command::Show { id } => {
             println!("{}", output::json_pretty(&m.get(id).await?)?);
@@ -9063,11 +9092,10 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 timeout_seconds,
                 command,
             } => {
-                let cmd = command.join(" ");
-                println!(
-                    "{}",
-                    output::json_pretty(&m.exec(id, cmd, timeout_seconds).await?)?
-                );
+                let cmd = agent_session::guest_command(&command);
+                let response = m.exec(id, cmd, timeout_seconds).await?;
+                println!("{}", output::json_pretty(&response)?);
+                guest_exit::set(guest_exit::of_response(&response));
             }
             SandboxCommand::Speculate {
                 id,
@@ -9078,7 +9106,13 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             } => {
                 let paths = (!paths.is_empty()).then_some(paths);
                 let cs = m
-                    .speculate(id, command.join(" "), timeout_seconds, paths, ttl_seconds)
+                    .speculate(
+                        id,
+                        agent_session::guest_command(&command),
+                        timeout_seconds,
+                        paths,
+                        ttl_seconds,
+                    )
                     .await?;
                 println!("{}", output::json_pretty(&cs)?);
             }
@@ -13232,6 +13266,27 @@ mod help_secrets {
             "--help would print the value of these. Add `hide_env_values = true` to a flag that can hold a secret, or list \
          its variable in PUBLIC_ENV if it cannot:\n{}",
             out.join("\n")
+        );
+    }
+}
+
+#[cfg(test)]
+mod root_help_tests {
+    #[test]
+    fn root_help_lists_every_command() {
+        use clap::CommandFactory;
+        let cmd = super::Cli::command();
+        let grouped = super::styles::after_help();
+        let more = super::styles::other_commands(&cmd, &grouped);
+        for name in ["sandbox", "mac", "kube"] {
+            assert!(
+                more.contains(&format!("\n  {name} ")),
+                "{name} is missing:\n{more}"
+            );
+        }
+        assert!(
+            !more.contains("\n  create "),
+            "a grouped command is listed twice"
         );
     }
 }

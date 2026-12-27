@@ -563,7 +563,9 @@ pub struct BranchDiff {
 
 /// Pure comparison of two branches' public views.
 pub fn diff_branches(a: &VmBranch, b: &VmBranch) -> BranchDiff {
-    let lineage = if b.parent_branch == Some(a.id) {
+    let lineage = if a.id == b.id {
+        "same"
+    } else if b.parent_branch == Some(a.id) {
         "a-is-parent-of-b"
     } else if a.parent_branch == Some(b.id) {
         "b-is-parent-of-a"
@@ -1045,6 +1047,7 @@ mod tests {
         assert_eq!(diff_branches(&b, &a).lineage, "b-is-parent-of-a");
         let c = mk("c", Some(a.id), 512, &[]);
         assert_eq!(diff_branches(&b, &c).lineage, "siblings");
+        assert_eq!(diff_branches(&b, &b).lineage, "same");
         assert_eq!(
             diff_branches(&a, &mk("z", None, 1, &[])).lineage,
             "unrelated"

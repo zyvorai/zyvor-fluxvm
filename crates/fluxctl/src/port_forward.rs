@@ -64,6 +64,8 @@ pub struct Target {
     pub address: String,
     /// Check the guest's host key, as `fluxctl ssh` does for a guest that is not a local NAT or loopback-forwarded one.
     pub check_host_key: bool,
+    /// Set when `address` is only reached through this `ssh` `ProxyCommand`.
+    pub proxy_command: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,11 +138,8 @@ pub fn target(vm: &Value, user: Option<String>) -> Result<Target> {
             "VM {name} is {status}, and a forward needs it running (`fluxctl start {name}` starts a stopped VM)"
         );
     }
-    let address = vm["guest_ip"]
-        .as_str()
-        .map(str::to_owned)
-        .or_else(|| run::loopback_ssh_endpoint(&vm["request"]))
-        .with_context(|| unreachable_reason(&name, vm))?;
+    let route = run::ssh_route(vm)?.with_context(|| unreachable_reason(&name, vm))?;
+    let address = route.address;
     // The same rule as `run::ssh_argv`: Mac NAT guests reuse addresses and recreated loopback forwards change keys.
     let check_host_key = vm["backend"] != "vz" && run::split_endpoint(&address).1.is_none();
     let user = user.unwrap_or_else(|| run::login_user(vm));
@@ -150,6 +149,7 @@ pub fn target(vm: &Value, user: Option<String>) -> Result<Target> {
         user,
         address,
         check_host_key,
+        proxy_command: route.proxy_command,
     })
 }
 
@@ -435,7 +435,13 @@ pub fn open(a: &PortForwardArgs, vm: &Value, format: OutputFormat) -> Result<()>
         &default_dir()?,
         &t,
         &ports,
-        &|r| ssh_command(r, &identity, t.check_host_key),
+        &|r| {
+            let mut c = ssh_command(r, &identity, t.check_host_key)?;
+            if let Some(p) = &t.proxy_command {
+                c.args(["-o", &format!("ProxyCommand={p}")]);
+            }
+            Ok(c)
+        },
         READY_BUDGET,
     )?;
     for (e, new) in &done {
@@ -502,6 +508,7 @@ mod tests {
             user: "me".into(),
             address: "192.0.2.10".into(),
             check_host_key: false,
+            proxy_command: None,
         }
     }
 

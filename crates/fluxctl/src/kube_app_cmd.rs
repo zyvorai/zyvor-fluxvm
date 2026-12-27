@@ -163,6 +163,26 @@ fn no_cluster(detail: &str) -> anyhow::Error {
     )
 }
 
+/// kubectl's stderr without its own log lines (`E1227 10:00:00.000000 1 memcache.go:265] ...`); when that is all it
+/// printed, the message of the first one.
+fn without_klog(stderr: &str) -> String {
+    let is_log = |l: &str| {
+        let b = l.as_bytes();
+        b.len() > 5 && b"IWEF".contains(&b[0]) && b[1..5].iter().all(u8::is_ascii_digit)
+    };
+    let said: Vec<&str> = stderr.lines().filter(|l| !is_log(l)).collect();
+    let said = said.join("\n").trim().to_owned();
+    if !said.is_empty() {
+        return said;
+    }
+    let first = stderr.lines().next().unwrap_or("");
+    first
+        .split_once("] ")
+        .map_or(first, |(_, m)| m)
+        .trim()
+        .to_owned()
+}
+
 /// What a failed kubectl call means for a person.
 pub(crate) fn kerr(what: &str, r: &RunOut) -> anyhow::Error {
     let low = r.stderr.to_ascii_lowercase();
@@ -179,12 +199,13 @@ pub(crate) fn kerr(what: &str, r: &RunOut) -> anyhow::Error {
         "was refused",
     ];
     if unreachable.iter().any(|m| low.contains(m)) {
-        return no_cluster(r.stderr.lines().next().unwrap_or("").trim());
+        return no_cluster(without_klog(&r.stderr).lines().next().unwrap_or(""));
     }
-    if r.stderr.trim().is_empty() {
+    let said = without_klog(&r.stderr);
+    if said.is_empty() {
         anyhow!("{what} failed")
     } else {
-        anyhow!("{what} failed: {}", r.stderr.trim())
+        anyhow!("{what} failed: {said}")
     }
 }
 
@@ -903,6 +924,20 @@ pub fn apps_section(cluster: Option<&str>, filters: &[crate::label_filter::Filte
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn kubectl_log_lines_are_not_shown() {
+        let log = "E1227 10:00:00.000000 1 memcache.go:265] \"Unhandled Error\"";
+        assert_eq!(
+            super::without_klog(&format!("{log}\n{log}\nThe connection was refused\n")),
+            "The connection was refused"
+        );
+        assert_eq!(super::without_klog(log), "\"Unhandled Error\"");
+        assert_eq!(
+            super::without_klog("Error from server"),
+            "Error from server"
+        );
+    }
+
     use super::*;
     use crate::gateway::kube::fake::FakeKubectl;
     use std::cell::{Cell, RefCell};

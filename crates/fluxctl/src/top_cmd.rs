@@ -204,10 +204,8 @@ pub fn render(host: &NodeStats, rows: &[Row]) -> String {
 
 async fn sample(r: &Remote) -> Result<NodeStats> {
     let v = r.call(Method::GET, "/v1/stats", None).await.map_err(|e| {
-        coded(
-            format!("could not read stats from the daemon: {e:#}"),
-            "DAEMON_REQUIRED",
-        )
+        let m = format!("could not read stats from the daemon: {e:#}");
+        crate::remote::unauthorized(&m).unwrap_or_else(|| coded(m, "DAEMON_REQUIRED"))
     })?;
     serde_json::from_value(v).map_err(|e| {
         coded(

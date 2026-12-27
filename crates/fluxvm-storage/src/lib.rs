@@ -210,15 +210,17 @@ impl Store {
     }
 
     pub async fn list(&self) -> Vec<VmRecord> {
-        read_or_warn(
-            "VM",
-            self.with_shared(|m| {
-                let mut v: Vec<_> = m.values().cloned().collect();
-                v.sort_by_key(|r| r.created_at);
-                v
-            })
-            .await,
-        )
+        read_or_warn("VM", self.try_list().await)
+    }
+
+    /// [`Self::list`], failing when the store cannot be read.
+    pub async fn try_list(&self) -> Result<Vec<VmRecord>> {
+        self.with_shared(|m| {
+            let mut v: Vec<_> = m.values().cloned().collect();
+            v.sort_by_key(|r| r.created_at);
+            v
+        })
+        .await
     }
 
     pub async fn remove(&self, id: Uuid) -> Result<Option<VmRecord>> {

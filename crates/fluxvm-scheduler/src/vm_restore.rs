@@ -236,7 +236,7 @@ impl VmManager {
             let dir = fluxvm_apple::snapshot_dir(&vm.workspace, tag);
             if !dir.join(fluxvm_apple::STATE_FILE).is_file() && !dir.join("disk.raw").is_file() {
                 return Err(RestoreError::NoSnapshot(format!(
-                    "VM {id} has no checkpoint {tag:?}. List them with `fluxctl mac checkpoints`"
+                    "VM {id} has no checkpoint {tag:?}. List them with `fluxctl snapshot-list {id}`"
                 ))
                 .into());
             }
@@ -282,8 +282,9 @@ impl VmManager {
                 let why = first_error.unwrap_or_else(|| format!("{e:#}"));
                 Err(RestoreError::Conflict(format!(
                     "could not save your current state first, so nothing was changed: {why}. Free some disk space \
-                     (`fluxctl mac checkpoints` lists what can go) and retry, or restore without the safety checkpoint \
-                     (`--no-safety-checkpoint`)"
+                     (`fluxctl snapshot-list {}` lists what can go) and retry, or restore without the safety checkpoint \
+                     (`--no-safety-checkpoint`)",
+                    vm.id
                 ))
                 .into())
             }

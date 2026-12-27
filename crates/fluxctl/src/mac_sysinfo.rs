@@ -47,13 +47,13 @@ pub struct Inputs {
     pub df: Result<Df, String>,
 }
 
-const NO_DAEMON_FIX: &str = "pass --server http://127.0.0.1:7788 (and --server-token), set FLUXVM_URL, or `fluxctl context add`; start the daemon with `fluxvm serve`";
+const NO_DAEMON_FIX: &str = "pass --server http://127.0.0.1:7788 (and --server-token), set FLUXVM_URL, or `fluxctl context add`; start the daemon with `fluxctl serve`";
 
 fn daemon_fix(d: &Daemon) -> Option<String> {
     match d {
         Daemon::NotConfigured => Some(format!("not connected: {NO_DAEMON_FIX}")),
         Daemon::Unreachable { url } => Some(format!(
-            "not reachable at {url}: check that the daemon runs there (`fluxvm serve`), the address, and the token (--server-token)"
+            "not reachable at {url}: check that the daemon runs there (`fluxctl serve`), the address, and the token (--server-token)"
         )),
         Daemon::Up { .. } => None,
     }
@@ -506,7 +506,7 @@ mod tests {
             url: "http://mac:7788".into(),
         };
         let t = render(&i);
-        assert!(t.contains("not reachable at http://mac:7788") && t.contains("fluxvm serve"));
+        assert!(t.contains("not reachable at http://mac:7788") && t.contains("fluxctl serve"));
         let v = render_version(&i.daemon);
         assert!(v.contains("not reachable at http://mac:7788"), "{v}");
     }

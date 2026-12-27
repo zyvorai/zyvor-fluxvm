@@ -187,6 +187,8 @@ pub async fn print_status(manager: Option<&VmManager>, cfg: &Config, verbose: bo
     let dataplane = format!("{:?}", cfg.sandbox.dataplane.mode).to_ascii_lowercase();
     let dataplane_status = match dataplane.as_str() {
         "off" | "none" => disabled(on),
+        // eBPF is a Linux kernel feature, whatever the config says.
+        _ if cfg!(target_os = "macos") => format!("{} (Linux only)", disabled(on)),
         other => format!("{} ({other})", ok(on)),
     };
 
@@ -205,9 +207,13 @@ pub async fn print_status(manager: Option<&VmManager>, cfg: &Config, verbose: bo
     let qemu = bin_ok("qemu-system-x86_64");
     let ch = bin_ok("cloud-hypervisor");
     let fc = bin_ok("firecracker");
-    let hv = bin_ok("fluxvm-hypervisor") || bin_ok("fluxctl");
+    // The in-tree hypervisor is built on KVM; a Mac runs guests with Virtualization.framework.
+    let hv = cfg!(target_os = "linux") && (bin_ok("fluxvm-hypervisor") || bin_ok("fluxctl"));
     let backends_status = {
         let mut parts = Vec::new();
+        if cfg!(target_os = "macos") {
+            parts.push("vz");
+        }
         if qemu {
             parts.push("qemu");
         }

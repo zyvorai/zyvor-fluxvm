@@ -7,6 +7,7 @@
 use anyhow::{Context, Result};
 use fluxvm_core::config::Config;
 use fluxvm_core::config_lint::{Finding, Severity};
+use fluxvm_core::model::CreateVmRequest;
 use fluxvm_core::spec_lint::{SpecEnv, lint_str};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -53,7 +54,26 @@ pub fn render(args: &CheckArgs, cfg: &Config) -> Result<(String, i32)> {
         exists: (!args.offline).then_some(&host as &dyn Fn(&Path) -> bool),
         image_name: Some(&image_name),
     };
-    let findings = lint_str(&raw, &env);
+    let mut findings = lint_str(&raw, &env);
+    if let Some(spec) = parsed(&raw) {
+        let known = |name: &str| fluxvm_image::catalog::is_image_name(cfg, name);
+        for (key, why) in fluxvm_scheduler::create_refusals(&spec, cfg, !args.offline, &known) {
+            if findings
+                .iter()
+                .any(|f| f.severity == Severity::Error && f.key == key)
+            {
+                continue;
+            }
+            // The refusal replaces a warning about the same key.
+            findings.retain(|f| !(f.severity == Severity::Warning && f.key == key));
+            findings.push(Finding {
+                severity: Severity::Error,
+                key: key.to_string(),
+                message: format!("create refuses this: {why}"),
+                fix: None,
+            });
+        }
+    }
     let count = |s: Severity| findings.iter().filter(|f| f.severity == s).count();
     let (errors, warnings, notes) = (
         count(Severity::Error),
@@ -83,6 +103,13 @@ pub fn render(args: &CheckArgs, cfg: &Config) -> Result<(String, i32)> {
         plural(notes)
     ));
     Ok((out, code))
+}
+
+/// The request as `create` would parse it; `None` when [`lint_str`] already reports why it cannot.
+fn parsed(raw: &str) -> Option<CreateVmRequest> {
+    let value = serde_json::from_str(raw).ok()?;
+    let (value, _) = fluxvm_core::instancetype::lint_prepare(value);
+    serde_json::from_value(value).ok()
 }
 
 fn plural(n: usize) -> &'static str {
@@ -175,6 +202,21 @@ mod tests {
     }
 
     #[test]
+    fn what_create_refuses_is_an_error() {
+        for spec in [
+            r#"{"name":"t","backend":"firecracker","image":"/a","network":{"mode":"user"}}"#,
+            r#"{"name":"t","backend":"firecracker","image":"/a","qga":{"enabled":true}}"#,
+            r#"{"name":"t","backend":"vz","image":"/a","cdroms":[{"name":"c","path":"/c.iso"}]}"#,
+        ] {
+            let (d, p) = write("refused", spec);
+            let (out, code) = render(&args(p, false, false), &Config::default()).unwrap();
+            assert_eq!(code, 1, "{spec}: {out}");
+            assert!(out.contains("create refuses this"), "{spec}: {out}");
+            std::fs::remove_dir_all(d).ok();
+        }
+    }
+
+    #[test]
     fn missing_file_is_an_error_not_a_finding() {
         let missing = args(PathBuf::from("/nonexistent/spec.json"), false, false);
         let e = render(&missing, &Config::default()).unwrap_err();
@@ -203,7 +245,8 @@ mod tests {
         .unwrap();
         let mut cfg = Config::default();
         cfg.catalog.path = Some(catalog);
-        for (image, warned) in [("debian-13", false), ("my-golden", false), ("nosuch", true)] {
+        // `create` refuses a bare name it does not know, so that one is an error.
+        for (image, refused) in [("debian-13", false), ("my-golden", false), ("nosuch", true)] {
             let spec = dir.path().join("vm.json");
             std::fs::write(
                 &spec,
@@ -217,8 +260,8 @@ mod tests {
                 json: false,
             };
             let (out, code) = render(&args, &cfg).unwrap();
-            assert_eq!(out.contains("warning image"), warned, "{image}: {out}");
-            assert_eq!(code, i32::from(warned), "{image}: {out}");
+            assert_eq!(out.contains("error   image"), refused, "{image}: {out}");
+            assert_eq!(code, i32::from(refused), "{image}: {out}");
         }
     }
 }
