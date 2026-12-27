@@ -13,6 +13,7 @@ import {
   CNP_TEMPLATE, SERVICE_REQUIRED, SERVICE_TEMPLATE, cnpName, describePolicy, groupBody, groupProblem, parseObject, protoName, serviceHealth, vnetBody, vnetProblem,
 } from '../lib/network';
 import { CopyCmd } from './Images';
+import { useMay } from './agentUi';
 import { GroupDetail, PolicyDetail, RefreshDns, RemoteIdentities, VnetDetail } from './NetworkMore';
 
 function Confirm({ what, onConfirm, onClose, busy }: { what: string | null; onConfirm: () => void; onClose: () => void; busy: boolean }) {
@@ -32,6 +33,7 @@ const input = (v: string, set: (s: string) => void, id: string, ph = '') => <inp
 
 // ---- Virtual networks ----
 
+const NO_VNETS = 'Virtual networks need a Linux host: they are built with eBPF, which this host does not have.';
 const NO_VNET: VnetDraft = { vni: '', cidr: '', gateway: '', uplink: '', snat: '' };
 
 export function VnetsTab({ notify }: { notify: Notify }) {
@@ -41,6 +43,10 @@ export function VnetsTab({ notify }: { notify: Notify }) {
   const [prev, setPrev] = useState<VnetStatus | undefined>();
   const [del, setDel] = useState<number | null>(null);
   const [look, setLook] = useState<number | null>(null);
+  const { may, why } = useMay();
+  const host = usePoll(() => api.get<{ host?: { vnet?: boolean } }>('/v1/runtime/capabilities').catch(() => null), 60000);
+  const supported = host.data?.host?.vnet !== false;
+  const noNew = !may ? why : supported ? undefined : NO_VNETS;
   const rows = list.data ?? [];
   const problem = draft ? vnetProblem(draft) : '';
   const edit = (v: VnetStatus) => {
@@ -54,7 +60,8 @@ export function VnetsTab({ notify }: { notify: Notify }) {
   };
   return (
     <>
-      <Card title="Virtual networks" action={<Button size="sm" onClick={() => (setPrev(undefined), setDraft(NO_VNET))}><Plus size={14} /> New network</Button>}>
+      <Card title="Virtual networks" action={<Button size="sm" disabled={!!noNew} title={noNew} onClick={() => (setPrev(undefined), setDraft(NO_VNET))}><Plus size={14} /> New network</Button>}>
+        {supported ? null : <p className="fx-muted" style={{ marginTop: 0 }}>{NO_VNETS}</p>}
         {list.loading && !rows.length ? <Skeleton h={120} /> : rows.length === 0 ? (
           <EmptyState title="No virtual networks" body="A virtual network is a Geneve overlay with its own CIDR, gateway and optional SNAT and floating IPs." />
         ) : (

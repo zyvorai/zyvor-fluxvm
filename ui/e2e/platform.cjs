@@ -137,7 +137,7 @@ const CASES = [
     page.on('pageerror', (e) => bad('exception ' + String(e).slice(0, 160)));
     page.on('response', (r) => r.status() >= 400 && !(c.readOnly && r.status() === 403) && bad(`HTTP ${r.status()} ${new URL(r.url()).pathname}`));
     if (c.macos) await page.route('**/v1/runtime/capabilities', (r) => r.fulfill({ json: MACOS }));
-    if (c.readOnly) await page.route('**/v1/egress/check', (r) => r.fulfill({ status: 403, json: { error: 'admin role required' } }));
+    if (c.readOnly) await page.route('**/v1/auth/whoami', (r) => r.fulfill({ json: { role: 'read-only' } }));
     if (c.readOnly) await page.route('**/v1/auth/session', (r) => r.fulfill({ json: { login_enabled: true, authenticated: true, role: 'read-only', csrf: 'x' } }));
     const ok = async (loc, what) => { await loc.filter({ visible: true }).first().waitFor({ timeout: 6000 }).catch(() => bad(`missing: ${what}`)); };
     try {

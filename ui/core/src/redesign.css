@@ -263,6 +263,12 @@ body { background-image: radial-gradient(1200px 520px at 12% -10%, color-mix(in 
 
 /* Cards in a grid may shrink below their content, so a wide table scrolls inside its card instead of widening the page. */
 .fx-grid > * { min-width: 0; }
+/* The same for the dashboard stack: a long event line must not set the width of every card above it. */
+.fx-dash { grid-template-columns: minmax(0, 1fr); }
+.fx-dash > *, .fx-dash-2 > * { min-width: 0; }
+/* A chart draws at 600px until it is measured; an auto grid column would keep that width and it would never be measured again. */
+.fx-chart { grid-template-columns: minmax(0, 1fr); }
+.fx-timeline li { min-width: 0; overflow-wrap: anywhere; }
 
 /* Home summary tiles and the one-line next action */
 .fx-tiles { display: grid; gap: var(--space-3, 12px); grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); margin: var(--space-4) 0; }

@@ -6,7 +6,7 @@ Every route the node daemon registers (read from `crates/fluxvm-api/src`), with 
 `ui/node/src/coverage.test.ts` fails when a route has no rule, when this file is stale, or when a rule matches nothing, so a new
 route must be wired or explained here.
 
-**486 routes**: 400 wired in Studio, 46 CLI-only (reason given), 36 intentionally not in the UI (reason given), 4 not yet wired.
+**487 routes**: 400 wired in Studio, 46 CLI-only (reason given), 37 intentionally not in the UI (reason given), 4 not yet wired.
 
 Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.md, Authentication). Studio hides or disables actions the signed-in role cannot do.
 
@@ -105,6 +105,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/auth/sessions` | read-only | wired | `lib/sessions.ts` |
 | DELETE | `/v1/auth/sessions` | admin | wired | `lib/sessions.ts` |
 | DELETE | `/v1/auth/sessions/{id}` | admin | wired | `lib/sessions.ts` |
+| GET | `/v1/auth/whoami` | read-only | wired | `lib/role.ts` |
 | GET | `/v1/backups` | read-only | wired | `lib/studioTest.ts`, `pages/MachineProtect.tsx`, `pages/NodePages.tsx` +1 |
 | DELETE | `/v1/backups/{name}` | admin | wired | `pages/NodePages.tsx` |
 | GET | `/v1/backups/{name}/root` | read-only | not-in-ui | Streams the backup's whole root disk image (many GiB) as a binary download; fetch it with curl or copy the file on the host |
@@ -129,7 +130,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | POST | `/v1/docker/containers/{id}/{action}` | admin | wired | `pages/Docker.tsx` |
 | GET | `/v1/docker/context` | read-only | wired | `pages/Docker.tsx` |
 | GET | `/v1/doctor` | read-only | wired | `pages/Home.tsx` |
-| POST | `/v1/egress/check` | admin | wired | `lib/role.ts`, `pages/StudioTest.tsx` |
+| POST | `/v1/egress/check` | admin | not-in-ui | Asks what the egress policy would decide for a host; a diagnostic for scripts. Studio asks /v1/auth/whoami for the role, so it adds nothing to the audit log |
 | GET | `/v1/egress/nftables` | read-only | wired | `pages/NetworkMore.tsx` |
 | GET | `/v1/environment` | read-only | wired | `lib/studioTest.ts`, `pages/Detected.tsx`, `pages/Setup.tsx` |
 | GET | `/v1/events` | read-only | wired | `lib/events.ts`, `lib/shared.ts`, `lib/studioTest.ts` +2 |
@@ -302,7 +303,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/preferences/{name}` | read-only | wired | `pages/InstanceTypes.tsx` |
 | DELETE | `/v1/preferences/{name}` | admin | wired | `pages/InstanceTypes.tsx` |
 | GET | `/v1/quotas/me` | read-only | wired | `pages/Access.tsx` |
-| GET | `/v1/runtime/capabilities` | read-only | wired | `pages/Access.tsx` |
+| GET | `/v1/runtime/capabilities` | read-only | wired | `pages/Access.tsx`, `pages/NetworkTabs.tsx` |
 | GET | `/v1/sandbox/runtimes` | read-only | wired | `lib/studioTest.ts`, `pages/SandboxTools.tsx` |
 | GET | `/v1/sandboxes` | read-only | wired | `lib/studioTest.ts`, `pages/Sandboxes.tsx` |
 | POST | `/v1/sandboxes` | admin | wired | `pages/Sandboxes.tsx` |
@@ -336,7 +337,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/stack-templates` | read-only | wired | `lib/studioTest.ts`, `lib/templates.ts` |
 | GET | `/v1/stack-templates/{name}` | read-only | wired | `pages/Templates.tsx` |
 | POST | `/v1/stack-templates/{name}/run` | admin | wired | `pages/Templates.tsx` |
-| GET | `/v1/stats` | read-only | wired | `lib/studioTest.ts`, `core/src/telemetry.ts` |
+| GET | `/v1/stats` | read-only | wired | `lib/sizeLimits.ts`, `lib/studioTest.ts`, `core/src/telemetry.ts` |
 | POST | `/v1/support-bundle` | admin | wired | `lib/bundle.ts` |
 | GET | `/v1/support-bundle/preview` | read-only | wired | `lib/bundle.ts` |
 | GET | `/v1/templates` | read-only | wired | `lib/studioTest.ts`, `pages/CatalogDetails.tsx`, `pages/Sandboxes.tsx` |

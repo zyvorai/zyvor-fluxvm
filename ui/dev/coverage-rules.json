@@ -11,6 +11,11 @@
    "reason": "Changes a stopped VM's spec for orchestrators that keep its disks; Studio has no editor for it yet"
   },
   {
+   "match": "^POST /v1/egress/check$",
+   "status": "not-in-ui",
+   "reason": "Asks what the egress policy would decide for a host; a diagnostic for scripts. Studio asks /v1/auth/whoami for the role, so it adds nothing to the audit log"
+  },
+  {
    "match": "^POST /v1/auth/login$",
    "status": "wired",
    "where": "`login.html` (the sign-in page; Studio itself only redirects to it)"

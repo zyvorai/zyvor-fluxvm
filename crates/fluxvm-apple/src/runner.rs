@@ -499,6 +499,19 @@ fn guarded_restore_state(req: &CreateVmRequest, workspace: &Path) -> Result<Opti
     let Some(tag) = req.loadvm_tag.as_deref() else {
         return Ok(None);
     };
+    restore_state_for(workspace, tag, crate::host_health::probe_session_locked)
+}
+
+/// The host guards of a restore from `tag`, asked before anything is stopped: an error says why the launch would fail.
+pub fn check_restorable(workspace: &Path, tag: &str) -> Result<()> {
+    restore_state_for(workspace, tag, crate::host_health::probe_session_locked).map(|_| ())
+}
+
+fn restore_state_for(
+    workspace: &Path,
+    tag: &str,
+    session_locked: impl FnOnce() -> Option<bool>,
+) -> Result<Option<PathBuf>> {
     let dir = snapshot_dir(workspace, tag);
     let state = dir.join(STATE_FILE);
     if !state.is_file() {
@@ -526,7 +539,7 @@ fn guarded_restore_state(req: &CreateVmRequest, workspace: &Path) -> Result<Opti
             "{} is set: not checking whether this Mac's login session is locked before restoring",
             hh::SKIP_SESSION_CHECK_ENV
         );
-    } else if hh::probe_session_locked() == Some(true) {
+    } else if session_locked() == Some(true) {
         bail!("{}", hh::locked_message());
     }
     Ok(Some(state))
@@ -1426,5 +1439,31 @@ mod template_tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("disk.raw"), "x").unwrap();
         assert!(!adopt_macos_template(&d.path().join("disk.raw"), d.path()).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod restore_guard_tests {
+    use super::*;
+
+    #[test]
+    fn a_locked_session_refuses_saved_memory_but_not_a_disk_only_snapshot() {
+        let workspace = tempfile::tempdir().unwrap();
+        let dir = snapshot_dir(workspace.path(), "t");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Disk only: nothing needs the session, so it is not even asked.
+        std::fs::write(dir.join("disk.raw"), b"d").unwrap();
+        let state = restore_state_for(workspace.path(), "t", || panic!("asked")).unwrap();
+        assert!(state.is_none());
+        std::fs::write(dir.join(STATE_FILE), b"m").unwrap();
+        if !crate::host_health::env_flag_set(crate::host_health::SKIP_SESSION_CHECK_ENV) {
+            let e = restore_state_for(workspace.path(), "t", || Some(true)).unwrap_err();
+            assert!(e.to_string().contains("locked"), "{e}");
+        }
+        assert!(
+            restore_state_for(workspace.path(), "t", || Some(false))
+                .unwrap()
+                .is_some()
+        );
     }
 }

@@ -47,7 +47,7 @@ const ADMIN_GET = [/\/tokens$/, /\/grants$/, /\/ssh$/, /\/sandboxes\/[^/]+\/chan
 /** Returns true when it answered. `j(obj, status)` writes JSON. `viewer` is a read-only token. */
 export async function handleAgents(req, res, u, j, viewer = false) {
   const p = u.pathname;
-  if (viewer && p === '/v1/egress/check') { j({ error: 'admin role required', code: 'FORBIDDEN' }, 403); return true; }
+  if (p === '/v1/auth/whoami') { j({ role: viewer ? 'read-only' : 'admin' }); return true; }
   if (!/^\/v1\/(agents\/sessions|sandbox)/.test(p)) return false;
   const denied = () => j({ error: 'admin role required', code: 'FORBIDDEN' }, 403);
   if (viewer && (req.method !== 'GET' || ADMIN_GET.some((r) => r.test(p)))) { denied(); return true; }

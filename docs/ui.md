@@ -185,7 +185,7 @@ Rules these pages follow. The form checks what the daemon would refuse (`fluxvm_
 the daemon's own text when it refuses; nothing is invented. Deleting a size or device defaults asks for the name to be typed because
 it removes every stored version at once; machines already created keep the numbers they were made with. Built-ins are shown with a
 "built in" pill and their delete button is disabled with the reason. **Role awareness**: `lib/role.ts` reads the role of a cookie
-session, or asks a bearer token with `POST /v1/egress/check` (admin only, changes nothing); on a read-only sign-in every changing
+session, or asks for a bearer token's with `GET /v1/auth/whoami` (a read, so it is not audited); on a read-only sign-in every changing
 button is disabled with "This sign-in is read-only" in its tooltip and under the buttons, and an unknown role leaves them enabled so
 the daemon decides. The self-test manifest gains read-only probes for `/v1/instancetypes`, `/v1/preferences`, `/v1/stack-templates` and `/v1/usage`.
 
@@ -260,7 +260,7 @@ and Events it has tabs for the per-machine admin tools, linkable as `#/machines?
 
 The Machines page also has Import hibernated; the Images, Volumes and Branches pages gained detail sheets, sandbox template build,
 and branch export and import. The tools follow these rules: every change is off for a read-only role with the reason shown (the role
-comes from the cookie session, otherwise from the harmless admin-only `POST /v1/egress/check`); irreversible actions ask for the
+comes from the cookie session, otherwise from `GET /v1/auth/whoami`); irreversible actions ask for the
 machine's name; forms show the daemon's own error text; the S3 secret key and the encryption key of a CBT backup are never stored or
 shown again; the guest memory dump stays on the host. CBT has no "list backups" route, so the tab keeps a log in this browser of the
 manifest keys it has made. Routes that are not forms are classified in `ui/dev/coverage-rules.json` with a reason (WebSocket tunnels and

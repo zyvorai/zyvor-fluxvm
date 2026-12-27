@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Camera, HardDrive, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
 import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMiB, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
@@ -150,6 +150,9 @@ export function ProtectTab({ vm, notify }: { vm: Vm; notify: Notify }) {
   const [diskOnly, setDiskOnly] = useState(false);
   const [sheet, setSheet] = useState<'snap' | 'branch' | 'backup' | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'restore' | 'delete'; tag: string } | null>(null);
+  const [confirmError, setConfirmError] = useState('');
+  useEffect(() => setConfirmError(''), [confirm]);
+  const macGuest = (vm as { request?: { apple?: { guest_os?: string } | null } }).request?.apple?.guest_os === 'macos';
   const [branchName, setBranchName] = useState('');
   return (
     <div className="fx-grid">
@@ -196,9 +199,10 @@ export function ProtectTab({ vm, notify }: { vm: Vm; notify: Notify }) {
         <Button variant="primary" busy={busy === 'branch'} disabled={!branchName.trim()} onClick={async () => (await run('branch', () => api.post(`/v1/vms/${id}/branches`, { name: branchName.trim() }), 'Branch created')) && setSheet(null)}><Send size={14} />Create branch</Button>
       </Sheet>
       <Sheet open={!!confirm} title={confirm?.kind === 'restore' ? 'Start from checkpoint' : 'Delete checkpoint'} onClose={() => setConfirm(null)}>
-        {confirm?.kind === 'restore' ? <><p>Put this machine back to <b>{confirm.tag}</b>? Changes since then are replaced.</p><p className="fx-muted">{restoreText((snaps.data ?? []).find((x) => x.tag === confirm.tag) ?? { tag: confirm.tag }, running)}</p>{mac ? <p className="fx-muted">CLI: <code>{cliRestore(name, confirm.tag)}</code></p> : null}</> : <p>Delete checkpoint <b>{confirm?.tag}</b>?</p>}
+        {confirm?.kind === 'restore' ? <><p>Put this machine back to <b>{confirm.tag}</b>? Changes since then are replaced.</p><p className="fx-muted">{restoreText((snaps.data ?? []).find((x) => x.tag === confirm.tag) ?? { tag: confirm.tag }, running, macGuest)}</p>{mac ? <p className="fx-muted">CLI: <code>{cliRestore(name, confirm.tag)}</code></p> : null}</> : <p>Delete checkpoint <b>{confirm?.tag}</b>?</p>}
+        {confirmError ? <p className="fx-error" role="alert">{confirmError}</p> : null}
         <div className="fx-actions">
-          <Button variant={confirm?.kind === 'delete' ? 'danger' : 'primary'} busy={busy === 'confirm'} onClick={async () => { if (!confirm) return; const t = confirm.tag; let reply: unknown = null; const ok = await run('confirm', async () => { reply = confirm.kind === 'restore' ? await api.post(`/v1/vms/${id}/restore`, { tag: t }) : await api.del(`/v1/vms/${id}/snapshots/${encodeURIComponent(t)}`); }, confirm.kind === 'restore' ? 'Restored' : 'Checkpoint deleted'); if (ok) { if (confirm.kind === 'restore') notify(restoredMessage(reply, t)); setConfirm(null); } }}>{confirm?.kind === 'restore' ? 'Start from this' : 'Delete'}</Button>
+          <Button variant={confirm?.kind === 'delete' ? 'danger' : 'primary'} busy={busy === 'confirm'} onClick={async () => { if (!confirm) return; const t = confirm.tag; let reply: unknown = null; setConfirmError(''); const ok = await run('confirm', async () => { try { reply = confirm.kind === 'restore' ? await api.post(`/v1/vms/${id}/restore`, { tag: t }) : await api.del(`/v1/vms/${id}/snapshots/${encodeURIComponent(t)}`); } catch (e) { setConfirmError((e as Error).message); throw e; } }, confirm.kind === 'restore' ? 'Restored' : 'Checkpoint deleted'); if (ok) { if (confirm.kind === 'restore') notify(restoredMessage(reply, t)); setConfirm(null); } }}>{confirm?.kind === 'restore' ? 'Start from this' : 'Delete'}</Button>
           <Button onClick={() => setConfirm(null)}>Cancel</Button>
         </div>
       </Sheet>

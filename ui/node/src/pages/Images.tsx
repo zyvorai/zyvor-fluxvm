@@ -12,10 +12,12 @@ import { ImageBuildSheet } from './ImageBuild';
 import { ImageSecurityTab } from './ImageSecurity';
 import { fluxctlFor, isSource, nameProblem, sizeProblem } from '../lib/images';
 import { useIsAdmin } from './ToolKit';
+import { useMay } from './agentUi';
 import { PoolDetailSheet, SandboxTemplatesCard } from './CatalogDetails';
 
 type Tab = 'builds' | 'catalog' | 'oci' | 'security' | 'templates' | 'pools';
 type Row = Record<string, unknown>;
+const NO_CATALOG = 'This daemon has no image catalog. Set [catalog] path in its config file and restart it to add images.';
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 export function CopyCmd({ cmd, notify }: { cmd: string; notify: Notify }) {
@@ -42,8 +44,15 @@ function Table({ head, children, empty }: { head: string[]; children: ReactNode;
 }
 
 function CatalogTab({ notify }: { notify: Notify }) {
-  const list = usePoll(async () => rowsOf(await api.get<unknown>('/v1/images/catalog'), 'items'), 10000);
+  const [configured, setConfigured] = useState(true);
+  const list = usePoll(async () => {
+    const reply = await api.get<{ configured?: boolean }>('/v1/images/catalog');
+    setConfigured(reply?.configured !== false);
+    return rowsOf(reply, 'items');
+  }, 10000);
   const { busy, run } = useAct(notify);
+  const { may, why } = useMay();
+  const noAdd = !may ? why : configured ? undefined : NO_CATALOG;
   const [add, setAdd] = useState(false);
   const [name, setName] = useState('');
   const [source, setSource] = useState('');
@@ -75,12 +84,13 @@ function CatalogTab({ notify }: { notify: Notify }) {
           <Button onClick={() => run('clean', () => api.post('/v1/images/catalog/clean', {}), 'Catalog cleaned', list.refresh)} busy={busy === 'clean'}>Clean up</Button>
           <Button onClick={() => setImp(true)}>Import OVA / disk</Button>
           <Button onClick={() => setBuild(true)}>Build image</Button>
-          <Button variant="primary" onClick={() => setAdd(true)}><Plus size={16} />Add image</Button>
+          <Button variant="primary" disabled={!!noAdd} title={noAdd} onClick={() => setAdd(true)}><Plus size={16} />Add image</Button>
         </span>
       </div>
+      {configured ? null : <div className="fx-note" role="status">{NO_CATALOG}</div>}
       <Card>
         {list.loading && !rows.length ? <Skeleton h={140} /> : (
-          <Table head={['Name', 'Format', 'Distro', 'Signature', 'Checksum']} empty={rows.length === 0 ? <EmptyState title="The catalog is empty" body="Add a cloud image by URL or path. FluxVM downloads it and pins its checksum." action={<Button variant="primary" onClick={() => setAdd(true)}>Add an image</Button>} /> : undefined}>
+          <Table head={['Name', 'Format', 'Distro', 'Signature', 'Checksum']} empty={rows.length === 0 ? <EmptyState title="The catalog is empty" body="Add a cloud image by URL or path. FluxVM downloads it and pins its checksum." action={<Button variant="primary" disabled={!!noAdd} title={noAdd} onClick={() => setAdd(true)}>Add an image</Button>} /> : undefined}>
             {rows.map((r) => {
               const n = str(r.name);
               const locked = r.read_only === true;

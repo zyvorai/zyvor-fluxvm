@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Download, Play, Square } from 'lucide-react';
 import { ApiError, Button, Card, EmptyState, Hero, Pill, api, useRoute } from '@fluxvm/ui-core';
+import { detectRole } from '../lib/role';
 import type { Notify } from '../App';
 import { useClusterHealth } from '../lib/shared';
 import { HttpError, PROBES, SELFTEST_PREFIX, WRITE_PLAN, cleanupLeftovers, report, runProbes, runWrite, summary, type Http, type Result, type Status } from '../lib/studioTest';
@@ -54,8 +55,8 @@ export function StudioTestPage({ notify }: { notify: Notify }) {
   const ac = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    // `POST /v1/egress/check` is admin-only and changes nothing: a 403 means this token cannot run the write phase.
-    api.post('/v1/egress/check', { host: 'selftest.invalid' }).then(() => setAdmin(true), (e) => setAdmin(!(e instanceof ApiError && e.status === 403)));
+    // Asked with a read, so running the self-test adds nothing to the audit log: read-only cannot run the write phase.
+    void detectRole().then((r) => setAdmin(r !== 'read-only'));
   }, []);
 
   const push = useCallback((r: Result) => setResults((p) => [...p.filter((x) => !(x.id === r.id && x.area === r.area)), r]), []);

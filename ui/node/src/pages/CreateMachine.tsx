@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { Button, Field, Segmented, Sheet, Steps, api, fmtMiB, navigate, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
+import { NO_HOST_LIMITS, sizeLimitProblem, useSizeLimits, type Limits } from '../lib/sizeLimits';
 
 interface CatalogEntry {
   name: string;
@@ -83,6 +84,9 @@ export const macChoices = (host: MacHost) => MAC_CHOICES.filter((c) => c.offered
 
 export const emptyDraft = (): Draft => ({ name: '', image: '', size: 'medium', vcpus: 2, memory_mib: 4096, disk: 20, net: 'user', forwards: [], openForwards: false, bridge: '', hostname: '', user: '', ssh: '', mac: noMacOptions() });
 
+/** A machine name as a DNS label, as the daemon makes one. */
+export const dnsLabel = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '-').slice(0, 63).replace(/^-+|-+$/g, '') || 'fluxvm';
+
 /** Maps the wizard state to the `POST /v1/vms` body. Pure so it can be unit-tested. */
 export function buildRequest(d: Draft): Record<string, unknown> {
   const req: Record<string, unknown> = { name: d.name.trim(), backend: 'auto', image: d.image.trim(), vcpus: d.vcpus, memory_mib: d.memory_mib, disk_size_gib: d.disk };
@@ -95,7 +99,8 @@ export function buildRequest(d: Draft): Record<string, unknown> {
     };
   const keys = d.ssh.split('\n').map((k) => k.trim()).filter(Boolean);
   if (d.hostname.trim() || d.user.trim() || keys.length) {
-    req.cloud_init = { ...(d.hostname.trim() ? { hostname: d.hostname.trim() } : {}), ...(d.user.trim() ? { user: d.user.trim() } : {}), ssh_authorized_keys: keys };
+    // The daemon names a built-in image's guest after the machine only when it gets no cloud-init at all, so say it here.
+    req.cloud_init = { hostname: d.hostname.trim() || dnsLabel(d.name.trim()), ...(d.user.trim() ? { user: d.user.trim() } : {}), ssh_authorized_keys: keys };
   }
   const m = d.mac;
   if (Object.values(m).some(Boolean)) {
@@ -122,12 +127,16 @@ export function loginGaps(d: Draft, builtins: string[], mac: boolean): string[] 
   return gaps;
 }
 
-export function validate(d: Draft, step: number): string {
+export function validate(d: Draft, step: number, limits: Limits = NO_HOST_LIMITS): string {
   if (step === 0) {
     if (!NAME_RE.test(d.name.trim())) return 'Name: letters, digits, dot, dash or underscore (up to 63).';
     if (!d.image.trim()) return 'Pick an image or enter a path.';
   }
-  if (step === 1 && (d.vcpus < 1 || d.memory_mib < 256 || d.disk < 1)) return 'Size must be at least 1 vCPU, 256 MiB and 1 GiB.';
+  if (step === 1) {
+    if (d.vcpus < 1 || d.memory_mib < 256 || d.disk < 1) return 'Size must be at least 1 vCPU, 256 MiB and 1 GiB.';
+    if (![d.vcpus, d.memory_mib, d.disk].every(Number.isInteger)) return 'Size must be whole numbers.';
+    return sizeLimitProblem(d, limits);
+  }
   if (step === 2 && d.net === 'user') {
     for (const f of d.forwards) {
       const h = Number(f.host_port);
@@ -159,7 +168,8 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
   }, [open]);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const body = useMemo(() => buildRequest(d), [d]);
-  const problem = validate(d, step);
+  const limits = useSizeLimits(!!host);
+  const problem = validate(d, step, limits);
   const choices = useMemo(() => imageChoices(catalog, builtins), [catalog, builtins]);
   const gaps = loginGaps(d, builtins, !!host);
   const gapNote = gaps.map((g) => <p key={g} className="fx-error" role="status" style={{ marginTop: 12 }}>{g}</p>);
@@ -213,9 +223,9 @@ export function CreateMachine({ open, onClose, notify, onCreated }: { open: bool
               </button>
             ))}
           </div>
-          <Field label="vCPUs">{(id) => <input id={id} className="fx-input" type="number" min={1} max={255} value={d.vcpus} onChange={(e) => setD((x) => ({ ...x, size: 'custom', vcpus: Number(e.target.value) }))} />}</Field>
-          <Field label="Memory (MiB)">{(id) => <input id={id} className="fx-input" type="number" min={256} step={256} value={d.memory_mib} onChange={(e) => setD((x) => ({ ...x, size: 'custom', memory_mib: Number(e.target.value) }))} />}</Field>
-          <Field label="Disk (GiB)">{(id) => <input id={id} className="fx-input" type="number" min={1} value={d.disk} onChange={(e) => setD((x) => ({ ...x, size: 'custom', disk: Number(e.target.value) }))} />}</Field>
+          <Field label="vCPUs">{(id) => <input id={id} className="fx-input" type="number" min={1} max={limits.vcpus} value={d.vcpus} onChange={(e) => setD((x) => ({ ...x, size: 'custom', vcpus: Number(e.target.value) }))} />}</Field>
+          <Field label="Memory (MiB)">{(id) => <input id={id} className="fx-input" type="number" min={256} max={limits.memoryMib} step={256} value={d.memory_mib} onChange={(e) => setD((x) => ({ ...x, size: 'custom', memory_mib: Number(e.target.value) }))} />}</Field>
+          <Field label="Disk (GiB)">{(id) => <input id={id} className="fx-input" type="number" min={1} max={limits.diskGib} value={d.disk} onChange={(e) => setD((x) => ({ ...x, size: 'custom', disk: Number(e.target.value) }))} />}</Field>
           {host && (
             <fieldset style={{ border: 0, padding: 0, margin: '14px 0 0', display: 'grid', gap: 8 }}>
               <legend><b>Mac features</b> <span className="fx-muted">(Linux guest; optional)</span></legend>

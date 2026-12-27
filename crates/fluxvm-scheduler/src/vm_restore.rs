@@ -64,6 +64,13 @@ impl std::fmt::Display for RestoreError {
 
 impl std::error::Error for RestoreError {}
 
+/// A `vz` restore the host would refuse at launch (a locked session cannot load saved memory) is refused while the VM
+/// still runs, so that it is not left stopped.
+fn refuse_unrestorable(workspace: &std::path::Path, tag: &str) -> Result<()> {
+    fluxvm_apple::check_restorable(workspace, tag)
+        .map_err(|e| RestoreError::Conflict(format!("{e:#}; nothing was changed")).into())
+}
+
 static BUSY: OnceLock<Mutex<HashSet<Uuid>>> = OnceLock::new();
 
 /// Held while a restore or dry-run runs on one VM; a second one is rejected.
@@ -240,6 +247,7 @@ impl VmManager {
                 ))
                 .into());
             }
+            refuse_unrestorable(&vm.workspace, tag)?;
             if matches!(
                 vm.status,
                 VmStatus::Running | VmStatus::Paused | VmStatus::Stopped
@@ -330,6 +338,7 @@ impl VmManager {
                     RestoreError::NoSnapshot(format!("VM {id} has no snapshot {tag:?}")).into(),
                 );
             }
+            refuse_unrestorable(&vm.workspace, tag)?;
             let _guard = BusyGuard::acquire(id)?;
             if running {
                 self.stop_locked(id, true)
