@@ -371,10 +371,15 @@ fn repair_blocking(
             .with_context(|| format!("mounting {device} at {mountpoint}"))?;
     }
 
+    // The repairs run the guest's own programs, which need a `/dev` they can open: guest disks are mounted `nodev`.
+    // Dropped, and so unmounted, before the guest filesystems are.
+    let dev = crate::guest_root(&g).and_then(|root| crate::ChrootDev::mount(&root))?;
+
     repair_vmware_tools(&mut g, remove_tools, &mut report);
     repair_device_names(&mut g, &mut report);
     repair_network(&mut g, &mut report);
     repair_initramfs(&mut g, &mut report);
+    drop(dev);
 
     let _ = g.umount_all();
     g.shutdown().context("shutting down guestfs")?;
@@ -670,12 +675,12 @@ fn repair_initramfs(g: &mut guestkit::Guestfs, report: &mut RepairReport) {
     };
     // Only the newest kernel is rebuilt (the one grub boots by default),
     // staged in a tmpfs: imported roots are often nearly full. The chroot
-    // has no /proc, /sys or /dev, so those are mounted for the rebuild.
+    // has no /proc or /sys, so those are mounted for the rebuild.
     let script = format!(
         "K=$(ls /lib/modules | sort -V | tail -n1); [ -n \"$K\" ] || exit 3; \
-         mount -t proc proc /proc 2>/dev/null; mount -t sysfs sys /sys 2>/dev/null; mount -t devtmpfs dev /dev 2>/dev/null; \
+         mount -t proc proc /proc 2>/dev/null; mount -t sysfs sys /sys 2>/dev/null; \
          mount -t tmpfs tmpfs /tmp 2>/dev/null; export TMPDIR=/tmp; \
-         {rebuild} >/dev/null; rc=$?; umount /tmp /dev /sys /proc 2>/dev/null; echo \"$K\"; exit $rc"
+         {rebuild} >/dev/null; rc=$?; umount /tmp /sys /proc 2>/dev/null; echo \"$K\"; exit $rc"
     );
     match g.sh_raw(&script) {
         Ok(out) => report.actions.push(format!(

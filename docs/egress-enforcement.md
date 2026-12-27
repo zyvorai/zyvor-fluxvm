@@ -92,6 +92,7 @@ IPv4 only and refuses IPv6 policy). Past it:
 See [qemu-egress.md](qemu-egress.md). CIDR and port rules, IPv4 only (IPv6 is dropped unless `open` or `audit`). If the
 kernel will not load the program, the VM still starts **unfiltered** and only a log line says so: check
 `fluxctl network egress <vm>` for `programmed`.
+Setting this policy on a VM it cannot apply to (another backend, `vz`, a `legacy` dataplane) is refused.
 
 ## Sandbox egress proxy (`sandbox.egress_proxy_listen`)
 

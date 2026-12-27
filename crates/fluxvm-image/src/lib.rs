@@ -489,6 +489,16 @@ impl ChrootDev {
             fs::set_permissions(&node, fs::Permissions::from_mode(0o666))
                 .with_context(|| format!("opening up /dev/{name} in the image"))?;
         }
+        // Shell scripts' `<(...)` (dracut) opens /dev/fd.
+        for (name, to) in [
+            ("fd", "/proc/self/fd"),
+            ("stdin", "/proc/self/fd/0"),
+            ("stdout", "/proc/self/fd/1"),
+            ("stderr", "/proc/self/fd/2"),
+        ] {
+            std::os::unix::fs::symlink(to, this.dir.join(name))
+                .with_context(|| format!("linking /dev/{name} in the image"))?;
+        }
         Ok(this)
     }
 }
@@ -697,9 +707,112 @@ fn inject_ssh_key(g: &mut guestkit::Guestfs, key: &str) -> Result<()> {
 pub async fn inject_guest_agent_token(disk: &Path, token: &str) -> Result<()> {
     let disk = disk.to_path_buf();
     let token = token.to_string();
-    tokio::task::spawn_blocking(move || inject_guest_agent_token_blocking(&disk, &token))
+    tokio::task::spawn_blocking(move || {
+        retry_while_mount_busy(&MOUNT_BUSY_DELAYS, || {
+            inject_guest_agent_token_blocking(&disk, &token)
+        })
+    })
+    .await
+    .context("guestkit worker thread panicked")?
+}
+
+/// Waits between tries of a guest mount refused as busy.
+const MOUNT_BUSY_DELAYS: [std::time::Duration; 4] = [
+    std::time::Duration::from_millis(500),
+    std::time::Duration::from_secs(1),
+    std::time::Duration::from_secs(2),
+    std::time::Duration::from_secs(4),
+];
+
+/// Runs `session` again while it fails with "already mounted or mount point busy". guestkit mounts the root read-only
+/// to inspect it, then mounts it read-write; a mount namespace created on the host in between (a container or a unit
+/// starting) holds a copy of the read-only mount, and the kernel refuses the second one until that copy is gone. Each
+/// try is a whole new session, so `session` must be safe to repeat.
+fn retry_while_mount_busy<T>(
+    delays: &[std::time::Duration],
+    mut session: impl FnMut() -> Result<T>,
+) -> Result<T> {
+    let mut delays = delays.iter();
+    loop {
+        let error = match session() {
+            Ok(value) => return Ok(value),
+            Err(e) => e,
+        };
+        let busy = format!("{error:#}").contains("mount point busy");
+        match delays.next() {
+            Some(delay) if busy => {
+                tracing::warn!("guest disk mount busy, trying again: {error:#}");
+                std::thread::sleep(*delay);
+            }
+            _ => return Err(error),
+        }
+    }
+}
+
+/// Empties the machine-id of the Linux guest on `disk`, so that the copy makes its own on its first boot. `raw` is the
+/// disk's format. Needs the guest to be shut down.
+pub async fn reset_machine_id(disk: &Path, raw: bool) -> Result<()> {
+    let disk = disk.to_path_buf();
+    tokio::task::spawn_blocking(move || reset_machine_id_blocking(&disk, raw))
         .await
-        .context("guestkit worker thread panicked")?
+        .context("machine-id worker panicked")?
+}
+
+fn reset_machine_id_blocking(disk: &Path, raw: bool) -> Result<()> {
+    // A raw ext4 root is written directly: no mount, no privileges, every host.
+    let mut direct = None;
+    if raw {
+        let file = fluxvm_diskinject::InjectFile::new(MACHINE_ID, Vec::new()).mode(0o444);
+        match fluxvm_diskinject::inject_files(disk, &[file]) {
+            Ok(_) => return Ok(()),
+            Err(e) => direct = Some(anyhow::Error::new(e)),
+        }
+    }
+    // Anything else is mounted, which takes guestkit: Linux, as root.
+    #[cfg(target_os = "linux")]
+    // SAFETY: geteuid takes no arguments and cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        return retry_while_mount_busy(&MOUNT_BUSY_DELAYS, || empty_machine_id_mounted(disk));
+    }
+    Err(direct.unwrap_or_else(|| anyhow::anyhow!("editing this disk needs a Linux host and root")))
+}
+
+const MACHINE_ID: &str = "/etc/machine-id";
+
+#[cfg(target_os = "linux")]
+fn empty_machine_id_mounted(disk: &Path) -> Result<()> {
+    use guestkit::Guestfs;
+
+    let mut g = Guestfs::new().context("creating guestkit handle")?;
+    g.add_drive(disk)
+        .with_context(|| format!("adding drive {}", disk.display()))?;
+    g.launch().context("launching guestfs")?;
+    let roots = g.inspect_os().context("inspecting guest OS")?;
+    let root = roots
+        .first()
+        .context("no operating system found in image")?;
+    // A Windows guest has no machine-id.
+    if g.inspect_get_type(root).unwrap_or_default() == "linux" {
+        let mounts = g
+            .inspect_get_mountpoints(root)
+            .context("getting mountpoints")?;
+        for (mountpoint, device) in &depth_ordered_mounts(mounts) {
+            g.mount(device, mountpoint)
+                .with_context(|| format!("mounting {device} at {mountpoint}"))?;
+        }
+        if g.exists(MACHINE_ID).unwrap_or(false) {
+            g.write(MACHINE_ID, b"")
+                .with_context(|| format!("emptying {MACHINE_ID}"))?;
+        }
+        // D-Bus keeps its own copy where it is not a link to the one above.
+        let dbus = "/var/lib/dbus/machine-id";
+        if !g.is_symlink(dbus).unwrap_or(true) {
+            g.rm_f(dbus).with_context(|| format!("removing {dbus}"))?;
+        }
+    }
+    let _ = g.umount_all();
+    g.shutdown().context("shutting down guestfs")?;
+    Ok(())
 }
 
 fn inject_guest_agent_token_blocking(disk: &Path, token: &str) -> Result<()> {
@@ -1177,5 +1290,35 @@ mod qemu_free_raw_tests {
         .await
         .unwrap_err();
         assert!(format!("{err:#}").contains("vmdk"));
+    }
+}
+
+#[cfg(test)]
+mod mount_busy_tests {
+    use super::retry_while_mount_busy;
+    use std::time::Duration;
+
+    #[test]
+    fn a_busy_mount_is_tried_again_and_other_errors_are_not() {
+        let delays = [Duration::ZERO; 2];
+        let mut tries = 0;
+        let done = retry_while_mount_busy(&delays, || {
+            tries += 1;
+            if tries < 3 {
+                anyhow::bail!(
+                    "Mount failed: mount: /tmp/g: /dev/nbd0p1 already mounted or mount point busy."
+                );
+            }
+            Ok(tries)
+        });
+        assert_eq!(done.unwrap(), 3);
+
+        let mut tries = 0;
+        let failed: anyhow::Result<()> = retry_while_mount_busy(&delays, || {
+            tries += 1;
+            anyhow::bail!("no operating system found in image")
+        });
+        assert!(failed.is_err());
+        assert_eq!(tries, 1);
     }
 }

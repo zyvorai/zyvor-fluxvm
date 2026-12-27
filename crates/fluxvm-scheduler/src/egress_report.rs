@@ -101,6 +101,12 @@ fn base(
     if vz {
         match link {
             Some("off") => return report(Isolated, "the machine's network link is switched off"),
+            Some("off-unconfirmed") => {
+                return report(
+                    Unknown,
+                    "the network link is saved as off, but the running machine has not confirmed it",
+                );
+            }
             Some("unreadable") => {
                 return report(Unknown, "the stored network link setting could not be read");
             }
@@ -329,6 +335,10 @@ mod tests {
     fn vz_link_changes_are_reported() {
         let v = vm("vz", user(), Value::Null);
         assert_eq!(enforced(&v, true, Some("off"), None, false).state, Isolated);
+        assert_eq!(
+            enforced(&v, true, Some("off-unconfirmed"), None, false).state,
+            Unknown
+        );
         let v = vm("vz", none(), Value::Null);
         assert_eq!(enforced(&v, true, Some("nat"), None, false).state, Open);
     }

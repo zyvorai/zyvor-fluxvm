@@ -7,7 +7,7 @@ import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMi
 import type { Notify } from '../App';
 import { useMay } from './agentUi';
 import { EgressEditor } from './EgressEditor';
-import { MacNetworkCard } from './MacCards';
+import { MacNetworkCard, MacOutboundCard } from './MacCards';
 import { GenericTable, rowsOf } from '../lib/generic';
 import { hasMigrationStatus } from '../lib/connect';
 import { backupBlocked, branchBlocked, cliRestore, cliSave, cliSnapshot, isMacInstance, defaultTag, isAuto, kindLabel, restoreText, restoredMessage, saveBody, tagProblem, type Snap } from '../lib/checkpoints';
@@ -42,6 +42,7 @@ export function NetworkTab({ vm, notify }: { vm: Vm; notify: Notify }) {
     return (
       <div className="fx-grid">
         <MacNetworkCard vm={vm} notify={notify} />
+        <MacOutboundCard vm={vm} />
         <Card title="Rules and counters">
           <p className="fx-muted">Per-machine outbound rules and traffic counters need the Linux datapath, so they are not available for a machine on a Mac. A machine created with the userspace gateway (<code>apple.usernet</code>) takes its outbound policy from <code>PUT /v1/vms/{vm.id}/usernet/policy</code>.</p>
         </Card>

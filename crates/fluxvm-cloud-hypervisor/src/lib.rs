@@ -284,6 +284,21 @@ async fn wait_for_vm(api: &std::path::Path, restoring: bool, timeout: Duration) 
     }
 }
 
+async fn resume_restored(cfg: &Config, api: &std::path::Path, memory_mib: u64) -> Result<()> {
+    run_checked_timeout(
+        &cfg.ch_remote_binary,
+        &[
+            "--api-socket".into(),
+            api.display().to_string(),
+            "resume".into(),
+        ],
+        fluxvm_core::process::snapshot_write_timeout(memory_mib),
+    )
+    .await
+    .map(|_| ())
+    .context("resuming the VM restored from the snapshot")
+}
+
 #[async_trait]
 impl VmBackend for CloudHypervisorBackend {
     fn kind(&self) -> BackendKind {
@@ -388,6 +403,18 @@ impl VmBackend for CloudHypervisorBackend {
             let _ = std::fs::remove_file(&api);
             return Err(e);
         }
+        // `--restore` leaves the VM paused.
+        if req.loadvm_tag.is_some()
+            && let Err(e) = resume_restored(cfg, &api, req.memory_mib).await
+        {
+            let _ = child.kill().await;
+            fluxvm_core::virtiofs::terminate_virtiofsd_pids(&virtiofsd_pids);
+            if let Some(pid) = swtpm_pid {
+                let _ = fluxvm_core::process::terminate_pid(pid).await;
+            }
+            let _ = std::fs::remove_file(&api);
+            return Err(e);
+        }
         Ok(LaunchResult {
             pid,
             control_socket: Some(api),
@@ -453,7 +480,16 @@ pub async fn hotplug_virtiofs(
 /// actually left paused with no error surfaced anywhere (the same bug
 /// already fixed for the QEMU backend's own `snapshot_save`, see
 /// fluxvm-qemu). Both failure combinations are reported explicitly.
-pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) -> Result<()> {
+/// The root disk's copy inside a snapshot directory.
+pub const SNAPSHOT_DISK: &str = "root-disk.img";
+
+/// Saves memory and device state to `dest`, and a copy of `disk` next to them while the VM is still paused.
+pub async fn snapshot_save(
+    cfg: &Config,
+    vm: &VmRecord,
+    dest: &std::path::Path,
+    disk: Option<&std::path::Path>,
+) -> Result<()> {
     check_ch_remote(cfg)?;
     // Writing the memory takes far longer than `CH_REMOTE_TIMEOUT` on a slow disk.
     let write_timeout = fluxvm_core::process::snapshot_write_timeout(vm.request.memory_mib);
@@ -477,8 +513,12 @@ pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) 
         write_timeout,
     )
     .await;
+    let snapshot_result = match (snapshot_result, disk) {
+        (Ok(_), Some(disk)) => copy_disk(disk, &dest.join(SNAPSHOT_DISK)).await,
+        (result, _) => result.map(|_| ()),
+    };
     if was_paused {
-        return snapshot_result.map(|_| ());
+        return snapshot_result;
     }
     // The resume waits behind a snapshot that did not finish in time.
     if let Err(resume_err) = ch_remote_within(cfg, vm, "resume", write_timeout).await {
@@ -493,6 +533,19 @@ pub async fn snapshot_save(cfg: &Config, vm: &VmRecord, dest: &std::path::Path) 
     }
     snapshot_result?;
     Ok(())
+}
+
+/// A sparse, and where the filesystem can, copy-on-write copy of `disk`, readable by its owner only.
+async fn copy_disk(disk: &std::path::Path, to: &std::path::Path) -> Result<()> {
+    let (from, to) = (disk.to_path_buf(), to.to_path_buf());
+    tokio::task::spawn_blocking(move || {
+        fluxvm_hypervisor::snapshot::clone_cow(&from, &to)
+            .with_context(|| format!("copying {} into the snapshot", from.display()))?;
+        fluxvm_core::private_fs::restrict_disk(&to)
+            .with_context(|| format!("restricting {}", to.display()))
+    })
+    .await
+    .context("snapshot disk worker panicked")?
 }
 
 /// Fails with a plain message when `ch-remote` (a separate download from
@@ -1316,7 +1369,7 @@ mod tests {
         cfg.ch_remote_binary = fake_ch_remote(dir.path(), &[]);
         let vm = vm_record(dir.path().to_path_buf());
         let dest = dir.path().join("snap");
-        snapshot_save(&cfg, &vm, &dest).await.unwrap();
+        snapshot_save(&cfg, &vm, &dest, None).await.unwrap();
     }
 
     #[tokio::test]
@@ -1326,7 +1379,7 @@ mod tests {
         cfg.ch_remote_binary = fake_ch_remote(dir.path(), &[("resume", false)]);
         let vm = vm_record(dir.path().to_path_buf());
         let dest = dir.path().join("snap");
-        let err = snapshot_save(&cfg, &vm, &dest).await.unwrap_err();
+        let err = snapshot_save(&cfg, &vm, &dest, None).await.unwrap_err();
         let msg = format!("{err:#}");
         assert!(
             msg.contains("snapshot saved") && msg.contains("resume"),
@@ -1342,7 +1395,7 @@ mod tests {
             fake_ch_remote(dir.path(), &[("snapshot", false), ("resume", false)]);
         let vm = vm_record(dir.path().to_path_buf());
         let dest = dir.path().join("snap");
-        let err = snapshot_save(&cfg, &vm, &dest).await.unwrap_err();
+        let err = snapshot_save(&cfg, &vm, &dest, None).await.unwrap_err();
         let msg = format!("{err:#}");
         assert!(
             msg.contains("also failed to resume"),
@@ -1357,7 +1410,7 @@ mod tests {
         cfg.ch_remote_binary = fake_ch_remote(dir.path(), &[("snapshot", false)]);
         let vm = vm_record(dir.path().to_path_buf());
         let dest = dir.path().join("snap");
-        let err = snapshot_save(&cfg, &vm, &dest).await.unwrap_err();
+        let err = snapshot_save(&cfg, &vm, &dest, None).await.unwrap_err();
         // The pre-existing behavior for this combination: only the
         // snapshot error, resume having succeeded needs no mention.
         assert!(!format!("{err:#}").contains("also failed to resume"));
@@ -1580,7 +1633,7 @@ mod tests {
         let mut cfg = cfg();
         cfg.ch_remote_binary = dir.path().join("no-such-ch-remote").display().to_string();
         let vm = vm_record(dir.path().to_path_buf());
-        let err = snapshot_save(&cfg, &vm, &dir.path().join("snap"))
+        let err = snapshot_save(&cfg, &vm, &dir.path().join("snap"), None)
             .await
             .unwrap_err();
         let msg = format!("{err:#}");
@@ -1614,7 +1667,7 @@ mod tests {
         cfg.ch_remote_binary = logging_ch_remote(dir.path(), &log);
         let mut vm = vm_record(dir.path().to_path_buf());
         vm.status = fluxvm_core::model::VmStatus::Paused;
-        snapshot_save(&cfg, &vm, &dir.path().join("snap"))
+        snapshot_save(&cfg, &vm, &dir.path().join("snap"), None)
             .await
             .unwrap();
         let calls = std::fs::read_to_string(&log).unwrap();
@@ -1632,7 +1685,7 @@ mod tests {
         let mut cfg = cfg();
         cfg.ch_remote_binary = logging_ch_remote(dir.path(), &log);
         let vm = vm_record(dir.path().to_path_buf());
-        snapshot_save(&cfg, &vm, &dir.path().join("snap"))
+        snapshot_save(&cfg, &vm, &dir.path().join("snap"), None)
             .await
             .unwrap();
         let calls = std::fs::read_to_string(&log).unwrap();
@@ -1641,5 +1694,24 @@ mod tests {
             .filter_map(|l| l.split_whitespace().nth(2))
             .collect();
         assert_eq!(order, vec!["pause", "snapshot", "resume"]);
+    }
+
+    #[tokio::test]
+    async fn snapshot_save_keeps_a_private_copy_of_the_disk() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("calls.log");
+        let mut cfg = cfg();
+        cfg.ch_remote_binary = logging_ch_remote(dir.path(), &log);
+        let vm = vm_record(dir.path().to_path_buf());
+        let disk = dir.path().join("root.raw");
+        std::fs::write(&disk, b"as it was").unwrap();
+        let dest = dir.path().join("snap");
+        std::fs::create_dir(&dest).unwrap();
+        snapshot_save(&cfg, &vm, &dest, Some(&disk)).await.unwrap();
+        let copy = dest.join(SNAPSHOT_DISK);
+        assert_eq!(std::fs::read(&copy).unwrap(), b"as it was");
+        let mode = std::fs::metadata(&copy).unwrap().permissions().mode();
+        assert_eq!(mode & 0o007, 0);
     }
 }

@@ -530,23 +530,22 @@ fn secure_boot_or_tpm_backend_error(req: &CreateVmRequest) -> Option<String> {
     None
 }
 
-/// Adds the guest agent's token file to a vz guest's cloud-init, replacing any earlier copy.
 /// A VM on the shared host bridge with no MAC of its own would boot with the hypervisor's fixed fallback
 /// (`02:00:AC:10:00:02`), so a second VM on the same bridge gets the same MAC: the DHCP server hands out two
 /// leases to one hardware address and only one guest is reachable. Give such a VM a locally administered MAC
-/// derived from its id. A VM in its own netns (or on a bridge-less direct tap) keeps the fallback, since nothing
-/// else shares its L2 segment.
+/// derived from its id. A VM on a bridge-less direct tap keeps the fallback, since nothing else shares its L2
+/// segment. A netns tap gets one on every backend: preparing the namespace needs it.
 fn assign_bridge_mac(req: &mut CreateVmRequest, id: Uuid) {
-    if req.backend != BackendKind::FluxVm {
-        return;
-    }
+    // A netns tap needs a known MAC on every backend: the guest's address is reserved against it.
+    let kvm_bridge = req.backend == BackendKind::FluxVm;
     if let NetworkSpec::Tap {
         mac,
-        netns: false,
+        netns,
         direct: None,
         vnet: None,
         ..
     } = &mut req.network
+        && (*netns || kvm_bridge)
         && mac.is_none()
     {
         let b = id.as_bytes();
@@ -557,6 +556,7 @@ fn assign_bridge_mac(req: &mut CreateVmRequest, id: Uuid) {
     }
 }
 
+/// Adds the guest agent's token file to a vz guest's cloud-init, replacing any earlier copy.
 fn vz_agent_token_via_cloud_init(req: &mut CreateVmRequest) {
     let Some(token) = req.agent.as_ref().and_then(|a| a.token.clone()) else {
         return;
@@ -1074,7 +1074,28 @@ fn validate_backend_support(req: &CreateVmRequest) -> Result<()> {
             req.backend
         );
     }
+    if req.backend == BackendKind::CloudHypervisor && boots_ubuntu_with_hypervisor_fw(req) {
+        bail!(
+            "hypervisor-fw cannot boot the built-in {} image: its signed boot loader (shim) needs UEFI services this \
+             firmware does not provide, and the guest stops before the kernel runs. Boot it with `kernel` and `initrd` \
+             set to a Linux kernel, with EDK2 `firmware` (CLOUDHV.fd), or use the qemu backend",
+            req.image.display()
+        );
+    }
     Ok(())
+}
+
+fn boots_ubuntu_with_hypervisor_fw(req: &CreateVmRequest) -> bool {
+    let firmware = |p: &Option<std::path::PathBuf>| {
+        p.as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("hypervisor-fw"))
+    };
+    req.image
+        .to_str()
+        .is_some_and(|i| i.starts_with("ubuntu-") && !i.contains('/'))
+        && (firmware(&req.kernel) || firmware(&req.firmware))
 }
 
 /// A new `vz` Linux guest made from a built-in image without USB drivers gets no USB keyboard and pointer: it could not
@@ -3080,7 +3101,7 @@ impl VmManager {
         let enforced = egress_report::enforced(
             &vm,
             running,
-            vz_link_mode(&vm).as_deref(),
+            vz_link_in_effect(&vm, running).await.as_deref(),
             programmed.as_ref(),
             host_filters,
         );
@@ -3122,7 +3143,7 @@ impl VmManager {
             } else {
                 None
             };
-            let link = vz_link_mode(&vm);
+            let link = vz_link_in_effect(&vm, true).await;
             machines.add(
                 egress_report::enforced(
                     &vm,
@@ -3166,6 +3187,14 @@ impl VmManager {
     ) -> Result<serde_json::Value> {
         use fluxvm_network::qemu_egress as eg;
         let vm = self.get(id).await?;
+        // Saving a policy nothing will ever enforce would look like it took effect.
+        if !egress_report::qemu_policy_applies(&vm, self.host_filters_egress()) {
+            bail!(
+                "the egress policy does not apply to this machine: it filters QEMU guests on a Linux host with an \
+                 eBPF dataplane (this one is {:?}). See docs/egress-enforcement.md for what limits this machine",
+                vm.backend
+            );
+        }
         eg::validate(&policy)?;
         let previous = eg::load_vm_policy(&self.cfg.state_dir, id)?;
         eg::save_vm_policy(&self.cfg.state_dir, id, &policy)?;
@@ -5286,7 +5315,11 @@ impl VmManager {
                 let dest = vm.workspace.join("snapshots").join(tag);
                 let created = !dest.exists();
                 tokio::fs::create_dir_all(&dest).await?;
-                let result = fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest).await;
+                // Cloud Hypervisor saves memory and devices only; the disk is copied while the VM is paused.
+                let disk = snapshot_disk::cloud_hypervisor_disk(&vm);
+                let result =
+                    fluxvm_cloud_hypervisor::snapshot_save(&self.cfg, &vm, &dest, disk.as_deref())
+                        .await;
                 if result.is_err() && created {
                     let _ = tokio::fs::remove_dir_all(&dest).await;
                 }
@@ -5531,9 +5564,29 @@ impl VmManager {
             };
             self.ensure_microvm_egress(id, &vm.request, vm.guest_cid, &vm.workspace)
                 .await?;
+            // Cloud Hypervisor's saved memory belongs to the disk as it was then: put that disk back first.
+            let ch_disk = match loadvm_tag {
+                Some(tag) if vm.backend == BackendKind::CloudHypervisor => {
+                    snapshot_disk::restore_cloud_hypervisor(&vm, tag).await?
+                }
+                _ => None,
+            };
             let launched = backend(vm.backend)?
                 .launch(&self.cfg, &launch_req, &ctx)
                 .await;
+            let launched = match (launched, ch_disk) {
+                (Ok(launch), ch_disk) => {
+                    if let Some(disk) = ch_disk {
+                        disk.keep();
+                    }
+                    Ok(launch)
+                }
+                (Err(e), Some(disk)) => Err(match disk.undo() {
+                    Ok(()) => e,
+                    Err(undo) => e.context(format!("{undo:#}")),
+                }),
+                (Err(e), None) => Err(e),
+            };
             let launch = match (launched, &guard) {
                 (Ok(launch), _) => launch,
                 (Err(e), Some(guard)) => {
@@ -7588,6 +7641,13 @@ impl VmManager {
             discard_base(&base);
             return Err(anyhow::Error::new(e).context(format!("restricting {}", base.display())));
         }
+        // Two guests with one machine-id share a DHCP identity, a journal id and whatever else is derived from it.
+        if !macos && let Err(e) = fluxvm_image::reset_machine_id(&base, base_ext == "raw").await {
+            tracing::warn!(
+                vm = %id,
+                "the clone keeps the source's machine-id: {e:#}"
+            );
+        }
         let mut req = src.request.clone();
         // A persistent volume serves one VM at a time: it stays with the source, the clone does not get it.
         let volumes_dir = self.cfg.state_dir.join("volumes");
@@ -8612,11 +8672,14 @@ mod tests {
         chosen.network = tap(false, Some("02:11:22:33:44:55"));
         assign_bridge_mac(&mut chosen, a);
         assert_eq!(mac_of(&chosen).unwrap(), "02:11:22:33:44:55");
-        // Own netns and other backends keep the fallback.
-        let mut ns = req(BackendKind::FluxVm, None, None);
-        ns.network = tap(true, None);
-        assign_bridge_mac(&mut ns, a);
-        assert!(mac_of(&ns).is_none());
+        // A netns tap cannot be prepared without a MAC, so every backend gets one.
+        for backend in [BackendKind::FluxVm, BackendKind::CloudHypervisor] {
+            let mut ns = req(backend, None, None);
+            ns.network = tap(true, None);
+            assign_bridge_mac(&mut ns, a);
+            assert_eq!(mac_of(&ns).as_deref(), Some(ma.as_str()));
+        }
+        // Other backends on a shared bridge keep the hypervisor's own choice.
         let mut qemu = req(BackendKind::Qemu, None, None);
         qemu.network = tap(false, None);
         assign_bridge_mac(&mut qemu, a);
@@ -10747,11 +10810,25 @@ fn vz_link_mode(vm: &VmRecord) -> Option<String> {
     }
 }
 
+/// [`vz_link_mode`], except that a running machine saved as `off` whose runner does not confirm that no card is
+/// attached is `off-unconfirmed`: the choice is kept for the next start, but traffic may still be leaving now.
+async fn vz_link_in_effect(vm: &VmRecord, running: bool) -> Option<String> {
+    let stored = vz_link_mode(vm)?;
+    if stored != "off" || !running {
+        return Some(stored);
+    }
+    match fluxvm_apple::netlink::live_status(vm).await {
+        Ok(live) if live["mode"] == "off" && live["attached"] == 0 => Some(stored),
+        _ => Some("off-unconfirmed".into()),
+    }
+}
+
 /// User-mode networking is emulated inside the VMM: without a namespace veth or
 /// tap there is nothing for TC to attach to or for reconcile to repair. Other
 /// VMs missing an interface are still reported.
 fn has_dataplane_edge(network: &fluxvm_core::model::NetworkSpec, has_host_iface: bool) -> bool {
-    has_host_iface || !matches!(network, fluxvm_core::model::NetworkSpec::User { .. })
+    use fluxvm_core::model::NetworkSpec;
+    has_host_iface || !matches!(network, NetworkSpec::User { .. } | NetworkSpec::None)
 }
 
 #[cfg(test)]
@@ -10829,6 +10906,10 @@ mod dataplane_edge_tests {
     fn user_mode_networking_has_nothing_to_repair() {
         let user = NetworkSpec::User { forwards: vec![] };
         assert!(!has_dataplane_edge(&user, false));
+        assert!(!has_dataplane_edge(
+            &fluxvm_core::model::NetworkSpec::None,
+            false
+        ));
         assert!(has_dataplane_edge(&user, true));
     }
 }

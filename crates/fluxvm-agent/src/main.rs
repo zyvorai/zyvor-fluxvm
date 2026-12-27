@@ -285,18 +285,25 @@ fn announce_pairing(
     }
 }
 
-async fn shutdown_signal() {
-    let ctrl_c = tokio::signal::ctrl_c();
-    let mut term = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-        Ok(s) => s,
-        Err(_) => {
-            let _ = ctrl_c.await;
-            return;
+/// Resolves on Ctrl-C or SIGTERM. The handlers are installed by this call, not when the future is first polled: a
+/// signal that arrives once the server is answering must not meet the default action, which exits without saving.
+fn shutdown_signal() -> impl std::future::Future<Output = ()> {
+    use tokio::signal::unix::{Signal, SignalKind, signal};
+    async fn recv(s: Option<Signal>) {
+        match s {
+            Some(mut s) => {
+                s.recv().await;
+            }
+            None => std::future::pending().await,
         }
-    };
-    tokio::select! {
-        _ = ctrl_c => {}
-        _ = term.recv() => {}
+    }
+    let interrupt = signal(SignalKind::interrupt()).ok();
+    let terminate = signal(SignalKind::terminate()).ok();
+    async move {
+        tokio::select! {
+            _ = recv(interrupt) => {}
+            _ = recv(terminate) => {}
+        }
     }
 }
 
@@ -480,8 +487,9 @@ async fn main() -> Result<()> {
             );
             // On Ctrl-C or SIGTERM (launchd, systemd, a rollout): hand the leader lock over, then save the registry (it is
             // written in the background, so nodes registered in the last few seconds are not on disk yet), then exit.
+            let shutdown = shutdown_signal();
             tokio::spawn(async move {
-                shutdown_signal().await;
+                shutdown.await;
                 if let Some(h) = ha_handle {
                     match h.release().await {
                         Ok(()) => tracing::info!("released the fleet leader lock"),

@@ -25,8 +25,20 @@ export const isMacGuest = (vm: Pick<Vm, 'request'>): boolean => appleOf(vm).gues
 export const recoveryOn = (vm: Pick<Vm, 'request'>): boolean => appleOf(vm).recovery === true;
 export const hasCustomVirtio = (vm: Pick<Vm, 'request'>): boolean => appleOf(vm).custom_virtio === true;
 
-export const linkText = (l: NetworkLink | null | undefined): string => {
+/** Whether the machine has a network card at all: what the runner reports, else how it was created. */
+export const hasCard = (vm: Pick<Vm, 'request'>, l: NetworkLink | null | undefined): boolean =>
+  l?.cards !== undefined ? l.cards > 0 : (vm.request as { network?: { mode?: string } } | undefined)?.network?.mode !== 'none';
+
+export const linkBadge = (vm: Pick<Vm, 'request' | 'status'>, l: NetworkLink): { label: string; tone: 'ok' | 'warn' | 'idle' } => {
+  if (!hasCard(vm, l)) return { label: 'no network card', tone: 'idle' };
+  if (l.mode !== 'off') return { label: 'connected', tone: 'ok' };
+  return vm.status === 'running' && !l.applied ? { label: 'unplug not confirmed', tone: 'warn' } : { label: 'unplugged', tone: 'warn' };
+};
+
+export const linkText = (l: NetworkLink | null | undefined, vm?: Pick<Vm, 'request' | 'status'>): string => {
   if (!l) return 'Reading…';
+  if (vm && !hasCard(vm, l)) return 'This machine was created without a network card. The guest agent still works.';
+  if (vm?.status === 'running' && l.mode === 'off' && !l.applied) return 'Saved as unplugged for the next start, but the running machine has not confirmed it: it may still be connected.';
   if (l.mode === 'off') return 'Unplugged: no network card is connected and the outbound proxy is closed. The guest agent still works.';
   if (l.mode === 'nat') return 'Moved to this Mac’s NAT.';
   if (l.mode === 'bridge') return `Moved to a bridge on ${l.interface ?? 'a host interface'}.`;

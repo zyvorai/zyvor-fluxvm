@@ -5,8 +5,20 @@ import { useState } from 'react';
 import { Button, Card, KV, Pill, api, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { useAct } from '../lib/act';
-import { SCREEN_SIZES, canMove, cliNetwork, cliResize, hasCustomVirtio, isMacGuest, linkText, recoveryOn, type NetworkLink } from '../lib/macvm';
+import { statusPill, type EgressView } from '../lib/egress';
+import { SCREEN_SIZES, canMove, cliNetwork, cliResize, hasCustomVirtio, isMacGuest, linkBadge, linkText, recoveryOn, type NetworkLink } from '../lib/macvm';
 import { CopyCmd } from './Images';
+
+/** What limits the machine's outbound traffic right now, as the daemon reports it. */
+export function MacOutboundCard({ vm }: { vm: Vm }) {
+  const view = usePoll(() => api.get<EgressView>(`/v1/vms/${vm.id}/network/egress`), 5000, [vm.id]);
+  const pill = view.data ? statusPill(view.data, true) : null;
+  return (
+    <Card title="Outbound access" action={pill && <Pill tone={pill.tone}>{pill.label}</Pill>}>
+      {view.error ? <p className="fx-error">{view.error.message}</p> : <p className="fx-muted">{view.data ? (view.data.enforced?.detail ?? 'Not reported.') : 'Reading…'}</p>}
+    </Card>
+  );
+}
 
 /** Unplug, reconnect or move a `vz` machine's network while it runs. */
 export function MacNetworkCard({ vm, notify }: { vm: Vm; notify: Notify }) {
@@ -14,11 +26,12 @@ export function MacNetworkCard({ vm, notify }: { vm: Vm; notify: Notify }) {
   const { busy, run } = useAct(notify);
   const [iface, setIface] = useState('en0');
   const mode = link.data?.mode;
+  const badge = link.data ? linkBadge(vm, link.data) : null;
   const set = (next: string) =>
     run(next, () => api.post(`/v1/vms/${vm.id}/vz/network`, { mode: next, ...(next === 'bridge' ? { interface: iface.trim() } : {}) }), `${vm.name}: network ${next}`, () => link.refresh());
   return (
     <Card title="Network link" action={<CopyCmd cmd={cliNetwork(vm.name, mode === 'off' ? 'on' : 'off')} notify={notify} />}>
-      <p>{mode && <Pill tone={mode === 'off' ? 'warn' : 'ok'}>{mode === 'off' ? 'unplugged' : 'connected'}</Pill>} {linkText(link.data)}</p>
+      <p>{badge && <Pill tone={badge.tone}>{badge.label}</Pill>} {linkText(link.data, vm)}</p>
       {link.error ? <p className="fx-error">{link.error.message}</p> : null}
       <div className="fx-actions">
         <Button variant={mode === 'off' ? 'secondary' : 'danger'} busy={busy === 'off'} disabled={mode === 'off'} onClick={() => set('off')}>Unplug network</Button>

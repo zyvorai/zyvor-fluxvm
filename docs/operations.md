@@ -88,6 +88,8 @@ backend unavailable. Setting `firecracker_kernel` also makes `backend: "auto"` c
 **The rootfs must be a whole-disk filesystem** (one ext4 filesystem, no partition table): the default command line is
 `root=/dev/vda`. A partitioned cloud image, including a `containerdisks` qcow2, is converted to raw but does not boot
 with those defaults; use backend `qemu` for it. For Cloud Hypervisor, use either direct kernel boot or firmware boot. The project's Rust Hypervisor Firmware (`hypervisor-fw`) is passed through the request's `kernel` field, matching the Cloud Hypervisor quick-start; `firmware` is reserved for firmware loaded through the VMM's `--firmware` option.
+`hypervisor-fw` cannot boot the built-in Ubuntu images (their signed shim stops with `import_mok_state() failed:
+Unsupported`), and `create` refuses that pair: give a `kernel` and `initrd`, use EDK2 `firmware`, or use `qemu`.
 
 ### Installing (or updating) a single VMM
 
@@ -562,7 +564,7 @@ the command fails; local state is never searched instead.
 | Shell completions | `fluxctl completions bash\|zsh\|fish` | — |
 | Filter by labels | `fluxctl list -l env=prod,!tmp` | `GET /v1/vms?label=env%3Dprod` |
 | Bulk lifecycle | `fluxctl start\|stop\|restart -l <sel>`, `fluxctl delete -l <sel> --yes` | per-VM calls |
-| Clone a stopped VM | `fluxctl vm clone <vm> <new-name>` | `POST /v1/vms/{id}/clone` `{"name": "..."}` |
+| Clone a stopped VM (the copy gets its own machine-id) | `fluxctl vm clone <vm> <new-name>` | `POST /v1/vms/{id}/clone` `{"name": "..."}` |
 | Disks | `fluxctl disk list\|attach\|resize\|detach\|throttle <vm> ...` | `GET/POST /v1/vms/{id}/disks`, `PATCH/DELETE /v1/vms/{id}/disks/{name}`, `PUT /v1/vms/{id}/disks/{name}/throttle` |
 | Serial console | `fluxctl serial <vm>` (Ctrl-] detaches) | websocket `GET /v1/vms/{id}/serial` |
 | Backup root disk | `fluxctl backup <vm> [--compress] [--dest PATH]` | `POST /v1/vms/{id}/backup` `{"compress": true}` |
