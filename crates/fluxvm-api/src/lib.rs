@@ -622,6 +622,11 @@ fn audit_log(actor: &str, role: Role, method: &Method, path: &str, status: u16, 
     }
 }
 
+/// The caller's role. A read, so a page asking what it may do leaves nothing in the audit log.
+async fn whoami(Extension(role): Extension<Role>) -> Json<serde_json::Value> {
+    Json(json!({ "role": if role == Role::Admin { "admin" } else { "read-only" } }))
+}
+
 fn require_admin(role: Role) -> ApiResult<()> {
     if role != Role::Admin {
         return Err(ApiError::forbidden("admin role required"));
@@ -642,6 +647,7 @@ fn router_with_login(manager: Arc<VmManager>, login_service: Arc<login::LoginSer
     let oidc = build_oidc(&manager.cfg.auth);
     let mut router = Router::new()
         .route("/v1/auth/session", get(login::session_info))
+        .route("/v1/auth/whoami", get(whoami))
         .route("/v1/auth/login", post(login::login))
         .route("/v1/auth/logout", post(login::logout))
         .route(
@@ -6384,9 +6390,11 @@ async fn import_image(
 /// signing itself is a CLI/offline operation (`fluxvm catalog sign`), not
 /// exposed here, so private keys never touch this API's surface.
 async fn list_catalog(State(m): State<Arc<VmManager>>) -> ApiResult<Json<serde_json::Value>> {
-    Ok(Json(
-        json!({"items": image::catalog::list_with_verification(&m.cfg)?}),
-    ))
+    Ok(Json(json!({
+        "items": image::catalog::list_with_verification(&m.cfg)?,
+        // Without `catalog.path` nothing can be added; Studio says so before the form is filled in.
+        "configured": m.cfg.catalog.path.is_some(),
+    })))
 }
 
 #[derive(Deserialize)]
@@ -8421,6 +8429,36 @@ mod tests {
             assert_eq!(
                 request(app, "POST", "/v1/vms", Some("ro"), Some(VALID_CREATE_BODY)).await,
                 StatusCode::FORBIDDEN
+            );
+        }
+
+        #[tokio::test]
+        async fn whoami_needs_a_token_and_answers_either_role() {
+            let auth = AuthConfig {
+                tokens: [("adm", Role::Admin), ("ro", Role::ReadOnly)]
+                    .map(|(token, role)| ApiToken {
+                        token: token.into(),
+                        role,
+                        name: None,
+                        tenant: None,
+                    })
+                    .to_vec(),
+                ..Default::default()
+            };
+            for (token, role) in [("adm", "admin"), ("ro", "read-only")] {
+                let req = axum::http::Request::get("/v1/auth/whoami")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap();
+                let res = router(manager(auth.clone())).oneshot(req).await.unwrap();
+                assert_eq!(res.status(), StatusCode::OK);
+                let body = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+                let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(v["role"], role);
+            }
+            assert_eq!(
+                request(router(manager(auth)), "GET", "/v1/auth/whoami", None, None).await,
+                StatusCode::UNAUTHORIZED
             );
         }
 

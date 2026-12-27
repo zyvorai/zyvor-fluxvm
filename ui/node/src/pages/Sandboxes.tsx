@@ -9,6 +9,7 @@ import { type ExecResult, execFailure, execTone, fmtUnix } from '../lib/exec';
 import { rowsOf } from '../lib/generic';
 import { changeWords } from '../lib/agentSession';
 import { errText } from './agentUi';
+import { sandboxNameProblem, ttlProblem } from '../lib/sandboxForm';
 import { Confirm, ReadOnlyNote, useMay } from './agentUi';
 import { GrantsPanel } from './AgentAccess';
 import { BaselineCard, ChangesetSheet, DryRunCard, RuntimeTab, RuntimesCard, SandboxFiles, WarmCard } from './SandboxTools';
@@ -30,7 +31,9 @@ export function SandboxesPage({ notify }: { notify: Notify }) {
   const templates = usePoll(async () => (await api.get<{ items: { name: string }[] }>('/v1/templates').catch(() => ({ items: [] }))).items, 60000);
   const rows = list.data ?? [];
   const d = dens.data;
+  const formProblem = sandboxNameProblem(name) || ttlProblem(ttl);
   const make = async () => {
+    if (formProblem) return;
     setBusy('create');
     try {
       const vm = await api.post<Vm>('/v1/sandboxes', { ...(name.trim() ? { name: name.trim() } : {}), ...(template ? { template } : {}), profile, ...(Number(ttl) > 0 ? { ttl_seconds: Number(ttl) } : {}) });
@@ -111,8 +114,9 @@ export function SandboxesPage({ notify }: { notify: Notify }) {
           </select>
         )}</Field>
         <Field label="Size">{() => <Segmented label="Size" value={profile} onChange={setProfile} options={[{ value: 'tiny', label: 'Tiny · 1 / 512 MiB' }, { value: 'small', label: 'Small · 1 / 1 GiB' }, { value: 'standard', label: 'Standard · 2 / 2 GiB' }]} />}</Field>
-        <Field label="Time to live (seconds)" hint="It is deleted automatically afterwards. 0 keeps it.">{(i) => <input id={i} className="fx-input" inputMode="numeric" value={ttl} onChange={(e) => setTtl(e.target.value.replace(/\D/g, ''))} />}</Field>
-        <Button variant="primary" busy={busy === 'create'} onClick={make}>Create sandbox</Button>
+        <Field label="Time to live (seconds)" hint="It is deleted automatically afterwards. 0 keeps it.">{(i) => <input id={i} className="fx-input" inputMode="numeric" value={ttl} onChange={(e) => setTtl(e.target.value)} />}</Field>
+        {formProblem ? <p className="fx-error" role="alert">{formProblem}</p> : null}
+        <Button variant="primary" busy={busy === 'create'} disabled={!!formProblem} onClick={make}>Create sandbox</Button>
       </Sheet>
     </>
   );

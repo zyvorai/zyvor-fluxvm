@@ -9,6 +9,7 @@ import { useAct } from '../lib/act';
 import { fluxctlFor } from '../lib/images';
 import { rowsOf } from '../lib/generic';
 import { useRole } from '../lib/role';
+import { useSizeLimits } from '../lib/sizeLimits';
 import {
   DISK_BUSES, changeError, draftFrom, emptyPrefDraft, emptyTypeDraft, limitsWords, memoryWords, prefBody, prefDraftFrom, prefProblems, prefWords, refOf, sizeWords, typeBody, typeProblems,
   type InstanceType, type PrefDraft, type Preference, type TypeDraft,
@@ -37,7 +38,8 @@ const Num = ({ label, hint, value, set, error, id }: { label: string; hint?: str
 
 function TypeForm({ draft, setDraft, open, onClose, busy, error, canChange, why, onSave }: { draft: TypeDraft; setDraft: (d: TypeDraft) => void; open: boolean; onClose: () => void; busy: boolean; error: string; canChange: boolean; why: string; onSave: () => void }) {
   const [touched, setTouched] = useState(false);
-  const p = typeProblems(draft);
+  const limits = useSizeLimits(false);
+  const p = typeProblems(draft, limits.memoryMib);
   const set = (k: keyof TypeDraft) => (v: string) => setDraft({ ...draft, [k]: v });
   const shown = (k: string) => (touched || (draft as unknown as Record<string, string>)[k] ? p[k] : undefined);
   return (

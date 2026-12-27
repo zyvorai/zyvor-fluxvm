@@ -10,12 +10,14 @@ import { type DaemonVolume, volumeGrowProblem, volumeNameProblem } from '../lib/
 import { fmtBytes } from '../lib/egress';
 import { rowsOf } from '../lib/generic';
 import { VolumeDetailSheet } from './CatalogDetails';
+import { ReadOnlyNote, useMay } from './agentUi';
 
 const enc = encodeURIComponent;
 
 export function VolumesPage({ notify }: { notify: Notify }) {
   const list = usePoll(async () => rowsOf(await api.get<unknown>('/v1/volumes')) as unknown as DaemonVolume[], 8000);
   const { busy, run } = useAct(notify);
+  const { may, why } = useMay();
   const [create, setCreate] = useState(false);
   const [name, setName] = useState('');
   const [size, setSize] = useState('20');
@@ -30,8 +32,9 @@ export function VolumesPage({ notify }: { notify: Notify }) {
   return (
     <>
       <Hero eyebrow="Volumes" title="Disks that outlive" accent="any one machine." lede="Sparse disk files on this host. Attach one when you create a machine; it stays when the machine goes.">
-        <Button variant="primary" size="lg" onClick={() => setCreate(true)}><Plus size={18} />Create volume</Button>
+        <Button variant="primary" size="lg" disabled={!may} title={why} onClick={() => setCreate(true)}><Plus size={18} />Create volume</Button>
       </Hero>
+      <ReadOnlyNote />
       <Card>
         {list.loading && !rows.length ? <Skeleton h={120} /> : rows.length === 0 ? <EmptyState title="No volumes" body="Create one, then attach it when you create a machine." /> : (
           <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>Name</th><th>Size</th><th>On disk</th><th>Used by</th><th /></tr></thead><tbody>

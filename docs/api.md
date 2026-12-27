@@ -129,7 +129,7 @@ POST   /v1/alerts/unsnooze               # {"key"} (admin)
 GET    /v1/quotas/me
 POST   /v1/images/build
 POST   /v1/images/import                 # {"source": "/path/vm.ova", "name": "...", "repair": true, "remove_vmware_tools": false}; admin; 201; see import-vmware.md
-GET    /v1/images/catalog
+GET    /v1/images/catalog                # {items, configured}; configured is false without [catalog] path
 POST   /v1/images/catalog
 DELETE /v1/images/catalog/{name}
 POST   /v1/images/catalog/{name}/rename
@@ -211,6 +211,7 @@ PUT    /v1/network/vnets/{vni}           # admin; replaces the config for the VN
 DELETE /v1/network/vnets/{vni}           # admin; refused while a VM here is attached
 POST   /v1/network/refresh-dns
 GET    /v1/auth/session                  # what sign-in the daemon offers; with a session cookie: who, role, CSRF token (no auth)
+GET    /v1/auth/whoami                   # the caller's role, {"role":"admin"|"read-only"}; writes nothing to the audit log
 POST   /v1/auth/login                    # {"username","password"} -> session cookie + CSRF token (no auth; rate limited)
 POST   /v1/auth/logout                   # ends the cookie session (cookie + X-CSRF-Token)
 GET    /console/                         # FluxVM Studio web UI (static, no auth; it asks for a token); /console redirects here; see ui.md

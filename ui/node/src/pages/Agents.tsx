@@ -6,6 +6,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Button, Card, EmptyState, Field, Hero, KV, Pill, Segmented, Sheet, Skeleton, Tabs, ago, api, left, navigate, streamEvents, useRoute, usePoll } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { errText } from './agentUi';
+import { ttlProblem } from '../lib/sandboxForm';
 import { TerminalView } from './TerminalView';
 import { Confirm, ReadOnlyNote, useMay } from './agentUi';
 import { FilesTab } from './AgentFiles';
@@ -42,7 +43,9 @@ export function AgentsPage({ notify }: { notify: Notify }) {
   const [del, setDel] = useState<Session | null>(null);
   const { may, why } = useMay();
   const rows = [...(list.data ?? [])].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
+  const formProblem = ttlProblem(ttl);
   const make = async () => {
+    if (formProblem) return;
     setBusy('create');
     try {
       const s = await api.post<Session>('/v1/agents/sessions', { agent: agent.trim() || 'custom', policy: { preset }, ...(git.trim() ? { workspace: { git: git.trim() } } : {}), ...(Number(ttl) > 0 ? { ttl_seconds: Number(ttl) } : {}) });
@@ -105,8 +108,9 @@ export function AgentsPage({ notify }: { notify: Notify }) {
         <Field label="Policy">{() => <Segmented label="Policy preset" value={preset} onChange={setPreset} options={[{ value: 'offline', label: 'Offline' }, { value: 'developer-safe', label: 'Developer-safe' }, { value: 'open', label: 'Open' }]} />}</Field>
         <p className="fx-muted" style={{ marginTop: -8 }}>{preset === 'offline' ? 'No network access.' : preset === 'open' ? 'Unrestricted network. Use only for trusted work.' : 'Allow-listed network and guarded commands.'}</p>
         <Field label="Git repository" hint="Optional: cloned into /workspace.">{(i) => <input id={i} className="fx-input" value={git} onChange={(e) => setGit(e.target.value)} placeholder="https://github.com/owner/repo" />}</Field>
-        <Field label="Time to live (seconds)">{(i) => <input id={i} className="fx-input" inputMode="numeric" value={ttl} onChange={(e) => setTtl(e.target.value.replace(/\D/g, ''))} />}</Field>
-        <Button variant="primary" busy={busy === 'create'} onClick={make}>Start session</Button>
+        <Field label="Time to live (seconds)">{(i) => <input id={i} className="fx-input" inputMode="numeric" value={ttl} onChange={(e) => setTtl(e.target.value)} />}</Field>
+        {formProblem ? <p className="fx-error" role="alert">{formProblem}</p> : null}
+        <Button variant="primary" busy={busy === 'create'} disabled={!!formProblem} onClick={make}>Start session</Button>
       </Sheet>
     </>
   );

@@ -66,8 +66,8 @@ export function saveBody(tag: string, running: boolean, diskOnly: boolean): { ta
 }
 
 /** What the restore confirmation says. */
-export function restoreText(s: Snap, running: boolean): string {
-  const how = snapKind(s) === 'memory' ? 'The machine resumes right where it was when you took it.' : 'The machine starts again from the saved disk (a macOS boot takes minutes).';
+export function restoreText(s: Snap, running: boolean, macGuest = false): string {
+  const how = snapKind(s) === 'memory' ? 'The machine resumes right where it was when you took it.' : `The machine starts again from the saved disk${macGuest ? ' (a macOS boot takes minutes)' : ''}.`;
   const now = running ? 'It is stopped first, and what it is doing now is saved as an automatic checkpoint, so you can undo this.' : 'What it holds now is saved as an automatic checkpoint first, so you can undo this.';
   return `${how} ${now}`;
 }

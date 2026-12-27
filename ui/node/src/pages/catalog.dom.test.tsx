@@ -19,10 +19,10 @@ function fake(over: Partial<Fake> = {}): Fake {
     const path = String(url).replace(/^https?:\/\/[^/]+/, '');
     const method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    if (path !== '/v1/egress/check') f.calls.push({ method, path, body });
+    if (path !== '/v1/auth/whoami') f.calls.push({ method, path, body });
     const bad = f.fail[`${method} ${path.split('?')[0]}`];
     if (bad) return reply(bad.status, { error: bad.error });
-    if (path === '/v1/egress/check') return f.admin ? reply(200, { allowed: false }) : reply(403, { error: 'admin role required' });
+    if (path === '/v1/auth/whoami') return reply(200, { role: f.admin ? 'admin' : 'read-only' });
     if (method !== 'GET' && !f.admin) return reply(403, { error: 'admin role required' });
     if (path === '/v1/instancetypes' && method === 'GET') return reply(200, { items: f.types });
     if (path === '/v1/instancetypes' && method === 'POST') { const b = body as { name: string; spec: { vcpus: number; memory_mib: number } }; const t = { name: b.name, version: 1, spec: b.spec }; f.types = [...f.types, t]; return reply(201, t); }

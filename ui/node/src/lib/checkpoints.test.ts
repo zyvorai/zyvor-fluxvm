@@ -31,7 +31,8 @@ describe('checkpoints', () => {
 
   it('explains a restore and how to roll it back', () => {
     expect(restoreText({ tag: 'w', has_memory: true }, true)).toMatch(/resumes right where it was.*undo/s);
-    expect(restoreText({ tag: 'w', has_memory: false }, false)).toMatch(/boot takes minutes.*undo/s);
+    expect(restoreText({ tag: 'w', has_memory: false }, false, true)).toMatch(/boot takes minutes.*undo/s);
+    expect(restoreText({ tag: 'w', has_memory: false }, false)).not.toMatch(/macOS/);
     expect(restoredMessage({ safety_checkpoint: 'auto-before-restore-1' }, 'w')).toBe('Restored w. Your previous state is saved as auto-before-restore-1: restore that one to go back.');
     expect(restoredMessage({}, 'w')).toBe('Restored w.');
     expect(restoredMessage(null, 'w')).toBe('Restored w.');

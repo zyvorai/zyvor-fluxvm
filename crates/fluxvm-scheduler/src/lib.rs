@@ -1107,9 +1107,13 @@ fn default_usb_input(cfg: &Config, req: &mut CreateVmRequest) {
 }
 
 /// A built-in image is a stock cloud image: without a seed it boots as "localhost", and on `vz` never reports its
-/// address. A request that gave no `cloud_init` gets one naming the guest after the VM. It adds no user or key.
+/// address. A request that gave no hostname, with or without other `cloud_init`, gets one naming the guest after the
+/// VM. It adds no user or key.
 fn default_builtin_cloud_init(cfg: &Config, req: &mut CreateVmRequest) {
-    if req.cloud_init.is_some()
+    if req
+        .cloud_init
+        .as_ref()
+        .is_some_and(|c| c.hostname.is_some())
         || !matches!(req.backend, BackendKind::Vz | BackendKind::Qemu)
         || !fluxvm_image::builtin::is_copy(cfg, &req.image)
         || req.apple.as_ref().is_some_and(|a| {
@@ -1118,10 +1122,8 @@ fn default_builtin_cloud_init(cfg: &Config, req: &mut CreateVmRequest) {
     {
         return;
     }
-    req.cloud_init = Some(CloudInitSpec {
-        hostname: Some(guest_hostname(&req.name)),
-        ..Default::default()
-    });
+    let name = guest_hostname(&req.name);
+    req.cloud_init.get_or_insert_default().hostname = Some(name);
 }
 
 /// Why a VM with this network has no flow records at all, if it cannot have any.
@@ -11056,9 +11058,20 @@ mod builtin_cloud_init_tests {
         let ci = defaulted(&cfg, &builtin, none.clone()).unwrap();
         assert_eq!(ci.hostname.as_deref(), Some("web-1-test"));
         assert!(ci.user.is_none() && ci.ssh_authorized_keys.is_empty());
-        // The request's own cloud_init wins, and nothing is added to a disk we know nothing about.
+        // A user or key without a hostname keeps them and still gets the name; a chosen hostname wins.
         let own = serde_json::json!({"cloud_init": {"user": "me"}});
-        assert_eq!(defaulted(&cfg, &builtin, own).unwrap().hostname, None);
+        let ci = defaulted(&cfg, &builtin, own).unwrap();
+        assert_eq!(ci.hostname.as_deref(), Some("web-1-test"));
+        assert_eq!(ci.user.as_deref(), Some("me"));
+        let chosen = serde_json::json!({"cloud_init": {"hostname": "mine"}});
+        assert_eq!(
+            defaulted(&cfg, &builtin, chosen)
+                .unwrap()
+                .hostname
+                .as_deref(),
+            Some("mine")
+        );
+        // Nothing is added to a disk we know nothing about.
         assert!(defaulted(&cfg, std::path::Path::new("/img/disk.raw"), none).is_none());
         let mac = serde_json::json!({"apple": {"guest_os": "macos"}});
         assert!(defaulted(&cfg, &builtin, mac).is_none());

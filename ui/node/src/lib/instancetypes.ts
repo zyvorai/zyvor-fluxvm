@@ -5,6 +5,8 @@
 // named machine sizes (vCPUs, memory, limits) and device defaults (disk bus, secure boot, TPM). The rules here are the daemon's
 // (`fluxvm_core::instancetype`), so a form says what is wrong before the request; the daemon's own text is still shown if it refuses.
 
+import { NO_HOST_LIMITS } from './sizeLimits';
+
 export interface Limits { net_mbit_limit?: number; net_pps_limit?: number; blk_mbit_limit?: number; blk_ops_limit?: number }
 export interface TypeSpec { vcpus: number; memory_mib: number; max_vcpus?: number; max_memory_mib?: number; hugepages?: boolean; cpu_model?: string; limits?: Limits }
 export interface InstanceType { name: string; version: number; description?: string; builtin?: boolean; created_at?: string; spec: TypeSpec }
@@ -50,7 +52,7 @@ export function draftFrom(t: InstanceType): TypeDraft {
 const whole = (raw: string): number | null => (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
 
 /** Every problem the daemon would refuse the draft for, keyed by field, in the daemon's words. */
-export function typeProblems(d: TypeDraft): Record<string, string> {
+export function typeProblems(d: TypeDraft, maxMemoryMib: number = NO_HOST_LIMITS.memoryMib): Record<string, string> {
   const p: Record<string, string> = {};
   const name = classNameProblem(d.name);
   if (name) p.name = name;
@@ -60,6 +62,7 @@ export function typeProblems(d: TypeDraft): Record<string, string> {
   else if (v > 255) p.vcpus = 'At most 255 vCPUs.';
   const m = whole(d.memory_mib);
   if (m === null || m < 128) p.memory_mib = 'At least 128 MiB.';
+  else if (m > maxMemoryMib) p.memory_mib = `At most ${maxMemoryMib} MiB, the memory of this host.`;
   if (d.max_vcpus.trim()) {
     const x = whole(d.max_vcpus);
     if (x === null || x > 255) p.max_vcpus = 'A whole number up to 255.';
@@ -68,6 +71,7 @@ export function typeProblems(d: TypeDraft): Record<string, string> {
   if (d.max_memory_mib.trim()) {
     const x = whole(d.max_memory_mib);
     if (x === null) p.max_memory_mib = 'A whole number of MiB.';
+    else if (x > NO_HOST_LIMITS.memoryMib) p.max_memory_mib = `At most ${NO_HOST_LIMITS.memoryMib} MiB.`;
     else if (m !== null && x < m) p.max_memory_mib = 'The ceiling cannot be below the memory.';
   }
   for (const [k, raw] of [['net_mbit', d.net_mbit], ['net_pps', d.net_pps], ['blk_mbit', d.blk_mbit], ['blk_ops', d.blk_ops]] as const) {

@@ -23,7 +23,7 @@ describe('create wizard', () => {
     const r = buildRequest({ ...base, forwards: [{ host_port: '8080', guest_port: '80' }, { host_port: '', guest_port: '' }], user: 'ubuntu', ssh: 'ssh-ed25519 AAA\n\n' });
     expect(r).toMatchObject({ name: 'web-01', backend: 'auto', image: 'ubuntu-24.04', vcpus: 2, memory_mib: 4096, disk_size_gib: 20 });
     expect(r.network).toEqual({ mode: 'user', forwards: [{ host_port: 8080, guest_port: 80, protocol: 'tcp', host_addr: '127.0.0.1' }] });
-    expect(r.cloud_init).toEqual({ user: 'ubuntu', ssh_authorized_keys: ['ssh-ed25519 AAA'] });
+    expect(r.cloud_init).toEqual({ hostname: 'web-01', user: 'ubuntu', ssh_authorized_keys: ['ssh-ed25519 AAA'] });
   });
   it('publishes on the network only when asked to', () => {
     const r = buildRequest({ ...base, openForwards: true, forwards: [{ host_port: '8080', guest_port: '80' }] });

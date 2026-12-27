@@ -147,7 +147,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
     view === 'grid' ? <div className="fx-vm-grid">{[0, 1, 2].map((i) => <Skeleton key={i} h={190} />)}</div> : <Card><Skeleton h={220} /></Card>
   ) : shown.length === 0 ? (
     <Card>
-      <EmptyState art="machines" title={vms.length ? 'No machines match' : list.error ? 'Machines could not be loaded' : 'No machines yet'} body={vms.length ? 'Try a different search or filter.' : list.error ? 'The daemon did not answer, so this is not the same as having none. Retry above, or run fluxctl doctor.' : 'Pick an image, a size and a network. Your first machine is a minute away, or run fluxctl create NAME.'} action={vms.length ? <Button onClick={() => { setQ(''); setFilter('all'); }}>Clear search and filter</Button> : list.error ? undefined : <Button variant="primary" onClick={() => setCreating(true)}>Create your first machine</Button>} />
+      <EmptyState art="machines" title={vms.length ? 'No machines match' : list.error ? 'Machines could not be loaded' : 'No machines yet'} body={vms.length ? 'Try a different search or filter.' : list.error ? 'The daemon did not answer, so this is not the same as having none. Retry above, or run fluxctl doctor.' : 'Pick an image, a size and a network. Your first machine is a minute away, or run fluxctl create NAME.'} action={vms.length ? <Button onClick={() => { setQ(''); setFilter('all'); }}>Clear search and filter</Button> : list.error ? undefined : <Button variant="primary" disabled={!may} title={why} onClick={() => setCreating(true)}>Create your first machine</Button>} />
     </Card>
   ) : view === 'grid' ? (
     <div className="fx-vm-grid">

@@ -17,7 +17,7 @@ import { Confirm, ShowOnce } from './agentUi';
 type Reply = { status?: number; body?: unknown };
 type Handler = (url: string, init: RequestInit) => Reply | undefined;
 let routes: Handler[] = [];
-let readOnly = false; // what POST /v1/egress/check (the admin-only role probe) answers
+let readOnly = false; // what GET /v1/auth/whoami (the role question) answers
 let calls: { method: string; url: string; body: unknown }[] = [];
 const respond = (r: Reply) => {
   const status = r.status ?? 200;
@@ -29,7 +29,7 @@ beforeEach(() => {
   readOnly = false;
   resetRole();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
-    if (String(url).endsWith('/v1/egress/check')) return respond(readOnly ? { status: 403, body: { error: 'admin role required' } } : { body: { allowed: false } });
+    if (String(url).endsWith('/v1/auth/whoami')) return respond({ body: { role: readOnly ? 'read-only' : 'admin' } });
     calls.push({ method: init.method ?? 'GET', url: String(url), body: init.body ? JSON.parse(String(init.body)) : undefined });
     for (const h of routes) { const r = h(String(url), init); if (r) return respond(r); }
     return respond({ status: 404, body: { error: 'no such route in the test: ' + url } });

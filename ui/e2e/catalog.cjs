@@ -85,7 +85,7 @@ let steps = 0;
         await ok(page.getByText(/This sign-in is read-only/).first(), 'the read-only explanation');
         steps++; if (!(await page.getByRole('button', { name: /New size/ }).isDisabled())) findings.push(`sizes-readonly ${tag}: New size enabled`);
         await shot(page, 'sizes-readonly');
-      }, { expectHttp: [403], setup: (page) => page.route('**/v1/egress/check', (r) => r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"admin role required"}' })) });
+      }, { setup: (page) => page.route('**/v1/auth/whoami', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"role":"read-only"}' })) });
       await scene('sizes-empty', '/instance-types', async (page, ok) => { await ok(page.getByText('No sizes yet'), 'empty state'); await shot(page, 'sizes-empty'); },
         { setup: (page) => page.route('**/v1/instancetypes', (r) => r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: '{"items":[]}' }) : r.continue()) });
       await scene('sizes-error', '/instance-types', async (page, ok) => { await ok(page.getByText('Could not read the machine sizes'), 'error state'); await ok(page.getByText(/catalog file is corrupt/), 'the cause'); await shot(page, 'sizes-error'); },
