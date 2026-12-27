@@ -53,7 +53,8 @@ Caused by:
 }
 ```
 
-`tap` networking needs root and a bridge ([chapter 09](09-networking-and-policy.md)).
+`tap` networking needs root and a bridge ([chapter 09](09-networking-and-policy.md)). The Ubuntu cloud images do not
+boot with `hypervisor-fw`: for those give `kernel` and `initrd`, or use `qemu`.
 
 ## Firecracker
 

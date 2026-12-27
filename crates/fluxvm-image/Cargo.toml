@@ -11,6 +11,7 @@ description = "Image build/clone and cloud-init seed generation for Zyvor FluxVM
 [dependencies]
 tempfile = "3"
 fluxvm-core = { path = "../fluxvm-core" }
+fluxvm-diskinject = { path = "../fluxvm-diskinject" }
 fluxvm-guest-protocol = { path = "../fluxvm-guest-protocol" }
 guestkit = { path = "../../../guestkit", features = ["registry-write", "agent"] }
 anyhow = "1"

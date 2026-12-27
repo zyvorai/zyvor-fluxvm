@@ -10,12 +10,14 @@ description = "Cloud Hypervisor VmBackend implementation for Zyvor FluxVM"
 
 [dependencies]
 fluxvm-core = { path = "../fluxvm-core" }
+fluxvm-hypervisor = { path = "../fluxvm-hypervisor" }
 anyhow = "1"
 async-trait = "0.1"
 # Already a workspace-wide dependency (18 other crates use it) -- needed
 # here to parse `ch-remote info`'s JSON output for hotplug_cpu/hotplug_memory,
 # not a new external dependency to the project.
 serde_json = "1"
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 uuid = { version = "1", features = ["v4"] }

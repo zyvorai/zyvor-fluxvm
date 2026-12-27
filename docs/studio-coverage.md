@@ -422,7 +422,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/vms/{id}/network/drops` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | POST | `/v1/vms/{id}/network/edge` | admin | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
 | GET | `/v1/vms/{id}/network/effective` | read-only | cli-only | Per-machine datapath diagnostics and live-migration handoff; use fluxctl vm network |
-| GET | `/v1/vms/{id}/network/egress` | read-only | wired | `pages/EgressEditor.tsx` |
+| GET | `/v1/vms/{id}/network/egress` | read-only | wired | `pages/EgressEditor.tsx`, `pages/MacCards.tsx` |
 | PUT | `/v1/vms/{id}/network/egress` | admin | wired | `pages/EgressEditor.tsx` |
 | DELETE | `/v1/vms/{id}/network/egress` | admin | wired | `pages/EgressEditor.tsx` |
 | GET | `/v1/vms/{id}/network/egress/observed` | read-only | wired | `pages/EgressEditor.tsx` |

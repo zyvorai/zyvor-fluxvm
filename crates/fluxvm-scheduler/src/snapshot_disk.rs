@@ -91,6 +91,44 @@ impl SnapshotDisk {
     }
 }
 
+/// The root disk a Cloud Hypervisor snapshot takes a copy of: a file that is this VM's own. A block device, a `rbd:`
+/// URI and a shared disk are left as they are.
+pub(crate) fn cloud_hypervisor_disk(vm: &fluxvm_core::model::VmRecord) -> Option<PathBuf> {
+    use fluxvm_core::model::StorageBackend;
+    (vm.request.storage != StorageBackend::Shared && vm.disk.is_file()).then(|| vm.disk.clone())
+}
+
+/// Puts the disk saved with Cloud Hypervisor snapshot `tag` back. `None`, with the disk untouched, for a snapshot
+/// that holds none (an earlier release, or storage that is not a file).
+pub(crate) async fn restore_cloud_hypervisor(
+    vm: &fluxvm_core::model::VmRecord,
+    tag: &str,
+) -> Result<Option<SnapshotDisk>> {
+    let saved = vm
+        .workspace
+        .join("snapshots")
+        .join(tag)
+        .join(fluxvm_cloud_hypervisor::SNAPSHOT_DISK);
+    let disk = match cloud_hypervisor_disk(vm) {
+        Some(disk) if saved.is_file() => disk,
+        _ => {
+            tracing::warn!(vm = %vm.id, tag, "this snapshot holds no copy of the disk: the disk is not rolled back");
+            return Ok(None);
+        }
+    };
+    tokio::task::spawn_blocking(move || {
+        let previous = swap_in(&saved, &disk, true)?;
+        Ok(Some(SnapshotDisk {
+            metadata: PathBuf::new(),
+            disk,
+            previous,
+            data: Vec::new(),
+        }))
+    })
+    .await
+    .context("snapshot disk worker panicked")?
+}
+
 /// A copy of `source` at `disk`, the disk it replaces kept under a second name
 /// (returned) when `held`. Nothing is left behind when it fails.
 fn swap_in(source: &Path, disk: &Path, held: bool) -> Result<Option<PathBuf>> {

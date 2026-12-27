@@ -39,7 +39,9 @@ profile fluxctl /usr/local/bin/fluxctl flags=(attach_disconnected) {
   # /usr/lib/cargo/bin/coreutils, and AppArmor checks the resolved path, so the rule above alone denies them
   # (cloud-localds then fails with "mktemp: Permission denied" and no cloud-init VM boots). GNU cp/mv stay as /usr/bin/gnu*.
   /usr/lib/cargo/bin/coreutils/* rix,
-  /usr/bin/gnu{cp,mv,sed,tar} rix,
+  # `rm` is cloud-localds' clean-up; `true` is what `ip netns exec` runs to check that a named netns handle works
+  # (denied, a tap+netns VM loops on "named netns still unusable after repair").
+  /usr/bin/gnu{cp,mv,rm,sed,tar,true} rix,
   /usr/sbin/mkfs.vfat rix,
   /usr/sbin/mkfs.fat rix,
   # Native KVM image injection (agent token, hostname, ssh keys) runs debugfs on the raw ext4 root disk.
@@ -273,7 +275,9 @@ profile fluxvm /usr/local/bin/fluxvm flags=(attach_disconnected) {
   # /usr/lib/cargo/bin/coreutils, and AppArmor checks the resolved path, so the rule above alone denies them
   # (cloud-localds then fails with "mktemp: Permission denied" and no cloud-init VM boots). GNU cp/mv stay as /usr/bin/gnu*.
   /usr/lib/cargo/bin/coreutils/* rix,
-  /usr/bin/gnu{cp,mv,sed,tar} rix,
+  # `rm` is cloud-localds' clean-up; `true` is what `ip netns exec` runs to check that a named netns handle works
+  # (denied, a tap+netns VM loops on "named netns still unusable after repair").
+  /usr/bin/gnu{cp,mv,rm,sed,tar,true} rix,
   /usr/sbin/mkfs.vfat rix,
   /usr/sbin/mkfs.fat rix,
   # Native KVM image injection (agent token, hostname, ssh keys) runs debugfs on the raw ext4 root disk.
