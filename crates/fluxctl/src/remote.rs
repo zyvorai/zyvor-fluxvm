@@ -386,6 +386,15 @@ pub fn encode_query(s: &str) -> String {
         .collect()
 }
 
+/// `message` pointing at the right explanation when the daemon answered 401; `None` otherwise.
+pub(crate) fn unauthorized(message: &str) -> Option<anyhow::Error> {
+    message.contains(": 401 Unauthorized").then(|| {
+        anyhow::anyhow!(
+            "{message}\n  pass --server-token (or set FLUXVM_TOKEN)\n  more: fluxctl explain UNAUTHORIZED"
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

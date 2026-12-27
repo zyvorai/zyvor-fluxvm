@@ -79,6 +79,35 @@ fn color_on() -> bool {
 /// belongs to the command that ran, not to fluxctl.
 pub const EXIT_CODES: &str = "  0    success\n  1    an error (message on stderr); `doctor` found a failing check\n  2    a usage error (unknown flag, missing argument)\n  N    the command's own status, for `run`, `sandbox run`, `ssh`,\n       `fleet exec` and `agent exec`";
 
+/// The commands the grouped list above does not name, from the parser itself, so that none goes missing.
+pub fn other_commands(cmd: &clap::Command, grouped: &str) -> String {
+    let named = |name: &str| {
+        grouped.lines().any(|l| {
+            // The name is the line's first word, after any colour codes.
+            let first = l.split_whitespace().next().unwrap_or("");
+            first == name || first.contains(&format!("m{name}\u{1b}"))
+        })
+    };
+    let rest: Vec<(String, String)> = cmd
+        .get_subcommands()
+        .filter(|c| !c.is_hide_set() && c.get_name() != "help" && !named(c.get_name()))
+        .map(|c| {
+            let about = c.get_about().map(ToString::to_string).unwrap_or_default();
+            let line = about.lines().next().unwrap_or("");
+            let line = line.split(". ").next().unwrap_or("").trim_end_matches('.');
+            (c.get_name().to_owned(), line.to_owned())
+        })
+        .collect();
+    if rest.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\n\n\u{1f9f0} More Commands:");
+    for (name, about) in rest {
+        let _ = write!(out, "\n  {name:<20} {about}");
+    }
+    out
+}
+
 pub fn after_help() -> String {
     let on = color_on();
     let header = if on {

@@ -175,6 +175,22 @@ fn catalog_path(cfg: &Config) -> Result<&Path> {
     )
 }
 
+/// A catalog name is used where an image path is, so it must not read as one.
+fn check_entry_name(name: &str) -> Result<()> {
+    let ok = !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'));
+    if !ok {
+        bail!(
+            "invalid catalog name {name:?}: use 1-128 chars of [A-Za-z0-9._:-], not starting with '.'"
+        );
+    }
+    Ok(())
+}
+
 /// Register a new catalog entry — fetches `source` first if it's a URL and
 /// computes its sha256 fresh from what actually landed on disk (trusting a
 /// caller-supplied hash would just be trusting the caller; this proves
@@ -195,6 +211,7 @@ pub async fn add_entry(
             "refusing unsigned catalog insert for '{name}': [[catalog.trusted_signers]] is configured; sign the entry offline with `fluxctl catalog sign --catalog-file` instead of catalog add"
         );
     }
+    check_entry_name(&name)?;
     let path = catalog_path(cfg)?;
     let mut entries = if path.exists() {
         load_catalog(path)?
@@ -208,6 +225,9 @@ pub async fn add_entry(
         .await
         .with_context(|| format!("fetching '{source}'"))?;
     let bytes = fs::read(&local).with_context(|| format!("reading {}", local.display()))?;
+    if format == "qcow2" && !bytes.starts_with(b"QFI\xfb") {
+        bail!("'{source}' is not a qcow2 image: pass its real --format");
+    }
     let sha256 = hex::encode(Sha256::digest(&bytes));
     let entry = CatalogEntry {
         name,
@@ -252,6 +272,7 @@ pub fn remove_entry(cfg: &Config, name: &str) -> Result<()> {
 /// renamed entry's old signature no longer vouches for it. Refuses a
 /// `read_only` entry, same as [`remove_entry`].
 pub fn rename_entry(cfg: &Config, name: &str, new_name: &str) -> Result<CatalogEntry> {
+    check_entry_name(new_name)?;
     let path = catalog_path(cfg)?;
     let mut entries = load_catalog(path)?;
     if name != new_name && entries.iter().any(|e| e.name == new_name) {
@@ -331,6 +352,7 @@ pub fn clean_downloads(cfg: &Config) -> Result<Vec<String>> {
 /// Replaces machinectl's `clone`. The clone is unsigned, same reasoning as
 /// `rename_entry`.
 pub fn clone_entry(cfg: &Config, name: &str, target_name: &str) -> Result<CatalogEntry> {
+    check_entry_name(target_name)?;
     let path = catalog_path(cfg)?;
     let mut entries = load_catalog(path)?;
     if entries.iter().any(|e| e.name == target_name) {
@@ -666,6 +688,16 @@ pub fn sign_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_that_reads_as_a_path_is_refused() {
+        for bad in ["", "../bad", "a/b", ".hidden", "a b"] {
+            assert!(check_entry_name(bad).is_err(), "{bad}");
+        }
+        for good in ["debian-13", "my_golden.v2", "app:1.0"] {
+            assert!(check_entry_name(good).is_ok(), "{good}");
+        }
+    }
     use fluxvm_core::config::{CatalogConfig, Config};
     use fluxvm_core::signing::parse_public_key;
     use sha2::Digest;

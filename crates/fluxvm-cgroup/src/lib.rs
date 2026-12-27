@@ -122,6 +122,11 @@ pub fn ensure_delegation() -> Result<()> {
             // no-op; enabling one that isn't available in the parent errors,
             // which the `available` check above already filters out.
             if let Err(e) = util::write_cgroup_file(&subtree_control, &format!("+{controller}")) {
+                // Permission is the same for every controller: report it once, to the caller.
+                if matches!(&e, CgroupError::WriteFailed { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied)
+                {
+                    return Err(e);
+                }
                 tracing::warn!(root, controller, error = %e, "failed to delegate cgroup controller");
             }
         }

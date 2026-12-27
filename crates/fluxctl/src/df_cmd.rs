@@ -249,10 +249,8 @@ pub fn render(d: &Df, s: &StorageReport, verbose: bool) -> String {
 /// Reads the storage report and the set of protected VM ids from the daemon.
 pub async fn fetch(r: &Remote) -> Result<(StorageReport, HashSet<String>)> {
     let down = |e: anyhow::Error| {
-        coded(
-            format!("could not read disk usage from the daemon: {e:#}"),
-            "DAEMON_REQUIRED",
-        )
+        let m = format!("could not read disk usage from the daemon: {e:#}");
+        crate::remote::unauthorized(&m).unwrap_or_else(|| coded(m, "DAEMON_REQUIRED"))
     };
     let v = r
         .call(Method::GET, "/v1/host/storage", None)

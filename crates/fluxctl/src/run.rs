@@ -101,6 +101,73 @@ pub(crate) fn ssh_address(vm: &Value) -> Option<String> {
         .or_else(|| loopback_ssh_endpoint(&vm["request"]))
 }
 
+/// The host name `ssh` is given when it reaches the guest through a `ProxyCommand` instead of the network.
+pub(crate) const PROXIED_HOST: &str = "fluxvm-guest";
+
+/// Where `ssh` connects for one VM.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SshRoute {
+    pub address: String,
+    pub proxy_command: Option<String>,
+}
+
+/// `ssh`'s arguments after the destination, with the route's `ProxyCommand` first (OpenSSH reads options there too).
+pub(crate) fn proxied_args(route: &SshRoute, args: Vec<String>) -> Vec<String> {
+    let proxy = route
+        .proxy_command
+        .iter()
+        .flat_map(|p| ["-o".to_owned(), format!("ProxyCommand={p}")]);
+    proxy.chain(args).collect()
+}
+
+/// [`ssh_address`], except for a guest on `apple.usernet`: its `guest_ip` exists only inside its own NAT. It is reached
+/// through a loopback forward of port 22 when it has one, else over vsock when its sshd listens there (systemd 256+).
+/// `Ok(None)`: no address yet.
+pub(crate) fn ssh_route(vm: &Value) -> Result<Option<SshRoute>> {
+    ssh_route_with(vm, &|sock| fluxvm_apple::ssh::vsock_ssh_answers(sock))
+}
+
+fn ssh_route_with(vm: &Value, vsock_answers: &dyn Fn(&Path) -> bool) -> Result<Option<SshRoute>> {
+    let direct = |address| SshRoute {
+        address,
+        proxy_command: None,
+    };
+    let usernet = &vm["request"]["apple"]["usernet"];
+    if !usernet.is_object() {
+        return Ok(ssh_address(vm).map(direct));
+    }
+    let forward = usernet["port_forwards"].as_array().and_then(|f| {
+        f.iter()
+            .find(|f| {
+                f["guest_port"] == 22
+                    && f["protocol"].as_str().unwrap_or("tcp") == "tcp"
+                    && f["guest_family"].as_str().unwrap_or("v4") == "v4"
+                    && f["host_addr"]
+                        .as_str()
+                        .is_none_or(|a| a == "127.0.0.1" || a == "0.0.0.0")
+            })
+            .and_then(|f| f["host_port"].as_u64())
+            .filter(|p| *p != 0)
+    });
+    if let Some(port) = forward {
+        return Ok(Some(direct(format!("127.0.0.1:{port}"))));
+    }
+    if let Some(sock) = vm["vsock_socket"].as_str().map(Path::new)
+        && vsock_answers(sock)
+    {
+        let exe = std::env::current_exe().context("finding the fluxctl binary")?;
+        return Ok(Some(SshRoute {
+            address: PROXIED_HOST.into(),
+            proxy_command: Some(fluxvm_apple::ssh::proxy_command(&exe, sock)),
+        }));
+    }
+    bail!(
+        "this VM uses user-mode networking (apple.usernet), so this machine cannot reach its address, and its sshd does \
+         not answer on vsock (still booting, or its systemd is older than 256). Create it with an \
+         apple.usernet.port_forwards entry for guest port 22 (host port 1024 or higher), or use `fluxctl exec`"
+    )
+}
+
 /// Who `ssh` logs in as when `-l` is not given: the account the VM's cloud-init made (its `user`, or the default account
 /// when only SSH keys were given), else root. `vm` is the VM's record.
 pub(crate) fn login_user(vm: &Value) -> String {
@@ -919,8 +986,12 @@ async fn interactive(
     if command.is_empty() {
         c.arg("-tt");
     }
+    // ssh joins its arguments with spaces for the guest's shell, so several are quoted to arrive as they are.
+    if !command.is_empty() {
+        c.arg(crate::agent_session::guest_command(command));
+    }
     let run = async {
-        let status = c.args(command).status().await.context("running ssh")?;
+        let status = c.status().await.context("running ssh")?;
         Ok::<i32, anyhow::Error>(status.code().unwrap_or(1))
     };
     tokio::select! {
@@ -1131,6 +1202,27 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_usernet_guest_is_never_reached_on_its_own_address() {
+        let vm = |forwards: Value| {
+            json!({"guest_ip": "10.0.2.15", "vsock_socket": "/tmp/v.sock",
+                   "request": {"apple": {"usernet": {"port_forwards": forwards}}}})
+        };
+        let route = |v: &Value, vsock: bool| ssh_route_with(v, &|_| vsock);
+        let forwarded = route(&vm(json!([{"host_port": 2222, "guest_port": 22}])), true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(forwarded.address, "127.0.0.1:2222");
+        assert_eq!(forwarded.proxy_command, None);
+        let vsock = route(&vm(json!([])), true).unwrap().unwrap();
+        assert_eq!(vsock.address, PROXIED_HOST);
+        assert!(vsock.proxy_command.unwrap().contains("vsock-proxy"));
+        let why = route(&vm(json!([])), false).unwrap_err().to_string();
+        assert!(why.contains("apple.usernet"), "{why}");
+        let nat = json!({"guest_ip": "192.168.64.9", "request": {"apple": {}}});
+        assert_eq!(route(&nat, false).unwrap().unwrap().address, "192.168.64.9");
+    }
 
     #[test]
     fn the_last_ssh_error_is_the_last_non_empty_line() {

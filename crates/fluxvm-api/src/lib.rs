@@ -199,6 +199,10 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
             }
             None => status,
         };
+        let status = match e.downcast_ref::<fluxvm_scheduler::NameTaken>() {
+            Some(_) => StatusCode::CONFLICT,
+            None => status,
+        };
         Self {
             status,
             message: format!("{:#}", e),
