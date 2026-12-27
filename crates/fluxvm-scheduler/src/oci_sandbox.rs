@@ -772,7 +772,7 @@ impl VmManager {
         let claimed = warm.is_some();
         let record = match warm {
             Some(vm) => vm,
-            None => self.create_with(create, launch).await?,
+            None => self.create_with(create, launch, false).await?,
         };
         let id = record.id;
         let labelled = async {
@@ -1007,7 +1007,7 @@ mod tests {
             (vec![], vec![]),
         )
         .unwrap();
-        let vm = m.create_with(create, false).await.unwrap();
+        let vm = m.create_with(create, false, false).await.unwrap();
         assert_eq!(vm.status, VmStatus::Stopped);
         assert_eq!(vm.pid, None);
         assert!(vm.disk.exists() && is_oci(&vm));

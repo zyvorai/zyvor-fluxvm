@@ -335,7 +335,7 @@ impl VmManager {
         create.created_by_token = created_by_token.map(String::from);
         self.enforce_token_quotas(created_by_token, &create).await?;
 
-        let id = self.create_with(create, true).await?.id;
+        let id = self.create_with(create, true, false).await?.id;
         let ready = async {
             self.label_vz_sandbox(id).await?;
             let labels = BTreeMap::from(

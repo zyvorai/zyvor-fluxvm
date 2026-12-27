@@ -133,7 +133,7 @@ impl DockerAdapter for FluxvmAdapter {
                     .list()
                     .await
                     .iter()
-                    .any(|vm| same_name(&vm.name, n))
+                    .any(|vm| !vm.is_failed_create() && same_name(&vm.name, n))
             {
                 return Err(AdapterError::conflict(format!(
                     "Conflict. The container name \"/{}\" is already in use.",

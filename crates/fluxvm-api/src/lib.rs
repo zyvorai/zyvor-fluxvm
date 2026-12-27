@@ -1608,9 +1608,10 @@ struct CreateVmQuery {
     ready: Option<String>,
     #[serde(default)]
     wait_first_command: bool,
-    /// Refuse (409) a second VM of this name; see [`unique_name`].
+    /// A second VM of this name is refused (409). `true` also refuses it while a flagged create of the name is still
+    /// running (see [`unique_name`]); `false` allows the duplicate.
     #[serde(default)]
-    unique_name: bool,
+    unique_name: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1653,11 +1654,11 @@ async fn create_vm(
     .wants_exec();
     require_admin(role)?;
     let _name = match q.unique_name {
-        true => {
+        Some(true) => {
             let tenant = token_tenant.as_ref().map(|t| t.0.0.as_str());
             Some(unique_name::claim(&m, tenant.or(req.tenant.as_deref()), &req.name).await?)
         }
-        false => None,
+        _ => None,
     };
     if q.shared_takeover {
         if req.storage != fluxvm_core::model::StorageBackend::Shared {
@@ -1665,7 +1666,8 @@ async fn create_vm(
         }
         m.break_shared_disk_lock(&req.image)?;
     }
-    let mut rec = create_vm_as(&m, actor, token_tenant, req).await?;
+    let duplicate_ok = q.unique_name == Some(false);
+    let mut rec = create_vm_as(&m, actor, token_tenant, req, duplicate_ok).await?;
     if let Some(s) = &class_snapshot {
         rec = fluxvm_scheduler::instancetypes::record_snapshot(&m, rec, s).await?;
     }
@@ -1713,6 +1715,7 @@ async fn create_vm_as(
     actor: Option<Extension<AuditActor>>,
     token_tenant: Option<Extension<TokenTenant>>,
     mut req: CreateVmRequest,
+    duplicate_name_ok: bool,
 ) -> ApiResult<VmRecord> {
     // Token tenant is authoritative: inherit when omitted; reject mismatch.
     if let Some(Extension(TokenTenant(t))) = token_tenant {
@@ -1737,7 +1740,10 @@ async fn create_vm_as(
     m.enforce_token_quotas(actor_name, &req)
         .await
         .map_err(|e| ApiError::forbidden(e.to_string()))?;
-    Ok(m.create(req).await?)
+    Ok(match duplicate_name_ok {
+        true => m.create_allowing_duplicate_name(req).await?,
+        false => m.create(req).await?,
+    })
 }
 
 async fn list_vm_templates(State(m): State<Arc<VmManager>>) -> ApiResult<Json<serde_json::Value>> {
@@ -1804,7 +1810,7 @@ async fn instantiate_vm_template(
 ) -> ApiResult<impl IntoResponse> {
     require_admin(role)?;
     let req = m.vm_template_request(&template, &body.name).await?;
-    let mut vm = create_vm_as(&m, actor, token_tenant, req).await?;
+    let mut vm = create_vm_as(&m, actor, token_tenant, req, false).await?;
     if !body.labels.is_empty() {
         vm = m
             .patch(
@@ -6921,10 +6927,31 @@ mod tests {
             let done = t.m.get(vm.id).await.unwrap();
             assert_eq!(done.status, VmStatus::Failed);
             assert!(done.error.unwrap().contains("provisioning VM disk"));
-            // The name stays taken while the record exists.
+            // The failed record does not hold the name: a retry runs and takes its place.
             let retry = answer(t.addr, "POST /v1/vms?unique_name=true", &t.body).await;
-            assert!(retry.starts_with("HTTP/1.1 409"), "{retry}");
-            assert!(retry.contains("already exists"), "{retry}");
+            assert!(!retry.starts_with("HTTP/1.1 409"), "{retry}");
+            let after = t.m.list().await;
+            assert_eq!(after.len(), 1, "{after:?}");
+            assert_ne!(after[0].id, vm.id);
+            assert!(after[0].is_failed_create());
+        }
+
+        #[tokio::test]
+        async fn a_second_create_of_a_name_is_refused_by_default() {
+            let t = SlowImage::new().await;
+            let vm = t.abandoned_create().await;
+            for path in ["POST /v1/vms", "POST /v1/vms?unique_name=true"] {
+                let second = answer(t.addr, path, &t.body).await;
+                assert!(second.starts_with("HTTP/1.1 409"), "{second}");
+            }
+            assert_eq!(t.m.list().await.len(), 1);
+            let _asked = send(t.addr, "POST /v1/vms?unique_name=false", &t.body).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let all = t.m.list().await;
+            assert_eq!(all.len(), 2, "{all:?}");
+            assert!(all.iter().any(|v| v.id == vm.id));
+            t.release(1);
+            until(|| t.pending() == 0).await;
         }
 
         #[tokio::test]

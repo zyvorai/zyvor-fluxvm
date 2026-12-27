@@ -11,8 +11,9 @@ use fluxvm_core::{
     config::Config,
     metrics,
     model::{
-        BackendKind, ClaimOverrides, CloudInitSpec, CreateVmRequest, ExtraNic, MigrationPhase,
-        MigrationTlsSpec, NetworkSpec, PoolRecord, PoolSpec, StorageBackend, VmRecord, VmStatus,
+        BackendKind, CREATE_FAILED_LABEL, ClaimOverrides, CloudInitSpec, CreateVmRequest, ExtraNic,
+        MigrationPhase, MigrationTlsSpec, NetworkSpec, PoolRecord, PoolSpec, StorageBackend,
+        VmRecord, VmStatus,
     },
     process,
 };
@@ -804,6 +805,7 @@ pub fn create_refusals(
             out.push((key, format!("{e:#}")));
         }
     };
+    check("name", validate_vm_name(&req.name));
     if req.backend == BackendKind::Vz {
         check("apple", fluxvm_apple::validate_request(&req));
     }
@@ -836,7 +838,10 @@ pub fn create_refusals(
     out
 }
 
-/// A rename onto a name another VM of the same tenant has (REST: 409).
+/// Held from "is this name free" to the write that takes it, so two creates or renames cannot both take one name.
+static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A create, clone or rename onto a name another VM of the same tenant has (REST: 409).
 #[derive(Debug)]
 pub struct NameTaken {
     pub name: String,
@@ -851,17 +856,7 @@ impl std::fmt::Display for NameTaken {
 
 impl std::error::Error for NameTaken {}
 
-fn validate_vm_name(name: &str) -> Result<()> {
-    if name.is_empty()
-        || name.len() > 63
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    {
-        bail!("invalid VM name {name:?}: use 1-63 chars of [A-Za-z0-9._-]");
-    }
-    Ok(())
-}
+pub(crate) use fluxvm_core::model::validate_vm_name;
 
 fn validate_label_key(key: &str) -> Result<()> {
     if key.is_empty()
@@ -3382,7 +3377,43 @@ impl VmManager {
     }
 
     pub async fn create(self: &Arc<Self>, req: CreateVmRequest) -> Result<VmRecord> {
-        self.create_with(req, true).await
+        validate_vm_name(&req.name)?;
+        self.create_with(req, true, true).await
+    }
+
+    /// [`Self::create`] for a caller that asked for a second VM of one name; the two are then told apart by id.
+    pub async fn create_allowing_duplicate_name(
+        self: &Arc<Self>,
+        req: CreateVmRequest,
+    ) -> Result<VmRecord> {
+        validate_vm_name(&req.name)?;
+        self.create_with(req, true, false).await
+    }
+
+    /// [`NameTaken`] when a VM of this tenant has `name`. A failed create does not count.
+    pub(crate) async fn ensure_name_free(&self, name: &str, tenant: Option<&str>) -> Result<()> {
+        match self.store.list().await.into_iter().find(|v| {
+            v.name == name && v.request.tenant.as_deref() == tenant && !v.is_failed_create()
+        }) {
+            Some(other) => Err(NameTaken {
+                name: name.to_string(),
+                id: other.id,
+            }
+            .into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Deletes the records left by creates of `name` that failed, so a retry does not leave two VMs of one name.
+    async fn drop_failed_creates(&self, name: &str, tenant: Option<&str>) {
+        for vm in self.store.list().await {
+            if vm.name != name || vm.request.tenant.as_deref() != tenant || !vm.is_failed_create() {
+                continue;
+            }
+            if let Err(e) = self.delete(vm.id).await {
+                tracing::warn!(vm = %vm.id, error = %format!("{e:#}"), "removing the record of an earlier failed create");
+            }
+        }
     }
 
     /// [`Self::create`], or with `launch = false` everything up to the launch: the record is left `Stopped` and
@@ -3391,6 +3422,7 @@ impl VmManager {
         self: &Arc<Self>,
         mut req: CreateVmRequest,
         launch: bool,
+        unique_name: bool,
     ) -> Result<VmRecord> {
         let started = std::time::Instant::now();
         // Resolve BackendKind::Auto before anything else — everything below
@@ -3415,6 +3447,10 @@ impl VmManager {
             // Installs the live host's macOS version once, so a refusal names the real OS requirement.
             fluxvm_apple::prime_host_capabilities().await;
             fluxvm_apple::validate_request(&req)?;
+        }
+        if unique_name {
+            self.ensure_name_free(&req.name, req.tenant.as_deref())
+                .await?;
         }
         let requested_profile = req.security_profile;
         let catalog_signed = fluxvm_image::catalog::is_approved_signed_image(&self.cfg, &req.image);
@@ -3492,6 +3528,10 @@ impl VmManager {
                     .with_context(|| format!("cdrom {:?}", c.name))?;
             }
         }
+        // A create of this name that failed earlier gives way to this one, before its record is counted against quotas
+        // or the disks and addresses it names.
+        self.drop_failed_creates(&req.name, req.tenant.as_deref())
+            .await;
         let ledger = self.store.quota_ledger().await?;
         // Batches that a fork has admitted but not yet recorded count against the tenant too.
         let tenant_view = fluxvm_core::policy::ledger_with_reservations(&ledger);
@@ -3731,6 +3771,43 @@ impl VmManager {
             anyhow::bail!("root_disk_io and disk_hotplug_ports require backend qemu");
         }
 
+        if req.qga.as_ref().is_some_and(|q| q.enabled)
+            && !matches!(
+                req.backend,
+                BackendKind::Qemu | BackendKind::CloudHypervisor
+            )
+        {
+            anyhow::bail!(
+                "qga.enabled requires backend qemu (virtio-serial) or cloud-hypervisor (serial socket)"
+            );
+        }
+        // secure_boot is QEMU-only; tpm is QEMU or Cloud Hypervisor -- see
+        // secure_boot_or_tpm_backend_error's own doc comment for why the
+        // two have different real scope. Unlike
+        // vfio_devices/numa_node/hugepages, which other backends silently
+        // ignore, these are hard-rejected on a mismatched backend: a
+        // caller believing they got Secure Boot/measured boot when they
+        // silently didn't is a real, security-relevant footgun, not a
+        // cosmetic no-op.
+        if let Some(msg) = secure_boot_or_tpm_backend_error(&req) {
+            anyhow::bail!(msg);
+        }
+        if !req.numa.is_empty() && req.backend != BackendKind::Qemu {
+            anyhow::bail!("numa requires backend qemu");
+        }
+        req.validate_numa()?;
+        if req.balloon.is_some() && req.backend != BackendKind::Qemu {
+            anyhow::bail!("balloon requires backend qemu");
+        }
+        req.validate_balloon()?;
+        if req.on_crash.is_some() && req.backend != BackendKind::Qemu {
+            anyhow::bail!("on_crash requires backend qemu");
+        }
+        if let Some(ps) = &req.power_schedule {
+            power_schedule::validate(ps)?;
+        }
+        req.validate_vfio_devices()?;
+
         let placeholder = VmRecord {
             id,
             name: req.name.clone(),
@@ -3769,50 +3846,19 @@ impl VmManager {
         // operation in the store — see fluxvm-storage::Store::insert_with_cid
         // for why a separate "list, then insert" pair isn't safe across
         // concurrent `fluxvm` processes.
+        let naming = NAMING.lock().await;
+        if unique_name {
+            self.ensure_name_free(&req.name, req.tenant.as_deref())
+                .await?;
+        }
         let mut record = self
             .store
             .insert_with_cid(placeholder, needs_cid, FIRST_GUEST_CID)
             .await?;
+        drop(naming);
         drop(vznet_guard);
         drop(overlay_guard);
         let guest_cid = record.guest_cid;
-
-        if req.qga.as_ref().is_some_and(|q| q.enabled)
-            && !matches!(
-                req.backend,
-                BackendKind::Qemu | BackendKind::CloudHypervisor
-            )
-        {
-            anyhow::bail!(
-                "qga.enabled requires backend qemu (virtio-serial) or cloud-hypervisor (serial socket)"
-            );
-        }
-        // secure_boot is QEMU-only; tpm is QEMU or Cloud Hypervisor -- see
-        // secure_boot_or_tpm_backend_error's own doc comment for why the
-        // two have different real scope. Unlike
-        // vfio_devices/numa_node/hugepages, which other backends silently
-        // ignore, these are hard-rejected on a mismatched backend: a
-        // caller believing they got Secure Boot/measured boot when they
-        // silently didn't is a real, security-relevant footgun, not a
-        // cosmetic no-op.
-        if let Some(msg) = secure_boot_or_tpm_backend_error(&req) {
-            anyhow::bail!(msg);
-        }
-        if !req.numa.is_empty() && req.backend != BackendKind::Qemu {
-            anyhow::bail!("numa requires backend qemu");
-        }
-        req.validate_numa()?;
-        if req.balloon.is_some() && req.backend != BackendKind::Qemu {
-            anyhow::bail!("balloon requires backend qemu");
-        }
-        req.validate_balloon()?;
-        if req.on_crash.is_some() && req.backend != BackendKind::Qemu {
-            anyhow::bail!("on_crash requires backend qemu");
-        }
-        if let Some(ps) = &req.power_schedule {
-            power_schedule::validate(ps)?;
-        }
-        req.validate_vfio_devices()?;
 
         let result: Result<()> = async {
             if req.storage == StorageBackend::Shared {
@@ -4159,6 +4205,10 @@ impl VmManager {
             }
             record.status = VmStatus::Failed;
             record.error = Some(format!("{e:#}"));
+            // Kept for its error and console log, but it no longer holds the name.
+            record
+                .labels
+                .insert(CREATE_FAILED_LABEL.into(), "true".into());
             self.store.update(record.clone()).await?;
             op.finish();
             return Err(e);
@@ -5635,6 +5685,7 @@ impl VmManager {
             vm.status = VmStatus::Running;
             vm.error = None;
             vm.labels.remove(oci_sandbox::CREATED_LABEL);
+            vm.labels.remove(CREATE_FAILED_LABEL);
             live_migration::clear_hotplug_labels(&mut vm.labels);
             if let Some(devices) = &snapshot_devices {
                 label_restored_devices(&mut vm, devices);
@@ -5925,24 +5976,27 @@ impl VmManager {
 
     /// Rename and/or edit labels (`PATCH /v1/vms/{id}`).
     pub async fn patch(&self, id: Uuid, patch: fluxvm_core::model::VmPatch) -> Result<VmRecord> {
-        // Held across the check and the write, so two renames cannot both take one name.
-        static RENAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        let _renaming = match patch.name {
-            Some(_) => Some(RENAMING.lock().await),
+        // Held across the check and the write.
+        let _naming = match patch.name {
+            Some(_) => Some(NAMING.lock().await),
             None => None,
         };
         let mut vm = self.get(id).await?;
         let mut changed = Vec::new();
         if let Some(name) = patch.name {
-            validate_vm_name(&name)?;
+            // A VM that already has an unusual name may be "renamed" to it.
             if name != vm.name {
-                if let Some(other) =
-                    self.list().await.into_iter().find(|o| {
-                        o.id != id && o.name == name && o.request.tenant == vm.request.tenant
-                    })
-                {
+                validate_vm_name(&name)?;
+                if let Some(other) = self.list().await.into_iter().find(|o| {
+                    o.id != id
+                        && o.name == name
+                        && o.request.tenant == vm.request.tenant
+                        && !o.is_failed_create()
+                }) {
                     return Err(NameTaken { name, id: other.id }.into());
                 }
+                self.drop_failed_creates(&name, vm.request.tenant.as_deref())
+                    .await;
                 changed.push(format!("name:{}->{}", vm.name, name));
                 vm.name = name.clone();
                 vm.request.name = name;
@@ -5950,6 +6004,9 @@ impl VmManager {
         }
         for (k, v) in patch.labels {
             validate_label_key(&k)?;
+            if k == CREATE_FAILED_LABEL && v.is_some() {
+                bail!("label {CREATE_FAILED_LABEL} is set by the daemon");
+            }
             match v {
                 Some(v) => {
                     if v.len() > 253 {
@@ -7513,6 +7570,8 @@ impl VmManager {
     ) -> Result<VmRecord> {
         validate_vm_name(&name)?;
         let src = self.get(id).await?;
+        self.ensure_name_free(&name, src.request.tenant.as_deref())
+            .await?;
         // Data disks of an in-tree KVM VM are copied once the clone exists (below).
         let kvm_data = if self.is_kvm_flux_vm(&src) && snapshot.is_none() {
             fluxvm_hypervisor::data_disks::list(&src.workspace)
@@ -7759,6 +7818,7 @@ impl VmManager {
                     labels: src
                         .labels
                         .iter()
+                        .filter(|(k, _)| k.as_str() != CREATE_FAILED_LABEL)
                         .map(|(k, v)| (k.clone(), Some(v.clone())))
                         .collect(),
                 },
@@ -8100,6 +8160,7 @@ impl VmManager {
     // fully paused and ready.
 
     pub async fn create_pool(self: &Arc<Self>, spec: PoolSpec) -> Result<PoolRecord> {
+        validate_vm_name(&spec.name)?;
         if spec.size == 0 {
             bail!("pool size must be at least 1");
         }
@@ -8328,7 +8389,11 @@ impl VmManager {
             let mut req = record.template.clone();
             req.name = format!("{name}-pool-{}", Uuid::new_v4());
             req.ttl_seconds = None; // a paused pool member must never expire on its own
-            let vm = self.create(req).await.context("creating pool member")?;
+            // Not `create`: a pool made before names were checked must still refill, and the suffix passes 63.
+            let vm = self
+                .create_with(req, true, false)
+                .await
+                .context("creating pool member")?;
 
             // `create()` returns as soon as the VMM process is spawned, long
             // before the guest OS has finished booting — pausing right here

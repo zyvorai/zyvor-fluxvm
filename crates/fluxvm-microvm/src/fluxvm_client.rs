@@ -42,7 +42,7 @@ impl FluxVMClient {
     ) -> Result<Value> {
         let body = create_body(name, spec, kernel)?;
         let resp = self
-            .request(reqwest::Method::POST, "/v1/vms")
+            .request(reqwest::Method::POST, "/v1/vms?unique_name=false")
             .json(&body)
             .send()
             .await

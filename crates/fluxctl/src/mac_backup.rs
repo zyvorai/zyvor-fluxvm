@@ -282,9 +282,9 @@ pub struct Restored {
 
 fn target_name(m: &Manifest, as_name: Option<&str>) -> Result<String> {
     let n = as_name.unwrap_or(&m.name).trim().to_string();
-    if n.is_empty() || n.contains(char::is_whitespace) || n.contains('/') {
-        bail!("{n:?} is not a usable name: no spaces or slashes, for example `--as ci-copy`");
-    }
+    // Checked before `--replace` deletes anything: the daemon refuses to create such a name.
+    fluxvm_core::model::validate_vm_name(&n)
+        .context("not a usable name for the restored instance; choose one with `--as ci-copy`")?;
     Ok(n)
 }
 

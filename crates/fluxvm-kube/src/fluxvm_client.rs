@@ -76,7 +76,7 @@ impl FluxVMClient {
             "ttl_seconds": spec.ttl_seconds,
         });
         let resp = self
-            .request(reqwest::Method::POST, "/v1/vms")
+            .request(reqwest::Method::POST, "/v1/vms?unique_name=false")
             .json(&body)
             .send()
             .await
