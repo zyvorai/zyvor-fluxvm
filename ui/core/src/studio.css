@@ -105,6 +105,8 @@ code, kbd, pre { font-family: var(--font-mono); }
 .fx-muted { color: var(--text-secondary); }
 .fx-mono { font-family: var(--font-mono); font-size: 13px; }
 .fx-row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
+/* A wide table scrolls sideways; its row buttons stay in view. */
+.fx-table .fx-col-actions { position: sticky; right: 0; background: var(--surface-1); white-space: nowrap; }
 .fx-card-head .fx-row-actions, .fx-actions .fx-row-actions { flex-wrap: wrap; justify-content: flex-start; }
 
 /* ---------- page + hero ---------- */

@@ -14,6 +14,7 @@ import { NetworkTab } from './tabs';
 import { CmdBlock } from './HomeDashboard';
 import { actionsFor } from './Machines';
 import { useIsAdmin } from './ToolKit';
+import { useMay } from './agentUi';
 import { type DrawerTab, TAB_HELP, TAB_LABEL, TAB_ORDER, isTab } from '../lib/machineTools';
 import { useVms } from '../lib/shared';
 import { PowerTab } from './MachinePower';
@@ -150,6 +151,7 @@ export function MachineDrawer({ vm, requested, loading, notify, onClose, onActio
   useEffect(() => setTabState(isTab(wanted) ? wanted : 'overview'), [requested, wanted]);
   const setTab = (t: Tab) => { setTabState(t); navigate(`/machines?vm=${encodeURIComponent(requested)}${t === 'overview' ? '' : `&tab=${t}`}`); };
   const admin = useIsAdmin();
+  const { may, why } = useMay();
   const vms = useVms();
   const refresh = () => vms.refresh();
   if (!requested) return null;
@@ -171,9 +173,9 @@ export function MachineDrawer({ vm, requested, loading, notify, onClose, onActio
           <Pill tone={statusTone(vm.status)}>{vm.status}</Pill>
           <span>{vm.backend}</span>
           <span className="fx-actions">
-            {actionsFor(vm.status).map((op) => <Button key={op} size="sm" variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === vm.id + op} onClick={() => onAction(vm, op)}>{ICON[op]}{op}</Button>)}
+            {actionsFor(vm.status).map((op) => <Button key={op} size="sm" variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === vm.id + op} disabled={!may} title={why} onClick={() => onAction(vm, op)}>{ICON[op]}{op}</Button>)}
             <a className="fx-btn fx-btn-sm fx-btn-secondary" href={`#/machines/${vm.id}`}><Terminal size={14} /> Console and more <ExternalLink size={12} /></a>
-            <Button size="sm" variant="ghost" className="fx-danger-text" onClick={() => onAction(vm, 'delete')} aria-label={`Delete ${vm.name}`}><Trash2 size={14} /></Button>
+            <Button size="sm" variant="ghost" className="fx-danger-text" disabled={!may} title={why} onClick={() => onAction(vm, 'delete')} aria-label={`Delete ${vm.name}`}><Trash2 size={14} /></Button>
           </span>
         </>
       }

@@ -122,6 +122,14 @@ describe('write phase guard', () => {
     expect(calls).toContain('DELETE /v1/vms/n');
     expect(rs.at(-1)!.id).toBe('cleanup');
   });
+  it('an empty catalog falls back to a built-in image and names a backend', async () => {
+    let body: Record<string, unknown> = {};
+    await runWrite(http({
+      get: async (p) => (p === '/v1/host/images' ? { builtin: ['debian-13'] } : p === '/v1/images/catalog' ? { items: [] } : good(p)),
+      post: async (p, b) => { if (p === '/v1/vms') { body = b as Record<string, unknown>; throw new HttpError(500, 'stop here'); } return {}; },
+    }), { name: 'nc-selftest-dddd' });
+    expect(body).toMatchObject({ image: 'debian-13', backend: 'auto' });
+  });
   it('an empty catalog creates nothing and says why', async () => {
     const calls: string[] = [];
     const rs = await runWrite(http({}, calls), { name: 'nc-selftest-cccc' });

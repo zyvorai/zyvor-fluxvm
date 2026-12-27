@@ -5,11 +5,12 @@ import { useState } from 'react';
 import { Camera, HardDrive, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
 import { Button, Card, Field, KV, Meter, Pill, Segmented, Sheet, api, ago, fmtMiB, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
+import { useMay } from './agentUi';
 import { EgressEditor } from './EgressEditor';
 import { MacNetworkCard } from './MacCards';
 import { GenericTable, rowsOf } from '../lib/generic';
 import { hasMigrationStatus } from '../lib/connect';
-import { cliRestore, cliSave, defaultTag, isAuto, kindLabel, restoreText, restoredMessage, saveBody, tagProblem, type Snap } from '../lib/checkpoints';
+import { backupBlocked, branchBlocked, cliRestore, cliSave, cliSnapshot, isMacInstance, defaultTag, isAuto, kindLabel, restoreText, restoredMessage, saveBody, tagProblem, type Snap } from '../lib/checkpoints';
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'idle';
 const errMsg = (e: unknown) => (e as Error).message ?? String(e);
@@ -133,7 +134,13 @@ export function StorageTab({ id, notify }: { id: string; notify: Notify }) {
 }
 
 /* ------------------------------------------------------------------ Protect */
-export function ProtectTab({ id, name, running, notify }: { id: string; name: string; running: boolean; notify: Notify }) {
+export function ProtectTab({ vm, notify }: { vm: Vm; notify: Notify }) {
+  const { id, name } = vm;
+  const running = vm.status === 'running';
+  const mac = isMacInstance(vm);
+  const { may, why } = useMay();
+  const noBranch = why ?? branchBlocked(vm);
+  const noBackup = why ?? backupBlocked(vm);
   const snaps = usePoll(async () => rowsOf(await api.get<unknown>(`/v1/vms/${id}/snapshots`), 'snapshots') as unknown as Snap[], 6000, [id]);
   const backups = usePoll(async () => rowsOf(await api.get<unknown>('/v1/backups'), 'backups').filter((b) => String(b.name ?? '').startsWith(name)), 10000, [id, name]);
   const branches = usePoll(async () => rowsOf(await api.get<unknown>(`/v1/vms/${id}/branches`).catch(() => ({})), 'branches'), 10000, [id]);
@@ -145,8 +152,8 @@ export function ProtectTab({ id, name, running, notify }: { id: string; name: st
   const [branchName, setBranchName] = useState('');
   return (
     <div className="fx-grid">
-      <Card title="Checkpoints" action={<Button size="sm" variant="primary" onClick={() => { setTag(defaultTag(new Date())); setDiskOnly(false); setSheet('snap'); }}><Camera size={14} />Save checkpoint</Button>}>
-        {(snaps.data ?? []).length === 0 ? <p className="fx-muted">No checkpoints yet. A checkpoint of a running machine includes its memory, so coming back resumes exactly where it was. CLI: <code>fluxctl mac checkpoint {name}</code></p> : (
+      <Card title="Checkpoints" action={<Button size="sm" variant="primary" disabled={!may} title={why} onClick={() => { setTag(defaultTag(new Date())); setDiskOnly(false); setSheet('snap'); }}><Camera size={14} />Save checkpoint</Button>}>
+        {(snaps.data ?? []).length === 0 ? <p className="fx-muted">No checkpoints yet. A checkpoint of a running machine includes its memory, so coming back resumes exactly where it was. CLI: <code>{mac ? `fluxctl mac checkpoint ${name}` : cliSnapshot(id, 'NAME')}</code></p> : (
           <div className="fx-table-wrap">
             <table className="fx-table">
               <thead><tr><th>Checkpoint</th><th>Taken</th><th>Size</th><th /></tr></thead>
@@ -156,7 +163,7 @@ export function ProtectTab({ id, name, running, notify }: { id: string; name: st
                     <td>{s.tag}{kindLabel(s) ? <Pill tone="info" dot={false} raw>{kindLabel(s)}</Pill> : null}{isAuto(s.tag) ? <Pill tone="idle" dot={false} raw>automatic safety net</Pill> : null}</td>
                     <td className="fx-muted">{s.created_at ? ago(s.created_at) : '—'}</td>
                     <td className="fx-muted">{s.size_bytes != null ? fmtMiB(Math.round(s.size_bytes / 1048576)) : '—'}</td>
-                    <td><span className="fx-row-actions"><Button size="sm" onClick={() => setConfirm({ kind: 'restore', tag: s.tag })}><RotateCcw size={14} />Start from this</Button><Button size="sm" variant="ghost" aria-label={`Delete ${s.tag}`} onClick={() => setConfirm({ kind: 'delete', tag: s.tag })}><Trash2 size={14} /></Button></span></td>
+                    <td><span className="fx-row-actions"><Button size="sm" disabled={!may} title={why} onClick={() => setConfirm({ kind: 'restore', tag: s.tag })}><RotateCcw size={14} />Start from this</Button><Button size="sm" variant="ghost" disabled={!may} title={why} aria-label={`Delete ${s.tag}`} onClick={() => setConfirm({ kind: 'delete', tag: s.tag })}><Trash2 size={14} /></Button></span></td>
                   </tr>
                 ))}
               </tbody>
@@ -165,17 +172,18 @@ export function ProtectTab({ id, name, running, notify }: { id: string; name: st
           </div>
         )}
       </Card>
-      <Card title="Backups" action={<Button size="sm" onClick={() => setSheet('backup')}>Back up now</Button>}>
+      <Card title="Backups" action={<Button size="sm" disabled={!!noBackup} title={noBackup ?? undefined} onClick={() => setSheet('backup')}>Back up now</Button>}>
         <GenericTable rows={backups.data ?? []} empty="No backups for this machine." />
+        {backupBlocked(vm) ? <p className="fx-muted">{backupBlocked(vm)}</p> : null}
       </Card>
-      <Card title="Branches" action={<Button size="sm" disabled={!running} onClick={() => { setBranchName(''); setSheet('branch'); }}>New branch</Button>}>
-        <GenericTable rows={branches.data ?? []} empty={running ? 'No branches. A branch captures this VM as a named, restartable fork point.' : 'Branches are created from a running machine.'} />
+      <Card title="Branches" action={<Button size="sm" disabled={!!noBranch} title={noBranch ?? undefined} onClick={() => { setBranchName(''); setSheet('branch'); }}>New branch</Button>}>
+        <GenericTable rows={branches.data ?? []} empty={branchBlocked(vm) ?? 'No branches. A branch captures this VM as a named, restartable fork point.'} />
       </Card>
 
       <Sheet open={sheet === 'snap'} title="Save checkpoint" onClose={() => setSheet(null)}>
         <Field label="Name">{(i) => <input id={i} className="fx-input" autoFocus value={tag} onChange={(e) => setTag(e.target.value)} />}</Field>
         {running ? <label className="fx-check"><input type="checkbox" checked={diskOnly} onChange={(e) => setDiskOnly(e.target.checked)} /> Disk only (no memory: coming back boots the machine)</label> : <p className="fx-muted">This machine is stopped, so only its disk is saved and coming back boots it. Save while it runs to include memory.</p>}
-        {tagProblem(tag) ? <p className="fx-muted">{tagProblem(tag)}</p> : <p className="fx-muted">CLI: <code>{cliSave(name, tag.trim(), diskOnly)}</code></p>}
+        {tagProblem(tag) ? <p className="fx-muted">{tagProblem(tag)}</p> : <p className="fx-muted">CLI: <code>{mac ? cliSave(name, tag.trim(), diskOnly) : cliSnapshot(id, tag.trim())}</code></p>}
         <Button variant="primary" busy={busy === 'snap'} disabled={!!tagProblem(tag)} onClick={async () => (await run('snap', () => api.post(`/v1/vms/${id}/snapshot`, saveBody(tag, running, diskOnly)), 'Checkpoint saved')) && setSheet(null)}>Save checkpoint</Button>
       </Sheet>
       <Sheet open={sheet === 'backup'} title="Back up" onClose={() => setSheet(null)}>
@@ -187,7 +195,7 @@ export function ProtectTab({ id, name, running, notify }: { id: string; name: st
         <Button variant="primary" busy={busy === 'branch'} disabled={!branchName.trim()} onClick={async () => (await run('branch', () => api.post(`/v1/vms/${id}/branches`, { name: branchName.trim() }), 'Branch created')) && setSheet(null)}><Send size={14} />Create branch</Button>
       </Sheet>
       <Sheet open={!!confirm} title={confirm?.kind === 'restore' ? 'Start from checkpoint' : 'Delete checkpoint'} onClose={() => setConfirm(null)}>
-        {confirm?.kind === 'restore' ? <><p>Put this machine back to <b>{confirm.tag}</b>? Changes since then are replaced.</p><p className="fx-muted">{restoreText((snaps.data ?? []).find((x) => x.tag === confirm.tag) ?? { tag: confirm.tag }, running)}</p><p className="fx-muted">CLI: <code>{cliRestore(name, confirm.tag)}</code></p></> : <p>Delete checkpoint <b>{confirm?.tag}</b>?</p>}
+        {confirm?.kind === 'restore' ? <><p>Put this machine back to <b>{confirm.tag}</b>? Changes since then are replaced.</p><p className="fx-muted">{restoreText((snaps.data ?? []).find((x) => x.tag === confirm.tag) ?? { tag: confirm.tag }, running)}</p>{mac ? <p className="fx-muted">CLI: <code>{cliRestore(name, confirm.tag)}</code></p> : null}</> : <p>Delete checkpoint <b>{confirm?.tag}</b>?</p>}
         <div className="fx-actions">
           <Button variant={confirm?.kind === 'delete' ? 'danger' : 'primary'} busy={busy === 'confirm'} onClick={async () => { if (!confirm) return; const t = confirm.tag; let reply: unknown = null; const ok = await run('confirm', async () => { reply = confirm.kind === 'restore' ? await api.post(`/v1/vms/${id}/restore`, { tag: t }) : await api.del(`/v1/vms/${id}/snapshots/${encodeURIComponent(t)}`); }, confirm.kind === 'restore' ? 'Restored' : 'Checkpoint deleted'); if (ok) { if (confirm.kind === 'restore') notify(restoredMessage(reply, t)); setConfirm(null); } }}>{confirm?.kind === 'restore' ? 'Start from this' : 'Delete'}</Button>
           <Button onClick={() => setConfirm(null)}>Cancel</Button>

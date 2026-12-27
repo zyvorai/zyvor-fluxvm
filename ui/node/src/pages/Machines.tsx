@@ -14,6 +14,7 @@ import { vmLive } from '../lib/vmMetrics';
 import { useVms } from '../lib/shared';
 import { powerCall } from '../lib/machineApi';
 import { useIsAdmin } from './ToolKit';
+import { useMay } from './agentUi';
 import { ImportHibernatedSheet } from './MachineImport';
 
 type Op = 'start' | 'stop' | 'restart' | 'pause' | 'resume';
@@ -73,6 +74,7 @@ function Live({ vm, t, kind }: { vm: Vm; t: Telemetry; kind: 'cpu' | 'mem' | 'ne
 }
 
 export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setVms: (v: Vm[]) => void; notify: Notify; q: string }) {
+  const { may, why } = useMay();
   const route = useRoute();
   const [q, setQ] = useState(initialQ);
   const [filter, setFilter] = useState<Filter>('all');
@@ -135,9 +137,9 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
   const actions = (vm: Vm) => (
     <span className="fx-row-actions">
       {actionsFor(vm.status).map((op) => (
-        <Button key={op} size="sm" variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === vm.id + op} onClick={(e) => { e.stopPropagation(); ask(vm, op); }} aria-label={`${op} ${vm.name}`} title={`${op[0].toUpperCase()}${op.slice(1)} ${vm.name}`}>{ICON[op]}<span className="fx-sr">{op}</span></Button>
+        <Button key={op} size="sm" variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === vm.id + op} disabled={!may} onClick={(e) => { e.stopPropagation(); ask(vm, op); }} aria-label={`${op} ${vm.name}`} title={why ?? `${op[0].toUpperCase()}${op.slice(1)} ${vm.name}`}>{ICON[op]}<span className="fx-sr">{op}</span></Button>
       ))}
-      <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); ask(vm, 'delete'); }} aria-label={`Delete ${vm.name}`} title={`Delete ${vm.name}`}><Trash2 size={14} /></Button>
+      <Button size="sm" variant="ghost" disabled={!may} onClick={(e) => { e.stopPropagation(); ask(vm, 'delete'); }} aria-label={`Delete ${vm.name}`} title={why ?? `Delete ${vm.name}`}><Trash2 size={14} /></Button>
     </span>
   );
 
@@ -170,7 +172,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
     <Card>
       <div className="fx-table-wrap">
         <table className="fx-table">
-          <thead><tr><th>Name</th><th>State</th><th>Backend and size</th><th>Address and ports <Hint text="A running machine on user-mode (NAT) networking has a private address the host cannot see: reach it through its forwarded ports. Hover the i next to a dash for the reason." /></th><th>CPU</th><th>Memory</th><th>Network</th><th>Created</th><th><span className="fx-sr">Actions</span></th></tr></thead>
+          <thead><tr><th>Name</th><th>State</th><th>Backend and size</th><th>Address and ports <Hint text="A running machine on user-mode (NAT) networking has a private address the host cannot see: reach it through its forwarded ports. Hover the i next to a dash for the reason." /></th><th>CPU</th><th>Memory</th><th>Network</th><th>Created</th><th className="fx-col-actions"><span className="fx-sr">Actions</span></th></tr></thead>
           <tbody>
             {shown.map((vm) => (
               <tr key={vm.id} className={`is-clickable ${openId === vm.id ? 'is-open' : ''}`} onClick={() => openVm(vm)}>
@@ -182,7 +184,7 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
                 <td><Live vm={vm} t={t} kind="mem" /></td>
                 <td><Live vm={vm} t={t} kind="net" /></td>
                 <td className="fx-muted" title="FluxVM records when a machine was created, not when it last booted, so there is no uptime to show.">{createdOf(vm) ? ago(createdOf(vm) as string) : '—'}</td>
-                <td onClick={(e) => e.stopPropagation()}>{actions(vm)}</td>
+                <td className="fx-col-actions" onClick={(e) => e.stopPropagation()}>{actions(vm)}</td>
               </tr>
             ))}
           </tbody>
@@ -194,8 +196,8 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
   return (
     <>
       <Hero icon={<MachineIcon tile size={96} />} eyebrow="Machines" title="Every machine," accent="one glance.">
-        <Button variant="primary" size="lg" onClick={() => setCreating(true)}><Plus size={18} />New machine</Button>
-        <Button size="lg" onClick={() => setImporting(true)} title="Register a machine that was hibernated on another node">Import hibernated…</Button>
+        <Button variant="primary" size="lg" disabled={!may} title={why} onClick={() => setCreating(true)}><Plus size={18} />New machine</Button>
+        <Button size="lg" disabled={!may} onClick={() => setImporting(true)} title={why ?? 'Register a machine that was hibernated on another node'}>Import hibernated…</Button>
       </Hero>
       <div className="fx-toolbar">
         <input className="fx-input" placeholder="Search name, id, IP or team=ios…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search machines" />
@@ -208,8 +210,8 @@ export function Machines({ vms, setVms, notify, q: initialQ }: { vms: Vm[]; setV
           {stacks.map((st) => (
             <span key={st.name} className="fx-row-actions">
               <b>Stack <code>{st.name}</code></b> <span className="fx-muted">{st.vms.length} VM{st.vms.length === 1 ? '' : 's'}</span>
-              <Button size="sm" busy={busy === `stack:${st.name}start`} onClick={() => void stackAll(st.name, 'start', st.vms)} aria-label={`Start all in stack ${st.name}`}>Start all</Button>
-              <Button size="sm" busy={busy === `stack:${st.name}stop`} onClick={() => void stackAll(st.name, 'stop', st.vms)} aria-label={`Stop all in stack ${st.name}`}>Stop all</Button>
+              <Button size="sm" busy={busy === `stack:${st.name}start`} disabled={!may} title={why} onClick={() => void stackAll(st.name, 'start', st.vms)} aria-label={`Start all in stack ${st.name}`}>Start all</Button>
+              <Button size="sm" busy={busy === `stack:${st.name}stop`} disabled={!may} title={why} onClick={() => void stackAll(st.name, 'stop', st.vms)} aria-label={`Stop all in stack ${st.name}`}>Stop all</Button>
             </span>
           ))}
         </div>

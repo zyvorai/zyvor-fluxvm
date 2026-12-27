@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { type ConnectVm, connectRoutes, displayKind, forwardsOf, hasDisplayTab, hasMigrationStatus, hasMigrationTab, loginOf, shq, webUrl } from './connect';
 
-const vm = (over: Partial<ConnectVm> = {}): ConnectVm => ({ id: '5be2b2f0-aaaa', name: 'web-1', status: 'running', backend: 'qemu', guest_ip: '192.168.64.10', request: { cloud_init: { user: 'ubuntu' } }, ...over });
+const vm = (over: Partial<ConnectVm> = {}): ConnectVm => ({ id: '5be2b2f0-aaaa', name: 'web-1', status: 'running', backend: 'qemu', guest_ip: '192.168.64.10', request: { cloud_init: { user: 'ubuntu', ssh_authorized_keys: ['ssh-ed25519 AAAA me'] } }, ...over });
 const by = (r: ReturnType<typeof connectRoutes>, key: string) => r.find((x) => x.key === key)!;
 
 describe('migration tab', () => {
@@ -45,7 +45,7 @@ describe('connectRoutes', () => {
     expect(by(booting, 'cli').ready).toBe(false);
   });
   it('adds a route per published port 22, and the CLI works through it without an address', () => {
-    const v = vm({ guest_ip: null, request: { cloud_init: { user: 'dev' }, network: { mode: 'user', forwards: [{ host_port: 2222, guest_port: 22 }, { host_port: 8080, guest_port: 80 }] } } });
+    const v = vm({ guest_ip: null, request: { cloud_init: { user: 'dev', ssh_authorized_keys: ['ssh-ed25519 AAAA me'] }, network: { mode: 'user', forwards: [{ host_port: 2222, guest_port: 22 }, { host_port: 8080, guest_port: 80 }] } } });
     const r = connectRoutes(v, 'mac.local');
     expect(by(r, 'fwd-2222').command).toBe('ssh -p 2222 dev@mac.local');
     expect(r.some((x) => x.key === 'fwd-8080')).toBe(false);
@@ -56,6 +56,15 @@ describe('connectRoutes', () => {
     expect(by(r, 'cli').command).toContain("-l 'x;rm -rf /'");
     expect(by(r, 'fleet').command).toBe("fluxctl fleet ssh 'a b' -l 'x;rm -rf /'");
     expect(by(r, 'fwd-22').command).toBe("ssh -p 22 'x;rm -rf /'@'$(host)'");
+  });
+  it('is not ready without a key of yours, or on an address only the guest can see', () => {
+    const daemonOnly = vm({ request: { cloud_init: { user: 'dev', ssh_authorized_keys: ['ssh-ed25519 AAAA fluxvm-sandbox'] } } });
+    expect(by(connectRoutes(daemonOnly, 'h'), 'ssh')).toMatchObject({ ready: false, command: 'ssh dev@192.168.64.10' });
+    expect(by(connectRoutes(daemonOnly, 'h'), 'ssh').note).toMatch(/without an SSH key/);
+    const usernet = vm({ backend: 'vz', guest_ip: '10.0.2.15', request: { apple: { usernet: {} }, cloud_init: { ssh_authorized_keys: ['ssh-ed25519 AAAA me'] } } });
+    const r = connectRoutes(usernet, 'h');
+    expect(by(r, 'ssh')).toMatchObject({ ready: false, command: '' });
+    expect(by(r, 'cli')).toMatchObject({ ready: false, command: 'fluxctl ssh 5be2b2f0-aaaa -l cloud' });
   });
   it('never puts a non-address in the ssh command', () => {
     expect(by(connectRoutes(vm({ guest_ip: '1.2.3.4; reboot' }), 'h'), 'ssh').command).toBe('');

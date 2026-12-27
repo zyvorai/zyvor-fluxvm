@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cliRestore, cliSave, defaultTag, isAuto, kindLabel, restoreText, restoredMessage, saveBody, snapKind, tagProblem } from './checkpoints';
+import { backupBlocked, branchBlocked, isMacInstance, cliRestore, cliSave, defaultTag, isAuto, kindLabel, restoreText, restoredMessage, saveBody, snapKind, tagProblem } from './checkpoints';
 
 describe('checkpoints', () => {
   it('tells memory checkpoints from disk-only ones and marks automatic ones', () => {
@@ -37,6 +37,17 @@ describe('checkpoints', () => {
     expect(restoredMessage(null, 'w')).toBe('Restored w.');
   });
 
+  it('offers branches and live backups only where the daemon allows them', () => {
+    const vz = { backend: 'vz', status: 'running', request: { network: { mode: 'user' } } };
+    expect(branchBlocked(vz)).toMatch(/cannot be branched/);
+    expect(branchBlocked({ ...vz, request: { network: { mode: 'user' }, apple: { usernet: {} } } })).toBeNull();
+    expect(branchBlocked({ ...vz, request: { network: { mode: 'none' } } })).toBeNull();
+    expect(backupBlocked(vz)).toMatch(/Stop the machine/);
+    expect(backupBlocked({ backend: 'vz', status: 'stopped' })).toBeNull();
+    expect(backupBlocked({ backend: 'qemu', status: 'running' })).toBeNull();
+    expect(isMacInstance({ labels: { 'fluxvm.mac': 'instance' } })).toBe(true);
+    expect(isMacInstance({})).toBe(false);
+  });
   it('shows the matching fluxctl commands', () => {
     expect(cliSave('ci', 'warm', false)).toBe('fluxctl mac checkpoint ci warm');
     expect(cliSave('ci', 'warm', true)).toBe('fluxctl mac checkpoint ci warm --disk-only');

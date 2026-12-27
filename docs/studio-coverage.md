@@ -148,7 +148,7 @@ Minimum role: `read-only` for every `GET`, `admin` for any change (see docs/api.
 | GET | `/v1/host/hibernation` | read-only | wired | `pages/Host.tsx` |
 | POST | `/v1/host/hibernation/check` | admin | not-in-ui | Takes a whole hibernation manifest document exported from another host and answers whether this host can resume it; it is called by migration tooling with that file, and there is nothing to type or choose in a form |
 | GET | `/v1/host/history` | read-only | wired | `lib/studioTest.ts`, `core/src/telemetry.ts` |
-| GET | `/v1/host/images` | read-only | wired | `pages/CreateMachine.tsx` |
+| GET | `/v1/host/images` | read-only | wired | `lib/studioTest.ts`, `pages/CreateMachine.tsx` |
 | GET | `/v1/host/infer` | read-only | wired | `pages/Host.tsx` |
 | GET | `/v1/host/mdev` | read-only | wired | `lib/hostHw.ts`, `pages/HostHw.tsx` |
 | POST | `/v1/host/mdev` | admin | wired | `pages/HostHw.tsx` |

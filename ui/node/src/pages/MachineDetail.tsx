@@ -3,8 +3,9 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, Copy, Pause, Play, RotateCw, Square, Trash2 } from 'lucide-react';
-import { Button, Card, Field, KV, Meter, Pill, Sheet, Skeleton, Sparkline, Tabs, ago, api, fmtMiB, navigate, statusTone, streamEvents, usePoll, type Vm } from '@fluxvm/ui-core';
+import { Button, Card, Field, KV, Meter, Pill, Sheet, Skeleton, Sparkline, Tabs, ago, api, fmtMiB, navigate, statusTone, streamEvents, ApiError, usePoll, type Vm } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
+import { useMay } from './agentUi';
 import { actionsFor, needsConfirm } from './Machines';
 import { cloneBlockedReason } from '../lib/clone';
 import { ConsoleTab } from './ConsoleTab';
@@ -33,8 +34,13 @@ interface Ev {
 const MAX_POINTS = 60;
 export const pushPoint = (arr: number[], v: number, max = MAX_POINTS): number[] => [...arr, v].slice(-max);
 
+/** A made-up or deleted id is answered 400 or 404: say that rather than "Bad Request". */
+export const missingMachine = (e: Error): string =>
+  e instanceof ApiError && (e.status === 400 || e.status === 404) ? 'There is no machine with this id. It may have been deleted.' : e.message;
+
 export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
   const [tab, setTab] = useState<Tab>('overview');
+  const { may, why } = useMay();
   const vm = usePoll(() => api.get<Vm>(`/v1/vms/${id}`), 3000, [id]);
   const [busy, setBusy] = useState('');
   const [clone, setClone] = useState(false);
@@ -81,7 +87,7 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
     }
   };
 
-  if (vm.error && !v) return <><a className="fx-back" href="#/machines"><ChevronLeft size={16} />Machines</a><Card><p className="fx-error">{vm.error.message}</p></Card></>;
+  if (vm.error && !v) return <><a className="fx-back" href="#/machines"><ChevronLeft size={16} />Machines</a><Card><p className="fx-error">{missingMachine(vm.error)}</p></Card></>;
   if (!v) return <Skeleton h={200} />;
   const icon = { start: <Play size={14} />, resume: <Play size={14} />, stop: <Square size={14} />, restart: <RotateCw size={14} />, pause: <Pause size={14} /> } as Record<string, ReactNode>;
 
@@ -92,22 +98,22 @@ export function MachineDetail({ id, notify }: { id: string; notify: Notify }) {
         <h1>{v.name} <Pill tone={statusTone(v.status)}>{v.status}</Pill></h1>
         <div className="fx-actions">
           {actionsFor(v.status).map((op) => (
-            <Button key={op} variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === op} onClick={() => (op === 'stop' || op === 'restart') && needsConfirm(op) ? setAsk(op) : void act(op)}>{icon[op]}{op}</Button>
+            <Button key={op} variant={op === 'start' || op === 'resume' ? 'primary' : 'secondary'} busy={busy === op} disabled={!may} title={why} onClick={() => (op === 'stop' || op === 'restart') && needsConfirm(op) ? setAsk(op) : void act(op)}>{icon[op]}{op}</Button>
           ))}
-          <Button disabled={cloneBlockedReason(v.status) !== null} title={cloneBlockedReason(v.status) ?? undefined} onClick={() => { setCloneName(`${v.name}-clone`); setClone(true); }}><Copy size={14} />Clone</Button>
-          <Button variant="ghost" onClick={() => setDel(true)} aria-label="Delete machine"><Trash2 size={14} /></Button>
+          <Button disabled={!may || cloneBlockedReason(v.status) !== null} title={why ?? cloneBlockedReason(v.status) ?? undefined} onClick={() => { setCloneName(`${v.name}-clone`); setClone(true); }}><Copy size={14} />Clone</Button>
+          <Button variant="ghost" disabled={!may} title={why} onClick={() => setDel(true)} aria-label="Delete machine"><Trash2 size={14} /></Button>
         </div>
       </div>
       {v.error ? <div className="fx-error" role="alert">{v.error}</div> : null}
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'overview', label: 'Overview' }, { value: 'console', label: 'Console' }, { value: 'connect', label: 'Connect' }, ...(hasDisplayTab(v) ? [{ value: 'display' as const, label: 'Display' }] : []), { value: 'guest', label: 'Guest' }, { value: 'network', label: 'Network' }, { value: 'storage', label: 'Storage' }, { value: 'protect', label: 'Protect' }, ...(hasMigrationTab(v) ? [{ value: 'migration' as const, label: 'Migration' }] : []), { value: 'logs', label: 'Logs' }, { value: 'events', label: 'Events' }]} />
       {tab === 'overview' && <Overview vm={v} notify={notify} refresh={vm.refresh} />}
-      {tab === 'console' && <ConsoleTab id={id} running={v.status === 'running'} />}
+      {tab === 'console' && <ConsoleTab id={id} running={v.status === 'running'} agent={v.request?.agent?.enabled === true} />}
       {tab === 'connect' && <ConnectTab vm={v} notify={notify} goConsole={() => setTab('console')} />}
       {tab === 'display' && <DisplayTab vm={v} notify={notify} />}
       {tab === 'guest' && <GuestTab id={id} running={v.status === 'running'} qga={v.request?.qga?.enabled === true} notify={notify} />}
       {tab === 'network' && <NetworkTab vm={v} notify={notify} />}
       {tab === 'storage' && <StorageTab id={id} notify={notify} />}
-      {tab === 'protect' && <ProtectTab id={id} name={v.name} running={v.status === 'running'} notify={notify} />}
+      {tab === 'protect' && <ProtectTab vm={v} notify={notify} />}
       {tab === 'migration' && hasMigrationTab(v) && <MigrationTab id={id} backend={v.backend} running={v.status === 'running'} notify={notify} />}
       {tab === 'logs' && <Logs id={id} />}
       {tab === 'events' && <Events id={id} name={v.name} />}
