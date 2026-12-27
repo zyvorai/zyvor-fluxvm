@@ -1015,7 +1015,8 @@ Guide: [memory-density.md](memory-density.md).
 
 `target_mib` is what was requested; `actual_mib` is what the guest driver has reached so far. A
 running VM on the flux-vm backend's KVM engine, the vz backend, or the qemu backend created with `balloon` has a
-balloon; anything else returns 400, as does a balloon that would leave the guest under 64 MiB. For QEMU,
+balloon; anything else returns 400, as does a balloon that would leave the guest under its floor (256 MiB on vz, 64 MiB
+elsewhere). For QEMU,
 `memory_mib` includes hot-added DIMMs.
 
 `CreateVmRequest.balloon` (QEMU only) adds a `virtio-balloon-pci` device:

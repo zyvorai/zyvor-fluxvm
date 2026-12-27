@@ -10,13 +10,14 @@ curl -s localhost:7788/v1/vms/$ID/balloon                                  # {"m
 curl -s -X POST localhost:7788/v1/vms/$ID/balloon -d '{"balloon_mib": 1024}' -H 'Content-Type: application/json'
 ```
 
-`balloon_mib` is how much to take back; `0` gives it all back. `GET /v1/vms/{id}/memory` reports the balloon together with the VM's
+`balloon_mib` is how much to take back (not what the guest keeps); `0` gives it all back. A size that would leave a `vz` guest
+under 256 MiB (64 MiB on the KVM engine) is refused, so a VM of 256 MiB or less cannot be ballooned. `GET /v1/vms/{id}/memory` reports the balloon together with the VM's
 configured memory.
 
 ## Idle reclaim
 
 With `sandbox.idle_balloon_secs` set, the AutoPause scan inflates the balloon of a sandbox idle that long, taking
-`sandbox.idle_balloon_percent` of its memory (at most 90 %, and never leaving it below 64 MiB), and deflates it on the next request. It touches
+`sandbox.idle_balloon_percent` of its memory (at most 90 %, and never leaving it below that floor), and deflates it on the next request. It touches
 sandboxes only: KVM-engine VMs and `vz` VMs labelled `fluxvm.sandbox`.
 
 While the host reports memory pressure (macOS level **warn** or **critical**), an idle sandbox is ballooned after 60 s instead, if

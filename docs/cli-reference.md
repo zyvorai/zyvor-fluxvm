@@ -1887,8 +1887,10 @@ Options:
 ### `fluxctl balloon`
 
 ```text
-Read or set the virtio-balloon of a running KVM-engine VM: memory the guest gives back to the host.
-REST: `GET|POST /v1/vms/{id}/balloon`
+Read or set the virtio-balloon of a running VM (flux-vm KVM engine, vz, or qemu created with
+`balloon`): memory taken from the guest and given back to the host. The guest keeps at least 256 MiB
+on vz and 64 MiB elsewhere; a size that would leave less is refused. REST: `GET|POST
+/v1/vms/{id}/balloon`
 
 Usage: fluxctl balloon [OPTIONS] <ID>
 
@@ -1896,7 +1898,8 @@ Arguments:
   <ID>
 
 Options:
-      --set-mib <SET_MIB>  Balloon size in MiB to request (0 deflates). Omit to read it
+      --set-mib <SET_MIB>  MiB to take from the guest, not what it keeps (0 gives everything back).
+                           Omit to read the balloon
   -h, --help               Print help
   -V, --version            Print version
 ```
@@ -4061,20 +4064,21 @@ Options:
 ### `fluxctl console`
 
 ```text
-Interactive guest login over vsock PTY (machinectl `login`/`shell`). Requires `agent.enabled`. With
-a trailing command, runs it via vsock `exec` instead of opening a PTY (machinectl `shell NAME cmd…`)
+Interactive guest login over vsock PTY (machinectl `login`/`shell`). The interactive login needs the
+guest agent (`agent.enabled` and an image that carries it); without one, use `ssh`. With a trailing
+command it runs that as `exec` does instead (machinectl `shell NAME cmd…`)
 
 Usage: fluxctl console [OPTIONS] <ID> [COMMAND]...
 
-Options:
-  -h, --help     Print help
-  -V, --version  Print version
+Arguments:
+  <ID>
+  [COMMAND]...
 
-Guest Access:
+Options:
       --cols <COLS>  [default: 80]
       --rows <ROWS>  [default: 24]
-  [COMMAND]...
-  <ID>
+  -h, --help         Print help
+  -V, --version      Print version
 ```
 
 ### `fluxctl context`
@@ -4190,9 +4194,9 @@ Options:
 ### `fluxctl copy-from`
 
 ```text
-Copy a file out of the guest over vsock (requires agent.enabled) — the REST `/agent/get-file`
-route's CLI equivalent. The guest file's own Unix permission bits are restored on the copy this host
-writes
+Copy a file out of the guest: over the vsock guest agent, or over SSH on a vz Linux guest without
+one (other backends need `agent.enabled`). REST: `/agent/get-file`. The guest file's own Unix
+permission bits are restored on the copy this host writes
 
 Usage: fluxctl copy-from [OPTIONS] <ID> <REMOTE> <LOCAL>
 
@@ -4209,8 +4213,8 @@ Options:
 ### `fluxctl copy-to`
 
 ```text
-Copy a local file into the guest over vsock (requires agent.enabled) — the REST `/agent/put-file`
-route's CLI equivalent, previously only reachable by hand-rolling the HTTP call yourself
+Copy a local file into the guest: over the vsock guest agent, or over SSH on a vz Linux guest
+without one (other backends need `agent.enabled`). REST: `/agent/put-file`
 
 Usage: fluxctl copy-to [OPTIONS] <ID> <LOCAL> <REMOTE>
 
@@ -4249,93 +4253,77 @@ Create a VM from a JSON spec file, or on the `vz` backend from `--name` and `--i
 flags (`--guest`, `--display`, `--rosetta`, `--provision-*`, ...); flags override a `--spec` file's
 fields
 
-Usage: fluxctl create [OPTIONS]
+Usage: fluxctl create [OPTIONS] <--spec <SPEC>|--name <NAME>|--image <IMAGE>>
 
 Options:
-  -h, --help     Print help
-  -V, --version  Print version
-
-Lifecycle Commands:
-      --allow-duplicate-name
-          Create the VM even though another one already has this name (they can then only be told
-          apart by id)
-      --spec <SPEC>
-          JSON spec file (the REST create body). Flags below override its fields
-      --name <NAME>
-          VM name; with `--image` this builds a `vz` request without a spec file
-      --image <IMAGE>
-          Disk image or, for a macOS guest, the IPSW
-      --user <NAME>
-          Login user written by cloud-init. With a built-in image and no spec file the default is
-          your user name
-      --ssh-key <FILE>
-          File holding an SSH public key for that user, repeatable. With a built-in image and no
-          spec file the default is your first `~/.ssh` key (one is generated if you have none)
-      --hostname <NAME>
-          Guest host name (default for a built-in image: the VM name)
-      --vcpus <VCPUS>
-
-      --memory-mib <MEMORY_MIB>
-
-      --disk-size-gib <DISK_SIZE_GIB>
-
-      --instancetype <NAME[:VERSION]>
-          Size class, `NAME` or `NAME:VERSION` (`fluxctl instancetype ls`). It sets vcpus and
-          memory, so it cannot be combined with `--vcpus`/`--memory-mib`
-      --preference <NAME>
-          Device and firmware defaults by name (`fluxctl preference ls`); settings in the spec win
-      --guest <GUEST>
-          Guest OS on the `vz` backend (`apple.guest_os`) [possible values: linux, macos]
-      --window
-          Open the guest's console window
-      --display <WxH[@PPI]>
-          Initial display, `WIDTHxHEIGHT` or `WIDTHxHEIGHT@PPI` (`apple.display_*`)
-      --displays <DISPLAYS>
-          Number of displays for a macOS guest (1-8)
-      --rosetta
-          Expose the host Rosetta runtime to a Linux guest
-      --clipboard
-          Linux guest SPICE clipboard sharing
-      --microphone
-          Expose the host microphone to the guest
-      --vsock-service <PORT=KIND>
-          Guest→host vsock service, repeatable: `PORT=metadata`, `PORT=telemetry` (answered by the
-          runner) or `PORT=socket:NAME` (relayed to the host Unix socket for NAME; see
-          `apple.vsock_services`)
-      --mute
-          Do not play guest audio on the host
-      --nested-virtualization
-          Nested virtualization for a Linux guest (macOS 15+ host)
-      --secure-boot
-          EFI Secure Boot with the default keys for a Linux guest (macOS 27+)
-      --custom-virtio
-          The `virtio-flux` custom Virtio device for a Linux guest (macOS 27+; see
-          guest/virtio-flux)
-      --usb-controller
-          Add an XHCI controller so USB devices can be hot-attached
-      --no-usb-input
-          No USB keyboard and pointer behind a Linux guest's screen (`apple.usb_input`): needed to
-          restore memory snapshots of a guest whose kernel has no USB drivers. Already the default
-          for the built-in `kali` image
-      --usb-controllers <N>
-          Number of XHCI controllers (USB buses, 1-4); implies --usb-controller
-      --asif-overlay
-          Sparse ASIF overlay for guest writes (macOS 27+)
-      --install
-          Install a macOS guest from the IPSW before first boot
-      --recovery
-          Boot a macOS guest into Recovery
-      --bridge <IFACE>
-          Bridge the guest onto this host interface (for example `en0`)
-      --provision-full-name <PROVISION_FULL_NAME>
-          macOS 27 first-boot account: full name, user name and a file holding the password
-      --provision-username <PROVISION_USERNAME>
-
-      --provision-password-file <PROVISION_PASSWORD_FILE>
-
-      --provision-auto-login
-
-      --provision-remote-login
+      --allow-duplicate-name            Create the VM even though another one already has this name
+                                        (they can then only be told apart by id)
+      --spec <SPEC>                     JSON spec file (the REST create body). Flags below override
+                                        its fields
+      --name <NAME>                     VM name; together with `--image` no spec file is needed (a
+                                        `vz` VM on a Mac)
+      --image <IMAGE>                   Built-in image name (debian-13, debian-12, ubuntu-24.04,
+                                        ubuntu-26.04, fedora-44, centos-stream-10, almalinux-10,
+                                        rocky-10, kali), catalog name, or disk image path. For a
+                                        macOS guest: the IPSW path, or `macos` for Apple's newest
+      --user <NAME>                     Login user written by cloud-init. With a built-in image and
+                                        no spec file the default is your user name
+      --ssh-key <FILE>                  File holding an SSH public key for that user, repeatable.
+                                        With a built-in image and no spec file the default is your
+                                        first `~/.ssh` key (one is generated if you have none).
+                                        Without one, a `vz` Linux guest with a user still authorises
+                                        the daemon's key, which `exec`, `ssh` and `port-forward` on
+                                        this machine log in with
+      --hostname <NAME>                 Guest host name (default for a built-in image: the VM name)
+      --vcpus <VCPUS>                   Virtual CPUs (default: 2)
+      --memory-mib <MEMORY_MIB>         Memory in MiB (default: 2048)
+      --disk-size-gib <DISK_SIZE_GIB>   Root disk size in GiB (default: the image's own size, which
+                                        leaves little free space in a cloud image)
+      --instancetype <NAME[:VERSION]>   Size class, `NAME` or `NAME:VERSION` (`fluxctl instancetype
+                                        ls`). It sets vcpus and memory, so it cannot be combined
+                                        with `--vcpus`/`--memory-mib`
+      --preference <NAME>               Device and firmware defaults by name (`fluxctl preference
+                                        ls`); settings in the spec win
+      --guest <GUEST>                   Guest OS on the `vz` backend (`apple.guest_os`) [possible
+                                        values: linux, macos]
+      --window                          Open the guest's console window
+      --display <WxH[@PPI]>             Initial display, `WIDTHxHEIGHT` or `WIDTHxHEIGHT@PPI`
+                                        (`apple.display_*`)
+      --displays <DISPLAYS>             Number of displays for a macOS guest (1-8)
+      --rosetta                         Expose the host Rosetta runtime to a Linux guest
+      --clipboard                       Linux guest SPICE clipboard sharing
+      --microphone                      Expose the host microphone to the guest
+      --vsock-service <PORT=KIND>       Guest→host vsock service, repeatable: `PORT=metadata`,
+                                        `PORT=telemetry` (answered by the runner) or
+                                        `PORT=socket:NAME` (relayed to the host Unix socket for
+                                        NAME; see `apple.vsock_services`)
+      --mute                            Do not play guest audio on the host
+      --nested-virtualization           Nested virtualization for a Linux guest (macOS 15+ host)
+      --secure-boot                     EFI Secure Boot with the default keys for a Linux guest
+                                        (macOS 27+)
+      --custom-virtio                   The `virtio-flux` custom Virtio device for a Linux guest
+                                        (macOS 27+; see guest/virtio-flux)
+      --usb-controller                  Add an XHCI controller so USB devices can be hot-attached
+      --no-usb-input                    No USB keyboard and pointer behind a Linux guest's screen
+                                        (`apple.usb_input`): needed to restore memory snapshots of a
+                                        guest whose kernel has no USB drivers. Already the default
+                                        for the built-in `kali` image
+      --usb-controllers <N>             Number of XHCI controllers (USB buses, 1-4); implies
+                                        --usb-controller
+      --asif-overlay                    Sparse ASIF overlay for guest writes (macOS 27+)
+      --install                         Install a macOS guest from the IPSW before first boot
+      --recovery                        Boot a macOS guest into Recovery
+      --bridge <IFACE>                  Bridge the guest onto this host interface (for example
+                                        `en0`)
+      --provision-full-name <NAME>      macOS 27 first-boot account: full name, user name and a file
+                                        holding the password
+      --provision-username <NAME>       macOS 27 first-boot account: user name (needs
+                                        `--provision-password-file`)
+      --provision-password-file <FILE>  macOS 27 first-boot account: file holding the password
+      --provision-auto-login            Log the provisioned macOS account in at boot
+      --provision-remote-login          Turn on Remote Login (ssh) in the provisioned macOS guest
+  -h, --help                            Print help
+  -V, --version                         Print version
 ```
 
 ### `fluxctl dashboard`
@@ -5199,9 +5187,10 @@ Options:
 ### `fluxctl exec`
 
 ```text
-Run a command inside the guest over vsock (requires agent.enabled in the VM spec). Prints the result
-as JSON and exits with the guest command's status: 124 if it timed out, 128+signal if a signal
-killed it, 1 if it was not run
+Run a command inside the guest over the vsock guest agent; a vz Linux guest without one is reached
+over SSH instead (other backends need `agent.enabled` in the VM spec). Prints the result as JSON and
+exits with the guest command's status: 124 if it timed out, 128+signal if a signal killed it, 1 if
+it was not run
 
 Usage: fluxctl exec [OPTIONS] <ID> <COMMAND>...
 
@@ -20755,9 +20744,9 @@ Options:
 ### `fluxctl ping`
 
 ```text
-Health-check the vsock guest agent (requires agent.enabled) without spending a real `exec` round
-trip just to find out it's reachable — distinct from `qga ping`, which checks the QEMU guest-agent
-channel
+Health-check the vsock guest agent (requires agent.enabled and an image that carries the agent; no
+SSH fallback) without spending a real `exec` round trip just to find out it's reachable — distinct
+from `qga ping`, which checks the QEMU guest-agent channel
 
 Usage: fluxctl ping [OPTIONS] <ID>
 
@@ -20946,8 +20935,8 @@ Options:
 ```text
 Forward 127.0.0.1:HOST on this machine to a port of a running VM, over SSH. The forward runs in the
 background until `--stop`, or until its connection ends (the VM stops, this machine reboots);
-`--list` shows them. TCP only, and the guest side is the guest's own 127.0.0.1. Example: `fluxctl
-port-forward web 8080:80 5432`
+`--list` shows them. TCP only, and the guest side is the guest's own 127.0.0.1. Logs in with the
+same keys as `ssh`. Example: `fluxctl port-forward web 8080:80 5432`
 
 Usage: fluxctl port-forward [OPTIONS] [VM] [HOST[:GUEST]]...
 
@@ -20967,8 +20956,9 @@ Options:
 ### `fluxctl poweroff`
 
 ```text
-Guest power-off via vsock agent (`shutdown -h now`). Distinct from `stop`, which tears the VMM down
-from the host
+Guest power-off, asked of the guest itself: through the vsock guest agent, or on a vz Linux guest
+without `agent.enabled` over SSH (as root or with password-less sudo). Distinct from `stop`, which
+tears the VMM down from the host
 
 Usage: fluxctl poweroff [OPTIONS] <ID>
 
@@ -21336,7 +21326,7 @@ Options:
 ### `fluxctl reboot`
 
 ```text
-Guest reboot via vsock agent
+Guest reboot: through the vsock guest agent, or on a vz Linux guest without `agent.enabled` over SSH
 
 Usage: fluxctl reboot [OPTIONS] <ID>
 
@@ -22480,7 +22470,8 @@ Options:
 
 ```text
 SSH into the guest at its `guest_ip` via the host OpenSSH client. Needs a reachable address and
-`sshd` in the guest — distinct from `console`/`login` (vsock agent PTY)
+`sshd` in the guest — distinct from `console`/`login` (vsock agent PTY). Offers your own keys and,
+for a vz guest that authorises it, the daemon's key that `exec` uses
 
 Usage: fluxctl ssh [OPTIONS] <ID> [SSH_ARGS]...
 
@@ -23969,8 +23960,8 @@ Options:
 
 ```text
 Block until a VM reaches a state: `running`, `stopped`, `paused`, `failed`, `ip` (running, with an
-address `ssh` can use), or `agent` (guest agent answers a ping). `running` does not mean it has
-booted
+address `ssh` can use), or `agent` (guest agent answers a ping, so only for images that carry the
+agent). `running` does not mean it has booted
 
 Usage: fluxctl wait [OPTIONS] <ID>
 

@@ -670,6 +670,53 @@ fn identity_in(home: &Path, passwd_home: Option<&Path>) -> Option<PathBuf> {
     key.exists().then_some(key)
 }
 
+/// The `-i` files `fluxctl ssh` and `port-forward` add for a `vz` guest that authorises the daemon's SSH key, which is
+/// what `exec` logs in with: a VM created with `--user` and no `--ssh-key` authorises no other. Empty for any other VM.
+///
+/// Naming one identity stops ssh from trying its default ones, so the user's own are listed after the daemon's.
+pub(crate) fn daemon_key_identities(vm: &Value, state_dir: &Path) -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    daemon_key_identities_in(vm, state_dir, home.as_deref())
+}
+
+fn daemon_key_identities_in(vm: &Value, state_dir: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let key = state_dir.join("sandbox_ed25519");
+    let Ok(public) = std::fs::read_to_string(state_dir.join("sandbox_ed25519.pub")) else {
+        return Vec::new();
+    };
+    let authorised = vm["backend"] == "vz"
+        && vm["request"]["cloud_init"]["ssh_authorized_keys"]
+            .as_array()
+            .is_some_and(|keys| keys.iter().any(|k| k.as_str() == Some(public.trim())));
+    if !authorised || !key.is_file() {
+        return Vec::new();
+    }
+    let mut out = vec![key];
+    if let Some(ssh) = home.map(|h| h.join(".ssh")) {
+        out.extend(
+            [
+                "id_rsa",
+                "id_ecdsa",
+                "id_ecdsa_sk",
+                "id_ed25519",
+                "id_ed25519_sk",
+                "fluxvm_ed25519",
+            ]
+            .iter()
+            .map(|n| ssh.join(n))
+            .filter(|p| p.is_file()),
+        );
+    }
+    out
+}
+
+/// `-i <key>` for each of `keys`, to put ahead of the remote command.
+pub(crate) fn identity_args(keys: &[PathBuf]) -> Vec<String> {
+    keys.iter()
+        .flat_map(|k| ["-i".to_owned(), k.display().to_string()])
+        .collect()
+}
+
 /// The current user's home folder from the password database, which is where `ssh` looks for `~/.ssh`.
 fn passwd_home() -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
@@ -1145,6 +1192,29 @@ pub async fn run<A: VmApi>(api: &A, o: RunOptions) -> Result<i32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_guest_holding_the_daemon_key_is_offered_it_before_the_users_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, home) = (dir.path().join("state"), dir.path().join("home"));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::write(state.join("sandbox_ed25519"), "k").unwrap();
+        std::fs::write(state.join("sandbox_ed25519.pub"), "ssh-ed25519 DAEMON d\n").unwrap();
+        std::fs::write(home.join(".ssh/id_ed25519"), "k").unwrap();
+        let vm = |backend: &str, key: &str| {
+            serde_json::json!({"backend": backend,
+                "request": {"cloud_init": {"user": "mini", "ssh_authorized_keys": [key]}}})
+        };
+        let ids = |v| super::daemon_key_identities_in(&v, &state, Some(&home));
+        assert_eq!(
+            ids(vm("vz", "ssh-ed25519 DAEMON d")),
+            [state.join("sandbox_ed25519"), home.join(".ssh/id_ed25519")]
+        );
+        assert!(ids(vm("vz", "ssh-ed25519 OTHER o")).is_empty());
+        assert!(ids(vm("qemu", "ssh-ed25519 DAEMON d")).is_empty());
+        assert_eq!(super::identity_args(&["/a b/k".into()]), ["-i", "/a b/k"]);
+    }
+
     #[test]
     fn a_command_over_ssh_gets_a_terminal_only_from_a_terminal() {
         use crate::mac_exec::Tty;

@@ -1543,7 +1543,7 @@ enum Command {
     ForkVm(ForkArgs),
     /// Block until a VM reaches a state: `running`, `stopped`, `paused`,
     /// `failed`, `ip` (running, with an address `ssh` can use), or `agent`
-    /// (guest agent answers a ping). `running` does not mean it has booted.
+    /// (guest agent answers a ping, so only for images that carry the agent). `running` does not mean it has booted.
     Wait {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -1632,12 +1632,13 @@ enum Command {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
     },
-    /// Read or set the virtio-balloon of a running KVM-engine VM: memory the
-    /// guest gives back to the host. REST: `GET|POST /v1/vms/{id}/balloon`.
+    /// Read or set the virtio-balloon of a running VM (flux-vm KVM engine, vz, or qemu created with `balloon`): memory
+    /// taken from the guest and given back to the host. The guest keeps at least 256 MiB on vz and 64 MiB elsewhere;
+    /// a size that would leave less is refused. REST: `GET|POST /v1/vms/{id}/balloon`.
     Balloon {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
-        /// Balloon size in MiB to request (0 deflates). Omit to read it.
+        /// MiB to take from the guest, not what it keeps (0 gives everything back). Omit to read the balloon.
         #[arg(long)]
         set_mib: Option<u64>,
     },
@@ -1801,8 +1802,8 @@ enum Command {
         tag: String,
     },
     /// Interactive guest login over vsock PTY (machinectl `login`/`shell`).
-    /// Requires `agent.enabled`. With a trailing command, runs it via vsock
-    /// `exec` instead of opening a PTY (machinectl `shell NAME cmd…`).
+    /// The interactive login needs the guest agent (`agent.enabled` and an image that carries it); without one, use
+    /// `ssh`. With a trailing command it runs that as `exec` does instead (machinectl `shell NAME cmd…`).
     #[command(visible_aliases = ["login", "shell"])]
     Console {
         #[arg(value_parser = output::parse_vm_ref)]
@@ -1939,7 +1940,8 @@ enum Command {
     },
     /// SSH into the guest at its `guest_ip` via the host OpenSSH client.
     /// Needs a reachable address and `sshd` in the guest — distinct from
-    /// `console`/`login` (vsock agent PTY).
+    /// `console`/`login` (vsock agent PTY). Offers your own keys and, for a vz guest that authorises it, the daemon's
+    /// key that `exec` uses.
     Ssh {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -1957,20 +1959,22 @@ enum Command {
     },
     /// Forward 127.0.0.1:HOST on this machine to a port of a running VM, over SSH. The forward runs in the background
     /// until `--stop`, or until its connection ends (the VM stops, this machine reboots); `--list` shows them. TCP only,
-    /// and the guest side is the guest's own 127.0.0.1. Example: `fluxctl port-forward web 8080:80 5432`.
+    /// and the guest side is the guest's own 127.0.0.1. Logs in with the same keys as `ssh`.
+    /// Example: `fluxctl port-forward web 8080:80 5432`.
     PortForward(port_forward::PortForwardArgs),
     /// Show one VM's record (machinectl `status`/`show`). Same JSON as `get`.
     Show {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
     },
-    /// Guest power-off via vsock agent (`shutdown -h now`). Distinct from
-    /// `stop`, which tears the VMM down from the host.
+    /// Guest power-off, asked of the guest itself: through the vsock guest agent, or on a vz Linux guest without
+    /// `agent.enabled` over SSH (as root or with password-less sudo). Distinct from `stop`, which tears the VMM down
+    /// from the host.
     Poweroff {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
     },
-    /// Guest reboot via vsock agent.
+    /// Guest reboot: through the vsock guest agent, or on a vz Linux guest without `agent.enabled` over SSH.
     Reboot {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -2014,7 +2018,8 @@ enum Command {
         #[arg(long, default_value_t = false)]
         follow: bool,
     },
-    /// Run a command inside the guest over vsock (requires agent.enabled in the VM spec). Prints the result as JSON and
+    /// Run a command inside the guest over the vsock guest agent; a vz Linux guest without one is reached over SSH
+    /// instead (other backends need `agent.enabled` in the VM spec). Prints the result as JSON and
     /// exits with the guest command's status: 124 if it timed out, 128+signal if a signal killed it, 1 if it was not run.
     Exec {
         #[arg(value_parser = output::parse_vm_ref)]
@@ -2029,16 +2034,15 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },
-    /// Health-check the vsock guest agent (requires agent.enabled) without
+    /// Health-check the vsock guest agent (requires agent.enabled and an image that carries the agent; no SSH fallback) without
     /// spending a real `exec` round trip just to find out it's reachable —
     /// distinct from `qga ping`, which checks the QEMU guest-agent channel.
     Ping {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
     },
-    /// Copy a local file into the guest over vsock (requires agent.enabled)
-    /// — the REST `/agent/put-file` route's CLI equivalent, previously only
-    /// reachable by hand-rolling the HTTP call yourself.
+    /// Copy a local file into the guest: over the vsock guest agent, or over SSH on a vz Linux guest without one
+    /// (other backends need `agent.enabled`). REST: `/agent/put-file`.
     CopyTo {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -2052,9 +2056,9 @@ enum Command {
         #[arg(long, value_parser = agent_session::parse_octal)]
         mode: Option<u32>,
     },
-    /// Copy a file out of the guest over vsock (requires agent.enabled) —
-    /// the REST `/agent/get-file` route's CLI equivalent. The guest file's
-    /// own Unix permission bits are restored on the copy this host writes.
+    /// Copy a file out of the guest: over the vsock guest agent, or over SSH on a vz Linux guest without one (other
+    /// backends need `agent.enabled`). REST: `/agent/get-file`. The guest file's own Unix permission bits are restored on
+    /// the copy this host writes.
     CopyFrom {
         #[arg(value_parser = output::parse_vm_ref)]
         id: Uuid,
@@ -5480,9 +5484,18 @@ async fn run_remote(
     r: &remote::Remote,
     command: Command,
     format: output::OutputFormat,
+    state_dir: Option<PathBuf>,
 ) -> Result<()> {
     use reqwest::Method;
     use serde_json::json;
+    // A daemon on this machine keeps its SSH key where this one can read it.
+    let daemon_keys = |vm: &serde_json::Value| {
+        state_dir
+            .as_deref()
+            .filter(|_| ssh_cwd::require_local_server(r.base()).is_ok())
+            .map(|dir| run::daemon_key_identities(vm, dir))
+            .unwrap_or_default()
+    };
     let pretty = |v: &serde_json::Value| -> Result<()> {
         println!("{}", output::json_pretty(v)?);
         Ok(())
@@ -6400,7 +6413,7 @@ async fn run_remote(
         Command::PortForward(a) => {
             let id = a.vm_id()?;
             let vm = r.call(Method::GET, &format!("/v1/vms/{id}"), None).await?;
-            port_forward::open(&a, &vm, format)?;
+            port_forward::open(&a, &vm, format, &daemon_keys(&vm))?;
         }
         Command::Ssh {
             id,
@@ -6421,7 +6434,8 @@ async fn run_remote(
                 format!("VM has no guest_ip yet; wait for it: fluxctl wait {id} --for ip")
             })?;
             let user = user.unwrap_or_else(|| run::login_user(&vm));
-            let ssh_args = run::proxied_args(&route, ssh_args);
+            let mut ssh_args = run::proxied_args(&route, ssh_args);
+            ssh_args.splice(0..0, run::identity_args(&daemon_keys(&vm)));
             run::ssh_session(
                 &route.address,
                 &user,
@@ -7349,7 +7363,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             cli.context.as_deref(),
         )?
     {
-        return run_remote(&r, cli.command, format).await;
+        let state_dir = load_cfg(&cli).ok().map(|c| c.state_dir);
+        return run_remote(&r, cli.command, format, state_dir).await;
     }
     // The loops a LaunchAgent runs need a daemon: with none named, it is this Mac's.
     if let Command::Mac { command } = &cli.command
@@ -8817,7 +8832,8 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         }
         Command::PortForward(a) => {
             let vm = serde_json::to_value(m.get(a.vm_id()?).await?)?;
-            port_forward::open(&a, &vm, format)?;
+            let keys = run::daemon_key_identities(&vm, &m.cfg.state_dir);
+            port_forward::open(&a, &vm, format, &keys)?;
         }
         Command::Ssh {
             id,
@@ -8838,7 +8854,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 )
             })?;
             let user = user.unwrap_or_else(|| run::login_user(&record));
-            let ssh_args = run::proxied_args(&route, ssh_args);
+            let mut ssh_args = run::proxied_args(&route, ssh_args);
+            ssh_args.splice(
+                0..0,
+                run::identity_args(&run::daemon_key_identities(&record, &m.cfg.state_dir)),
+            );
             run::ssh_session(
                 &route.address,
                 &user,

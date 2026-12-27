@@ -18,6 +18,10 @@ use std::sync::{Arc, Mutex};
 /// Guest memory that is never reclaimed through the balloon.
 pub const MIN_GUEST_MIB: u64 = 64;
 
+/// The same floor for a `vz` guest. Those boot full distribution images, which stop answering with far less than this left,
+/// and Virtualization.framework itself accepts targets of a few MiB.
+pub const VZ_MIN_GUEST_MIB: u64 = 256;
+
 const PAGES_PER_MIB: u64 = 256;
 
 /// Where the running VMM publishes its balloon device.
@@ -85,15 +89,21 @@ fn pages_to_mib(pages: u32) -> u64 {
 
 /// Validate a balloon size against the VM's memory and return 4 KiB pages.
 pub fn plan_balloon_pages(memory_mib: u64, balloon_mib: u64) -> Result<u32> {
-    let max = memory_mib.saturating_sub(MIN_GUEST_MIB);
-    if balloon_mib > max {
-        return Err(FluxError::Unsupported(format!(
-            "balloon of {balloon_mib} MiB leaves the guest under {MIN_GUEST_MIB} MiB \
-             (memory {memory_mib} MiB, max balloon {max} MiB)"
-        )));
-    }
+    check_balloon_floor(memory_mib, balloon_mib, MIN_GUEST_MIB)?;
     u32::try_from(balloon_mib * PAGES_PER_MIB)
         .map_err(|_| FluxError::Unsupported("balloon size overflows the page counter".into()))
+}
+
+/// Refuses a balloon that would leave a guest of `memory_mib` with less than `min_guest_mib`.
+pub fn check_balloon_floor(memory_mib: u64, balloon_mib: u64, min_guest_mib: u64) -> Result<()> {
+    let max = memory_mib.saturating_sub(min_guest_mib);
+    if balloon_mib > max {
+        return Err(FluxError::Unsupported(format!(
+            "balloon of {balloon_mib} MiB leaves the guest under {min_guest_mib} MiB \
+             (memory {memory_mib} MiB, max balloon {max} MiB; the balloon size is the memory taken from the guest)"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -111,6 +121,18 @@ mod tests {
         assert_eq!(plan_balloon_pages(1024, 960).unwrap(), 960 * 256);
         assert!(plan_balloon_pages(1024, 961).is_err());
         assert!(plan_balloon_pages(32, 1).is_err());
+    }
+
+    #[test]
+    fn vz_floor_refuses_what_leaves_too_little() {
+        assert!(check_balloon_floor(768, 512, VZ_MIN_GUEST_MIB).is_ok());
+        assert!(check_balloon_floor(768, 0, VZ_MIN_GUEST_MIB).is_ok());
+        let err = check_balloon_floor(768, 768, VZ_MIN_GUEST_MIB).unwrap_err();
+        assert!(err.to_string().contains("max balloon 512 MiB"), "{err}");
+        assert!(check_balloon_floor(768, 513, VZ_MIN_GUEST_MIB).is_err());
+        // A VM no larger than the floor can only be deflated.
+        assert!(check_balloon_floor(256, 0, VZ_MIN_GUEST_MIB).is_ok());
+        assert!(check_balloon_floor(256, 1, VZ_MIN_GUEST_MIB).is_err());
     }
 
     #[test]

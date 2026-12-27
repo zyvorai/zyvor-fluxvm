@@ -421,7 +421,12 @@ fn start(
 }
 
 /// `fluxctl port-forward VM HOST[:GUEST]…`; `vm` is the VM's record.
-pub fn open(a: &PortForwardArgs, vm: &Value, format: OutputFormat) -> Result<()> {
+pub fn open(
+    a: &PortForwardArgs,
+    vm: &Value,
+    format: OutputFormat,
+    daemon_keys: &[PathBuf],
+) -> Result<()> {
     let ports = dh::parse_publish_all(&a.ports)?;
     if ports.is_empty() {
         bail!(
@@ -430,13 +435,15 @@ pub fn open(a: &PortForwardArgs, vm: &Value, format: OutputFormat) -> Result<()>
         );
     }
     let t = target(vm, a.user.clone())?;
-    let identity = run::generated_identity();
+    // With the daemon's key the list names every identity itself, in order.
+    let identity = run::generated_identity().filter(|_| daemon_keys.is_empty());
     let done = start(
         &default_dir()?,
         &t,
         &ports,
         &|r| {
             let mut c = ssh_command(r, &identity, t.check_host_key)?;
+            c.args(run::identity_args(daemon_keys));
             if let Some(p) = &t.proxy_command {
                 c.args(["-o", &format!("ProxyCommand={p}")]);
             }
