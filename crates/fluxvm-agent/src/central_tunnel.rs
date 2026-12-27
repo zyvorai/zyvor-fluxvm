@@ -6,7 +6,8 @@
 //! A client (`fluxctl fleet ssh`, `tunnel-stdio`, `port-forward`) opens a WebSocket to
 //! `GET /fleet/vms/{node}/{id}/tunnel?port=22` with its bearer token. Central checks that the caller owns the VM, that
 //! the key may make changes, that the port is open to tunnels ([`TunnelPolicy`]) and that the tenant has a tunnel to
-//! spare; then it opens a WebSocket of its own to the node's `GET /v1/vms/{id}/tunnel?port=22` (with the fleet token)
+//! spare; then it opens a WebSocket of its own to the node's `GET /v1/vms/{id}/tunnel?port=22` (with that node's token from
+//! `node-tokens.json`, if it has one; never the fleet token)
 //! and relays binary messages both ways. The node connects to the guest's address on that port; central never connects
 //! anywhere but a registered node's own API, so a tunnel cannot reach central's or a Mac's local services.
 //!
@@ -514,12 +515,10 @@ pub(super) async fn open_tunnel(
         }))
 }
 
-/// The node's own token when one is configured, else the fleet token.
+/// The token configured for this node at this address (see [`node_auth`]), if any. Never the fleet token: the node
+/// chooses the address, so it would be handed the operator's credential.
 fn node_token<'a>(fleet: &'a Fleet, target: &NodeInfo) -> Option<&'a str> {
-    fleet
-        .node_auth
-        .token_for(&target.name, &target.fluxvm_url)
-        .or(fleet.token.as_deref())
+    fleet.node_auth.token_for(&target.name, &target.fluxvm_url)
 }
 
 /// Opens the node's side of the tunnel, turning the node's refusal into an error the client can act on.
@@ -536,7 +535,7 @@ async fn connect_node(
     if let Some(t) = token {
         let v: tungstenite::http::HeaderValue = format!("Bearer {t}")
             .parse()
-            .map_err(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "unusable fleet token"))?;
+            .map_err(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "unusable node token"))?;
         req.headers_mut().insert("authorization", v);
     }
     match tokio::time::timeout(NODE_CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req)).await {
@@ -1392,7 +1391,7 @@ mod tests {
     }
 
     /// A screen ticket from central opens the node's VNC socket and carries bytes both ways; the ticket is spent, the
-    /// open and close are in the activity log, and the node was asked with the fleet token.
+    /// open and close are in the activity log, and the node was not sent the fleet token.
     #[tokio::test]
     async fn a_screen_ticket_relays_the_nodes_vnc_socket() {
         let bearer = Arc::default();
@@ -1465,10 +1464,7 @@ mod tests {
             NodeMessage::Binary(b) => assert_eq!(&b[..], b"RFB 003.008\n"),
             other => panic!("expected an echo, got {other:?}"),
         }
-        assert_eq!(
-            bearer.lock().unwrap().as_deref(),
-            Some("Bearer fleet-secret")
-        );
+        assert_eq!(bearer.lock().unwrap().as_deref(), None);
         let open: Vec<Value> = fleet
             .tunnels
             .visible(&Caller::Admin)
@@ -1542,5 +1538,73 @@ mod tests {
         );
         assert_eq!(send("POST", &path, false, "").await.unwrap().status(), 401);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A node chooses its own `fluxvm_url`, so whatever central sends there it gives to the node: never the
+    /// operator's fleet token.
+    #[tokio::test]
+    async fn the_fleet_token_is_never_sent_to_a_nodes_address() {
+        use axum::routing::{get, post};
+        let seen: Arc<std::sync::Mutex<Vec<Option<String>>>> = Arc::default();
+        let note = {
+            let seen = Arc::clone(&seen);
+            move |h: &axum::http::HeaderMap| {
+                seen.lock().unwrap().push(
+                    h.get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned),
+                )
+            }
+        };
+        let (a, b, c) = (note.clone(), note.clone(), note);
+        let app = axum::Router::new()
+            .route(
+                "/v1/vms/{id}/ws-ticket",
+                post(move |h: axum::http::HeaderMap| async move {
+                    a(&h);
+                    Json(json!({"ticket": "t1"}))
+                }),
+            )
+            .route(
+                "/console/ws/{ticket}",
+                get(
+                    move |h: axum::http::HeaderMap, ws: WebSocketUpgrade| async move {
+                        b(&h);
+                        ws.on_upgrade(|_| async {})
+                    },
+                ),
+            )
+            .route(
+                "/v1/vms/{id}/tunnel",
+                get(
+                    move |h: axum::http::HeaderMap, ws: WebSocketUpgrade| async move {
+                        c(&h);
+                        ws.on_upgrade(|_| async {})
+                    },
+                ),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut fleet = fleet();
+        fleet.token = Some("fleet-secret".into());
+        let node: NodeInfo = serde_json::from_value(json!({
+            "name": "mac", "fluxvm_url": url, "vcpus_total": 1, "memory_mib_total": 1, "vm_count": 0,
+            "last_seen": Utc::now(),
+        }))
+        .unwrap();
+        assert!(
+            connect_node_screen(&fleet, &node, "mac", "vm")
+                .await
+                .is_ok()
+        );
+        let target = node_tunnel_url(&node.fluxvm_url, "vm", 22).unwrap();
+        assert!(
+            connect_node(&target, node_token(&fleet, &node), "mac", "vm", 22)
+                .await
+                .is_ok()
+        );
+        assert_eq!(*seen.lock().unwrap(), vec![None, None, None]);
     }
 }

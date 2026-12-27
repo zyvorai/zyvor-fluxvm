@@ -297,7 +297,8 @@ Host web-1
 How it works: the client opens a WebSocket to `GET /fleet/vms/{node}/{id}/tunnel?port=N` (default 22) with its bearer
 token. Central checks that the caller owns the VM (404 otherwise), that the key is not read-only, that the port is
 allowed and that the tenant has a tunnel to spare. Then it opens a WebSocket to the node's own
-`GET /v1/vms/{id}/tunnel?port=N` with the fleet token and relays binary messages both ways, each direction waiting for
+`GET /v1/vms/{id}/tunnel?port=N` with that node's token from
+`node-tokens.json` and relays binary messages both ways, each direction waiting for
 its write before reading again (backpressure, bounded memory). The node connects to the guest only:
 
 - a VM on `apple.usernet` through the host listener of its own TCP forward for that guest port (add one to
@@ -310,8 +311,9 @@ its write before reading again (backpressure, bounded memory). The node connects
 
 Loopback, unspecified and multicast addresses are refused, and so are link-local ones (cloud metadata services live
 there), except the `169.254.x.y` a VM in its own network namespace is given. Central only ever connects to a registered node's API,
-so a tunnel cannot reach central's or a Mac's own services. If a node's `fluxctl serve` requires tokens, give it the
-fleet token as an admin token, or central's tunnels to it are refused (`502`).
+so a tunnel cannot reach central's or a Mac's own services. If a node's `fluxctl serve` requires tokens, list its admin
+token in central's `node-tokens.json` ([operations](operations.md)), or central's tunnels to it are refused (`502`).
+Central never sends a node the fleet token.
 
 The policy (`GET/PUT /fleet/policy`, **Policy** page in the console) has a `tunnels` block:
 
@@ -358,7 +360,7 @@ tunnel: the tenant must own the VM (`404`), a read-only key is refused, a viewer
 be typed into), and the policy's `tunnels.enabled` must be on. Redeeming it takes a slot from the tenant's `max_per_tenant`,
 writes the same `OPEN` and `CLOSE` entries to the activity log (as `<VM> screen`), appears on the **Tunnels** page, and ends for the same
 reasons (idle timeout, maximum lifetime, revoked access, `DELETE /fleet/tunnels/{id}`). Central then asks the node for a ticket
-of its own with the fleet token (`POST /v1/vms/{id}/ws-ticket`) and relays the node's VNC socket; a VM that has no graphical
+of its own (`POST /v1/vms/{id}/ws-ticket`, with the node's token from `node-tokens.json`) and relays the node's VNC socket; a VM that has no graphical
 console (not QEMU, not running) answers `409` with the node's reason. The `ports` rule does not apply: nothing connects to a guest port.
 
 ## Sign-in with SSO and team members
