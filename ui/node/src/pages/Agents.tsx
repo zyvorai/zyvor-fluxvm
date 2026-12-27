@@ -134,7 +134,7 @@ export function AgentDetail({ id, notify }: { id: string; notify: Notify }) {
       {tab === 'activity' && <Activity id={id} />}
       {tab === 'approvals' && <ApprovalsTab id={id} notify={notify} />}
       {tab === 'jobs' && <Jobs id={id} live={live} notify={notify} />}
-      {tab === 'files' && <FilesTab id={id} live={live} notify={notify} />}
+      {tab === 'files' && <FilesTab id={id} live={live} notify={notify} root={v.workspace?.path} />}
       {tab === 'workbench' && <WorkbenchTab id={id} live={live} notify={notify} initial={route.query.get('section') ?? 'run'} />}
       {tab === 'history' && <HistoryTab id={id} session={v} notify={notify} />}
       {tab === 'access' && <AccessTab id={id} live={live} notify={notify} />}

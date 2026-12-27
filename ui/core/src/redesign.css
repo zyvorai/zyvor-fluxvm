@@ -287,7 +287,8 @@ body { background-image: radial-gradient(1200px 520px at 12% -10%, color-mix(in 
 @media (prefers-reduced-motion: reduce) { .fx-tile { transition: none; } .fx-tile:hover { transform: none; } }
 
 /* Motion (slice 3). All of it is off under prefers-reduced-motion. */
-.fx-page-in { animation: fxPageIn 0.22s var(--ease-out, ease-out) both; }
+/* `backwards`, not `both`: a transform held after the animation would become the containing block of the fixed drawers. */
+.fx-page-in { animation: fxPageIn 0.22s var(--ease-out, ease-out) backwards; }
 @keyframes fxPageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes fxWipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .fx-tile .fx-mini { animation: fxWipe 0.9s 0.15s var(--ease-out, ease-out) both; }

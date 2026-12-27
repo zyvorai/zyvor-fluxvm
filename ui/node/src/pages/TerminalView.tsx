@@ -57,7 +57,7 @@ export function TerminalView({ connect, resize = 'none', readOnly = false, hint,
           ws.binaryType = 'arraybuffer';
           ws.onopen = () => (setState('open'), t.focus());
           ws.onmessage = (e) => t.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer));
-          ws.onclose = () => setState((s) => (s === 'connecting' ? (setErr(`Could not open the connection. The ticket may have expired or the machine is not reachable.${failHint ? ` ${failHint}` : ''}`), 'closed') : 'closed'));
+          ws.onclose = () => setState((s) => (s === 'connecting' ? (setErr(`Could not open the connection. ${failHint ?? 'The ticket may have expired or the machine is not reachable.'}`), 'closed') : 'closed'));
           ws.onerror = () => setErr('The connection failed.');
         } catch (e) {
           if ((e as Error).message !== 'closed') setErr((e as Error).message);

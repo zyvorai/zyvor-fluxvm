@@ -180,7 +180,7 @@ export interface Vm {
   guest_ip?: string | null;
   labels?: Record<string, string>;
   error?: string | null;
-  request: { vcpus: number; memory_mib: number; network?: unknown; apple?: { init_config?: unknown }; qga?: { enabled?: boolean } | null };
+  request: { vcpus: number; memory_mib: number; network?: unknown; apple?: { init_config?: unknown; usernet?: { port_forwards?: unknown[] } | null; guest_os?: string }; qga?: { enabled?: boolean } | null; agent?: { enabled?: boolean } | null };
 }
 export interface Density {
   host_pressure_level?: string;

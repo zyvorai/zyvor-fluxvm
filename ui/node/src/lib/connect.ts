@@ -15,7 +15,7 @@ export interface ConnectVm {
   status: string;
   backend: string;
   guest_ip?: string | null;
-  request?: { network?: unknown; cloud_init?: { user?: string } };
+  request?: { network?: unknown; cloud_init?: { user?: string; ssh_authorized_keys?: string[] } | null; apple?: { usernet?: unknown; guest_os?: string } | null };
 }
 
 export interface Route {
@@ -36,8 +36,17 @@ export const forwardsOf = (vm: ConnectVm): Forward[] => {
   return Array.isArray(f) ? f.filter((x) => Number.isInteger(x?.host_port) && Number.isInteger(x?.guest_port)) : [];
 };
 
-/** The login the CLI would use: the user cloud-init created, else root. */
-export const loginOf = (vm: ConnectVm): string => vm.request?.cloud_init?.user?.trim() || 'root';
+/** The caller's own keys. The daemon adds one of its own (`fluxvm-sandbox`), which nobody else can log in with. */
+const ownKeys = (vm: ConnectVm): string[] => (vm.request?.cloud_init?.ssh_authorized_keys ?? []).filter((k) => !/\sfluxvm-sandbox$/.test(k));
+
+/** The login the CLI would use: the user cloud-init created, else its default account when given keys, else root. */
+export const loginOf = (vm: ConnectVm): string => vm.request?.cloud_init?.user?.trim() || (ownKeys(vm).length ? 'cloud' : 'root');
+
+/** Why an SSH key login cannot be expected to work, from how the machine was created. */
+const loginGap = (vm: ConnectVm): string =>
+  vm.request?.apple?.guest_os === 'macos' || ownKeys(vm).length
+    ? ''
+    : 'This machine was created without an SSH key, so this works only if its image already has one for you.';
 
 const isIp = (s?: string | null): s is string => !!s && /^[0-9a-fA-F:.]+$/.test(s);
 
@@ -47,28 +56,32 @@ export function connectRoutes(vm: ConnectVm, host: string): Route[] {
   const user = loginOf(vm);
   const sshd = 'The guest needs sshd and a key from its cloud-init (or a password).';
   const out: Route[] = [];
-  const ip = isIp(vm.guest_ip) ? vm.guest_ip : '';
+  // A usernet guest's address exists only inside its own NAT.
+  const usernet = !!vm.request?.apple?.usernet;
+  const ip = isIp(vm.guest_ip) && !usernet ? vm.guest_ip : '';
+  const fwd22 = forwardsOf(vm).some((f) => f.guest_port === 22);
+  const gap = loginGap(vm);
   out.push({
     key: 'cli',
     title: 'From the machine running FluxVM',
-    command: running && (ip || forwardsOf(vm).some((f) => f.guest_port === 22)) ? `fluxctl ssh ${shq(vm.id)}${user === 'root' ? '' : ` -l ${shq(user)}`}` : '',
-    ready: running && !!(ip || forwardsOf(vm).some((f) => f.guest_port === 22)),
-    note: !running ? 'Start the machine first.' : ip ? `Uses the machine's address (${ip}). ${sshd}` : forwardsOf(vm).some((f) => f.guest_port === 22) ? `Uses its published SSH port on this machine. ${sshd}` : 'The machine has no address yet; it is still starting.',
+    command: running && (ip || fwd22 || usernet) ? `fluxctl ssh ${shq(vm.id)}${user === 'root' ? '' : ` -l ${shq(user)}`}` : '',
+    ready: running && !!(ip || fwd22) && !gap,
+    note: !running ? 'Start the machine first.' : gap ? gap : ip ? `Uses the machine's address (${ip}). ${sshd}` : fwd22 ? `Uses its published SSH port on this machine. ${sshd}` : usernet ? "Works if the guest's sshd answers on vsock (systemd 256 or newer); otherwise publish port 22 when creating the machine." : 'The machine has no address yet; it is still starting.',
   });
   out.push({
     key: 'ssh',
     title: 'Plain OpenSSH to its address',
     command: running && ip ? `ssh ${shq(user)}@${ip}` : '',
-    ready: running && !!ip,
-    note: !running ? 'Start the machine first.' : ip ? `Works from the machine that runs FluxVM, which can route to ${ip}. Other computers usually cannot reach a private address like that one.` : 'No address yet.',
+    ready: running && !!ip && !gap,
+    note: !running ? 'Start the machine first.' : usernet ? "This machine is on user-mode networking: its address exists only inside its own NAT." : gap ? gap : ip ? `Works from the machine that runs FluxVM, which can route to ${ip}. Other computers usually cannot reach a private address like that one.` : 'No address yet.',
   });
   for (const f of forwardsOf(vm).filter((x) => x.guest_port === 22)) {
     out.push({
       key: `fwd-${f.host_port}`,
       title: `Through the published port ${f.host_port}`,
       command: running ? `ssh -p ${f.host_port} ${shq(user)}@${shq(host)}` : '',
-      ready: running,
-      note: running ? `Port ${f.host_port} on ${host} forwards to the machine's port 22${f.guests ? ' (also for other guests)' : ''}. Reachable from wherever that port is reachable, so only expose it on a network you trust, and use keys, not passwords.` : 'Start the machine first.',
+      ready: running && !gap,
+      note: running ? gap || `Port ${f.host_port} on ${host} forwards to the machine's port 22${f.guests ? ' (also for other guests)' : ''}. Reachable from wherever that port is reachable, so only expose it on a network you trust, and use keys, not passwords.` : 'Start the machine first.',
     });
   }
   out.push({

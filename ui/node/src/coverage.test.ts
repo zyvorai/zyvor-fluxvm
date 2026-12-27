@@ -11,7 +11,8 @@ import { PROBES } from './lib/studioTest';
 import { extractRoutes, loadRules, markdown, refMatches, status, uiRefs, wiredBy } from '../../dev/routes.mjs';
 
 const routes = extractRoutes();
-describe('studio coverage', () => {
+// Reads the whole router and UI source: slow on a loaded machine.
+describe('studio coverage', { timeout: 30_000 }, () => {
   it('every self-test probe is a real GET route that Studio calls', () => {
     const refs = uiRefs();
     for (const p of PROBES) {

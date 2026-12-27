@@ -201,8 +201,10 @@ export async function runWrite(http: Http, opts: { signal?: AbortSignal; onResul
   };
   try {
     const cat = (await http.get('/v1/images/catalog').catch(() => ({ items: [] }))) as { items?: { name?: string }[] };
-    const image = cat.items?.find((i) => i.name)?.name;
-    await step('create', '/v1/vms', async () => { const v = (await http.post('/v1/vms', { name, image, vcpus: 1, memory_mib: 512 })) as { id?: string; name?: string }; if (v?.id) vm = { id: v.id, name: v.name ?? name }; }, image ? undefined : 'The image catalog is empty, so there is nothing to create a machine from.');
+    // A host with an empty catalog still has its built-in images.
+    const image = cat.items?.find((i) => i.name)?.name
+      ?? ((await http.get('/v1/host/images').catch(() => ({}))) as { builtin?: string[] }).builtin?.[0];
+    await step('create', '/v1/vms', async () => { const v = (await http.post('/v1/vms', { name, image, backend: 'auto', vcpus: 1, memory_mib: 512 })) as { id?: string; name?: string }; if (v?.id) vm = { id: v.id, name: v.name ?? name }; }, image ? undefined : 'There is no catalog or built-in image to create a machine from.');
     if (vm) {
       const id = vm.id;
       await step('stop', `/v1/vms/${id}/stop`, () => http.post(`/v1/vms/${id}/stop`, {}));

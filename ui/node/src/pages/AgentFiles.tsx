@@ -15,9 +15,9 @@ interface FEntry { name: string; type: string; size?: number; mtime?: number | n
 const EDIT_MAX = 256 * 1024;
 const SLICE = 64 * 1024;
 
-export function FilesTab({ id, live, notify }: { id: string; live: boolean; notify: Notify }) {
-  const [path, setPath] = useState('/workspace');
-  const [text, setText] = useState('/workspace');
+export function FilesTab({ id, live, notify, root = '/workspace' }: { id: string; live: boolean; notify: Notify; root?: string }) {
+  const [path, setPath] = useState(root);
+  const [text, setText] = useState(root);
   const [open, setOpen] = useState<{ path: string; size?: number; fresh?: boolean } | null>(null);
   const [del, setDel] = useState<{ path: string; dir: boolean } | null>(null);
   const [newName, setNewName] = useState('');

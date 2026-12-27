@@ -66,7 +66,7 @@ export function ProtectDrawerTab(p: ToolProps) {
   return (
     <div className="fx-grid">
       <RoleNote admin={p.admin} />
-      <ProtectTab id={p.vm.id} name={p.vm.name} running={running} notify={p.notify} />
+      <ProtectTab vm={p.vm} notify={p.notify} />
       <OperationsList id={p.vm.id} title="Operations in the background" />
       <RestoreFromBackup {...p} />
       <BranchBundles {...p} />
