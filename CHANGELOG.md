@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **Security: fleet central could send the fleet operator token to a node.** For a node without an entry in `node-tokens.json`, tunnels and the VNC screen fell back to the operator token and sent it to the URL the node itself reported. Only the configured per-node token is sent now, so a node that requires authentication and has no entry refuses tunnels and screens.
+## 0.4.38 (2026-12-27)
+
+- **Security: fleet central could send the fleet operator token to a node.** For a node without an entry in `node-tokens.json`, tunnels and the VNC screen fell back to the operator token and sent it to the URL the node itself reported. Only the configured per-node token is sent now, so a node that requires authentication and has no entry refuses tunnels and screens. Releases 0.4.26 to 0.4.37 sent the fleet token to the node's address on every tunnel and screen; they have no `node-tokens.json`, so until you upgrade, turn tunnels off (`tunnels.enabled = false` in the fleet policy). Rotate the fleet token if a node you do not trust may have received it.
 - **Linux host fixes.** `create` with `agent.enabled` no longer fails now and then with `already mounted or mount point busy` (the mount is retried). The shipped AppArmor profile allows `gnutrue` and `gnurm` (Ubuntu 26.04): without the first, a tap+netns VM looped on `named netns still unusable after repair` (install the updated profile). A `network.mode=none` VM no longer logs a dataplane repair failure every 5 s. A netns tap without a `mac` is given one instead of leaving a failed VM. OVA repair rebuilds the initramfs (it failed on `/dev/null: Permission denied`). `vm clone` empties the clone's machine-id (best effort: a warning is logged where the disk cannot be edited).
 - **Cloud Hypervisor with `hypervisor-fw`** and a built-in Ubuntu image is now refused at `create` (it never booted: the signed shim fails under this firmware). Seen on Cloud Hypervisor v53.
 - **`fluxvm-agent central` stopped right after start** now saves the registry: the SIGTERM handler is installed before it starts serving.
