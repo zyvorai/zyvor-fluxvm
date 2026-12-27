@@ -6,6 +6,7 @@ import { ShieldCheck, Trash2 } from 'lucide-react';
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
 import { Button, Card, EmptyState, Pill, Skeleton, api, usePoll } from '@fluxvm/ui-core';
+import { WriteButton } from './agentUi';
 import {
   LS_COMMAND, ageWords, bytesText, canBackUp, createCommand, everyWords, explainBackupError, roomWords, scheduleCommand, stateTone, stateWord,
   type BackupRow, type BackupsView,
@@ -62,9 +63,9 @@ export function BackupsCard({ notify }: { notify: Notify }) {
           <option value="">Back up…</option>
           {targets.map((t) => <option key={t.key} value={t.key} disabled={!t.ok}>{t.label}</option>)}
         </select>
-        <Button size="sm" disabled={!target || busy !== ''} onClick={() => target && void run('create', `Backing up ${target.name} in the background`, () => api.post('/v1/mac/backups', { kind: target.kind, name: target.name }))}>Back up now</Button>
+        <WriteButton size="sm" disabled={!target || busy !== ''} onClick={() => target && void run('create', `Backing up ${target.name} in the background`, () => api.post('/v1/mac/backups', { kind: target.kind, name: target.name }))}>Back up now</WriteButton>
         <input className="fx-input" aria-label="Every" style={{ width: 70 }} value={every} onChange={(e) => setEvery(e.target.value)} />
-        <Button size="sm" variant="ghost" disabled={!target || busy !== ''} onClick={() => target && void run('schedule', `${target.name} will be backed up every ${every}`, () => api.post('/v1/mac/backup-schedules', { kind: target.kind, name: target.name, every }))}>Schedule</Button>
+        <WriteButton size="sm" variant="ghost" disabled={!target || busy !== ''} onClick={() => target && void run('schedule', `${target.name} will be backed up every ${every}`, () => api.post('/v1/mac/backup-schedules', { kind: target.kind, name: target.name, every }))}>Schedule</WriteButton>
         {target ? <><CopyCmd notify={notify} cmd={createCommand(target.kind, target.name)} /><CopyCmd notify={notify} cmd={scheduleCommand(target.kind, target.name, every)} /></> : null}
       </div>
       {d.backups.length === 0 ? (
@@ -82,9 +83,9 @@ export function BackupsCard({ notify }: { notify: Notify }) {
                 ) : null}
               </span>
               {b.manifest ? <Button size="sm" variant="ghost" onClick={() => setOpen(open === b.id ? '' : b.id)}>{open === b.id ? 'Less' : 'Details'}</Button> : null}
-              {b.state === 'ok' ? <Button size="sm" variant="ghost" disabled={busy === b.id} title="Check the archive against its checksum" onClick={() => void run(b.id, `${b.id}: checksum matches`, () => api.post(`/v1/mac/backups/${encodeURIComponent(b.id)}/verify`))}><ShieldCheck size={14} /> Verify</Button> : null}
+              {b.state === 'ok' ? <WriteButton size="sm" variant="ghost" disabled={busy === b.id} title="Check the archive against its checksum" onClick={() => void run(b.id, `${b.id}: checksum matches`, () => api.post(`/v1/mac/backups/${encodeURIComponent(b.id)}/verify`))}><ShieldCheck size={14} /> Verify</WriteButton> : null}
               {b.state === 'ok' ? <CopyCmd notify={notify} cmd={b.restore} /> : null}
-              <Button size="sm" variant="ghost" disabled={busy === b.id} aria-label={ask === b.id ? 'Confirm delete' : 'Delete backup'} onClick={() => remove(b)}><Trash2 size={14} />{ask === b.id ? ' Really?' : ''}</Button>
+              <WriteButton size="sm" variant="ghost" disabled={busy === b.id} aria-label={ask === b.id ? 'Confirm delete' : 'Delete backup'} onClick={() => remove(b)}><Trash2 size={14} />{ask === b.id ? ' Really?' : ''}</WriteButton>
             </li>
           ))}
         </ul>
@@ -95,7 +96,7 @@ export function BackupsCard({ notify }: { notify: Notify }) {
             <li key={s.kind + s.name}>
               <Pill tone={s.last_error ? 'bad' : 'ok'}>{s.last_error ? 'last run failed' : 'scheduled'}</Pill>
               <span>{s.kind} <b>{s.name}</b> every {everyWords(s.every_secs)}, keep {s.keep}{s.last_error ? <><br /><span className="fx-muted">{s.last_error}</span></> : null}</span>
-              <Button size="sm" variant="ghost" onClick={() => void run(s.name, `Stopped the schedule of ${s.name}`, () => api.post('/v1/mac/backup-schedules', { kind: s.kind, name: s.name, off: true }))}>Stop</Button>
+              <WriteButton size="sm" variant="ghost" onClick={() => void run(s.name, `Stopped the schedule of ${s.name}`, () => api.post('/v1/mac/backup-schedules', { kind: s.kind, name: s.name, off: true }))}>Stop</WriteButton>
             </li>
           ))}
         </ul>

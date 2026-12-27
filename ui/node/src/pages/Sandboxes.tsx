@@ -8,7 +8,7 @@ import type { Notify } from '../App';
 import { type ExecResult, execFailure, execTone, fmtUnix } from '../lib/exec';
 import { rowsOf } from '../lib/generic';
 import { changeWords } from '../lib/agentSession';
-import { errText } from './agentUi';
+import { errText, WriteButton } from './agentUi';
 import { sandboxNameProblem, ttlProblem } from '../lib/sandboxForm';
 import { Confirm, ReadOnlyNote, useMay } from './agentUi';
 import { GrantsPanel } from './AgentAccess';
@@ -170,7 +170,7 @@ function RunTab({ id, notify }: { id: string; notify: Notify }) {
     <div className="fx-grid">
     <Card title="Run in the sandbox">
       <Field label="Command">{(i) => <input id={i} className="fx-input fx-mono" value={cmd} onChange={(e) => setCmd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && run()} />}</Field>
-      <Button variant="primary" busy={busy} disabled={!cmd.trim()} onClick={run}>Run</Button>
+      <WriteButton variant="primary" busy={busy} disabled={!cmd.trim()} onClick={run}>Run</WriteButton>
       {err ? <div className="fx-error" role="alert" style={{ marginTop: 12 }}>{err}</div> : null}
       {res ? <div style={{ marginTop: 16 }}><Pill tone={execTone(res)}>exit {res.exit_code ?? '?'}</Pill>{res.stdout ? <pre className="fx-code" style={{ marginTop: 10 }}>{res.stdout}</pre> : null}{res.stderr ? <pre className="fx-code fx-code-err" style={{ marginTop: 10 }}>{res.stderr}</pre> : null}</div> : null}
     </Card>

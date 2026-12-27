@@ -12,7 +12,7 @@ import { ImageBuildSheet } from './ImageBuild';
 import { ImageSecurityTab } from './ImageSecurity';
 import { fluxctlFor, isSource, nameProblem, sizeProblem } from '../lib/images';
 import { useIsAdmin } from './ToolKit';
-import { useMay } from './agentUi';
+import { useMay, WriteButton } from './agentUi';
 import { PoolDetailSheet, SandboxTemplatesCard } from './CatalogDetails';
 
 type Tab = 'builds' | 'catalog' | 'oci' | 'security' | 'templates' | 'pools';
@@ -81,9 +81,9 @@ function CatalogTab({ notify }: { notify: Notify }) {
       <div className="fx-actions" style={{ justifyContent: 'space-between' }}>
         <p className="fx-muted" style={{ margin: 0 }}>Named, checksum-pinned base images. Machines reference them by name.</p>
         <span className="fx-row-actions">
-          <Button onClick={() => run('clean', () => api.post('/v1/images/catalog/clean', {}), 'Catalog cleaned', list.refresh)} busy={busy === 'clean'}>Clean up</Button>
-          <Button onClick={() => setImp(true)}>Import OVA / disk</Button>
-          <Button onClick={() => setBuild(true)}>Build image</Button>
+          <WriteButton onClick={() => run('clean', () => api.post('/v1/images/catalog/clean', {}), 'Catalog cleaned', list.refresh)} busy={busy === 'clean'}>Clean up</WriteButton>
+          <WriteButton onClick={() => setImp(true)}>Import OVA / disk</WriteButton>
+          <WriteButton onClick={() => setBuild(true)}>Build image</WriteButton>
           <Button variant="primary" disabled={!!noAdd} title={noAdd} onClick={() => setAdd(true)}><Plus size={16} />Add image</Button>
         </span>
       </div>
@@ -103,12 +103,12 @@ function CatalogTab({ notify }: { notify: Notify }) {
                   <td className="fx-mono fx-muted">{str(r.sha256).slice(0, 12) || '—'}</td>
                   <td>
                     <span className="fx-row-actions">
-                      <Button size="sm" variant="ghost" aria-label={locked ? `Unlock ${n}` : `Lock ${n}`} busy={busy === 'ro' + n} onClick={() => run('ro' + n, () => api.post(`/v1/images/catalog/${encodeURIComponent(n)}/read-only`, { read_only: !locked }), locked ? `${n} unlocked` : `${n} locked`, list.refresh)}>{locked ? <LockOpen size={14} /> : <Lock size={14} />}</Button>
-                      <Button size="sm" variant="ghost" onClick={() => (setClone(n), setTarget(''))}>Clone</Button>
-                      <Button size="sm" variant="ghost" disabled={locked} title={locked ? 'Unlock it first' : undefined} onClick={() => (setRename(n), setTarget(n))}>Rename</Button>
-                      <Button size="sm" variant="ghost" onClick={() => (setExp(n), setPath(''))}>Export</Button>
+                      <WriteButton size="sm" variant="ghost" aria-label={locked ? `Unlock ${n}` : `Lock ${n}`} busy={busy === 'ro' + n} onClick={() => run('ro' + n, () => api.post(`/v1/images/catalog/${encodeURIComponent(n)}/read-only`, { read_only: !locked }), locked ? `${n} unlocked` : `${n} locked`, list.refresh)}>{locked ? <LockOpen size={14} /> : <Lock size={14} />}</WriteButton>
+                      <WriteButton size="sm" variant="ghost" onClick={() => (setClone(n), setTarget(''))}>Clone</WriteButton>
+                      <WriteButton size="sm" variant="ghost" disabled={locked} title={locked ? 'Unlock it first' : undefined} onClick={() => (setRename(n), setTarget(n))}>Rename</WriteButton>
+                      <WriteButton size="sm" variant="ghost" onClick={() => (setExp(n), setPath(''))}>Export</WriteButton>
                       <CopyCmd notify={notify} cmd={fluxctlFor('catalog remove', n)} />
-                      <Button size="sm" variant="ghost" aria-label={`Delete ${n}`} disabled={locked} title={locked ? 'Unlock it first' : undefined} onClick={() => setDel(n)}><Trash2 size={14} /></Button>
+                      <WriteButton size="sm" variant="ghost" aria-label={`Delete ${n}`} disabled={locked} title={locked ? 'Unlock it first' : undefined} onClick={() => setDel(n)}><Trash2 size={14} /></WriteButton>
                     </span>
                   </td>
                 </tr>
@@ -164,7 +164,7 @@ function OciTab({ notify, macos }: { notify: Notify; macos: boolean }) {
         <div className="fx-actions">
           <input className="fx-input" aria-label="Image reference" value={image} onChange={(e) => setImage(e.target.value)} placeholder="alpine:3.22" style={{ maxWidth: 340 }} />
           <select className="fx-input" aria-label="Platform" value={platform} onChange={(e) => setPlatform(e.target.value)} style={{ maxWidth: 160 }}><option value="">default</option><option>linux/arm64</option><option>linux/amd64</option></select>
-          <Button variant="primary" disabled={!image.trim()} busy={busy === 'pull'} onClick={async () => { if (await run('pull', () => api.post('/v1/oci/images', { image: image.trim(), ...(platform ? { platform } : {}) }), `${image.trim()} pulled`, list.refresh)) setImage(''); }}>Pull</Button>
+          <WriteButton variant="primary" disabled={!image.trim()} busy={busy === 'pull'} onClick={async () => { if (await run('pull', () => api.post('/v1/oci/images', { image: image.trim(), ...(platform ? { platform } : {}) }), `${image.trim()} pulled`, list.refresh)) setImage(''); }}>Pull</WriteButton>
           <CopyCmd notify={notify} cmd={fluxctlFor('oci pull', image.trim() || 'IMAGE')} />
         </div>
       </Card>
@@ -180,7 +180,7 @@ function OciTab({ notify, macos }: { notify: Notify; macos: boolean }) {
         </Card>
       ) : null}
       <div className="fx-section">
-        <Card title="Cached images" action={<Button size="sm" busy={busy === 'prune'} onClick={() => run('prune', () => api.post('/v1/oci/prune', {}), 'Unused images pruned', list.refresh)}>Prune unused</Button>}>
+        <Card title="Cached images" action={<WriteButton size="sm" busy={busy === 'prune'} onClick={() => run('prune', () => api.post('/v1/oci/prune', {}), 'Unused images pruned', list.refresh)}>Prune unused</WriteButton>}>
           {list.loading && !rows.length ? <Skeleton h={100} /> : (
             <Table head={['Reference', 'Digest', 'Used']} empty={rows.length === 0 ? <EmptyState title="Nothing cached" body="Pulled images are unpacked once and reused by every sandbox." /> : undefined}>
               {rows.map((r, i) => {
@@ -191,7 +191,7 @@ function OciTab({ notify, macos }: { notify: Notify; macos: boolean }) {
                     <td className="vm-name">{ref || '—'}</td>
                     <td className="fx-mono fx-muted">{digest.replace('sha256:', '').slice(0, 12) || '—'}</td>
                     <td className="fx-muted">{typeof r.last_used === 'string' ? ago(r.last_used) : '—'}</td>
-                    <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label={`Remove ${ref}`} onClick={() => setDel(digest || ref)}><Trash2 size={14} /></Button></span></td>
+                    <td><span className="fx-row-actions"><WriteButton size="sm" variant="ghost" aria-label={`Remove ${ref}`} onClick={() => setDel(digest || ref)}><Trash2 size={14} /></WriteButton></span></td>
                   </tr>
                 );
               })}
@@ -226,9 +226,9 @@ function TemplatesTab({ notify }: { notify: Notify }) {
                   <td className="fx-muted">{str(r.description) || '—'}</td>
                   <td className="fx-muted">{str(r.created_at) ? ago(str(r.created_at)) : '—'}</td>
                   <td><span className="fx-row-actions">
-                    <Button size="sm" variant="primary" onClick={() => (setUse(n), setVmName(''))}>Create machine</Button>
+                    <WriteButton size="sm" variant="primary" onClick={() => (setUse(n), setVmName(''))}>Create machine</WriteButton>
                     <CopyCmd notify={notify} cmd={fluxctlFor('vm-template create', n, 'NAME')} />
-                    <Button size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></Button>
+                    <WriteButton size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></WriteButton>
                   </span></td>
                 </tr>
               );
@@ -280,7 +280,7 @@ function PoolsTab({ notify }: { notify: Notify }) {
     <>
       <div className="fx-actions" style={{ justifyContent: 'space-between' }}>
         <p className="fx-muted" style={{ margin: 0 }}>Pre-booted, paused machines. Claiming one takes about as long as a resume.</p>
-        <Button variant="primary" onClick={() => setCreate(true)}><Plus size={16} />New pool</Button>
+        <WriteButton variant="primary" onClick={() => setCreate(true)}><Plus size={16} />New pool</WriteButton>
       </div>
       <Card>
         {list.loading && !rows.length ? <Skeleton h={120} /> : (
@@ -294,14 +294,14 @@ function PoolsTab({ notify }: { notify: Notify }) {
                   <td className="fx-muted">{String(r.size ?? '—')}</td>
                   <td className="fx-muted">{Number(r.pending) > 0 ? `${r.pending} to go` : 'full'}</td>
                   <td><span className="fx-row-actions">
-                    <Button size="sm" variant="primary" busy={busy === 'claim' + n} onClick={async () => {
+                    <WriteButton size="sm" variant="primary" busy={busy === 'claim' + n} onClick={async () => {
                       let id = '';
                       if (await run('claim' + n, async () => { id = str((await api.post<Row>(`/v1/pools/${encodeURIComponent(n)}/claim`, {})).id); }, 'Claimed a machine', list.refresh)) navigate(id ? `/machines/${id}` : '/machines');
-                    }}>Claim</Button>
+                    }}>Claim</WriteButton>
                     <Button size="sm" variant="ghost" onClick={() => setDetail(n)}>Details</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setResize({ name: n, size: String(r.size ?? 1) })}>Resize</Button>
+                    <WriteButton size="sm" variant="ghost" onClick={() => setResize({ name: n, size: String(r.size ?? 1) })}>Resize</WriteButton>
                     <CopyCmd notify={notify} cmd={fluxctlFor('pool claim', n)} />
-                    <Button size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></Button>
+                    <WriteButton size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></WriteButton>
                   </span></td>
                 </tr>
               );

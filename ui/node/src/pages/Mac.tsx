@@ -10,6 +10,7 @@ import { MacSchedules } from './MacSchedules';
 import { MacDisk } from './MacDisk';
 import { navigate, Button, Card, EmptyState, Field, Hero, Pill, Skeleton, Tabs, api, usePoll } from '@fluxvm/ui-core';
 import { copyFor, lightWord, tone, type ClusterHealth } from '../lib/health';
+import { WriteButton } from './agentUi';
 import {
   COMPOSE_COMMAND, DOCTOR_COMMAND, IMAGES_COMMAND, LOGINS_COMMAND, PS_COMMAND, SUPERVISE_INSTALL_COMMAND, UNSUPPORTED_NOTE,
   actionCommand, actionDone, healthAdvice, healthCommand, healthText, healthTone, composeCommands, gateNote, actionLabel, actionsFor, ageText, attachCommand, execCommand, explainError, filterInstances, inspectCommand, loginCommand, logsCommand, memoryText, planEdit, portsText, shareCommand, sizeText, statusTone, summarize, supervisorNote, editFormFor, updateAnswerText, RESTART_POLICIES,
@@ -243,9 +244,9 @@ export function MacPage({ notify }: { notify: Notify }) {
                           const asking = ask === key;
                           return (
                             <span key={a} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                              <Button size="sm" variant="ghost" aria-label={`${actionLabel(a)} ${i.name}`} title={actionCommand(a, i.name)} busy={busy === key} disabled={!!busy} onClick={() => void act(i, a)}>
+                              <WriteButton size="sm" variant="ghost" aria-label={`${actionLabel(a)} ${i.name}`} title={actionCommand(a, i.name)} busy={busy === key} disabled={!!busy} onClick={() => void act(i, a)}>
                                 <Icon size={14} />{asking ? `Sure? ${actionLabel(a)}` : actionLabel(a)}
-                              </Button>
+                              </WriteButton>
                               <CopyCmd notify={notify} cmd={actionCommand(a, i.name)} />
                             </span>
                           );

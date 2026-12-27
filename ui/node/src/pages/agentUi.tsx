@@ -3,7 +3,7 @@
 
 // Small pieces shared by the agent session and sandbox pages: a typed confirmation, a show-once secret, a busy/notify helper
 // and the read-only banner.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Copy } from 'lucide-react';
 import { Button, Field, Sheet } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
@@ -35,6 +35,12 @@ export function useBusy(notify: Notify) {
 export function useMay(): { may: boolean; why: string | undefined } {
   const may = canChange(useGate());
   return { may, why: may ? undefined : ADMIN_WHY };
+}
+
+/** A button that changes something (or opens the form that does): off for a read-only sign-in, saying why. */
+export function WriteButton({ disabled, title, ...rest }: ComponentProps<typeof Button>) {
+  const { may, why } = useMay();
+  return <Button {...rest} disabled={disabled || !may} title={may ? title : why} />;
 }
 
 export function ReadOnlyNote() {

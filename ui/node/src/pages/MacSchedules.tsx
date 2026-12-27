@@ -6,6 +6,7 @@ import { Play, Trash2 } from 'lucide-react';
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
 import { Button, Card, EmptyState, Pill, Skeleton, api, usePoll } from '@fluxvm/ui-core';
+import { WriteButton } from './agentUi';
 import {
   EMPTY_FORM, INSTALL_COMMAND, LIST_COMMAND, NOTIFY_TEST_COMMAND, PRESETS, addCommand, explainScheduleError, formProblem, nextText, rmCommand, runNowCommand, statusText, statusTone, toBody,
   type MacScheduleList, type ScheduleForm,
@@ -63,10 +64,10 @@ export function MacSchedules({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{s.enabled ? nextText(s.next_run_unix, now) : '—'}</td>
                 <td><Pill tone={statusTone(s)}>{statusText(s)}</Pill>{s.last_detail ? <div className="fx-muted">{s.last_detail.slice(0, 140)}</div> : null}</td>
                 <td><span className="fx-row-actions">
-                  <Button size="sm" variant="ghost" aria-label={`Run ${s.name} now`} busy={busy === s.name + 'run'} disabled={!!busy || !s.enabled} onClick={() => void call(s.name + 'run', () => scheduleAction(s.name, 'run-now'), `${s.name} will run at the next tick (within about 30 seconds)`)}><Play size={14} />Run now</Button>
+                  <WriteButton size="sm" variant="ghost" aria-label={`Run ${s.name} now`} busy={busy === s.name + 'run'} disabled={!!busy || !s.enabled} onClick={() => void call(s.name + 'run', () => scheduleAction(s.name, 'run-now'), `${s.name} will run at the next tick (within about 30 seconds)`)}><Play size={14} />Run now</WriteButton>
                   <CopyCmd notify={notify} cmd={runNowCommand(s.name)} />
-                  <Button size="sm" variant="ghost" aria-label={`${s.enabled ? 'Turn off' : 'Turn on'} ${s.name}`} disabled={!!busy} onClick={() => void call(s.name + 'en', () => scheduleAction(s.name, s.enabled ? 'disable' : 'enable'), `${s.name} is ${s.enabled ? 'off' : 'on'}`)}>{s.enabled ? 'Turn off' : 'Turn on'}</Button>
-                  <Button size="sm" variant="ghost" aria-label={`Remove ${s.name}`} disabled={!!busy} onClick={() => { if (ask !== s.name) { setAsk(s.name); return; } setAsk(''); void call(s.name + 'rm', () => api.del(`/v1/mac/schedules/${enc(s.name)}`), `${s.name} removed`); }}><Trash2 size={14} />{ask === s.name ? 'Sure? Remove' : 'Remove'}</Button>
+                  <WriteButton size="sm" variant="ghost" aria-label={`${s.enabled ? 'Turn off' : 'Turn on'} ${s.name}`} disabled={!!busy} onClick={() => void call(s.name + 'en', () => scheduleAction(s.name, s.enabled ? 'disable' : 'enable'), `${s.name} is ${s.enabled ? 'off' : 'on'}`)}>{s.enabled ? 'Turn off' : 'Turn on'}</WriteButton>
+                  <WriteButton size="sm" variant="ghost" aria-label={`Remove ${s.name}`} disabled={!!busy} onClick={() => { if (ask !== s.name) { setAsk(s.name); return; } setAsk(''); void call(s.name + 'rm', () => api.del(`/v1/mac/schedules/${enc(s.name)}`), `${s.name} removed`); }}><Trash2 size={14} />{ask === s.name ? 'Sure? Remove' : 'Remove'}</WriteButton>
                   <CopyCmd notify={notify} cmd={rmCommand(s.name)} />
                 </span></td>
               </tr>
@@ -89,7 +90,7 @@ export function MacSchedules({ notify }: { notify: Notify }) {
           <label><input type="checkbox" checked={form.notify} onChange={(e) => set('notify', e.target.checked)} /> macOS banner when it ends</label>
         </p>
         {problem && form.name ? <p><Pill tone="warn">check</Pill> {problem}</p> : null}
-        <Button disabled={!!problem || !!busy} busy={busy === 'add'} onClick={() => void call('add', async () => { await api.post('/v1/mac/schedules', toBody(form)); setForm(EMPTY_FORM); }, `${form.name} added`)}>Add schedule</Button>
+        <WriteButton disabled={!!problem || !!busy} busy={busy === 'add'} onClick={() => void call('add', async () => { await api.post('/v1/mac/schedules', toBody(form)); setForm(EMPTY_FORM); }, `${form.name} added`)}>Add schedule</WriteButton>
         <p className="fx-muted">Without a command an instance is started and removed after the time limit. With one, the VM is removed when it ends. The webhook is stored on the Mac and never shown again; the copied command uses a placeholder for it.</p>
       </Card>
     </>

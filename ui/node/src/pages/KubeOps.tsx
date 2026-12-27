@@ -10,6 +10,7 @@ import { CopyCmd } from './Images';
 import { canChange, denied, useGate } from '../lib/gate';
 import { RoleNote } from './hw';
 import type { BackupListing } from '../lib/backups';
+import { WriteButton } from './agentUi';
 import {
   NODE_ADD_WARNING, NODE_REMOVE_WARNING, UPGRADE_WARNING, confirmed, explainCommand, failureText, kindWord, nextStep, opTone, opWord,
   type KubeOp, type KubeOpList, type UpgradePlan,
@@ -95,9 +96,9 @@ export function ClusterOps({ name, notify }: { name: string; notify: Notify }) {
       <p className="fx-muted">The same as <code className="fx-mono">fluxctl kube upgrade</code> and <code className="fx-mono">fluxctl kube node</code>. You see what will happen before anything changes.</p>
       <p>
         <input className="fx-input" value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Release channel" placeholder="stable" style={{ width: 110 }} />{' '}
-        <Button size="sm" onClick={preview} busy={busy === 'plan'} disabled={running} title={denied(role)}><ArrowUpCircle size={14} /> Upgrade k3s</Button>{' '}
-        <Button size="sm" variant="ghost" onClick={() => { setNode(''); setTyped(''); setDlg({ kind: 'add' }); }} disabled={running} title={denied(role)}><ServerCog size={14} /> Add node</Button>{' '}
-        <Button size="sm" variant="ghost" onClick={() => { setNode(''); setTyped(''); setDlg({ kind: 'remove' }); }} disabled={running} title={denied(role)}>Remove node</Button>
+        <WriteButton size="sm" onClick={preview} busy={busy === 'plan'} disabled={running} title={denied(role)}><ArrowUpCircle size={14} /> Upgrade k3s</WriteButton>{' '}
+        <WriteButton size="sm" variant="ghost" onClick={() => { setNode(''); setTyped(''); setDlg({ kind: 'add' }); }} disabled={running} title={denied(role)}><ServerCog size={14} /> Add node</WriteButton>{' '}
+        <WriteButton size="sm" variant="ghost" onClick={() => { setNode(''); setTyped(''); setDlg({ kind: 'remove' }); }} disabled={running} title={denied(role)}>Remove node</WriteButton>
       </p>
       {op ? <Progress op={op} notify={notify} /> : null}
       {removal ? <div className="fx-section"><p><b>Removing a node:</b></p><pre className="fx-mono fx-muted" style={{ whiteSpace: 'pre-wrap' }}>{removal}</pre></div> : null}

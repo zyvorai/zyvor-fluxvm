@@ -13,7 +13,7 @@ import {
   CNP_TEMPLATE, SERVICE_REQUIRED, SERVICE_TEMPLATE, cnpName, describePolicy, groupBody, groupProblem, parseObject, protoName, serviceHealth, vnetBody, vnetProblem,
 } from '../lib/network';
 import { CopyCmd } from './Images';
-import { useMay } from './agentUi';
+import { useMay, WriteButton } from './agentUi';
 import { GroupDetail, PolicyDetail, RefreshDns, RemoteIdentities, VnetDetail } from './NetworkMore';
 
 function Confirm({ what, onConfirm, onClose, busy }: { what: string | null; onConfirm: () => void; onClose: () => void; busy: boolean }) {
@@ -75,8 +75,8 @@ export function VnetsTab({ notify }: { notify: Notify }) {
                 <td className="fx-muted">{v.local_endpoints?.length ?? 0} local · {v.remote_endpoints ?? 0} remote</td>
                 <td><span className="fx-row-actions">
                   <Button size="sm" variant="ghost" aria-label={`Details of network ${v.config.vni}`} onClick={() => setLook(v.config.vni)}>Details</Button>
-                  <Button size="sm" variant="ghost" onClick={() => edit(v)}>Edit</Button>
-                  <Button size="sm" variant="ghost" aria-label={`Delete network ${v.config.vni}`} onClick={() => setDel(v.config.vni)}><Trash2 size={14} /></Button>
+                  <WriteButton size="sm" variant="ghost" onClick={() => edit(v)}>Edit</WriteButton>
+                  <WriteButton size="sm" variant="ghost" aria-label={`Delete network ${v.config.vni}`} onClick={() => setDel(v.config.vni)}><Trash2 size={14} /></WriteButton>
                 </span></td>
               </tr>
             ))}
@@ -122,7 +122,7 @@ export function GroupsTab({ notify }: { notify: Notify }) {
   };
   return (
     <>
-      <Card title="Security groups" action={<Button size="sm" onClick={() => setDraft(NO_GROUP)}><Plus size={14} /> New group</Button>}>
+      <Card title="Security groups" action={<WriteButton size="sm" onClick={() => setDraft(NO_GROUP)}><Plus size={14} /> New group</WriteButton>}>
         <p className="fx-muted" style={{ marginTop: 0 }}>A machine joins a group by name or by matching a label. Lower priority wins a tie.</p>
         {list.loading && !rows.length ? <Skeleton h={120} /> : rows.length === 0 ? (
           <EmptyState title="No security groups" body="Create a group to give several machines the same network policy." />
@@ -137,7 +137,7 @@ export function GroupsTab({ notify }: { notify: Notify }) {
                 <td><span className="fx-row-actions">
                   <Button size="sm" variant="ghost" aria-label={`Details of ${g.name}`} onClick={() => setLook(g.name)}>Details</Button>
                   <CopyCmd notify={notify} cmd={fluxctlFor('group get', g.name)} />
-                  <Button size="sm" variant="ghost" aria-label={`Delete ${g.name}`} onClick={() => setDel(g.name)}><Trash2 size={14} /></Button>
+                  <WriteButton size="sm" variant="ghost" aria-label={`Delete ${g.name}`} onClick={() => setDel(g.name)}><Trash2 size={14} /></WriteButton>
                 </span></td>
               </tr>
             ))}
@@ -186,9 +186,9 @@ export function ServicesTab({ notify }: { notify: Notify }) {
     <>
       <Card title="Load-balanced services" action={
         <span className="fx-row-actions">
-          <Button size="sm" onClick={() => setApply(SERVICE_TEMPLATE)}><Plus size={14} /> Apply service</Button>
-          <Button size="sm" busy={busy === 'health'} onClick={() => run('health', () => api.post('/v1/network/services/health/reconcile'), 'Health probes run', health.refresh)}>Probe now</Button>
-          <Button size="sm" busy={busy === 'gc'} onClick={() => run('gc', () => api.post('/v1/network/services/conntrack/gc'), 'Connection table cleaned')}>Clean connections</Button>
+          <WriteButton size="sm" onClick={() => setApply(SERVICE_TEMPLATE)}><Plus size={14} /> Apply service</WriteButton>
+          <WriteButton size="sm" busy={busy === 'health'} onClick={() => run('health', () => api.post('/v1/network/services/health/reconcile'), 'Health probes run', health.refresh)}>Probe now</WriteButton>
+          <WriteButton size="sm" busy={busy === 'gc'} onClick={() => run('gc', () => api.post('/v1/network/services/conntrack/gc'), 'Connection table cleaned')}>Clean connections</WriteButton>
         </span>
       }>
         {h ? <p className="fx-muted" style={{ marginTop: 0 }}>{h.xdp_acceleration ? 'XDP acceleration on' : 'XDP acceleration off'}{h.map_tier ? ` · ${h.map_tier} maps` : ''}{h.north_south_interfaces?.length ? ` · north-south on ${h.north_south_interfaces.join(', ')}` : ''}</p> : null}
@@ -205,7 +205,7 @@ export function ServicesTab({ notify }: { notify: Notify }) {
                   <td className="fx-muted">{[s.mode, s.exposure, s.algorithm].filter(Boolean).join(' · ') || '—'}{s.advertise ? ' · advertised' : ''}</td>
                   <td className="fx-muted">{(s.backends ?? []).filter((b) => b.enabled !== false && (b.state ?? 'ready') === 'ready').length} / {s.backends?.length ?? 0} ready</td>
                   <td><Pill tone={HEALTH_TONE[hl]}>{hl === 'unknown' ? 'no probes' : hl}</Pill></td>
-                  <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => setDel(s.name)}><Trash2 size={14} /></Button></span></td>
+                  <td><span className="fx-row-actions"><WriteButton size="sm" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => setDel(s.name)}><Trash2 size={14} /></WriteButton></span></td>
                 </tr>
               );
             })}
@@ -280,7 +280,7 @@ export function PoliciesTab({ notify }: { notify: Notify }) {
   const name = parsed?.ok ? cnpName(parsed.value) : '';
   return (
     <>
-      <Card title="Cilium network policies" action={<Button size="sm" onClick={() => setApply(CNP_TEMPLATE)}><Plus size={14} /> Apply policy</Button>}>
+      <Card title="Cilium network policies" action={<WriteButton size="sm" onClick={() => setApply(CNP_TEMPLATE)}><Plus size={14} /> Apply policy</WriteButton>}>
         {list.loading && !rows.length ? <Skeleton h={100} /> : rows.length === 0 ? (
           <EmptyState title="No Cilium policies" body="Policies in CiliumNetworkPolicy form are compiled to the same datapath as security groups." />
         ) : (
@@ -293,7 +293,7 @@ export function PoliciesTab({ notify }: { notify: Notify }) {
                   <td className="vm-name">{n || '—'}</td>
                   <td className="fx-muted">{meta.namespace || 'default'}</td>
                   <td className="fx-mono fx-muted">{JSON.stringify((p.spec as { endpointSelector?: unknown } | undefined)?.endpointSelector ?? {}).slice(0, 60)}</td>
-                  <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label={`Details of ${n}`} onClick={() => setLook(n)}>Details</Button><Button size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></Button></span></td>
+                  <td><span className="fx-row-actions"><Button size="sm" variant="ghost" aria-label={`Details of ${n}`} onClick={() => setLook(n)}>Details</Button><WriteButton size="sm" variant="ghost" aria-label={`Delete ${n}`} onClick={() => setDel(n)}><Trash2 size={14} /></WriteButton></span></td>
                 </tr>
               );
             })}

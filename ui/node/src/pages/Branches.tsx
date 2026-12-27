@@ -12,6 +12,7 @@ import { fmtBytes } from '../lib/egress';
 import { useIsAdmin } from './ToolKit';
 import { DENIED } from '../lib/gate';
 import { BranchDetailSheet, ExportBranchSheet, ImportBranchSheet } from './MachineBranches';
+import { WriteButton } from './agentUi';
 
 const enc = encodeURIComponent;
 
@@ -42,8 +43,8 @@ export function BranchesPage({ notify }: { notify: Notify }) {
   return (
     <>
       <Hero eyebrow="Branches" title="Saved machines to" accent="start again, many times." lede="A branch is a machine's memory and disk at one moment. Start copies of it, compare two, and prune the old ones.">
-        <Button size="lg" onClick={() => setImp(true)}>Import a bundle…</Button>
-        <Button size="lg" onClick={() => setPrune({ draft: { keepLast: '10', olderDays: '', prefix: '' }, report: null })}>Prune…</Button>
+        <WriteButton size="lg" onClick={() => setImp(true)}>Import a bundle…</WriteButton>
+        <WriteButton size="lg" onClick={() => setPrune({ draft: { keepLast: '10', olderDays: '', prefix: '' }, report: null })}>Prune…</WriteButton>
       </Hero>
       <Card action={<Button size="sm" disabled={picked.length !== 2} busy={busy === 'diff'} onClick={compare}>Compare selected</Button>}>
         {list.loading && !rows.length ? <Skeleton h={140} /> : rows.length === 0 ? <EmptyState title="No branches" body="Take one from a running machine's header, or with fluxctl branch create." /> : (
@@ -58,8 +59,8 @@ export function BranchesPage({ notify }: { notify: Notify }) {
                 <td><span className="fx-row-actions">
                   <Button size="sm" variant="ghost" onClick={() => setDetail(r.id)}>Details</Button>
                   <Button size="sm" variant="ghost" disabled={admin === false} title={admin === false ? DENIED : undefined} onClick={() => setExp(r)}>Export</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setStart({ branch: r, draft: { count: '1', prefix: '' }, plan: null })}>Start</Button>
-                  <Button size="sm" variant="ghost" aria-label={`Delete ${r.name}`} onClick={() => setDel(r)}><Trash2 size={14} /></Button>
+                  <WriteButton size="sm" variant="ghost" onClick={() => setStart({ branch: r, draft: { count: '1', prefix: '' }, plan: null })}>Start</WriteButton>
+                  <WriteButton size="sm" variant="ghost" aria-label={`Delete ${r.name}`} onClick={() => setDel(r)}><Trash2 size={14} /></WriteButton>
                 </span></td>
               </tr>
             ))}

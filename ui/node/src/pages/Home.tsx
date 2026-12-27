@@ -20,6 +20,7 @@ import { UPGRADE_COMMAND, upgradeDetails, upgradeTone, upgradeWord, type Upgrade
 import { AGENTS_COMMAND, AGENTS_REPAIR_COMMAND, agentTone, agentWord, logsCommand, repairSummary, repairable, restartCommand, runningText, type AgentLog, type AgentsReport, type RepairResult } from '../lib/agents';
 import { SELF_TEST_COMMAND, SELF_TEST_FIX_COMMAND, explainCommand, selfTestTone, selfTestWord, todo, type SelfTestReport } from '../lib/selfTest';
 import { copyFor, lightWord, needs, tone, type ClusterHealth, type HealthItem, type MachineHealth } from '../lib/health';
+import { WriteButton } from './agentUi';
 
 function ItemRow({ i, notify }: { i: HealthItem; notify: Notify }) {
   const cmd = copyFor(i);
@@ -127,7 +128,7 @@ function CheckMySetup({ notify }: { notify: Notify }) {
             ))}
           </ul>
           {notChecked(r).map((n) => <p key={n.command} className="fx-muted">Not checked here: {n.titles.join(', ')}. Run <code className="fx-mono">{n.command}</code> in a terminal.</p>)}
-          {r.offer_support_bundle ? <p><Button size="sm" variant="ghost" onClick={bundle} busy={busy === 'bundle2'}><Download size={14} /> Download support bundle</Button> <span className="fx-muted">Something is red; send this file to whoever helps you. {needsAttention(r).length} line(s) need attention.</span></p> : null}
+          {r.offer_support_bundle ? <p><WriteButton size="sm" variant="ghost" onClick={bundle} busy={busy === 'bundle2'}><Download size={14} /> Download support bundle</WriteButton> <span className="fx-muted">Something is red; send this file to whoever helps you. {needsAttention(r).length} line(s) need attention.</span></p> : null}
         </>
       ) : null}
     </Card>
@@ -156,7 +157,7 @@ function AgentsCard({ notify }: { notify: Notify }) {
     setShown(await api.get<AgentLog>(`/v1/agents/${encodeURIComponent(label)}/log?lines=40`));
   });
   return (
-    <Card title="Background services" action={<><CopyCmd notify={notify} cmd={AGENTS_COMMAND} /> {repairable(r).length ? <Button size="sm" onClick={fix} busy={busy === 'agents-repair'}>Load {repairable(r).length}</Button> : null}</>}>
+    <Card title="Background services" action={<><CopyCmd notify={notify} cmd={AGENTS_COMMAND} /> {repairable(r).length ? <WriteButton size="sm" onClick={fix} busy={busy === 'agents-repair'}>Load {repairable(r).length}</WriteButton> : null}</>}>
       <p>{r.headline}</p>
       <ul className="fx-feed">
         {r.agents.map((a) => (
@@ -165,7 +166,7 @@ function AgentsCard({ notify }: { notify: Notify }) {
             <span>
               {a.name}: {runningText(a)}
               {a.what_to_do ? <div className="fx-muted">What to do: {a.what_to_do}</div> : null}
-              <div className="fx-muted"><code className="fx-mono">{restartCommand(a)}</code> <Button size="sm" onClick={() => restart(a.label)} busy={busy === 'agent-' + a.label}>Restart</Button> <Button size="sm" onClick={() => showLog(a.label)} busy={busy === 'log-' + a.label}>Log</Button> <code className="fx-mono">{logsCommand(a)}</code></div>
+              <div className="fx-muted"><code className="fx-mono">{restartCommand(a)}</code> <WriteButton size="sm" onClick={() => restart(a.label)} busy={busy === 'agent-' + a.label}>Restart</WriteButton> <Button size="sm" onClick={() => showLog(a.label)} busy={busy === 'log-' + a.label}>Log</Button> <code className="fx-mono">{logsCommand(a)}</code></div>
               {shown?.label === a.label ? <pre className="fx-mono">{shown.text}</pre> : null}
             </span>
           </li>
@@ -263,10 +264,10 @@ function SupportBundle({ notify }: { notify: Notify }) {
     setPreview(await previewSupportBundle());
   });
   return (
-    <Card title="Support bundle" action={<Button size="sm" onClick={download} busy={busy === 'bundle'}><Download size={14} /> Download support bundle</Button>}>
+    <Card title="Support bundle" action={<WriteButton size="sm" onClick={download} busy={busy === 'bundle'}><Download size={14} /> Download support bundle</WriteButton>}>
       <p>One file with the versions, this health report, recent logs, your instances, the settings in effect and disk, memory and network facts. Tokens, passwords, keys and kubeconfig credentials are removed.</p>
       <p className="fx-muted">{BUNDLE_NOTE} If the daemon is stopped, run <code className="fx-mono">{BUNDLE_COMMAND}</code> in a terminal; it works without the daemon.</p>
-      <Button size="sm" variant="ghost" onClick={show} busy={busy === 'bundle-preview'}><ListChecks size={14} /> Show what is included</Button>{' '}
+      <WriteButton size="sm" variant="ghost" onClick={show} busy={busy === 'bundle-preview'}><ListChecks size={14} /> Show what is included</WriteButton>{' '}
       <Button size="sm" variant="ghost" onClick={() => void copy()}><Copy size={14} /> Copy as fluxctl</Button>
       {preview ? (
         <div>

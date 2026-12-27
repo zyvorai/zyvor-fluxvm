@@ -38,8 +38,8 @@ const Num = ({ label, hint, value, set, error, id }: { label: string; hint?: str
 
 function TypeForm({ draft, setDraft, open, onClose, busy, error, canChange, why, onSave }: { draft: TypeDraft; setDraft: (d: TypeDraft) => void; open: boolean; onClose: () => void; busy: boolean; error: string; canChange: boolean; why: string; onSave: () => void }) {
   const [touched, setTouched] = useState(false);
-  const limits = useSizeLimits(false);
-  const p = typeProblems(draft, limits.memoryMib);
+  const limits = useSizeLimits();
+  const p = typeProblems(draft, limits);
   const set = (k: keyof TypeDraft) => (v: string) => setDraft({ ...draft, [k]: v });
   const shown = (k: string) => (touched || (draft as unknown as Record<string, string>)[k] ? p[k] : undefined);
   return (

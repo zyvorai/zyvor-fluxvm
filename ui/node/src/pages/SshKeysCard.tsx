@@ -7,6 +7,7 @@ import { Button, Card, Field, api } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { useAct } from '../lib/act';
 import { keysProblem, parseKeys, userProblem } from '../lib/sshkeys';
+import { WriteButton } from './agentUi';
 
 /** List, add and remove a guest user's authorized SSH keys through the QEMU guest agent. */
 export function SshKeysCard({ id, notify }: { id: string; notify: Notify }) {
@@ -47,7 +48,7 @@ export function SshKeysCard({ id, notify }: { id: string; notify: Notify }) {
             {keys.list.map((k) => (
               <li key={k}>
                 <span className="fx-mono" title={k}>{k.length > 60 ? `${k.slice(0, 24)}…${k.slice(-28)}` : k}</span>
-                <Button size="sm" variant="ghost" aria-label="Remove key" title="Remove this key" busy={busy === k} onClick={async () => { if (await run(k, () => api.post(`/v1/vms/${id}/guest/ssh-keys/remove`, { username: keys.user, keys: [k] }), 'Key removed')) await load(keys.user); }}><Trash2 size={14} /></Button>
+                <WriteButton size="sm" variant="ghost" aria-label="Remove key" title="Remove this key" busy={busy === k} onClick={async () => { if (await run(k, () => api.post(`/v1/vms/${id}/guest/ssh-keys/remove`, { username: keys.user, keys: [k] }), 'Key removed')) await load(keys.user); }}><Trash2 size={14} /></WriteButton>
               </li>
             ))}
           </ul>
@@ -55,7 +56,7 @@ export function SshKeysCard({ id, notify }: { id: string; notify: Notify }) {
       ) : null}
       <Field label="Add public keys" hint="One per line, from your .pub file.">{(i) => <textarea id={i} className="fx-input fx-mono" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="ssh-ed25519 AAAA… you@mac" />}</Field>
       {err ? <p className="fx-error" role="alert">{err}</p> : null}
-      <div className="fx-actions"><Button variant="primary" busy={busy === 'add'} disabled={!text.trim()} onClick={add}>Add keys</Button></div>
+      <div className="fx-actions"><WriteButton variant="primary" busy={busy === 'add'} disabled={!text.trim()} onClick={add}>Add keys</WriteButton></div>
     </Card>
   );
 }
