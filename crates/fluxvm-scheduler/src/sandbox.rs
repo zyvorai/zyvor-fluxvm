@@ -295,6 +295,16 @@ impl VmManager {
         created_by_token: Option<&str>,
         launch: bool,
     ) -> Result<VmRecord> {
+        if let Some(name) = &req.name {
+            // Docker clients name containers, and may go past a VM name's length.
+            match req.oci {
+                Some(_) => fluxvm_core::model::validate_container_name(name)?,
+                None => {
+                    crate::validate_vm_name(name)?;
+                    self.ensure_name_free(name, token_tenant).await?;
+                }
+            }
+        }
         let gpus = usize::from(req.gpus.unwrap_or(0));
         if gpus > fluxvm_core::gpu::MAX_SANDBOX_GPUS {
             bail!(
@@ -487,7 +497,7 @@ impl VmManager {
         }
         let mut record = match claimed {
             Some(vm) => vm,
-            None => self.create(create).await?,
+            None => self.create_with(create, true, false).await?,
         };
         if on_vz {
             record = self.label_vz_sandbox(record.id).await?;

@@ -6,7 +6,8 @@
 //! A create goes on after its client stops waiting, and has no record until its
 //! image is resolved, so a retry could not tell and would make a second VM.
 //! With the flag it is refused with 409 while a flagged create of that name
-//! runs, or while a VM of that name exists, in the same tenant.
+//! runs, or while a VM of that name exists, in the same tenant. A create that
+//! failed does not count.
 
 use crate::ApiError;
 use axum::http::StatusCode;
@@ -59,11 +60,10 @@ pub(crate) async fn claim(
         )));
     }
     let claim = Claim(key);
-    if let Some(vm) = m
-        .list()
-        .await
-        .into_iter()
-        .find(|v| v.name == name && v.request.tenant.as_deref() == tenant)
+    if let Some(vm) =
+        m.list().await.into_iter().find(|v| {
+            v.name == name && v.request.tenant.as_deref() == tenant && !v.is_failed_create()
+        })
     {
         return Err(conflict(format!("VM {name:?} already exists ({})", vm.id)));
     }

@@ -5932,7 +5932,11 @@ async fn run_remote(
             {
                 remote_name_is_free(&r, name).await?;
             }
-            pretty(&r.call(Method::POST, "/v1/vms", Some(body)).await?)?
+            let path = match args.allow_duplicate_name {
+                true => "/v1/vms?unique_name=false",
+                false => "/v1/vms",
+            };
+            pretty(&r.call(Method::POST, path, Some(body)).await?)?
         }
         Command::Branch { command } => match command {
             BranchCommand::Create { vm, name, labels } => pretty(
@@ -6731,8 +6735,22 @@ const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Refuses a VM name another VM on this host already has.
 async fn name_is_free(m: &fluxvm_scheduler::VmManager, name: &str) -> Result<()> {
-    let index: Vec<(Uuid, String)> = m.list().await.into_iter().map(|v| (v.id, v.name)).collect();
+    let index: Vec<(Uuid, String)> = m
+        .list()
+        .await
+        .into_iter()
+        .filter(|v| !v.is_failed_create())
+        .map(|v| (v.id, v.name))
+        .collect();
     output::name_is_free(&index, name).map_err(anyhow::Error::msg)
+}
+
+/// [`fluxvm_core::model::VmRecord::is_failed_create`] for a record the daemon sent.
+fn is_failed_create_json(v: &serde_json::Value) -> bool {
+    v["status"] == "failed"
+        && v["labels"]
+            .get(fluxvm_core::model::CREATE_FAILED_LABEL)
+            .is_some()
 }
 
 /// [`name_is_free`] against a remote daemon (the VMs this token can see).
@@ -6744,6 +6762,7 @@ async fn remote_name_is_free(r: &remote::Remote, name: &str) -> Result<()> {
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|v| !is_failed_create_json(v))
         .filter_map(|v| {
             Some((
                 v["id"].as_str()?.parse().ok()?,
@@ -8389,10 +8408,12 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
                 &m.cfg.state_dir,
                 create::create_body(&args)?,
             )?;
-            if !args.allow_duplicate_name {
+            let mut vm = if args.allow_duplicate_name {
+                m.create_allowing_duplicate_name(req).await?
+            } else {
                 name_is_free(&m, &req.name).await?;
-            }
-            let mut vm = m.create(req).await?;
+                m.create(req).await?
+            };
             if let Some(s) = &class_snapshot {
                 vm = fluxvm_scheduler::instancetypes::record_snapshot(&m, vm, s).await?;
             }

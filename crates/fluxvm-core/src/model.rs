@@ -736,6 +736,32 @@ pub struct SharedFolder {
 
 /// One `CreateVmRequest::data_disks` entry: data disk `name` (`[a-z0-9-]`,
 /// up to 32) as a qcow2 overlay on `backing`, which is never written.
+/// The rule for the name of a new VM (create, rename, clone, fork, branch, template). Records that already exist are
+/// not checked against it.
+pub fn validate_vm_name(name: &str) -> anyhow::Result<()> {
+    check_name_chars("VM", name, 63)
+}
+
+/// [`validate_vm_name`] for a container sandbox, whose name comes from Docker clients and may be longer.
+pub fn validate_container_name(name: &str) -> anyhow::Result<()> {
+    check_name_chars("container", name, 255)
+}
+
+fn check_name_chars(what: &str, name: &str, max: usize) -> anyhow::Result<()> {
+    if name.is_empty()
+        || name.len() > max
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        anyhow::bail!("invalid {what} name {name:?}: use 1-{max} chars of [A-Za-z0-9._-]");
+    }
+    Ok(())
+}
+
+/// Label the daemon puts on the record of a create that failed. Such a record does not hold its name.
+pub const CREATE_FAILED_LABEL: &str = "fluxvm.io/create-failed";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DataDiskSpec {
@@ -2534,6 +2560,13 @@ pub struct VmRecord {
     /// `dir` and the next `start` restores it instead of booting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hibernation: Option<HibernationInfo>,
+}
+
+impl VmRecord {
+    /// A create that failed: kept for its diagnostics, replaced by the next create of the same name.
+    pub fn is_failed_create(&self) -> bool {
+        self.status == VmStatus::Failed && self.labels.contains_key(CREATE_FAILED_LABEL)
+    }
 }
 
 /// Version of the on-disk hibernation layout (`manifest.json`, `state.bin`,
