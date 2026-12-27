@@ -1,15 +1,16 @@
 # Importing container images from OrbStack or Docker Desktop
 
 FluxVM's native container path pulls an image from an **OCI registry** and
-caches a rootfs under `<state_dir>/oci`. It does not read a `docker save`
-archive, an OCI layout directory, or a local tarball path as the `image`
-field of a sandbox. There is no `fluxctl oci import` or `fluxctl image load`.
+caches a rootfs under `<state_dir>/oci`. A `docker save` / `podman save`
+archive can be loaded into that cache with `fluxctl oci load`. An OCI layout
+directory or a local tarball path is not accepted as the `image` field of a
+sandbox.
 
 If the image already lives in [OrbStack](https://docs.orbstack.dev/docker) or
 [Docker Desktop](https://docs.docker.com/desktop/), export it with the Docker
-CLI those products install, publish it to a registry FluxVM can reach, then
-pull it with FluxVM. This document uses only commands that exist today and
-names the gaps where a command is missing.
+CLI those products install and [load the archive](#docker-load-and-fluxctl-oci-load-the-native-oci-cache),
+or publish it to a registry FluxVM can reach and pull it. This document uses
+only commands that exist today and names the gaps where a command is missing.
 
 For the native run contract see [oci-sandboxes.md](oci-sandboxes.md) and
 [DOCKER-FREE.md](DOCKER-FREE.md). For a full `dockerd` in a FluxVM VM see
@@ -21,8 +22,9 @@ not container images; that path is [import-vmware.md](import-vmware.md).
 
 | Goal | What exists | What does not |
 |---|---|---|
-| Run the image as a one-VM-per-container sandbox | A registry reference: `fluxctl oci pull REF [--platform linux/arm64\|linux/amd64]`, `fluxctl sandbox run REF`, or `POST /v1/oci/images` with `{"image":"REF","platform":"linux/arm64"}` (admin). `docker pull REF` also works against FluxVM's built-in `{run_dir}/docker.sock` (`POST /images/create`). | `fluxctl oci pull` of a file path, `oci:/path`, or `docker-archive:…`. `docker load` / `POST /images/load` on the built-in socket (501; the message points at `fluxctl docker up`). |
-| Load the image into a `fluxctl kube` k3s cluster | `fluxctl kube load IMAGE…` (runs `docker save -o` from the **current** Docker CLI context, then `k3s ctr images import` on each node) or `fluxctl kube load --archive FILE`. | A FluxVM-native OCI-cache import from that archive. The cluster's containerd is separate from the sandbox cache. |
+| Run the image as a one-VM-per-container sandbox | A registry reference: `fluxctl oci pull REF [--platform linux/arm64\|linux/amd64]`, `fluxctl sandbox run REF`, or `POST /v1/oci/images` with `{"image":"REF","platform":"linux/arm64"}` (admin). `docker pull REF` also works against FluxVM's built-in `{run_dir}/docker.sock` (`POST /images/create`). | `fluxctl oci pull` of a file path, `oci:/path`, or `docker-archive:…`. |
+| Load a saved archive as a sandbox image | `fluxctl oci load FILE`, or `docker load` against the built-in socket ([below](#docker-load-and-fluxctl-oci-load-the-native-oci-cache)). | OCI-layout-only archives (no `manifest.json`). |
+| Load the image into a `fluxctl kube` k3s cluster | `fluxctl kube load IMAGE…` (runs `docker save -o` from the **current** Docker CLI context, then `k3s ctr images import` on each node) or `fluxctl kube load --archive FILE`. | The cluster's containerd is separate from the sandbox cache; this does not fill the sandbox cache. |
 | Load the image into the compatibility engine | After `fluxctl docker up` and `eval "$(fluxctl docker env)"`, `docker load -i FILE` works, because that socket is a real `dockerd`. | That image does not appear in `fluxctl oci ls` and is not used by `fluxctl sandbox run`. |
 | Inspect or retag in a registry | `fluxctl image inspect\|tags\|tag REF` talks to the registry HTTP API ([oci-registry-tools.md](oci-registry-tools.md)). | Those commands do not ingest a tarball. `fluxctl image push` / `pull-disk` move a **VM disk** (raw or qcow2), not a container image. |
 
@@ -117,10 +119,11 @@ fluxctl oci pull ghcr.io/org/myapp:dev
 
 Configure credentials as above before the FluxVM pull.
 
-## Workaround: `docker save`, convert, then push
+## Alternative: `docker save`, convert, then push
 
-Use this when you want a file you can copy, or when you would rather not
-`docker push` from Desktop or OrbStack.
+Use this when the archive should end up in a registry and you would rather not
+`docker push` from Desktop or OrbStack. To load the file on one FluxVM host,
+use [`fluxctl oci load`](#docker-load-and-fluxctl-oci-load-the-native-oci-cache) instead.
 
 `docker image save` and `docker save` are the same command
 ([Docker CLI](https://docs.docker.com/reference/cli/docker/image/save/)).
@@ -137,7 +140,7 @@ platform you want first (`docker pull --platform linux/arm64 myapp:dev`), then
 save. Do not use `docker export`: that flattens a *container's* filesystem
 and drops the image config (entrypoint, env, layers).
 
-FluxVM cannot ingest `myapp.tar` itself. Copy it into a registry with
+Copy the archive into a registry with
 [skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md)
 or [crane](https://github.com/google/go-containerregistry/blob/main/cmd/crane/doc/crane_push.md):
 
@@ -273,12 +276,12 @@ confirm the push landed before `oci pull`. After a `kube load`, use
 |---|---|
 | `docker save` / `docker images` does not list the image you built in OrbStack or Desktop | Wrong context, or `DOCKER_HOST` still points at FluxVM (`echo $DOCKER_HOST`; `docker context show`). |
 | `docker load` against FluxVM's default `{run_dir}/docker.sock` answers 400 | The archive is not a `docker save` / `podman save` tar (an OCI layout, a rootfs tarball, or a non-linux image). The message says which. |
-| `invalid image reference` or `invalid repository` on `fluxctl oci pull ./app.tar` | FluxVM only accepts registry references. Push the tar with skopeo or crane first. |
+| `invalid image reference` or `invalid repository` on `fluxctl oci pull ./app.tar` | `oci pull` only accepts registry references. Use `fluxctl oci load` for a saved archive. |
 | `{ref} has no linux/arm64 image` | You saved or pushed an amd64-only image and pulled with the default platform. Pass `--platform linux/amd64` (and have Rosetta, on a Mac), or export the arm64 variant. |
 | HTTPS or certificate errors against a local registry | The registry host is not `localhost` / `127.0.0.1`, or you used `[::1]`. Retag to `localhost:PORT` or give the registry a real certificate. FluxVM cannot skip TLS. |
 | Registry auth errors on GHCR or a private host | Add `[[apple.oci_registry_credentials]]` and restart or retry the pull. Anonymous pull has no credentials. |
 | `exec format error` in a kube pod | An amd64 image on an arm64 node without `kube up --rosetta`, or the other way around. Check the image's architecture and the node. |
-| Layers extract to a Docker `manifest.json` plus layer tars, not a rootfs | A `docker save` archive was unpacked as if it were a rootfs tarball. That is not an ingestion path for OCI sandboxes. Use skopeo/crane into a registry. |
+| Layers extract to a Docker `manifest.json` plus layer tars, not a rootfs | A `docker save` archive was unpacked as if it were a rootfs tarball. Load the archive itself with `fluxctl oci load`. |
 
 ## Gaps
 

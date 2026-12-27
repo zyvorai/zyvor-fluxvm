@@ -5,5 +5,5 @@
 pub fn import_help() -> &'static str {
     "fluxctl import is not yet implemented.\n\
      Planned sources: OrbStack volumes, Docker Desktop images.\n\
-     See docs/IMPORT.md."
+     See docs/IMPORT-IMAGES.md."
 }

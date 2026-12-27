@@ -150,4 +150,4 @@ Contexts live in `~/.config/fluxctl/contexts.json` (mode 0600). `--server` /
 - [Admin basics](admin-basics.md)
 - [Configuration](configuration.md)
 - [CLI & API](using-the-dashboard.md)
-- [Page index](PAGE_INDEX.md)
+- [User documentation](README.md)

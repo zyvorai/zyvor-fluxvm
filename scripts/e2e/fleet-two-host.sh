@@ -9,7 +9,7 @@
 # and the nodes re-registering, and that a node whose daemon central cannot reach is reported unreachable instead of failing
 # the listing. It does NOT test central placing a VM on a remote node: central has no credential for a node's daemon, and
 # `fluxctl serve` refuses to listen on a non-loopback address without auth (so scripts/test-fleet-agent.sh, which opened
-# 0.0.0.0:17795, can no longer start). That is recorded in docs/release-test-report.md.
+# 0.0.0.0:17795, can no longer start).
 #
 # Exposure: central listens on 0.0.0.0:17798 behind a token; for the run, four iptables rules per host (loopback, the host itself, the peer, drop the rest) (comment fluxvm-e2e)
 # let only the two hosts reach that port, and are removed on exit. INPUT is checksummed before/after.
