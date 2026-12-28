@@ -6733,6 +6733,10 @@ fn print_completions(shell: clap_complete::Shell) -> Result<()> {
 /// Stack of each runtime worker thread. Only the pages a thread touches are committed.
 const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 
+/// Stack of the thread that drives the command. `run`'s future is polled there, and in a debug build its frames
+/// outgrew the main thread's 8 MiB (`sandbox run` overflowed). Only the pages a thread touches are committed.
+const CLI_STACK_BYTES: usize = 32 * 1024 * 1024;
+
 /// Refuses a VM name another VM on this host already has.
 async fn name_is_free(m: &fluxvm_scheduler::VmManager, name: &str) -> Result<()> {
     let index: Vec<(Uuid, String)> = m
@@ -6839,21 +6843,31 @@ fn main() -> Result<()> {
         .filter(|_| remote::from_argv_env().is_none())
         .and_then(|_| load_cfg(&cli).ok())
         .map(|c| c.state_dir);
-    let result = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        // The daemon nests large futures (an agent session create overflowed the 2 MiB default and aborted it).
-        .thread_stack_size(WORKER_STACK_BYTES)
-        .build()
-        .context("starting the async runtime")?
-        .block_on(async move {
-            let result = run(cli, output_explicit).await;
-            if let (Some(a), Some(dir)) = (&audit_action, &audit_dir)
-                && !kube_backups::SKIP_AUDIT.load(std::sync::atomic::Ordering::Relaxed)
-            {
-                audit_cmd::record_cli(dir, a, &result);
-            }
-            result
-        });
+    let command = std::thread::Builder::new()
+        .name("fluxctl".into())
+        .stack_size(CLI_STACK_BYTES)
+        .spawn(move || -> Result<()> {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                // The daemon nests large futures (an agent session create overflowed the 2 MiB default and aborted it).
+                .thread_stack_size(WORKER_STACK_BYTES)
+                .build()
+                .context("starting the async runtime")?
+                .block_on(async move {
+                    let result = run(cli, output_explicit).await;
+                    if let (Some(a), Some(dir)) = (&audit_action, &audit_dir)
+                        && !kube_backups::SKIP_AUDIT.load(std::sync::atomic::Ordering::Relaxed)
+                    {
+                        audit_cmd::record_cli(dir, a, &result);
+                    }
+                    result
+                })
+        })
+        .context("starting the command thread")?;
+    // A panic there has already been reported by the crash hook; carry it on so the exit status stays a panic's.
+    let result = command
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     // A command run in a guest failed: fluxctl itself did its job, but exits with the guest's status.
     if result.is_ok()
         && let Some(status) = guest_exit::failed()
