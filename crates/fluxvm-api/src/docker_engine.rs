@@ -195,21 +195,34 @@ pub async fn serve_unix(
     manager: Arc<VmManager>,
     build: Arc<crate::docker_build::BuildEngine>,
 ) -> anyhow::Result<()> {
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    let _ = tokio::fs::remove_file(&path).await;
-    let listener = UnixListener::bind(&path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    }
+    let listener = bind_socket(&path).await?;
     tracing::info!(path = %path.display(), "Docker Engine API listening");
     let state = DockerState::new(manager, build);
     lifecycle::resume_auto_remove(state.clone()).await;
     axum::serve(listener, routes(state)).await?;
     Ok(())
+}
+
+/// Bind `path` with mode `0600`, replacing a stale socket. A socket that still accepts connections belongs to
+/// another running daemon and is left alone.
+async fn bind_socket(path: &std::path::Path) -> anyhow::Result<UnixListener> {
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    if tokio::net::UnixStream::connect(path).await.is_ok() {
+        anyhow::bail!(
+            "{} is already served by another process; not replacing it",
+            path.display()
+        );
+    }
+    let _ = tokio::fs::remove_file(path).await;
+    let listener = UnixListener::bind(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(listener)
 }
 
 /// Spawn [`serve_unix`] when `cfg.docker_sock_path()` is set.
@@ -1508,6 +1521,24 @@ pub(crate) use extra::tests::fixture as vm_fixture;
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn a_live_socket_is_kept_and_a_stale_one_replaced() {
+        // Short names: a unix socket path is limited to about 100 bytes.
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("d.sock");
+        let first = super::bind_socket(&sock).await.unwrap();
+        let err = super::bind_socket(&sock).await.unwrap_err();
+        assert!(err.to_string().contains("already served"), "{err}");
+        // The first listener is still the one reached through the path.
+        let (client, accepted) =
+            tokio::join!(tokio::net::UnixStream::connect(&sock), first.accept());
+        client.unwrap();
+        accepted.unwrap();
+        drop(first);
+        assert!(sock.exists());
+        super::bind_socket(&sock).await.unwrap();
+    }
+
     use super::*;
 
     #[test]

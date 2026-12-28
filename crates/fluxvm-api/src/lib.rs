@@ -2772,7 +2772,9 @@ async fn get_vm_evidence(
 async fn release_vm_secret(
     State(m): State<Arc<VmManager>>,
     Path(id): Path<Uuid>,
+    Extension(role): Extension<Role>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    require_admin(role)?;
     Ok(Json(json!(m.release_test_secret(id).await?)))
 }
 
@@ -3601,8 +3603,10 @@ async fn host_hibernation(
 
 async fn check_hibernation(
     State(m): State<Arc<VmManager>>,
+    Extension(role): Extension<Role>,
     Json(req): Json<fluxvm_core::model::HibernationCheckRequest>,
 ) -> ApiResult<Json<fluxvm_core::model::HibernationCheck>> {
+    require_admin(role)?;
     Ok(Json(m.check_hibernation(&req.manifest).await?))
 }
 
@@ -8430,6 +8434,51 @@ mod tests {
                 request(app, "POST", "/v1/vms", Some("ro"), Some(VALID_CREATE_BODY)).await,
                 StatusCode::FORBIDDEN
             );
+        }
+
+        #[tokio::test]
+        async fn secret_release_and_hibernation_check_need_admin() {
+            let auth = AuthConfig {
+                tokens: [("adm", Role::Admin), ("ro", Role::ReadOnly)]
+                    .map(|(token, role)| ApiToken {
+                        token: token.into(),
+                        role,
+                        name: None,
+                        tenant: None,
+                    })
+                    .to_vec(),
+                ..Default::default()
+            };
+            let manifest = serde_json::json!({"manifest": {
+                "format": 1,
+                "vm_id": Uuid::nil(),
+                "hibernated_at": "2026-01-01T00:00:00Z",
+                "node": "n",
+                "fluxvm_version": "0",
+                "host": fluxvm_core::model::HostHibernationFacts::default(),
+                "vcpus": 1,
+                "memory_mib": 128,
+                "state_bytes": 0,
+                "shared_storage": false,
+            }})
+            .to_string();
+            let release = format!("/v1/vms/{}/secrets/release", Uuid::nil());
+            for (uri, body) in [
+                (release.as_str(), None),
+                ("/v1/host/hibernation/check", Some(manifest.as_str())),
+            ] {
+                let app = router(manager(auth.clone()));
+                assert_eq!(
+                    request(app.clone(), "POST", uri, Some("ro"), body).await,
+                    StatusCode::FORBIDDEN,
+                    "{uri}"
+                );
+                let admin = request(app, "POST", uri, Some("adm"), body).await;
+                assert!(
+                    admin != StatusCode::FORBIDDEN && admin != StatusCode::UNAUTHORIZED,
+                    "{uri}: {admin}"
+                );
+            }
         }
 
         #[tokio::test]

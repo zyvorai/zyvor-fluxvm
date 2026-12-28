@@ -132,7 +132,9 @@ async fn probe_daemon(cfg: &Config) -> Daemon {
 pub async fn print_status(manager: Option<&VmManager>, cfg: &Config, verbose: bool) -> Result<()> {
     let on = color_enabled();
     let vms = if let Some(m) = manager {
-        m.list().await
+        let mut vms = m.list().await;
+        vms.iter_mut().for_each(fluxvm_scheduler::show_exited);
+        vms
     } else {
         Vec::new()
     };

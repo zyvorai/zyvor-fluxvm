@@ -4809,6 +4809,13 @@ fn browser_opener(macos: bool, x11: bool, wayland: bool) -> Option<&'static str>
     }
 }
 
+/// A record read straight from the state directory: one whose VMM has exited is shown stopped.
+async fn observed(m: &VmManager, id: uuid::Uuid) -> Result<fluxvm_core::model::VmRecord> {
+    let mut vm = m.get(id).await?;
+    fluxvm_scheduler::show_exited(&mut vm);
+    Ok(vm)
+}
+
 async fn manager(cfg: Config) -> Result<Arc<VmManager>> {
     VmManager::new(cfg)
 }
@@ -7799,7 +7806,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             verbose: _,
             id: Some(id),
         } => {
-            println!("{}", output::json_pretty(&m.get(id).await?)?);
+            println!("{}", output::json_pretty(&observed(&m, id).await?)?);
         }
         Command::Status { id: None, .. }
         | Command::Healthz
@@ -8435,6 +8442,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         }
         Command::List { selector, all } => {
             let mut items = m.try_list().await.context("reading the VM state")?;
+            items.iter_mut().for_each(fluxvm_scheduler::show_exited);
             items.retain(|vm| fluxvm_scheduler::vm_listed(vm, all, selector.as_deref()));
             if let Some(sel) = selector.as_deref() {
                 let sel = fluxvm_core::model::LabelSelector::parse(sel)?;
@@ -8442,7 +8450,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
             }
             output::print_list(format, &items, output::VM_COLUMNS)?
         }
-        Command::Get { id } => println!("{}", output::json_pretty(&m.get(id).await?)?),
+        Command::Get { id } => println!("{}", output::json_pretty(&observed(&m, id).await?)?),
         Command::Diagnose { id } => {
             let vm = m.get(id).await?;
             let pin_root = std::env::var("FLUXVM_INTEL_PIN_ROOT")
