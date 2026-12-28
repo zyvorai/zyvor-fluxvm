@@ -26,10 +26,10 @@ fluxctl backup-verify verify --target s3target.json --manifest ... --key-id k1 -
 * `manifest-inconsistent`: a manifest stored under a key that does not match its chain/sequence/backup id, a layer key outside its backup's directory,
   duplicate disks, a zero virtual size or a malformed digest.
 * `layer-missing`, `size-mismatch`, `digest-mismatch`: the layer object is gone, differs from `stored_size`, or its SHA-256 differs from the
-  manifest. For an encrypted layer the digest is of the plaintext, so it is decrypted first (`--key-id`/`--key-file`, the base64 32-byte key in a file,
-  never on the command line); `decrypt-failed` means the GCM authentication failed.
+  manifest. An encrypted layer is also decrypted when the key is given (`--key-id`/`--key-file`, the base64 32-byte key in a file, never on the
+  command line); `decrypt-failed` means the GCM authentication failed.
 
-Without the key, encrypted layers are only size-checked and counted in `unverified_layers` with a warning; the report is still `ok` if nothing else
+Digests are of the objects as stored (ciphertext for encrypted layers). Without the key, encrypted layers are size- and digest-checked but not decrypted, and counted in `unverified_layers` with a warning; the report is still `ok` if nothing else
 is wrong. Nothing is written to the object store; downloads go to a private directory under `--scratch` (default `<state_dir>/backup-verify-work`),
 removed afterwards.
 

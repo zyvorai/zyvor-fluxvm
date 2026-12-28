@@ -64,7 +64,7 @@ pub struct DiskLayer {
     /// Guest bytes this layer carries: everything for a full backup, the
     /// changed clusters for an incremental.
     pub changed_bytes: u64,
-    /// SHA-256 of the plaintext qcow2 layer, checked after download.
+    /// SHA-256 of the layer object as stored (ciphertext when encrypted), checked after download.
     pub sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encryption: Option<LayerEncryption>,

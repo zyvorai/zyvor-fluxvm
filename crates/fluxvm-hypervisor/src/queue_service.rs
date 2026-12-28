@@ -41,6 +41,7 @@ use std::sync::atomic::AtomicBool;
 #[cfg(target_os = "linux")]
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 /// virtio-mmio register offset of `QueueNotify`.
 const QUEUE_NOTIFY_OFFSET: u64 = 0x50;
@@ -269,6 +270,9 @@ impl QueueService {
     /// snapshot. Falls back to the userspace pump exactly like a cold boot.
     pub fn rebind_vhost_after_restore(&mut self) {
         let Some(net) = self.net.clone() else { return };
+        // A completion the guest had not been told about when the snapshot was taken would
+        // otherwise never be announced; a spurious interrupt is harmless.
+        net.raise_vring_interrupt();
         if self.vhost.is_none() {
             eprintln!("[net] restore: no vhost-net to re-bind; userspace pump");
             return;
@@ -288,6 +292,13 @@ impl QueueService {
                 "snapshot restored; vhost-net binds once the guest rings are ready",
             );
         }
+    }
+
+    /// Close vhost-net and then the TAP queues, whoever else still holds the service.
+    fn release_net(&mut self) {
+        self.vhost = None;
+        self.vhost_pairs.clear();
+        self.tap = None;
     }
 
     /// Deliver pending tap frames into guest RX buffers (queue 0).
@@ -659,7 +670,7 @@ pub fn start(
     svc: Arc<Mutex<QueueService>>,
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
-) -> Result<()> {
+) -> Result<Option<JoinHandle<()>>> {
     let mut bindings: Vec<Binding> = Vec::new();
     {
         let s = svc.lock().unwrap();
@@ -696,10 +707,42 @@ pub fn start(
         }
     }
     if bindings.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
-    std::thread::spawn(move || worker(svc, bindings, stop, paused));
-    Ok(())
+    Ok(Some(std::thread::spawn(move || {
+        worker(svc, bindings, stop, paused)
+    })))
+}
+
+/// Ends the queue worker and releases the network fds when the VM run ends. Without the join
+/// the worker could still hold the TAP when an in-place restore opens it again (EBUSY).
+pub struct QueueGuard {
+    svc: Arc<Mutex<QueueService>>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl QueueGuard {
+    pub fn new(
+        svc: Arc<Mutex<QueueService>>,
+        stop: Arc<AtomicBool>,
+        worker: Option<JoinHandle<()>>,
+    ) -> Self {
+        Self { svc, stop, worker }
+    }
+}
+
+impl Drop for QueueGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+        self.svc
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .release_net();
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1007,6 +1050,48 @@ mod tests {
 
         assert!(svc.set_pci_limiter(3, None), "back to the shared limiter");
         assert!(Arc::ptr_eq(&svc.pci_blk[0].3, &shared));
+    }
+
+    #[test]
+    fn the_guard_joins_the_worker_and_closes_the_tap_despite_other_holders() {
+        let mut fds = [0i32; 2];
+        // SAFETY: `fds` holds the two descriptors pipe2 writes.
+        assert_eq!(
+            unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) },
+            0
+        );
+        // A pipe stands in for the TAP: its read end sees EOF once the write end is closed.
+        let mut svc = idle_service();
+        svc.tap = Some(Tap {
+            fd: fds[1],
+            name: "test".into(),
+        });
+        let svc = Arc::new(Mutex::new(svc));
+        let hotplug_like_holder = svc.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (stop, done) = (stop.clone(), done.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                done.store(true, Ordering::SeqCst);
+            })
+        };
+        let mut byte = 0u8;
+        let read = |byte: &mut u8| {
+            // SAFETY: a one-byte read into `byte` from the pipe's open read end.
+            unsafe { libc::read(fds[0], (byte as *mut u8).cast(), 1) }
+        };
+        assert_eq!(read(&mut byte), -1, "still open");
+        drop(QueueGuard::new(svc, stop, Some(worker)));
+        assert!(done.load(Ordering::SeqCst), "the worker was joined");
+        assert_eq!(read(&mut byte), 0, "the TAP was closed");
+        assert!(hotplug_like_holder.lock().unwrap().tap.is_none());
+        // SAFETY: closing the read end this test opened.
+        unsafe { libc::close(fds[0]) };
     }
 
     #[test]

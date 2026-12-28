@@ -8762,6 +8762,8 @@ mod tests {
         let (ma, mb) = (mac_of(&ra).unwrap(), mac_of(&rb).unwrap());
         assert_ne!(ma, mb);
         assert!(ma.starts_with("02:") && ma.len() == 17, "{ma}");
+        // A bridge drops frames that carry its own address, so the netns bridge must not get the guest's.
+        assert_ne!(ma, fluxvm_network::netns::bridge_mac(a));
         // Idempotent for the same id, and a caller-chosen MAC is kept.
         let mut again = rb.clone();
         again.network = tap(false, None);

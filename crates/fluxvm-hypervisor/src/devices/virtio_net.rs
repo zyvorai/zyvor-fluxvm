@@ -538,6 +538,20 @@ impl VirtioNetConfig {
     }
 }
 
+/// Point every ready queue of a restored net device at the next buffer its used ring has not
+/// returned. vhost-net keeps `last_avail` in the kernel, so the value a snapshot saved is stale;
+/// resuming from it completes old buffers a second time and the guest driver declares the queue
+/// broken. The device returns buffers in order, so the used index in guest RAM is the position.
+pub fn resume_from_used_ring(mem: &GuestMemory, state: &mut VirtioState) -> Result<()> {
+    let n = state.queues.len().min(state.num_queues as usize);
+    for q in &mut state.queues[..n] {
+        if q.ready != 0 && q.used != 0 {
+            q.last_avail = mem.read_u16(q.used + 2)?;
+        }
+    }
+    Ok(())
+}
+
 // The VMM is KVM-only (guest RAM is a Linux mmap), so these need a Linux host.
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
@@ -574,6 +588,25 @@ mod tests {
         mem.write_u16(AVAIL + 4 + (ring_pos as u64 % NUM as u64) * 2, head)
             .unwrap();
         mem.write_u16(AVAIL + 2, ring_pos.wrapping_add(1)).unwrap();
+    }
+
+    #[test]
+    fn a_restored_ring_resumes_after_the_last_returned_buffer() {
+        let (mut mem, q) = setup();
+        // vhost-net had returned 5 buffers; the saved `last_avail` never left 0.
+        mem.write_u16(USED + 2, 5).unwrap();
+        let mut st = VirtioState {
+            queues: std::array::from_fn(|_| q.clone()),
+            num_queues: 2,
+            ..VirtioState::default()
+        };
+        st.queues[0].ready = 0;
+        resume_from_used_ring(&mem, &mut st).unwrap();
+        assert_eq!(st.queues[1].last_avail, 5);
+        assert_eq!(
+            st.queues[0].last_avail, 0,
+            "a queue the driver never set up"
+        );
     }
 
     fn used_idx(mem: &GuestMemory) -> u16 {

@@ -1275,10 +1275,17 @@ pub fn hostfwd_rule(
     format!("{protocol}:{host_addr}:{host_port}-:{guest_port}")
 }
 
-/// Add (`add = true`) or remove a user-mode port forward on the running guest's primary netdev (`net0`).
-/// HMP reports a failure ("Could not set up host forwarding rule ...") as text in the return value.
+/// Add (`add = true`) or remove a user-mode port forward on the running guest's primary netdev (`net0`). `rule` is
+/// a [`hostfwd_rule`]; a removal sends only its host side, which is all `hostfwd_remove` accepts.
+/// HMP reports a failure ("Could not set up host forwarding rule ...") as text in the return value. A removal
+/// also answers in text when it works ("host forwarding rule for ... removed", or "... not found").
 pub async fn hostfwd(socket: &Path, add: bool, rule: &str, timeout: Duration) -> Result<()> {
     let verb = if add { "hostfwd_add" } else { "hostfwd_remove" };
+    // Given the `-:guestport` part too, QEMU answers "invalid format".
+    let rule = match rule.split_once('-') {
+        Some((host_side, _)) if !add => host_side,
+        _ => rule,
+    };
     let out = execute(
         socket,
         "human-monitor-command",
@@ -1288,6 +1295,7 @@ pub async fn hostfwd(socket: &Path, add: bool, rule: &str, timeout: Duration) ->
     .await?;
     match out.as_str().map(str::trim) {
         None | Some("") => Ok(()),
+        Some(msg) if !add && msg.ends_with(" removed") => Ok(()),
         Some(msg) => bail!("{verb} {rule}: {msg}"),
     }
 }
