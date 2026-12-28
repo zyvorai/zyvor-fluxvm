@@ -6,7 +6,7 @@
 
 | Release | What is in it | Use it on a Mac? |
 |---|---|---|
-| [`vX.Y.Z`](https://github.com/zyvorai/zyvor-fluxvm/releases) (v0.4.38, 2026-12-27) | Linux `x86_64` and `aarch64` tarballs and a Kubernetes manifest | No, Linux only |
+| [`vX.Y.Z`](https://github.com/zyvorai/zyvor-fluxvm/releases) (v0.4.39, 2026-12-28) | Linux `x86_64` and `aarch64` tarballs and a Kubernetes manifest | No, Linux only |
 | [`mac-v0.1.1`](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) | `FluxVM-Mac-0.1.1.dmg` and its `.sha256` | Yes: [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm#fluxvm-for-mac), a separate, proprietary menu-bar app with a 30-day trial. It bundles engine 0.4.21 |
 
 There is **no prebuilt macOS engine package**, and the Homebrew formula was withdrawn. The

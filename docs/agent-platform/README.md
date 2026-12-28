@@ -30,7 +30,7 @@ vz · KVM · Firecracker · Cloud Hypervisor · QEMU
 
 ## Install
 
-Install the [Linux release](../install.md) (0.4.38), or build from source on a
+Install the [Linux release](../install.md) (0.4.39), or build from source on a
 [Mac](https://github.com/zyvorai/zyvor-fluxvm#quickstart-on-a-mac) (no macOS engine package is published), then start the daemon:
 
 ```bash
