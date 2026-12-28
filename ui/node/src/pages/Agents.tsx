@@ -8,7 +8,7 @@ import type { Notify } from '../App';
 import { errText, WriteButton } from './agentUi';
 import { ttlProblem } from '../lib/sandboxForm';
 import { TerminalView } from './TerminalView';
-import { Confirm, ReadOnlyNote, useMay } from './agentUi';
+import { AdminRequired, Confirm, useAdminOnly, useMay } from './agentUi';
 import { FilesTab } from './AgentFiles';
 import { WorkbenchTab } from './AgentWorkbench';
 import { HistoryTab } from './AgentHistory';
@@ -44,6 +44,7 @@ export function AgentsPage({ notify }: { notify: Notify }) {
   const { may, why } = useMay();
   const rows = [...(list.data ?? [])].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
   const formProblem = ttlProblem(ttl);
+  const adminOnly = useAdminOnly(list.error);
   const make = async () => {
     if (formProblem) return;
     setBusy('create');
@@ -77,9 +78,8 @@ export function AgentsPage({ notify }: { notify: Notify }) {
       <Hero eyebrow="Agent sessions" title="Give agents a machine," accent="keep the keys." lede="Confined workspaces with approvals, checkpoints and a full activity ledger.">
         <Button variant="primary" size="lg" disabled={!may} title={why} onClick={() => setOpen(true)}><Plus size={18} />New session</Button>
       </Hero>
-      <ReadOnlyNote />
       <Card>
-        {list.loading && !rows.length ? <Skeleton h={140} /> : rows.length === 0 ? <EmptyState title="No agent sessions" body="Start one to give an agent an isolated workspace with a policy." action={<Button variant="primary" disabled={!may} title={why} onClick={() => setOpen(true)}>Start a session</Button>} /> : (
+        {adminOnly ? <AdminRequired what="agent sessions" /> : list.loading && !rows.length ? <Skeleton h={140} /> : rows.length === 0 ? <EmptyState title="No agent sessions" body="Start one to give an agent an isolated workspace with a policy." action={<Button variant="primary" disabled={!may} title={why} onClick={() => setOpen(true)}>Start a session</Button>} /> : (
           <div className="fx-table-wrap"><table className="fx-table">
             <thead><tr><th>Agent</th><th>State</th><th>Policy</th><th>Started</th><th>Expires</th><th /></tr></thead>
             <tbody>{rows.map((s) => (

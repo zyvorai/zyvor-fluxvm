@@ -5,7 +5,7 @@
 // and the read-only banner.
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Copy } from 'lucide-react';
-import { Button, Field, Sheet } from '@fluxvm/ui-core';
+import { ApiError, Button, EmptyState, Field, Sheet } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { DENIED as ADMIN_WHY, canChange, useGate } from '../lib/gate';
 
@@ -47,6 +47,14 @@ export function ReadOnlyNote() {
   const { may } = useMay();
   return may ? null : <div className="fx-note" role="status"><b>Read-only.</b> {ADMIN_WHY} You can look at everything here; the buttons that change something are disabled.</div>;
 }
+
+/** Whether a list is closed to this sign-in: a list only admins may read must not look empty. */
+export function useAdminOnly(error: Error | null): boolean {
+  const { may } = useMay();
+  return !may || (error instanceof ApiError && error.status === 403 && /admin role/i.test(error.message));
+}
+
+export const AdminRequired = ({ what }: { what: string }) => <EmptyState title="Admin required" body={`Seeing ${what} needs the admin role. Sign in with an admin token or an admin user.`} />;
 
 /** An action that cannot be undone: says what will happen and, when `expect` is given, wants it typed. */
 export function Confirm({ open, title, body, expect, action, danger = true, busy, onConfirm, onClose }: {

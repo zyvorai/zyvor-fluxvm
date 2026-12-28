@@ -21,6 +21,11 @@ describe('machine tools', () => {
     expect(powerOptions({ status: 'running', backend: 'vz' }).hibernate.ok).toBe(false);
     expect(powerOptions({ status: 'running', backend: 'qemu', hibernated: true }).discard.ok).toBe(true);
   });
+  it('says why Freeze is off on a machine that is not on QEMU', () => {
+    expect(powerOptions({ status: 'running', backend: 'vz' }).freeze).toMatchObject({ ok: false, why: expect.stringMatching(/QEMU/) });
+    expect(powerOptions({ status: 'stopped', backend: 'qemu' }).freeze.why).toMatch(/running/);
+    expect(powerOptions({ status: 'running', backend: 'qemu' }).freeze.ok).toBe(true);
+  });
   it('requires the exact name for a typed confirmation', () => {
     expect(typedOk('web-01', 'web-01')).toBe(true);
     expect(typedOk('web', 'web-01')).toBe(false);
