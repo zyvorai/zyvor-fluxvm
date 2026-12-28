@@ -99,7 +99,7 @@ direct create (no fleet) cannot skip it either.
 ```http
 GET  /v1/security/capabilities
 GET  /v1/vms/{id}/attest
-POST /v1/vms/{id}/secrets/release
+POST /v1/vms/{id}/secrets/release    # admin
 ```
 
 Create body:

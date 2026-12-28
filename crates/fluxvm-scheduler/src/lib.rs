@@ -68,6 +68,28 @@ mod pool_boot;
 mod power_timing;
 pub mod snapshot_delete;
 pub use oci_pool::{WARM_LABEL as OCI_WARM_LABEL, listed as vm_listed};
+
+/// Show a record as `Stopped` when it says running or paused but its VMM process is gone (a guest that powered
+/// itself off with no daemon to notice). For readers only: nothing is written, so a daemon's `reconcile` still does
+/// the cleanup and applies the run strategy.
+pub fn show_exited(vm: &mut VmRecord) {
+    if !matches!(vm.status, VmStatus::Running | VmStatus::Paused) {
+        return;
+    }
+    #[cfg(unix)]
+    if let Some(pid) = vm.pid.and_then(|p| libc::pid_t::try_from(p).ok())
+        && pid > 0
+    {
+        // Only "no such process" counts: another user's VMM answers EPERM and is alive.
+        // SAFETY: signal 0 sends nothing; it only checks that the pid exists.
+        let gone = unsafe { libc::kill(pid, 0) } != 0
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        if gone {
+            vm.status = VmStatus::Stopped;
+            vm.pid = None;
+        }
+    }
+}
 pub mod macos_pool;
 pub mod oci_sandbox;
 pub mod power_schedule;
@@ -9292,6 +9314,28 @@ mod tests {
                 validate_policy(&with_disk(bad.0, bad.1), &cfg).is_err(),
                 "{bad:?}"
             );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_whose_vmm_is_gone_is_shown_stopped() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let dead = child.id();
+        child.wait().unwrap();
+        for status in [VmStatus::Running, VmStatus::Paused] {
+            let mut vm = tenant_vm("t", 1, 128);
+            vm.status = status;
+            vm.pid = Some(dead);
+            super::show_exited(&mut vm);
+            assert_eq!((vm.status, vm.pid), (VmStatus::Stopped, None));
+        }
+        for pid in [Some(std::process::id()), None] {
+            let mut vm = tenant_vm("t", 1, 128);
+            vm.status = VmStatus::Running;
+            vm.pid = pid;
+            super::show_exited(&mut vm);
+            assert_eq!((vm.status, vm.pid), (VmStatus::Running, pid));
         }
     }
 
