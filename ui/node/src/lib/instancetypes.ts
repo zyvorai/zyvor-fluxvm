@@ -66,6 +66,7 @@ export function typeProblems(d: TypeDraft, limits: HostLimits = NO_HOST_LIMITS):
   if (d.max_vcpus.trim()) {
     const x = whole(d.max_vcpus);
     if (x === null || x > 255) p.max_vcpus = 'A whole number up to 255.';
+    else if (x > limits.vcpus) p.max_vcpus = `At most ${limits.vcpus} vCPUs on this host.`;
     else if (v !== null && x < v) p.max_vcpus = 'The ceiling cannot be below the vCPUs.';
   }
   if (d.max_memory_mib.trim()) {

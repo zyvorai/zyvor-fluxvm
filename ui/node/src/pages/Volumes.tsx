@@ -10,7 +10,7 @@ import { type DaemonVolume, volumeGrowProblem, volumeNameProblem } from '../lib/
 import { fmtBytes } from '../lib/egress';
 import { rowsOf } from '../lib/generic';
 import { VolumeDetailSheet } from './CatalogDetails';
-import { ReadOnlyNote, useMay, WriteButton } from './agentUi';
+import { AdminRequired, useAdminOnly, useMay, WriteButton } from './agentUi';
 
 const enc = encodeURIComponent;
 
@@ -27,6 +27,7 @@ export function VolumesPage({ notify }: { notify: Notify }) {
   const [del, setDel] = useState<DaemonVolume | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const rows = list.data ?? [];
+  const adminOnly = useAdminOnly(list.error);
   const problem = volumeNameProblem(name, size);
   const growErr = grow ? volumeGrowProblem(grow.size_gib, next, grow.attached_to.length > 0) : '';
   return (
@@ -34,9 +35,8 @@ export function VolumesPage({ notify }: { notify: Notify }) {
       <Hero eyebrow="Volumes" title="Disks that outlive" accent="any one machine." lede="Sparse disk files on this host. Attach one when you create a machine; it stays when the machine goes.">
         <Button variant="primary" size="lg" disabled={!may} title={why} onClick={() => setCreate(true)}><Plus size={18} />Create volume</Button>
       </Hero>
-      <ReadOnlyNote />
       <Card>
-        {list.loading && !rows.length ? <Skeleton h={120} /> : rows.length === 0 ? <EmptyState title="No volumes" body="Create one, then attach it when you create a machine." /> : (
+        {adminOnly ? <AdminRequired what="volumes" /> : list.loading && !rows.length ? <Skeleton h={120} /> : rows.length === 0 ? <EmptyState title="No volumes" body="Create one, then attach it when you create a machine." /> : (
           <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>Name</th><th>Size</th><th>On disk</th><th>Used by</th><th /></tr></thead><tbody>
             {rows.map((v) => (
               <tr key={v.name}>

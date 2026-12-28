@@ -45,7 +45,7 @@ export function powerOptions(f: PowerFacts): Record<'kill' | 'hibernate' | 'disc
     kill: live || f.status === 'creating' ? { ok: true, why: '' } : { ok: false, why: 'The machine is not running.' },
     hibernate: f.status === 'running' && qemu ? { ok: true, why: '' } : { ok: false, why: f.status !== 'running' ? 'Only a running machine can be hibernated.' : 'Hibernation saves QEMU device state, so it needs a QEMU machine.' },
     discard: f.hibernated || f.status === 'hibernated' ? { ok: true, why: '' } : { ok: false, why: 'The machine has no saved hibernation state.' },
-    freeze: f.status === 'running' ? { ok: true, why: '' } : { ok: false, why: 'Only a running machine can be frozen.' },
+    freeze: f.status === 'running' && qemu ? { ok: true, why: '' } : { ok: false, why: !qemu ? 'Freeze is only available for QEMU machines. Use Pause in the header instead.' : 'Only a running machine can be frozen.' },
     thaw: f.status === 'running' || f.status === 'paused' ? { ok: true, why: '' } : { ok: false, why: 'The machine is not running.' },
   };
 }

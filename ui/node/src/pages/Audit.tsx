@@ -6,6 +6,7 @@ import { Download } from 'lucide-react';
 import { Button, Card, EmptyState, Hero, Pill, Skeleton, api } from '@fluxvm/ui-core';
 import type { Notify } from '../App';
 import { CopyCmd } from './Images';
+import { useRole } from '../lib/role';
 import { EMPTY_FILTERS, SINCE_CHOICES, actionWords, auditPath, emptyWords, lsCommand, resultTone, resultWord, toJsonl, type AuditFilters, type AuditPage, type AuditRecord } from '../lib/audit';
 
 const PAGE = 50;
@@ -17,6 +18,7 @@ export function AuditPage({ notify }: { notify: Notify }) {
   const [meta, setMeta] = useState<{ total: number; next?: number; notice?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const { role } = useRole();
   const set = (k: keyof AuditFilters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
 
   const load = useCallback(async (f: AuditFilters, offset: number) => {
@@ -62,10 +64,11 @@ export function AuditPage({ notify }: { notify: Notify }) {
   };
 
   const forbidden = !!error && /admin|403|forbidden/i.test(error);
+  const noExport = role === 'read-only' || forbidden ? 'Exporting the audit log needs the admin role.' : undefined;
   return (
     <>
       <Hero eyebrow="Audit" title="Who changed what," accent="and when." lede="Every change made through fluxctl or the API: the action, what it touched, who did it and whether it worked. Secrets are never recorded. Reads are not listed." />
-      <Card title="Filters" action={<><CopyCmd notify={notify} cmd={lsCommand(filters)} /> <Button size="sm" variant="ghost" onClick={() => void exportAll()}><Download size={14} /> Export</Button></>}>
+      <Card title="Filters" action={<><CopyCmd notify={notify} cmd={lsCommand(filters)} /> <Button size="sm" variant="ghost" disabled={!!noExport} title={noExport} onClick={() => void exportAll()}><Download size={14} /> Export</Button></>}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <select className="fx-input" style={{ width: 'auto' }} aria-label="When" value={filters.since} onChange={(e) => set('since', e.target.value)}>
             {SINCE_CHOICES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}

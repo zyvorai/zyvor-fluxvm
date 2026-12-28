@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **FluxVM Studio: read-only and Mac fixes.** A read-only sign-in sees "Admin required" on Volumes, Backups and Agent sessions instead of empty lists, and Audit's Export is off with the reason. The Freeze button says why it is off for a machine that is not on QEMU (every Mac `vz` machine). Saving a machine size on a Mac refuses Max vCPUs above its core count.
 - **A second `fluxctl serve` no longer takes over a running daemon's Docker socket.** It replaced the socket at `docker_sock` (by default `docker.sock` in the run directory) without checking it, even when it then failed because the API port was taken. A socket that still accepts connections is now left alone and the second daemon logs an error; a stale one is still replaced.
 - **A VM that powered itself off with no daemon running is shown stopped.** `fluxctl list`, `get` and `status` read the state directory and reported it `running` until a daemon reconciled it. They now check that the VM's process exists; the stored record is left for the daemon to clean up.
 - **`POST /v1/vms/{id}/secrets/release` and `POST /v1/host/hibernation/check` require the admin role.** **Behaviour change:** a read-only token now gets 403 on both.

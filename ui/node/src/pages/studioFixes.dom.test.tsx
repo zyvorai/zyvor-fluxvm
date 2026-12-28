@@ -16,6 +16,7 @@ function fake(over: Partial<Fake> = {}): Fake {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url).replace(/^https?:\/\/[^/]+/, '').split('?')[0];
     if (path === '/v1/auth/whoami') return reply(200, { role: f.admin ? 'admin' : 'read-only' });
+    if (!f.admin && ['/v1/volumes', '/v1/backups', '/v1/agents/sessions', '/v1/audit'].includes(path)) return reply(403, { error: 'admin role required' });
     if (path === '/v1/runtime/capabilities') return reply(200, { host: { vnet: f.vnet } });
     if (path === '/v1/images/catalog') return reply(200, { items: [], configured: f.configured });
     if (path === '/v1/vms/v1/snapshots') return reply(200, { snapshots: [{ tag: 'w', has_memory: true }] });
@@ -33,7 +34,7 @@ async function mount(module: string, name: string, props: Record<string, unknown
   const React = await import('react');
   const { createRoot } = await import('react-dom/client');
   actFn = React.act as unknown as typeof actFn;
-  const mods: Record<string, () => Promise<unknown>> = { volumes: () => import('./Volumes'), images: () => import('./Images'), network: () => import('./NetworkTabs'), tabs: () => import('./tabs') };
+  const mods: Record<string, () => Promise<unknown>> = { volumes: () => import('./Volumes'), images: () => import('./Images'), network: () => import('./NetworkTabs'), tabs: () => import('./tabs'), nodes: () => import('./NodePages'), agents: () => import('./Agents'), audit: () => import('./Audit') };
   const Comp = ((await mods[module]()) as Record<string, unknown>)[name];
   const el = document.createElement('div');
   document.body.appendChild(el);
@@ -57,6 +58,25 @@ afterEach(async () => { await actFn?.(async () => root?.unmount()); root = null;
 const disabled = async (name: RegExp, want: boolean) => { await waitFor(() => expect(button(name)?.disabled).toBe(want)); };
 
 describe('read-only and unsupported controls', () => {
+  const lists = [['volumes', 'VolumesPage', 'No volumes'], ['nodes', 'BackupsPage', 'No backups yet'], ['agents', 'AgentsPage', 'No agent sessions']] as const;
+  it.each(lists)('%s says admin required to read-only, not that there is nothing', async (module, name, emptyTitle) => {
+    fake({ admin: false });
+    await mount(module, name);
+    await waitText('Admin required');
+    expect(text()).not.toContain(emptyTitle);
+  });
+  it.each(lists)('%s still says it is empty to an admin', async (module, name, emptyTitle) => {
+    fake();
+    await mount(module, name);
+    await waitText(emptyTitle);
+    expect(text()).not.toContain('Admin required');
+  });
+  it.each([false, true])('audit export follows the role (admin: %s)', async (admin) => {
+    fake({ admin });
+    await mount('audit', 'AuditPage');
+    await disabled(/Export/, !admin);
+    if (!admin) expect(button(/Export/)!.title).toContain('admin role');
+  });
   it.each([/Import OVA/, /Build image/, /Clean up/])('the image catalog keeps %s off for read-only', async (label) => {
     fake({ admin: false });
     await mount('images', 'ImagesPage');
@@ -113,6 +133,9 @@ describe('forms', () => {
     expect(typeProblems({ ...emptyTypeDraft(), name: 'a', memory_mib: '99999999' }, mac).memory_mib).toMatch(/At most/);
     expect(typeProblems({ ...emptyTypeDraft(), name: 'a', vcpus: '13' }, mac).vcpus).toBe('At most 10 vCPUs on this host.');
     expect(typeProblems({ ...emptyTypeDraft(), name: 'a', vcpus: '13' }).vcpus).toBeUndefined();
+    expect(typeProblems({ ...emptyTypeDraft(), name: 'a', max_vcpus: '13' }, mac).max_vcpus).toBe('At most 10 vCPUs on this host.');
+    expect(typeProblems({ ...emptyTypeDraft(), name: 'a', max_vcpus: '10' }, mac).max_vcpus).toBeUndefined();
+    expect(typeProblems({ ...emptyTypeDraft(), name: 'a', max_vcpus: '13' }).max_vcpus).toBeUndefined();
   });
 
   it('makes a hostname as the daemon does', () => {
