@@ -1375,8 +1375,12 @@ pub async fn snapshot_list(
     cfg: &Config,
     vm: &VmRecord,
 ) -> Result<Vec<fluxvm_core::model::VmSnapshotInfo>> {
+    // A raw disk holds no snapshots, and any header on it is the guest's.
+    if disks::root_format(vm) != "qcow2" {
+        return Ok(Vec::new());
+    }
     let out = tokio::process::Command::new(&cfg.qemu_img_binary)
-        .args(["info", "-U", "--output=json"])
+        .args(["info", "-U", "-f", "qcow2", "--output=json"])
         .arg(&vm.disk)
         .output()
         .await
@@ -1422,6 +1426,10 @@ pub async fn snapshot_delete(cfg: &Config, vm: &VmRecord, tag: &str) -> Result<(
     use fluxvm_core::model::VmStatus;
     if matches!(vm.status, VmStatus::Running | VmStatus::Paused) {
         return qmp::delvm(&live_qmp_socket(vm).await?, tag, QMP_SAVEVM_TIMEOUT).await;
+    }
+    // `qemu-img snapshot` probes the format (`-f` is missing before QEMU 8), so it never gets a raw disk.
+    if disks::root_format(vm) != "qcow2" {
+        anyhow::bail!("snapshot {tag:?} not found: a raw disk holds no internal snapshots");
     }
     let out = tokio::process::Command::new(&cfg.qemu_img_binary)
         .args(["snapshot", "-d", tag])

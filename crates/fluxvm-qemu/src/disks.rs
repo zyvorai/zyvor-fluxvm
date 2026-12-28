@@ -470,6 +470,16 @@ fn disk_format(path: &Path) -> &'static str {
     }
 }
 
+/// The format the VM opens `disk` as, its root disk or a data disk. `qemu-img`
+/// must be told it: probing lets a guest's header on a raw disk choose.
+pub(crate) fn declared_format(vm: &VmRecord, disk: &Path) -> &'static str {
+    if disk == vm.disk {
+        root_format(vm)
+    } else {
+        disk_format(disk)
+    }
+}
+
 /// True for a disk attached from an existing image (a symlink in `disks/`).
 pub fn is_external(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
@@ -826,7 +836,7 @@ async fn virtual_size(cfg: &Config, path: &Path, format: &str) -> Result<u64> {
 }
 
 /// The format of the root disk file: only a qcow2 overlay is not raw.
-fn root_format(vm: &VmRecord) -> &'static str {
+pub(crate) fn root_format(vm: &VmRecord) -> &'static str {
     use fluxvm_core::model::StorageBackend;
     match vm.request.storage {
         StorageBackend::Default | StorageBackend::Nbd => disk_format(&vm.disk),
@@ -2162,6 +2172,29 @@ mod named_file_tests {
             assert_eq!(host.contents(&info.path, "qcow2"), vec![0x33; LEN]);
             host.overlay_on(source).await.unwrap();
         }
+    }
+
+    /// Snapshot listing and deletion run `qemu-img` on the root disk, which a guest of a raw one can write.
+    #[tokio::test]
+    async fn snapshot_commands_do_not_probe_a_raw_root_disk() {
+        let Some(mut host) = Host::new() else { return };
+        let header = host.images.join("header.qcow2");
+        run(
+            &["create", "-q", "-f", "qcow2"],
+            &[&header, Path::new("1M")],
+        );
+        run(&["snapshot", "-c", "t"], &[&header]);
+        host.vm.disk = host.vm.workspace.join("root.raw");
+        std::fs::copy(&header, &host.vm.disk).unwrap();
+        let before = std::fs::read(&host.vm.disk).unwrap();
+        let listed = crate::snapshot_list(&host.cfg, &host.vm).await.unwrap();
+        assert!(listed.is_empty(), "{listed:?}");
+        assert!(
+            crate::snapshot_delete(&host.cfg, &host.vm, "t")
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&host.vm.disk).unwrap(), before);
     }
 
     #[tokio::test]

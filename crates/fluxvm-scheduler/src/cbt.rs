@@ -646,6 +646,9 @@ async fn virtual_size(binary: &str, disk: &Path) -> Result<u64> {
         &[
             "info".as_ref(),
             "-U".as_ref(),
+            // Only qcow2 disks take part (`cbt_disks`): never probed.
+            "-f".as_ref(),
+            "qcow2".as_ref(),
             "--output=json".as_ref(),
             disk.as_os_str(),
         ],
