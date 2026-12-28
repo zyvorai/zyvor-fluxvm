@@ -341,9 +341,9 @@ fn mismatch(vm: &VmRecord, t: &Topology) -> Option<String> {
 }
 
 /// The internal snapshot names in a disk image.
-async fn image_tags(cfg: &Config, disk: &Path) -> Result<Vec<String>> {
+async fn image_tags(cfg: &Config, disk: &Path, format: &str) -> Result<Vec<String>> {
     let out = tokio::process::Command::new(&cfg.qemu_img_binary)
-        .args(["info", "-U", "--output=json"])
+        .args(["info", "-U", "-f", format, "--output=json"])
         .arg(disk)
         .output()
         .await
@@ -372,10 +372,14 @@ pub enum Refusal {
 /// Whether `tag` can be loaded into `vm` as its record boots it. Changes
 /// nothing, and works while the VM runs. Only a local qcow2 root is checked.
 pub async fn check(cfg: &Config, vm: &VmRecord, tag: &str) -> Result<Option<Refusal>> {
-    if crate::qcow2_version(&vm.disk).is_none() {
+    if !holds_snapshots(vm, &vm.disk) {
         return Ok(None);
     }
-    if !image_tags(cfg, &vm.disk).await?.iter().any(|t| t == tag) {
+    if !image_tags(cfg, &vm.disk, "qcow2")
+        .await?
+        .iter()
+        .any(|t| t == tag)
+    {
         return Ok(Some(Refusal::NoSnapshot(format!(
             "snapshot {tag:?} not found for VM {}",
             vm.id
@@ -392,7 +396,10 @@ pub async fn check(cfg: &Config, vm: &VmRecord, tag: &str) -> Result<Option<Refu
     }
     for (name, disk) in disks::data_disks(&vm.workspace) {
         if !disks::is_vhost_user(&vm.workspace, &name)
-            && !image_tags(cfg, &disk).await?.iter().any(|t| t == tag)
+            && !image_tags(cfg, &disk, disks::declared_format(vm, &disk))
+                .await?
+                .iter()
+                .any(|t| t == tag)
         {
             return refuse(format!(
                 "data disk {name:?} does not hold it (attached or replaced after the snapshot); detach that disk first"
@@ -513,7 +520,7 @@ pub async fn drop_finished_guards(cfg: &Config, vm: &VmRecord) {
     let all: Vec<PathBuf> = std::iter::once(vm.disk.clone()).chain(data).collect();
     let mut left = String::new();
     for name in names.lines().filter(|n| n.starts_with(GUARD_PREFIX)) {
-        for disk in all.iter().filter(|d| crate::qcow2_version(d).is_some()) {
+        for disk in all.iter().filter(|d| holds_snapshots(vm, d)) {
             if let Err(e) = snapshot_cmd(cfg, "-d", name, disk).await {
                 // A disk without it (added since) fails the same way every time.
                 if !format!("{e:#}").contains("not found") {
@@ -557,7 +564,7 @@ impl DiskGuard {
             .filter(|(n, _)| !disks::is_vhost_user(&vm.workspace, n))
             .map(|(_, p)| p);
         for disk in std::iter::once(vm.disk.clone()).chain(data) {
-            if crate::qcow2_version(&disk).is_none() {
+            if !holds_snapshots(vm, &disk) {
                 continue;
             }
             if let Err(e) = snapshot_cmd(cfg, "-c", &guard.name, &disk).await {
@@ -616,6 +623,13 @@ impl DiskGuard {
     }
 }
 
+/// A disk the VM opens as qcow2, and that is one. A raw disk is not, whatever
+/// header its guest wrote to it.
+fn holds_snapshots(vm: &VmRecord, disk: &Path) -> bool {
+    disks::declared_format(vm, disk) == "qcow2" && crate::qcow2_version(disk).is_some()
+}
+
+/// Only for disks that [`holds_snapshots`]: `qemu-img snapshot` probes the format.
 async fn snapshot_cmd(cfg: &Config, op: &str, name: &str, disk: &Path) -> Result<()> {
     let out = tokio::process::Command::new(&cfg.qemu_img_binary)
         .args(["snapshot", op, name])

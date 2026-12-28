@@ -26,13 +26,6 @@ struct Extent {
     kind: ExtentKind,
 }
 
-pub fn is_descriptor(path: &Path) -> Result<bool> {
-    let mut f = File::open(path)?;
-    let mut prefix = [0; 64];
-    let len = f.read(&mut prefix)?;
-    Ok(prefix[..len].starts_with(b"# Disk DescriptorFile"))
-}
-
 fn property<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     text.lines().find_map(|line| {
         let (key, value) = line.trim().split_once('=')?;
