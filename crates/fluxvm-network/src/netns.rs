@@ -208,13 +208,15 @@ async fn stop_dnsmasq(dir: &Path) {
 }
 
 /// A stable, locally administered unicast MAC for the namespace bridge, derived from the VM id. It is never the
-/// guest's MAC: a bridge whose own address equals the source address of a frame arriving on a port drops that frame
-/// ("received packet on <port> with own address as source address"), so a bridge pinned to the guest's MAC silences
-/// the guest completely. It is also not left to the lowest port, which made it vary from sandbox to sandbox.
-fn bridge_mac(id: Uuid) -> String {
+/// guest's MAC, whose derived form is `02:` plus the same id bytes (the scheduler's `assign_bridge_mac`), so this
+/// one has its own prefix. A bridge whose own address equals the source address of a frame arriving on a port drops
+/// that frame ("received packet on <port> with own address as source address"), so a bridge pinned to the guest's
+/// MAC silences the guest completely. It is also not left to the lowest port, which made it vary from sandbox to
+/// sandbox.
+pub fn bridge_mac(id: Uuid) -> String {
     let b = id.as_bytes();
     format!(
-        "02:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+        "0a:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
         b[0], b[1], b[2], b[3], b[4]
     )
 }
@@ -668,7 +670,7 @@ mod tests {
     fn the_bridge_mac_is_derived_from_the_id_and_is_never_the_guests() {
         let id = Uuid::parse_str("aabbccdd-eeff-0011-2233-445566778899").unwrap();
         let derived = super::bridge_mac(id);
-        assert_eq!(derived, "02:aa:bb:cc:dd:ee");
+        assert_eq!(derived, "0a:aa:bb:cc:dd:ee");
         // Locally administered, unicast: bit 1 set, bit 0 clear.
         assert_eq!(u8::from_str_radix(&derived[..2], 16).unwrap() & 0b11, 0b10);
         // A guest MAC (`52:54:..`, or whatever the caller supplies) can never equal it.
@@ -681,7 +683,7 @@ mod tests {
                 "dev",
                 "br1a2b3c4d",
                 "address",
-                "02:aa:bb:cc:dd:ee"
+                "0a:aa:bb:cc:dd:ee"
             ]
         );
         assert_eq!(

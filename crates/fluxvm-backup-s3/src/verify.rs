@@ -41,7 +41,7 @@ pub struct DecryptKey {
 pub struct VerifyOptions {
     /// Synthetic fulls of the chain; one consolidating a parent replaces the rest of the walk.
     pub synthetic_bases: Vec<String>,
-    /// Without it, encrypted layers are only checked for size, and counted as `unverified_layers`.
+    /// Without it, encrypted layers are checked for size and digest only, and counted as `unverified_layers`.
     pub key: Option<DecryptKey>,
     /// Unwraps KMS-wrapped data keys (manifest version 2). Without it, such layers count as unverified.
     pub kms: Option<std::sync::Arc<crate::kms::Opener>>,
@@ -123,7 +123,7 @@ pub struct ChainReport {
     pub duration_ms: u64,
     pub backups_checked: usize,
     pub layers_checked: usize,
-    /// Encrypted layers whose digest could not be checked (no key given).
+    /// Encrypted layers that were not decrypted (no key given), so their contents are unchecked.
     pub unverified_layers: usize,
     pub bytes_read: u64,
     pub issues: Vec<Issue>,
@@ -190,7 +190,7 @@ impl ChainReport {
                 self.bytes_read,
                 if self.unverified_layers > 0 {
                     format!(
-                        ", {} encrypted layers not digest-checked",
+                        ", {} encrypted layers not decrypted",
                         self.unverified_layers
                     )
                 } else {
@@ -456,9 +456,10 @@ fn check_links(r: &mut ChainReport, links: &[Link]) {
     }
 }
 
-/// Downloads one layer to `dest`, checks its stored size and digest, and decrypts it in place when it
-/// is encrypted and a key is available. Returns true when `dest` holds the plaintext layer and every
-/// check on it passed; an encrypted layer without a usable key is only size-checked and returns false.
+/// Downloads one layer to `dest`, checks the size and digest of the stored object (ciphertext when
+/// encrypted, as the backup writes it and restore checks it), and decrypts it in place when it is
+/// encrypted and a key is available. Returns true when `dest` holds the plaintext layer and every
+/// check on it passed; an encrypted layer without a usable key is not decrypted and returns false.
 async fn fetch_layer(
     store: &dyn ObjectStore,
     r: &mut ChainReport,
@@ -493,6 +494,33 @@ async fn fetch_layer(
             &layer.key,
             format!("{size} bytes stored, manifest says {}", layer.stored_size),
         );
+    }
+    // Before any decryption: the manifest's digest is of the object as stored.
+    let p2 = stored.clone();
+    match tokio::task::spawn_blocking(move || crypto::sha256_file(&p2)).await {
+        Ok(Ok(sha)) if sha == layer.sha256 => {}
+        Ok(Ok(sha)) => {
+            ok = false;
+            r.issue(
+                IssueKind::DigestMismatch,
+                Some(m),
+                &layer.key,
+                format!("sha256 {sha}, manifest says {}", layer.sha256),
+            );
+        }
+        Ok(Err(e)) => {
+            ok = false;
+            r.issue(
+                IssueKind::LayerMissing,
+                Some(m),
+                &layer.key,
+                format!("{e:#}"),
+            );
+        }
+        Err(e) => {
+            ok = false;
+            r.issue(IssueKind::LayerMissing, Some(m), &layer.key, e.to_string());
+        }
     }
     let plain = match &layer.encryption {
         None => {
@@ -558,17 +586,17 @@ async fn fetch_layer(
                     r.unverified_layers += 1;
                     r.warnings.push(if e.wrapped_key.is_some() {
                         format!(
-                            "{} is KMS-wrapped (key {:?}) and no KMS was configured: digest not checked",
+                            "{} is KMS-wrapped (key {:?}) and no KMS was configured: contents not checked",
                             layer.key, e.key_id
                         )
                     } else if let Some(k) = key {
                         format!(
-                            "{} is encrypted with key {:?}, not {:?}: digest not checked",
+                            "{} is encrypted with key {:?}, not {:?}: contents not checked",
                             layer.key, e.key_id, k.key_id
                         )
                     } else {
                         format!(
-                            "{} is encrypted with key {:?} and no key was given: digest not checked",
+                            "{} is encrypted with key {:?} and no key was given: contents not checked",
                             layer.key, e.key_id
                         )
                     });
@@ -578,39 +606,6 @@ async fn fetch_layer(
             }
         }
     };
-    if let Some(p) = &plain {
-        let p2 = p.clone();
-        match tokio::task::spawn_blocking(move || crypto::sha256_file(&p2)).await {
-            Ok(Ok(sha)) if sha == layer.sha256 => {}
-            Ok(Ok(sha)) => {
-                ok = false;
-                r.issue(
-                    IssueKind::DigestMismatch,
-                    Some(m),
-                    &layer.key,
-                    format!("sha256 {sha}, manifest says {}", layer.sha256),
-                );
-            }
-            Ok(Err(e)) => {
-                ok = false;
-                r.issue(
-                    IssueKind::LayerMissing,
-                    Some(m),
-                    &layer.key,
-                    format!("{e:#}"),
-                );
-            }
-            Err(e) => {
-                ok = false;
-                r.issue(
-                    IssueKind::DigestMismatch,
-                    Some(m),
-                    &layer.key,
-                    e.to_string(),
-                );
-            }
-        }
-    }
     plain.is_some() && ok
 }
 
@@ -1123,6 +1118,7 @@ mod tests {
         crypto::encrypt_file(&p, &e, key.as_bytes()).unwrap();
         let bytes = std::fs::read(&e).unwrap();
         m.disks[0].stored_size = bytes.len() as u64;
+        m.disks[0].sha256 = hex::encode(Sha256::digest(&bytes));
         m.disks[0].encryption = Some(enc);
         store.overwrite(&m.disks[0].key, bytes);
         store.overwrite(&manifest_key(1, "b1"), m.to_bytes().unwrap());
@@ -1205,7 +1201,7 @@ mod tests {
         let enc = std::fs::read(&e).unwrap();
         let m = put_backup(&store, 1, "b1", ManifestKind::Full, None, enc.clone()).await;
         let mut m = m;
-        m.disks[0].sha256 = hex::encode(Sha256::digest(&plain));
+        // `put_backup` recorded the digest of the stored ciphertext, as a real backup does.
         m.disks[0].encryption = Some(crate::LayerEncryption {
             algorithm: crypto::ALGORITHM.into(),
             key_id: "k1".into(),
@@ -1252,6 +1248,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.unverified_layers, 1);
+
+        // The stored object's digest is checked even with no key at all.
+        let r = verify_chain(&store, &manifest_key(1, "b1"), &opts(scratch.path()))
+            .await
+            .unwrap();
+        assert_eq!(kinds(&r), vec![IssueKind::DigestMismatch], "{r:?}");
     }
 
     #[tokio::test]

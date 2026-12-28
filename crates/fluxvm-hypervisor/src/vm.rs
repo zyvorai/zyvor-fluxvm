@@ -10,7 +10,7 @@ use crate::devices::rate_limiter::RateLimiter;
 use crate::devices::serial::{Serial16550, COM1_DATA_PORT};
 use crate::devices::virtio_blk::BlockBackend;
 use crate::devices::virtio_mmio::{VirtioMmio, MMIO_LEN};
-use crate::devices::virtio_net::VirtioNetConfig;
+use crate::devices::virtio_net::{self, VirtioNetConfig};
 use crate::devices::virtio_vsock::VsockBackend;
 use crate::error::{FluxError, Result};
 use crate::ffi;
@@ -564,6 +564,9 @@ impl VirtualMachine {
                 .collect();
             let refs: Vec<_> = targets.iter().collect();
             kvm_snap::restore_virtio(&refs, &cpu.virtio);
+            if let Some(net) = &self.net {
+                virtio_net::resume_from_used_ring(&self.mem, &mut net.state.lock().unwrap())?;
+            }
             eprintln!(
                 "[kvm] restored FLUXKVM1 snapshot vcpus={} virtio_devs={} rip={:#x} cr3={:#x}",
                 cpu.all_vcpus.len(),
@@ -666,7 +669,9 @@ impl VirtualMachine {
             // re-run driver setup: bind vhost-net to them now.
             queue_svc.lock().unwrap().rebind_vhost_after_restore();
         }
-        queue_service::start(&kvm, queue_svc.clone(), stop.clone(), paused.clone())?;
+        let worker = queue_service::start(&kvm, queue_svc.clone(), stop.clone(), paused.clone())?;
+        // Every way out of this function must close the TAP: a restore opens it again at once.
+        let _queues = queue_service::QueueGuard::new(queue_svc.clone(), stop.clone(), worker);
         if let Some(hot) = &self.pci_hot {
             hot.start(queue_svc.clone(), kvm.clone(), stop.clone());
             if let Some((snap, files)) = &self.cfg.hot_plug {

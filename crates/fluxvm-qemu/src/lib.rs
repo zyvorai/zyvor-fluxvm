@@ -2801,6 +2801,31 @@ mod snapshot_save_tests {
     }
 
     #[tokio::test]
+    async fn hostfwd_remove_accepts_qemus_success_text_and_not_its_not_found_text() {
+        for (reply, ok) in [
+            (
+                "host forwarding rule for tcp:127.0.0.1:2299 removed\r\n",
+                true,
+            ),
+            (
+                "host forwarding rule for tcp:127.0.0.1:2299 not found\r\n",
+                false,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let sock = dir.path().join("qmp.sock");
+            let server = serve_hmp(UnixListener::bind(&sock).unwrap(), reply);
+            let rule = qmp::hostfwd_rule("tcp", "127.0.0.1".parse().unwrap(), 2299, 22);
+            let out = qmp::hostfwd(&sock, false, &rule, Duration::from_secs(5)).await;
+            assert_eq!(out.is_ok(), ok, "{reply}: {out:?}");
+            assert_eq!(
+                server.await.unwrap(),
+                "hostfwd_remove net0 tcp:127.0.0.1:2299"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn hostfwd_remove_and_hmp_failure_text_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("qmp.sock");
@@ -2815,7 +2840,7 @@ mod snapshot_save_tests {
         assert!(err.to_string().contains("Could not set up"), "{err:#}");
         assert_eq!(
             server.await.unwrap(),
-            "hostfwd_remove net0 tcp:127.0.0.1:22-:22"
+            "hostfwd_remove net0 tcp:127.0.0.1:22"
         );
     }
 }
