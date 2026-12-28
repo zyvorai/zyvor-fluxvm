@@ -78,7 +78,7 @@ DELETE /v1/volumes/{name}                # 409 while any VM on this host referen
 POST   /v1/volumes/{name}/resize         # {"size_gib": 100}; grow only, and only while no VM references it; admin
 GET    /v1/vms/{uuid}/tunnel?port=N      # websocket: one TCP connection to port N of a running VM (binary messages); admin; see "Volumes and tunnels (fleet platform)"
 GET    /v1/host/hibernation              # {facts: {qemu_version, machine_type, cpu_vendor, cpu_flags, state_dir}}
-POST   /v1/host/hibernation/check        # {"manifest"} -> {compatible, reasons}
+POST   /v1/host/hibernation/check        # {"manifest"} -> {compatible, reasons}; admin
 POST   /v1/vms/{uuid}/diagnostics        # {pcap_seconds, pcap_filter, memory_dump, redact, log_lines} -> 202 bundle job; 409 if one is running; admin; see diagnostics-bundle.md
 GET    /v1/vms/{uuid}/diagnostics        # bundles kept for the VM (last 5); admin
 GET    /v1/vms/{uuid}/diagnostics/{token}            # job: state running|done|failed, sections, sha256, memory_dump; admin
