@@ -657,8 +657,8 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
 
-    /// A hermetic QGA: answers each connection (one request line) with the next
-    /// canned reply and records the requests it saw.
+    /// A hermetic QGA: answers the sync that opens each connection, then the one
+    /// request with the next canned reply, and records the requests it saw.
     struct MockQga {
         _dir: tempfile::TempDir,
         sock: std::path::PathBuf,
@@ -677,13 +677,23 @@ mod tests {
                     let Ok((stream, _)) = listener.accept() else {
                         return;
                     };
+                    let mut reader = BufReader::new(&stream);
+                    let mut s = &stream;
+
+                    // `guest-sync-delimited`: 0xFF precedes the request and the reply.
+                    let mut sync = Vec::new();
+                    reader.read_until(b'\n', &mut sync).unwrap();
+                    let sync: Value = serde_json::from_slice(&sync[1..]).unwrap();
+                    assert_eq!(sync["execute"], "guest-sync-delimited");
+                    s.write_all(&[0xFF]).unwrap();
+                    writeln!(s, "{{\"return\": {}}}", sync["arguments"]["id"]).unwrap();
+
                     let mut line = String::new();
-                    BufReader::new(&stream).read_line(&mut line).unwrap();
+                    reader.read_line(&mut line).unwrap();
                     seen2
                         .lock()
                         .unwrap()
                         .push(serde_json::from_str(&line).unwrap());
-                    let mut s = &stream;
                     writeln!(s, "{reply}").unwrap();
                 }
             });
