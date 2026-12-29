@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **GuestKit 1.3.6 to 1.4.1.** A command run through the QEMU guest agent no longer takes a late reply to an earlier request as its own, which could show up as `guest-exec response missing return.pid`. Each call now synchronises with `guest-sync-delimited` first. **Behaviour change:** a guest agent configured to block that command fails every call.
+
 ## 0.4.40 (2026-12-28)
 
 - **Security: snapshot commands let `qemu-img` guess a disk's format.** Listing, deleting and checking snapshots let `qemu-img` probe the format, so a header a guest wrote to its raw disk chose how the disk was opened, and could change the disk or name other files.
