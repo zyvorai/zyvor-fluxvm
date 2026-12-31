@@ -3,9 +3,9 @@
 The Linux install guide, from a fresh host to a first VM, plus the installer reference. On a Mac, see
 [Getting started: Mac](getting-started.md#mac). Short path: [Getting started](getting-started.md).
 
-> **Linux release:** [v0.4.39](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.39) (x86_64 and aarch64) is the newest published
-> engine release. Name the version when you install: `--version 0.4.39`. Without `--version` the installer follows GitHub's
-> "latest" release; if that is a [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) tag (a separate
+> **Linux release:** [v0.4.40](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.40) (x86_64 and aarch64) is the newest published
+> engine release. Name the version when you install: `--version 0.4.40`. Without `--version` the installer follows GitHub's
+> "latest" release; if that is a FluxVM for Mac `mac-v*` tag (a separate
 > app), it falls back to the newest `vX.Y.Z` release. `main` can be ahead of the release: see *Unreleased* in the
 > [CHANGELOG](https://github.com/zyvorai/zyvor-fluxvm/blob/main/CHANGELOG.md).
 
@@ -16,7 +16,7 @@ The Linux install guide, from a fresh host to a first VM, plus the installer ref
 > curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash
 > ```
 >
-> The script served from `main` can be newer than the v0.4.39 release; read it first (`curl -fsSL ... | less`).
+> The script served from `main` can be newer than the v0.4.40 release; read it first (`curl -fsSL ... | less`).
 
 ## Contents
 
@@ -76,7 +76,7 @@ with what went wrong and what fixed it. Where the installer from `main` already 
 sudo apt-get update
 
 # 2. The installer, as root, with the systemd service
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.39
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.40
 ```
 
 Check the result:
@@ -269,11 +269,11 @@ your shell startup files: if `~/.local/bin` is not on your `PATH` it prints the 
 Pass them after `bash -s --`.
 
 > **On a Mac the script no longer installs anything.** No macOS package is published, so an install (with or without
-> `--service`, `--client` or `--brew`) stops and points you at [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1)
-> or a source build ([Mac quickstart](mac-quickstart.md)). `--uninstall` still removes an earlier install.
+> `--service`, `--client` or `--brew`) stops and points you at a
+> source build (the FluxVM for Mac app download is not published at the moment) ([Mac quickstart](mac-quickstart.md)). `--uninstall` still removes an earlier install.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.39 --client claude-code
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.40 --client claude-code
 ```
 
 | Option | Meaning |
@@ -308,11 +308,11 @@ curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/s
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --service --client claude-code
 
 # pin a version, into a project-local prefix
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.39 --prefix "$PWD/.fluxvm"
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.40 --prefix "$PWD/.fluxvm"
 PATH="$PWD/.fluxvm/bin:$PATH" fluxctl --version
 
-# offline, from a directory you populated with download/v0.4.39/<asset> and <asset>.sha256
-FLUXVM_RELEASE_BASE=file:///srv/fluxvm-mirror bash install.sh --version 0.4.39
+# offline, from a directory you populated with download/v0.4.40/<asset> and <asset>.sha256
+FLUXVM_RELEASE_BASE=file:///srv/fluxvm-mirror bash install.sh --version 0.4.40
 ```
 
 ## Install without piping to a shell
@@ -320,7 +320,7 @@ FLUXVM_RELEASE_BASE=file:///srv/fluxvm-mirror bash install.sh --version 0.4.39
 Everything the script does, by hand (Linux x86_64 shown; use `linux-aarch64` on ARM). `V` has to be a published release:
 
 ```bash
-V=0.4.39
+V=0.4.40
 A=fluxvm-$V-linux-x86_64.tar.gz
 B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
 curl -fLO $B/$A && curl -fLO $B/$A.sha256
@@ -342,7 +342,7 @@ Full pages: [Upgrade](upgrade.md) and [Uninstall](uninstall.md). The short versi
 # upgrade: run the installer again (idempotent; the old version is kept)
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash
 # pin or roll back: --version X (a relink if X is already on disk)
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.39
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --version 0.4.40
 # uninstall (VM images and state are kept)
 curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | bash -s -- --uninstall
 ```
@@ -377,14 +377,14 @@ the agent that (see [session tokens](agent-sessions-guide.md#4-letting-an-agent-
 
 ## Alternatives: source
 
-**Homebrew and macOS tarballs** are not published. On a Mac, build from source (below) or use
-[FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1).
+**Homebrew and macOS tarballs** are not published. On a Mac, build from source (below); the
+FluxVM for Mac app download is not published at the moment.
 
 **Linux:** releases ship tarballs only (`fluxvm-<version>-linux-<x86_64|aarch64>.tar.gz`, each with a `.sha256`); `.deb` and `.rpm`
 packages are no longer built.
 
 ```bash
-V=0.4.39; B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
+V=0.4.40; B=https://github.com/zyvorai/zyvor-fluxvm/releases/download/v$V
 curl -fsSLO $B/fluxvm-$V-linux-x86_64.tar.gz && curl -fsSLO $B/fluxvm-$V-linux-x86_64.tar.gz.sha256
 sha256sum -c fluxvm-$V-linux-x86_64.tar.gz.sha256 && tar -xzf fluxvm-$V-linux-x86_64.tar.gz   # unpacking installs nothing
 ```

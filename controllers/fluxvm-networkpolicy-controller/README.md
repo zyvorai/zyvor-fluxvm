@@ -70,7 +70,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/fluxvm-networkpolicy-contro
 
 ## Deploy
 
-Build/push the image and then:
+No image is published: `ghcr.io/zyvorai/fluxvm-networkpolicy-controller:v0.2.0` in `deploy/daemonset.yaml` cannot be
+pulled. Build one (`make docker IMAGE=<your-registry>/fluxvm-networkpolicy-controller:v0.2.0`), push it, set that
+name in `deploy/daemonset.yaml` (or with a kustomize `images` entry), and then:
 
 ```bash
 kubectl apply -k controllers/fluxvm-networkpolicy-controller/deploy

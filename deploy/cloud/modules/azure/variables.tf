@@ -82,7 +82,7 @@ variable "studio_port" {
 
 variable "fluxvm_version" {
   type    = string
-  default = "0.4.39"
+  default = "0.4.40"
 }
 
 variable "enable_k3s_kairon" {

@@ -304,7 +304,7 @@ spec:
       # See docs/container-image.md.
       initContainers:
         - name: host-prep
-          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          image: ghcr.io/zyvorai/fluxvm:0.4.40@sha256:83ae5440e325419e44aad24dbfafa8caf0a7283fb4579f0cccac503b52bef03b
           command:
             - /bin/sh
             - -ceu
@@ -326,7 +326,7 @@ spec:
               mountPath: /dev/kvm
       containers:
         - name: fluxctl
-          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          image: ghcr.io/zyvorai/fluxvm:0.4.40@sha256:83ae5440e325419e44aad24dbfafa8caf0a7283fb4579f0cccac503b52bef03b
           command: ["fluxvm", "--config", "/etc/fluxvm.toml", "serve"]
           securityContext:
             capabilities:
@@ -367,7 +367,7 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 20
         - name: fluxvm-kube
-          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          image: ghcr.io/zyvorai/fluxvm:0.4.40@sha256:83ae5440e325419e44aad24dbfafa8caf0a7283fb4579f0cccac503b52bef03b
           command: ["fluxvm-kube"]
           env:
             # Must be the real Kubernetes node name — this is what a
@@ -594,7 +594,7 @@ spec:
       serviceAccountName: fluxvm-microvm-controller
       containers:
         - name: controller
-          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          image: ghcr.io/zyvorai/fluxvm:0.4.40@sha256:83ae5440e325419e44aad24dbfafa8caf0a7283fb4579f0cccac503b52bef03b
           command: ["fluxvm-microvm", "controller"]
           env: [{name: RUST_LOG, value: info}]
           securityContext:
@@ -625,7 +625,7 @@ spec:
       nodeSelector: {ragnarok.io/fluxvm-capable: "true"}
       containers:
         - name: agent
-          image: ghcr.io/zyvorai/fluxvm:0.4.22@sha256:39e9324d048a784956600ed11c472833493781085ceffd85212ab248a112a643
+          image: ghcr.io/zyvorai/fluxvm:0.4.40@sha256:83ae5440e325419e44aad24dbfafa8caf0a7283fb4579f0cccac503b52bef03b
           command: ["fluxvm-microvm", "node-agent"]
           env:
             - name: NODE_NAME
