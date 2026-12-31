@@ -20,7 +20,7 @@ source, which takes a few copy-and-paste steps and no `sudo` for FluxVM itself.
 | Build from source (this page) | the current `main`: `fluxctl --version` reports the workspace version, which can be ahead of the newest release |
 | `brew install zyvorai/tap/fluxvm` | **fails**: the formula was withdrawn |
 | [GitHub releases](https://github.com/zyvorai/zyvor-fluxvm/releases) `vX.Y.Z` | Linux packages only |
-| [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm#fluxvm-for-mac) | a separate, proprietary menu-bar app (30-day trial, macOS 27) that bundles the older engine 0.4.21 |
+| [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm#fluxvm-for-mac) | a separate, proprietary menu-bar app (30-day trial, macOS 27) that bundles the older engine 0.4.21; its download is not published at the moment |
 
 **Installed with Homebrew before?** Run `brew list --versions fluxvm`. That copy stays at its old version (0.4.21 or
 earlier) and `brew upgrade` will not move it on. Stop its service (`brew services stop fluxvm`) before you use the build

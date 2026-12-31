@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Install docs, cloud modules and GitOps manifest move to 0.4.40**, which fixes GHSA-3533-mv54-ppp9. `deploy/k8s/gitops` was still pinned to 0.4.22. Docs no longer link to the FluxVM for Mac download, which is not published.
 - **GuestKit 1.3.6 to 1.4.1.** A command run through the QEMU guest agent no longer takes a late reply to an earlier request as its own, which could show up as `guest-exec response missing return.pid`. Each call now synchronises with `guest-sync-delimited` first. **Behaviour change:** a guest agent configured to block that command fails every call.
 
 ## 0.4.40 (2026-12-28)

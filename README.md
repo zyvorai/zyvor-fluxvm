@@ -24,9 +24,9 @@
 
 <sub>The [Linux quickstart](#quickstart) as run in [CI](.github/workflows/quickstart.yml) on a GitHub-hosted runner, with the installer taken from the commit under test. Lines are selected and shortened; playback speed is not run time.</sub>
 
-> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) (`x86_64`; `aarch64` is experimental); the newest is [v0.4.39](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.39), installed by the [Linux quickstart](#quickstart). [FluxVM for Mac](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/mac-v0.1.1) is a separate menu-bar app. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source**: [Mac quickstart](docs/mac-quickstart.md).
+> **Install status:** Linux has prebuilt [releases](https://github.com/zyvorai/zyvor-fluxvm/releases) (`x86_64`; `aarch64` is experimental); the newest is [v0.4.40](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.40), installed by the [Linux quickstart](#quickstart). FluxVM for Mac is a separate menu-bar app; its download is not published at the moment. There is no prebuilt macOS engine package or Homebrew formula: on a Mac, **build from source**: [Mac quickstart](docs/mac-quickstart.md).
 
-> **This README describes `main`, which can be ahead of the newest release.** Anything listed under *Unreleased* in the [CHANGELOG](CHANGELOG.md) is not in 0.4.39: build from source to get it.
+> **This README describes `main`, which can be ahead of the newest release.** Anything listed under *Unreleased* in the [CHANGELOG](CHANGELOG.md) is not in 0.4.40: build from source to get it.
 
 <a id="requirements"></a>
 
@@ -48,7 +48,7 @@ This is the Linux path, using the released installer. [Mac steps are below](#qui
 
 ```bash
 sudo apt-get update
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.39
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.40
 sudo fluxctl --config /etc/fluxvm.toml doctor      # prints a fix for each problem
 curl -s http://127.0.0.1:7788/readyz               # {"ok":true,...} when ready
 ```
@@ -258,7 +258,7 @@ Source-available under the [Zyvor Production Licence v2.0](LICENSE) with the
 [Free Use Addendum](FREE-USE-ADDENDUM.md). Those files are the terms; this is a summary.
 Earlier releases keep the licence they shipped with.
 
-[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) is a separate, proprietary app with its own paid licence and a 30-day trial; no data is lost when the trial ends.
+[FluxVM for Mac](https://zyvorai.github.io/zyvor-fluxvm/fluxvm-for-mac/) is a separate, proprietary app with its own paid licence and a 30-day trial; no data is lost when the trial ends. Its download is not published at the moment.
 
 <a href="https://www.nvidia.com/en-us/startups/"><img src="https://raw.githubusercontent.com/zyvorai/.github/f6458e5588d4b470199fd32dc8a45fe785273d02/profile/assets/nvidia-inception.svg" width="180" alt="NVIDIA Inception Program"></a>
 

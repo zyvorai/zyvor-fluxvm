@@ -13,7 +13,7 @@ The one path from nothing to a running VM, on Linux or on a Mac. Pick your platf
 
 Words used on this page ("daemon", "node", "egress policy", "tenant") are explained in the [glossary](glossary.md).
 
-> **Version note.** The newest Linux release is [v0.4.39](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.39).
+> **Version note.** The newest Linux release is [v0.4.40](https://github.com/zyvorai/zyvor-fluxvm/releases/tag/v0.4.40).
 
 ## Linux
 
@@ -33,7 +33,7 @@ step needed a workaround, it is written down here. Commands marked *not verified
 
 ```bash
 sudo apt-get update                    # a fresh cloud image has no package lists yet
-curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.39
+curl -fsSL https://raw.githubusercontent.com/zyvorai/zyvor-fluxvm/main/website/static/install.sh | sudo bash -s -- --service --yes --version 0.4.40
 ```
 
 (`https://zyvorai.github.io/zyvor-fluxvm/install.sh` serves the installer too.)
@@ -170,6 +170,8 @@ daemon as a service from this build, see [install.md](install.md#alternatives-so
 | macOS | 14 (Sonoma) or newer to run; the build needs the macOS 27 SDK (Xcode 27) for the `vz` runner ([macos.md](macos.md)) | 27 |
 | Engine version | the source you build (current `main`, which can be ahead of the newest release) | bundles FluxVM 0.4.21 |
 | Licence | Zyvor Production Licence v2.0, see [LICENSE](https://github.com/zyvorai/zyvor-fluxvm/blob/main/LICENSE) | proprietary app (30-day trial); the engine it bundles is under the same Zyvor Production Licence v2.0 |
+
+The app's download is not published at the moment.
 
 **There is no prebuilt macOS engine package, and no Homebrew formula for FluxVM.** Prebuilt macOS tarballs and the
 Homebrew formula were withdrawn. `brew services` is not a supported way to run the daemon. (Homebrew is
