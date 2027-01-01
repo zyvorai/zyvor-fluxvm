@@ -247,11 +247,11 @@ assistant are **not verified** here.
 
 **Verified** with the release binary (Veyron 0.7.0), including the relay to Kairon (logs, snapshots, snapshot restore) and the
 browser console. This is the path the 2026-12-19 end-to-end run used. The binary listens on port 5151 on the host and does not
-run in the cluster. For the Haven sign-in below use a **0.7.1 or newer** binary (change `v0.7.0` to `v0.7.1` in the URLs): 0.7.0 cannot verify Haven's ES256 tokens.
+run in the cluster. The 0.7.0 release is no longer published, so the commands download 0.8.1, which has **not** been run with this page.
 
 ```bash
-curl -fsSL -o veyron https://github.com/zyvorai/veyron/releases/download/v0.7.0/veyron-linux-amd64
-curl -fsSL -o SHA256SUMS https://github.com/zyvorai/veyron/releases/download/v0.7.0/SHA256SUMS
+curl -fsSL -o veyron https://github.com/zyvorai/veyron/releases/download/v0.8.1/veyron-linux-amd64
+curl -fsSL -o SHA256SUMS https://github.com/zyvorai/veyron/releases/download/v0.8.1/SHA256SUMS
 grep veyron-linux-amd64 SHA256SUMS | sed 's/veyron-linux-amd64/veyron/' | sha256sum -c -
 sudo install -m 755 veyron /usr/local/bin/veyron
 
