@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Small platform pieces that sit beside [`super::recipes`]: kube-prometheus-stack as a k3s `HelmChart`, a `StorageClass`

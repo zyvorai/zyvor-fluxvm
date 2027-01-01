@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Node-side self-fencing (opt-in): `FLUXVM_NODE_SELF_FENCE_SECS=N`. A node that has had no successful heartbeat for

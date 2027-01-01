@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Machine drawer, Snapshots and backups: changed-block-tracking (CBT) backups to a directory or an S3 bucket. A chain is one full backup

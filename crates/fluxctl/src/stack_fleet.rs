@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! `fluxctl up|down|ps --fleet URL`: run a stack on one node of a `fluxvm-agent central` fleet. The whole stack goes

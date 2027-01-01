@@ -1,6 +1,6 @@
 ---
 # source: deploy/k8s/namespace.yaml
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 apiVersion: v1
 kind: Namespace
@@ -9,7 +9,7 @@ metadata:
 
 ---
 # source: deploy/k8s/rbac.yaml
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # RBAC for the fluxvm-kube DaemonSet. Scoped to exactly what
@@ -54,7 +54,7 @@ subjects:
 
 ---
 # source: deploy/k8s/configmap.yaml
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # Same shape as ../../config.example.toml, trimmed to what the DaemonSet
@@ -253,7 +253,7 @@ data:
 
 ---
 # source: deploy/k8s/daemonset.yaml
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # One instance per fluxvm-capable node, matching the "node-local
@@ -521,7 +521,7 @@ spec:
 
 ---
 # source: deploy/k8s/microvm/rbac.yaml
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: fluxvm-microvm-controller, namespace: fluxvm-system}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Time POST /v1/vms/{id}/fork for COUNT children of one running flux-vm VM,
 # RUNS times, then delete the children (KEEP=1 keeps the last run's).

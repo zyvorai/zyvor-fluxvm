@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Opt-in KVM check that an allowlisted hostPath is a virtiofs export.
 # Unit coverage lives in fluxvm-core (symlink escape) and the shim.

@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Pure helpers for the Mac page: the shape of `GET /v1/mac`, how an instance is summarised, and the `fluxctl mac` command for every action.

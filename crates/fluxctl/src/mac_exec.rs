@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-1.0
 
 //! Docker-style interactive access to a macOS instance: the `-i`/`-t` flags of `mac exec` and `mac run`, a login shell when no

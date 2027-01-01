@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Live test of the Linux VM backends (qemu, cloud-hypervisor, firecracker) against a RUNNING FluxVM daemon, modeled on
 # scripts/macos-live-test.sh. For each backend it creates one machine, then start/stop, pause/resume, snapshot/restore, and

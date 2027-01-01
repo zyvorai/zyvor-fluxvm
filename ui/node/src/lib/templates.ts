@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // The shape of `GET /v1/stack-templates` and `GET /v1/cheatsheet` (schema 1): the one-command stacks built into fluxctl and its

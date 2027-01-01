@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Prepare a fresh Linux host to run Zyvor FluxVM: install QEMU/cloud-init
 # tooling via the system package manager, load the nbd kernel module (used by

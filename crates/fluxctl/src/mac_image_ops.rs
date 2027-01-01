@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Image-side commands for `fluxctl mac` beyond pull/push/tag: `image inspect`, `history`, `save` / `load`, `commit`,

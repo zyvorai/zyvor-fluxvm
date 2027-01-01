@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! The one door to the outside world for `kube kairon`: every `helm`, `kubectl`, `kaironctl`, `curl` and `tar` call goes through

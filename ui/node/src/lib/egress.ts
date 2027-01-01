@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Egress policy helpers for user-mode (slirp) guests. Mirrors the daemon's rules (IPv4 CIDRs, tcp/udp/any,

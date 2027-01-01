@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Privileged kernel smoke for Network Fabric v3.
 # Covers: TC attach, fail-closed policy, IPv4/IPv6 CIDRs, L4 policy,

@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! `fluxctl gateway expose | unexpose | list | publish | explain | check | inspect | demo`: built-in Gateway API tooling for Envoy Gateway on a FluxVM

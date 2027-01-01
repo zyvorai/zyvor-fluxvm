@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: Apache-2.0
 
 //! `fluxctl node-agent install | uninstall | status`: run `fluxvm-agent node` (the fleet heartbeat that registers this Mac

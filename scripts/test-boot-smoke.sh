@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Minimal real-hardware smoke test: `fluxctl serve` comes up, answers
 # /healthz, boots a real QEMU VM via the REST API (no agent, no network —

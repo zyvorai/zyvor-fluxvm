@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // The shapes and words of the Host hardware pages: `GET /v1/host/storage`, `/v1/host/mdev` (+ create and delete), `/v1/host/overview`,

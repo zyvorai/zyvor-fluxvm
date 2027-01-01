@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: Apache-2.0
 
 //! `fluxctl kube agent node install|uninstall|status|run`: one LaunchAgent per worker VM, so a worker that stops (a crash, a

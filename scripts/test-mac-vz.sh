@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: Apache-2.0
 # Live acceptance test of `fluxctl mac` on a real Mac: every command in docs/macos-containers.md that is only unit-tested
 # so far. It imports a template you provide, then runs --rm, detach + wait-ready, exec, ps/inspect --json, cp both ways,

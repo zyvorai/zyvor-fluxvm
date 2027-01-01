@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Mock of GET /v1/environment, GET /v1/host/details (and a Docker engine-less /v1/docker) for e2e/detect.cjs. It serves the REAL

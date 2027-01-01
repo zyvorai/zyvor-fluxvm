@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: Apache-2.0
 
 //! `fluxctl agents [list] | show NAME | restart NAME | stop NAME | logs NAME [-f] | repair [--dry-run] | repoint NAME`: every

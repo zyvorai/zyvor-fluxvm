@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: Apache-2.0
 # Real-cluster check of the `fluxctl kube` features that are only unit-tested so far (CHANGELOG 0.4.17/0.4.18 and
 # Unreleased): checkpoint + diff + timeline, trim, git, host, --rosetta, supervise --active, and the LaunchAgent

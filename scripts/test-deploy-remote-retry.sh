@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Offline check of the retry and step handling in scripts/deploy-remote.sh, against a stub `ssh` (no host, network or root).
 # A failed remote build used to print "done" and carry on to restart the service: the retry re-ran the heredoc script with

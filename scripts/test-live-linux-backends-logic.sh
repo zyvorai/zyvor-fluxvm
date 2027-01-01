@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Offline check of scripts/live-test-linux-backends.sh: runs it against a stub `curl` that plays a daemon, so no VM, daemon,
 # root or network is involved. It proves the script's logic, not any backend: it must PASS qemu, SKIP a backend the daemon

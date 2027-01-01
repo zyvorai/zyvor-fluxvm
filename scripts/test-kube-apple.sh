@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: Apache-2.0
 # Hardware acceptance of `fluxctl kube cluster`: everything docs/apple-k3s.md says was only unit-tested against a fake host.
 # Boots a throwaway cluster of persistent ARM64 Linux guests on Apple Virtualization, drives the real lifecycle (create, join,

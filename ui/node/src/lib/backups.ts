@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // The shape of `GET /v1/k3s/backups` (schema 1): the k3s clusters' backups, the same data as `fluxctl kube backups --json`.

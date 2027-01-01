@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! The Secrets and certificates of a cluster for the Kubernetes page: `GET /v1/kube/{cluster}/secrets[?namespace=]` and

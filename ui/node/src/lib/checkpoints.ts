@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Checkpoints are the daemon's snapshots (`/v1/vms/{id}/snapshot|snapshots|restore`) in plain words. The same names and the same

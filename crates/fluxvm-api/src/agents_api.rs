@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-1.0
 
 //! `GET /v1/agents` lists this Mac's FluxVM LaunchAgents with a plain-English health (`fluxvm_core::launch_agents`, the

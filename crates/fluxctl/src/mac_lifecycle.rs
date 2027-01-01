@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Docker-style container lifecycle for `fluxctl mac`: `run --entrypoint|--pull|--health-*`, `mac create`, `mac kill` and

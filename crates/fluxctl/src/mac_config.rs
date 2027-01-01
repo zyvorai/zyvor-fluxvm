@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Image configuration for `fluxctl mac`: what a Macfile's `ENV`, `WORKDIR`, `LABEL`, `EXPOSE`, `CMD`, `ENTRYPOINT` and

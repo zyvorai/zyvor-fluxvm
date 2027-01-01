@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 # Installs the FluxVM guest agent as a LaunchDaemon inside a macOS guest.

@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // The shapes and words of the Studio's cluster operations card: `GET /v1/k3s/{cluster}/upgrade/plan`, `POST /v1/k3s/{cluster}/upgrade`,
