@@ -1,6 +1,6 @@
 # Fork-backed warm pools
 
-Design notes for the remaining density item from `docs/ROADMAP-DENSITY.md`.
+Design notes for the remaining density item from `docs/internal/ROADMAP-DENSITY.md`.
 
 ## Goal
 

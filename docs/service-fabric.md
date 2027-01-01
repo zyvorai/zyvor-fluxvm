@@ -8,8 +8,6 @@ ELF selection, map pressure control, and offload/XDP mode status (still schema
 
 Related: [Fabric contract](https://github.com/zyvorai/fabric/blob/main/docs/ebpf-service-fabric.md) ·
 [ownership boundary](https://github.com/zyvorai/fabric/blob/main/docs/FLUXVM-FABRIC-BOUNDARY.md) ·
-[phase 4](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase4.md) ·
-[phase 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) ·
 [phase 6 (shipped + remaining)](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md).
 
 ## Dataplane

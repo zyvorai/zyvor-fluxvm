@@ -59,7 +59,7 @@ plans. "Scaffold" means a source file exists but is not compiled into `fluxctl` 
 from, or run a real engine with `fluxctl docker up` and `docker build` there.
 
 **Planned:** a builder microVM behind `fluxctl sandbox build` that reuses the OCI unpack path, shares the context over virtiofs,
-keeps a layer cache, and registers the result in the local image store (`docs/sandbox-build.md`, branch `feat/sandbox-build`).
+keeps a layer cache, and registers the result in the local image store ([sandbox-build.md](sandbox-build.md)).
 
 ### 2. Bind mounts (host paths)
 
@@ -74,7 +74,7 @@ keeps a layer cache, and registers the result in the local image store (`docs/sa
 the host while no sandbox uses it), or use `fluxctl docker up --share ~/work`, which shares a host directory into the engine VM.
 
 **Planned:** controlled virtiofs host-path mounts, off by default, limited to an allowlist of canonicalised host prefixes,
-read-only unless asked otherwise (`docs/sandbox-bind-mounts.md`, branch `feat/sandbox-bind-mounts`).
+read-only unless asked otherwise ([sandbox-bind-mounts.md](sandbox-bind-mounts.md)).
 
 ### 3. Docker networks and Compose as a daemon
 
@@ -88,7 +88,7 @@ read-only unless asked otherwise (`docs/sandbox-bind-mounts.md`, branch `feat/sa
 engine.
 
 **Planned:** wire stack networking onto the private-network IPAM and add the thin Docker network API on top
-(`docs/sandbox-stacks.md`, branch `feat/sandbox-stacks-networking`).
+([sandbox-stacks.md](sandbox-stacks.md)).
 
 ### 4. Smaller gaps in the Docker API shim
 

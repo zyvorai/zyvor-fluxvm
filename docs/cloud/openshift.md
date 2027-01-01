@@ -72,7 +72,7 @@ The repository already contains three starting points, none run on OpenShift:
    in a pod: `hostNetwork`, a privileged `host-prep` init container, capabilities `NET_ADMIN`, `SYS_ADMIN`, `SYS_RESOURCE`,
    `NET_BIND_SERVICE`, `NET_RAW`, and hostPath volumes for `/dev/kvm`, `/run/netns`, `/var/lib/fluxvm`, `/run/fluxvm`,
    `/sys/fs/bpf`. The image notes say it was never checked on a real node, and the Kairon design
-   [installing FluxVM from inside the cluster](https://github.com/zyvorai/zyvor-kairon/blob/main/docs/design-in-cluster-install.md)
+   on installing FluxVM from inside the cluster
    warns that VMs started from a pod die when the container restarts (the pod has its own PID namespace; making it safe means
    `hostPID`, a writable host cgroup tree and moving every helper out of the pod's cgroup). That follows from Linux semantics
    and was not tested.
