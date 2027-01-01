@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Security
+
+- A tenant-scoped token can no longer reach another tenant's VM or sandbox by percent-encoding the id in the path.
+- Tokens with an `[[auth.mfa]]` rule are now asked for a code on console, serial, tunnel and port connections, websocket and exec tickets, and other routes that run commands in a guest.
+
 - **`fluxctl scan --format sarif`** prints findings as a SARIF 2.1.0 log for code-scanning dashboards. With no advisory data the run is marked unsuccessful rather than clean. See [docs/SCAN.md](docs/SCAN.md).
 - **Install docs, cloud modules and GitOps manifest move to 0.4.40**, which fixes GHSA-3533-mv54-ppp9. `deploy/k8s/gitops` was still pinned to 0.4.22. Docs no longer link to the FluxVM for Mac download, which is not published.
 - **GuestKit 1.3.6 to 1.4.1.** A command run through the QEMU guest agent no longer takes a late reply to an earlier request as its own, which could show up as `guest-exec response missing return.pid`. Each call now synchronises with `guest-sync-delimited` first. **Behaviour change:** a guest agent configured to block that command fails every call.

@@ -288,7 +288,7 @@ reaper_interval_secs = 5
 # Step-up MFA (TOTP, RFC 6238: SHA-1, 6 digits, 30 s) for a named static token.
 # The caller sends the current code as `X-Fluxvm-Totp` (`fluxctl --totp CODE`
 # or FLUXVM_TOTP). Each code works once; 5 wrong codes lock the token for 60 s.
-# require = "exec"  -> guest exec and shells only (/agent, /qga/exec, agent-session exec/pty)
+# require = "exec"  -> guest exec, shells, consoles, tunnels, and the tickets or keys that open them
 # require = "write" -> exec plus every mutating request
 # The secret is base32 in its own file (chmod 600), never inline here.
 # [[auth.mfa]]

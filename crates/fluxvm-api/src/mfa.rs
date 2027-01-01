@@ -61,26 +61,46 @@ fn now_secs() -> u64 {
         .as_secs()
 }
 
-/// Guest command execution and interactive shells: `/agent`, `/qga/exec`
-/// (VMs and sandboxes) and agent-session `/exec`, `/pty-ticket`, `/pty`.
-fn is_exec_path(path: &str) -> bool {
-    let p = path.trim_end_matches('/');
-    let vm = p.starts_with("/v1/vms/") || p.starts_with("/v1/sandboxes/");
-    let session = p.starts_with("/v1/agents/sessions/");
-    (vm && (p.ends_with("/agent") || p.ends_with("/qga/exec") || p.ends_with("/exec")))
-        || (session && (p.ends_with("/exec") || p.ends_with("/pty-ticket") || p.ends_with("/pty")))
+/// Whether a request runs commands in a guest, opens a shell, console or
+/// network path into one, or hands out what is needed to do so (a websocket
+/// ticket, an SSH key). Tickets are redeemed without a token, so the code has to
+/// be asked for when they are issued.
+fn is_exec_request(method: &str, path: &str) -> bool {
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    let read = method == "GET" || method == "HEAD";
+    match parts.as_slice() {
+        // Interactive upgrades are GETs.
+        ["v1", "vms", _, "console" | "serial" | "tunnel"]
+        | ["v1", "vms", _, "ports", _]
+        | ["v1", "sandboxes", _, "ws", ..]
+        | ["v1", "agents", "sessions", _, "pty" | "ssh"] => true,
+        _ if read => false,
+        ["v1", "vms" | "sandboxes", _, rest @ ..] => matches!(
+            rest,
+            ["agent" | "exec" | "ws-ticket" | "process" | "speculate" | "input"]
+                | ["agent", "put-file"]
+                | ["qga", "exec"]
+                | ["guest", "password" | "ssh-keys"]
+        ),
+        ["v1", "agents", "sessions", _, rest @ ..] => matches!(
+            rest,
+            ["exec" | "replay" | "pty-ticket" | "pty" | "input" | "jobs"]
+                | ["exec", "stream"]
+                | ["jobs", _, "stdin"]
+        ),
+        ["v1", "kube", _, "pods", _, _, "exec-ticket"] => true,
+        _ => false,
+    }
 }
 
 fn scope_applies(scope: MfaScope, method: &str, path: &str) -> bool {
-    // `GET .../pty` upgrades to an interactive shell, so it is exec despite
-    // being a GET.
-    let is_pty = path.trim_end_matches('/').ends_with("/pty");
-    if (method == "GET" || method == "HEAD") && !is_pty {
-        return false;
+    // Shells and consoles need a code under either scope, GET or not.
+    if is_exec_request(method, path) {
+        return true;
     }
     match scope {
-        MfaScope::Exec => is_exec_path(path),
-        MfaScope::Write => true,
+        MfaScope::Exec => false,
+        MfaScope::Write => method != "GET" && method != "HEAD",
     }
 }
 
@@ -298,6 +318,51 @@ mod tests {
             "POST",
             "/v1/agents/sessions/s1/pty-ticket"
         ));
+    }
+
+    #[test]
+    fn interactive_routes_and_tickets_need_a_code() {
+        let get = [
+            "/v1/vms/abc/console",
+            "/v1/vms/abc/serial",
+            "/v1/vms/abc/tunnel",
+            "/v1/vms/abc/ports/shell",
+            "/v1/sandboxes/abc/ws/8080/tty",
+            "/v1/agents/sessions/s1/pty",
+            "/v1/agents/sessions/s1/ssh",
+        ];
+        let post = [
+            "/v1/vms/abc/ws-ticket",
+            "/v1/vms/abc/agent/put-file",
+            "/v1/vms/abc/input",
+            "/v1/vms/abc/guest/password",
+            "/v1/vms/abc/guest/ssh-keys",
+            "/v1/sandboxes/abc/process",
+            "/v1/sandboxes/abc/speculate",
+            "/v1/agents/sessions/s1/exec/stream",
+            "/v1/agents/sessions/s1/jobs",
+            "/v1/agents/sessions/s1/jobs/j1/stdin",
+            "/v1/kube/c1/pods/ns/p1/exec-ticket",
+        ];
+        for scope in [MfaScope::Exec, MfaScope::Write] {
+            for p in get {
+                assert!(scope_applies(scope, "GET", p), "{p}");
+            }
+            for p in post {
+                assert!(scope_applies(scope, "POST", p), "{p}");
+            }
+        }
+        // Reading stays free of a code.
+        for p in [
+            "/v1/vms",
+            "/v1/vms/abc",
+            "/v1/vms/abc/logs",
+            "/v1/vms/abc/guest/ssh-keys",
+            "/v1/agents/sessions/s1/jobs",
+        ] {
+            assert!(!scope_applies(MfaScope::Write, "GET", p), "{p}");
+        }
+        assert!(!scope_applies(MfaScope::Exec, "POST", "/v1/vms/abc/stop"));
     }
 
     #[test]

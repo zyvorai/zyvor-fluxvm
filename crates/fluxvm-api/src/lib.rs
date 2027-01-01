@@ -508,7 +508,12 @@ fn extract_vm_uuid(path: &str) -> Option<Uuid> {
         // short_form_sandbox_proxy_route_is_tenant_scoped below for this fix.
         .or_else(|| path.strip_prefix("/sandbox/"))?;
     let id = rest.split('/').next()?;
-    Uuid::parse_str(id).ok()
+    // The router percent-decodes `{id}` before a handler sees it, so decode it
+    // the same way here: the guard must check the id the handler will act on.
+    let id = percent_encoding::percent_decode_str(id)
+        .decode_utf8()
+        .ok()?;
+    Uuid::parse_str(&id).ok()
 }
 
 /// When a token carries a tenant, scope all `/v1/vms/{uuid}…`,
@@ -11300,6 +11305,56 @@ for (const a of t.ACTIONS) if (a.run.action === "theme") assert(t.THEMES[a.run.n
                 .await,
                 StatusCode::NOT_FOUND
             );
+        }
+
+        #[tokio::test]
+        async fn percent_encoded_ids_are_tenant_scoped() {
+            // The router percent-decodes `{id}` for the handlers, so the guard has to
+            // read the same decoded id, or an encoded one walks past it.
+            let m = manager(tenant_tokens());
+            let mut acme = fixture(BackendKind::FluxVm, VmStatus::Running, true);
+            acme.request.tenant = Some("acme".into());
+            let id = acme.id;
+            m.store.insert(acme).await.unwrap();
+
+            let all: String = id
+                .to_string()
+                .bytes()
+                .map(|b| format!("%{b:02x}"))
+                .collect();
+            // Only the hyphens, in upper-case hex.
+            let some = id.to_string().replace('-', "%2D");
+            let app = router(m);
+            for enc in [all, some] {
+                for (method, path, body) in [
+                    ("GET", format!("/v1/vms/{enc}"), None),
+                    ("DELETE", format!("/v1/vms/{enc}"), None),
+                    (
+                        "POST",
+                        format!("/v1/sandboxes/{enc}/process"),
+                        Some(r#"{"command":["true"]}"#),
+                    ),
+                    ("GET", format!("/sandbox/{enc}/x"), None),
+                ] {
+                    assert_eq!(
+                        request(app.clone(), method, &path, Some("other"), body).await,
+                        StatusCode::NOT_FOUND,
+                        "{method} {path}"
+                    );
+                }
+                // The owner can still use an encoded id, and the record survived.
+                assert_eq!(
+                    request(
+                        app.clone(),
+                        "GET",
+                        &format!("/v1/vms/{enc}"),
+                        Some("acme"),
+                        None
+                    )
+                    .await,
+                    StatusCode::OK
+                );
+            }
         }
 
         #[tokio::test]
