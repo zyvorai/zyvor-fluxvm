@@ -690,6 +690,279 @@ pub(crate) fn parse_bearer_challenge(h: &str) -> Option<Vec<(String, String)>> {
     Some(out)
 }
 
+/// True when `dir` looks like an OCI image layout (`index.json` or `oci-layout`).
+pub fn is_oci_layout(dir: &Path) -> bool {
+    dir.is_dir() && (dir.join("index.json").is_file() || dir.join("oci-layout").is_file())
+}
+
+fn host_arch() -> Arch {
+    if cfg!(target_arch = "aarch64") {
+        Arch::Arm64
+    } else {
+        Arch::Amd64
+    }
+}
+
+fn is_index_doc(doc: &ManifestDoc) -> bool {
+    doc.media_type == MT_OCI_INDEX || doc.media_type == MT_DOCKER_LIST || !doc.manifests.is_empty()
+}
+
+fn pick_platform<'a>(manifests: &'a [Descriptor], arch: &str, os: &str) -> Result<&'a Descriptor> {
+    let exact = manifests.iter().find(|d| {
+        d.platform.as_ref().is_some_and(|p| {
+            p.architecture == arch
+                && p.os == os
+                && (arch != "arm64" || p.variant.as_deref().is_none_or(|v| v == "v8"))
+        })
+    });
+    if let Some(d) = exact {
+        return Ok(d);
+    }
+    let linux = manifests
+        .iter()
+        .filter(|d| {
+            d.platform
+                .as_ref()
+                .is_none_or(|p| p.os == "linux" || p.os.is_empty())
+        })
+        .collect::<Vec<_>>();
+    if linux.len() == 1 {
+        return Ok(linux[0]);
+    }
+    if manifests.len() == 1 {
+        return Ok(&manifests[0]);
+    }
+    let available: Vec<String> = manifests
+        .iter()
+        .map(|d| {
+            d.platform.as_ref().map_or_else(
+                || d.digest.clone(),
+                |p| format!("{}/{}", p.os, p.architecture),
+            )
+        })
+        .collect();
+    bail!(
+        "this image has no {os}/{arch} variant (available: {}); pass --platform",
+        available.join(", ")
+    )
+}
+
+fn pulled_from_manifest(
+    store: &BlobStore,
+    bytes: &[u8],
+    digest: String,
+    reference: String,
+) -> Result<PulledImage> {
+    let doc: ManifestDoc = serde_json::from_slice(bytes).context("parsing image manifest")?;
+    if !doc.media_type.is_empty()
+        && doc.media_type != MT_OCI_MANIFEST
+        && doc.media_type != MT_DOCKER_MANIFEST
+    {
+        bail!("unsupported manifest media type {:?}", doc.media_type);
+    }
+    let cfg_desc = doc.config.context("manifest has no config")?;
+    let cfg_bytes = store.read(&cfg_desc.digest)?;
+    let got = sha256_digest(&cfg_bytes);
+    if got != cfg_desc.digest {
+        bail!(
+            "config {} does not match its digest (got {got})",
+            cfg_desc.digest
+        );
+    }
+    let cfg: ConfigDoc = serde_json::from_slice(&cfg_bytes).context("parsing image config")?;
+    if cfg.rootfs.diff_ids.len() != doc.layers.len() {
+        bail!(
+            "manifest has {} layers but the config lists {} diff_ids",
+            doc.layers.len(),
+            cfg.rootfs.diff_ids.len()
+        );
+    }
+    let mut layers = Vec::with_capacity(doc.layers.len());
+    for (l, diff_id) in doc.layers.iter().zip(&cfg.rootfs.diff_ids) {
+        validate_digest(diff_id)?;
+        let compression = Compression::from_media_type(&l.media_type)?;
+        if !store.has(&l.digest) {
+            bail!(
+                "layer {} is missing from the layout at {}",
+                l.digest,
+                store.root().display()
+            );
+        }
+        layers.push(Layer {
+            digest: l.digest.clone(),
+            size: l.size,
+            compression,
+            diff_id: diff_id.clone(),
+        });
+    }
+    let architecture = if cfg.architecture.is_empty() {
+        "amd64".into()
+    } else {
+        cfg.architecture
+    };
+    Ok(PulledImage {
+        reference,
+        manifest_digest: digest,
+        config_digest: cfg_desc.digest,
+        config: cfg.config.unwrap_or_default(),
+        layers,
+        architecture,
+    })
+}
+
+fn image_from_document(
+    store: &BlobStore,
+    bytes: &[u8],
+    digest: Option<&str>,
+    arch: &str,
+    os: &str,
+    reference: &str,
+    depth: u8,
+) -> Result<PulledImage> {
+    if depth > 4 {
+        bail!("image index is nested too deeply");
+    }
+    let digest = digest
+        .map(str::to_string)
+        .unwrap_or_else(|| sha256_digest(bytes));
+    if digest.starts_with("sha256:") {
+        validate_digest(&digest)?;
+        let got = sha256_digest(bytes);
+        if digest != got && depth > 0 {
+            bail!("blob {digest} does not match its digest (got {got})");
+        }
+    }
+    let doc: ManifestDoc =
+        serde_json::from_slice(bytes).context("parsing image index or manifest")?;
+    if is_index_doc(&doc) {
+        let pick = pick_platform(&doc.manifests, arch, os)?;
+        let mbytes = store.read(&pick.digest)?;
+        return image_from_document(
+            store,
+            &mbytes,
+            Some(&pick.digest),
+            arch,
+            os,
+            reference,
+            depth + 1,
+        );
+    }
+    pulled_from_manifest(store, bytes, digest, reference.to_string())
+}
+
+/// Open an OCI image layout directory (`oci-layout`, `index.json`, `blobs/sha256/...`)
+/// and return the blob store plus the chosen platform image.
+///
+/// When `platform` is omitted, the host architecture is preferred; if the index has only
+/// one image, that one is used.
+pub fn open_layout(dir: &Path, platform: Option<&str>) -> Result<(BlobStore, PulledImage)> {
+    anyhow::ensure!(dir.is_dir(), "{} is not a directory", dir.display());
+    let index_path = dir.join("index.json");
+    let bytes = std::fs::read(&index_path).with_context(|| {
+        format!(
+            "{} is not an OCI image layout (missing index.json)",
+            dir.display()
+        )
+    })?;
+    if let Ok(layout) = std::fs::read_to_string(dir.join("oci-layout")) {
+        let v: serde_json::Value = serde_json::from_str(&layout).unwrap_or(serde_json::Value::Null);
+        if let Some(ver) = v.get("imageLayoutVersion").and_then(|v| v.as_str())
+            && ver != "1.0.0"
+        {
+            bail!(
+                "{} has unsupported imageLayoutVersion {ver:?} (expected 1.0.0)",
+                dir.display()
+            );
+        }
+    }
+    let arch = match platform {
+        Some(p) => Arch::parse(p)?,
+        None => host_arch(),
+    };
+    let store = BlobStore::new(dir);
+    let reference = format!("oci-layout:{}", dir.display());
+    let image = image_from_document(&store, &bytes, None, arch.as_str(), "linux", &reference, 0)?;
+    Ok((store, image))
+}
+
+/// Build a tiny OCI image layout under `dir` whose single layer contains `files`.
+/// Used by crate tests (SBOM / scan) to exercise `open_layout` without a registry.
+#[cfg(test)]
+pub(crate) fn write_test_layout(
+    dir: &Path,
+    files: &[(&str, &str)],
+    architecture: &str,
+) -> PulledImage {
+    use std::io::Write;
+    let mut tar = tar::Builder::new(Vec::new());
+    for (path, body) in files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(body.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        tar.append_data(&mut h, path, body.as_bytes()).unwrap();
+    }
+    let tar = tar.into_inner().unwrap();
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    enc.write_all(&tar).unwrap();
+    let layer = enc.finish().unwrap();
+    let store = BlobStore::new(dir);
+    let layer_d = sha256_digest(&layer);
+    store.put(&layer_d, &layer).unwrap();
+    let diff_id = sha256_digest(&tar);
+    let config = serde_json::to_vec(&serde_json::json!({
+        "architecture": architecture,
+        "os": "linux",
+        "rootfs": {"type": "layers", "diff_ids": [diff_id]}
+    }))
+    .unwrap();
+    let config_d = sha256_digest(&config);
+    store.put(&config_d, &config).unwrap();
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": MT_OCI_MANIFEST,
+        "config": {
+            "mediaType": "application/vnd.oci.image.config.v1+json",
+            "digest": config_d,
+            "size": config.len()
+        },
+        "layers": [{
+            "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "digest": layer_d,
+            "size": layer.len()
+        }]
+    }))
+    .unwrap();
+    let manifest_d = sha256_digest(&manifest);
+    store.put(&manifest_d, &manifest).unwrap();
+    let index = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": MT_OCI_INDEX,
+        "manifests": [{
+            "mediaType": MT_OCI_MANIFEST,
+            "digest": manifest_d,
+            "size": manifest.len(),
+            "platform": {"architecture": architecture, "os": "linux"}
+        }]
+    }))
+    .unwrap();
+    std::fs::write(dir.join("index.json"), index).unwrap();
+    std::fs::write(dir.join("oci-layout"), br#"{"imageLayoutVersion":"1.0.0"}"#).unwrap();
+    PulledImage {
+        reference: format!("oci-layout:{}", dir.display()),
+        manifest_digest: manifest_d,
+        config_digest: config_d,
+        config: ImageConfig::default(),
+        layers: vec![Layer {
+            digest: layer_d,
+            size: layer.len() as u64,
+            compression: Compression::Gzip,
+            diff_id,
+        }],
+        architecture: architecture.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1025,5 +1298,64 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("no linux/riscv64"), "{err}");
+    }
+
+    #[test]
+    fn open_layout_reads_an_index_and_its_layers() {
+        let dir = tempfile::tempdir().unwrap();
+        let written = write_test_layout(
+            dir.path(),
+            &[("lib/apk/db/installed", "P:musl\nV:1.2.4-r2\n")],
+            "amd64",
+        );
+        assert!(is_oci_layout(dir.path()));
+        let (store, img) = open_layout(dir.path(), Some("linux/amd64")).unwrap();
+        assert_eq!(img.manifest_digest, written.manifest_digest);
+        assert_eq!(img.architecture, "amd64");
+        assert_eq!(img.layers.len(), 1);
+        assert!(store.has(&img.layers[0].digest));
+        assert_eq!(img.layers[0].compression, Compression::Gzip);
+    }
+
+    #[test]
+    fn open_layout_picks_the_requested_platform_from_an_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let amd = write_test_layout(dir.path(), &[("a", "1")], "amd64");
+        // Add a second, empty arm64 entry that points at a missing digest so a wrong
+        // default would fail; rewrite the index to list both.
+        let arm_digest = format!("sha256:{}", "ab".repeat(32));
+        let index = serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": MT_OCI_INDEX,
+            "manifests": [
+                {"mediaType": MT_OCI_MANIFEST, "digest": arm_digest, "size": 1,
+                 "platform": {"architecture": "arm64", "os": "linux"}},
+                {"mediaType": MT_OCI_MANIFEST, "digest": amd.manifest_digest, "size": 1,
+                 "platform": {"architecture": "amd64", "os": "linux"}}
+            ]
+        }))
+        .unwrap();
+        std::fs::write(dir.path().join("index.json"), index).unwrap();
+        let (_, img) = open_layout(dir.path(), Some("linux/amd64")).unwrap();
+        assert_eq!(img.manifest_digest, amd.manifest_digest);
+        let err = open_layout(dir.path(), Some("linux/arm64"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("arm_digest")
+                || err.contains("missing")
+                || err.contains("reading blob")
+                || err.contains("No such file")
+                || err.contains(arm_digest.as_str()),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_directory_without_index_json_is_not_a_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_oci_layout(dir.path()));
+        let err = open_layout(dir.path(), None).unwrap_err().to_string();
+        assert!(err.contains("index.json"), "{err}");
     }
 }

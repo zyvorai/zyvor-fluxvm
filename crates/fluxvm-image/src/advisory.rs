@@ -20,9 +20,7 @@ pub const FORMAT: &str = "fluxvm-advisories-v1";
 /// Largest advisory file accepted from `--update`.
 pub const MAX_BYTES: usize = 256 * 1024 * 1024;
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     #[default]
@@ -55,6 +53,15 @@ impl Severity {
     }
 }
 
+impl<'de> Deserialize<'de> for Severity {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Self::parse(&s).ok_or_else(|| {
+            serde::de::Error::unknown_variant(&s, &["unknown", "low", "medium", "high", "critical"])
+        })
+    }
+}
+
 fn star() -> String {
     "*".into()
 }
@@ -83,6 +90,7 @@ pub struct AdvisoryFile {
     #[serde(default)]
     pub format: String,
     /// When the data was current (the feed's own date, else when it was fetched).
+    #[serde(default)]
     pub updated_unix: u64,
     /// Where it came from: a URL or a file path.
     #[serde(default)]
@@ -121,10 +129,87 @@ pub fn save(state_dir: &Path, file: &AdvisoryFile) -> Result<()> {
     Ok(())
 }
 
-/// Parse either input shape. `fallback_unix` dates data that does not carry its own date (an OSV dump).
+/// JSON or YAML into a `serde_json::Value`. JSON is tried first when the text starts with `{` or `[`.
+fn document(bytes: &[u8]) -> Result<serde_json::Value> {
+    let t = bytes
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .map(|i| &bytes[i..])
+        .unwrap_or(bytes);
+    let looks_json = t.first().is_some_and(|c| *c == b'{' || *c == b'[');
+    if looks_json {
+        match serde_json::from_slice(bytes) {
+            Ok(v) => return Ok(v),
+            Err(je) => match yaml_value(bytes) {
+                Ok(v) => return Ok(v),
+                Err(_) => return Err(je).context("the file is not JSON"),
+            },
+        }
+    }
+    yaml_value(bytes)
+}
+
+fn yaml_value(bytes: &[u8]) -> Result<serde_json::Value> {
+    let text = std::str::from_utf8(bytes).context("the file is not valid UTF-8")?;
+    let y: serde_yaml::Value =
+        serde_yaml::from_str(text).context("the file is not YAML or JSON")?;
+    serde_json::to_value(y).context("converting the YAML document")
+}
+
+/// Expand `ranges: [{introduced, fixed}, ...]` on an advisory into one record per range.
+fn flatten_advisory_ranges(v: &mut serde_json::Value) {
+    let Some(arr) = v.get_mut("advisories").and_then(|a| a.as_array_mut()) else {
+        return;
+    };
+    let mut out = Vec::new();
+    for item in arr.iter() {
+        match item.get("ranges").and_then(|r| r.as_array()) {
+            Some(ranges) if !ranges.is_empty() => {
+                for r in ranges {
+                    let mut one = item.clone();
+                    if let Some(obj) = one.as_object_mut() {
+                        obj.remove("ranges");
+                        match r.get("introduced") {
+                            Some(i) => {
+                                obj.insert("introduced".into(), i.clone());
+                            }
+                            None => {
+                                obj.remove("introduced");
+                            }
+                        }
+                        match r.get("fixed") {
+                            Some(f) => {
+                                obj.insert("fixed".into(), f.clone());
+                            }
+                            None => {
+                                obj.remove("fixed");
+                            }
+                        }
+                    }
+                    out.push(one);
+                }
+            }
+            _ => out.push(item.clone()),
+        }
+    }
+    *arr = out;
+}
+
+fn looks_like_fluxvm_advisory_list(v: &serde_json::Value) -> bool {
+    v.as_array().is_some_and(|a| {
+        a.iter()
+            .any(|i| i.get("package").and_then(|p| p.as_str()).is_some())
+    })
+}
+
+/// Parse either input shape (JSON or YAML). `fallback_unix` dates data that does not carry its own date (an OSV dump).
 pub fn parse(bytes: &[u8], fallback_unix: u64) -> Result<AdvisoryFile> {
-    let v: serde_json::Value = serde_json::from_slice(bytes).context("the file is not JSON")?;
+    let mut v = document(bytes)?;
+    if looks_like_fluxvm_advisory_list(&v) {
+        v = serde_json::json!({ "advisories": v });
+    }
     if v.get("advisories").is_some_and(|a| a.is_array()) {
+        flatten_advisory_ranges(&mut v);
         let mut f: AdvisoryFile =
             serde_json::from_value(v).context("not a fluxvm advisory file")?;
         if f.updated_unix == 0 {
@@ -730,5 +815,47 @@ mod tests {
         };
         save(d.path(), &f).unwrap();
         assert_eq!(load(d.path()).unwrap().unwrap(), f);
+    }
+
+    #[test]
+    fn yaml_and_ranges_expand_into_advisories() {
+        let y = r#"
+advisories:
+  - id: CVE-2024-1
+    package: openssl
+    ecosystem: deb
+    severity: high
+    summary: old
+    ranges:
+      - introduced: "1.1.0"
+        fixed: "1.1.1k"
+      - introduced: "3.0.0"
+        fixed: "3.0.12"
+  - id: CVE-2024-2
+    package: musl
+    ecosystem: apk
+    severity: MEDIUM
+    introduced: "1.2.0"
+    fixed: "1.2.5"
+"#;
+        let f = parse(y.as_bytes(), 9).unwrap();
+        assert_eq!(f.advisories.len(), 3);
+        assert_eq!(f.advisories[0].fixed.as_deref(), Some("1.1.1k"));
+        assert_eq!(f.advisories[1].introduced.as_deref(), Some("3.0.0"));
+        assert_eq!(f.advisories[2].severity, Severity::Medium);
+        assert!(matches(&f.advisories[0], &pkg("deb", "openssl", "1.1.1")));
+        assert!(!matches(&f.advisories[0], &pkg("deb", "openssl", "1.1.1k")));
+        assert!(matches(&f.advisories[1], &pkg("deb", "openssl", "3.0.11")));
+        assert!(!matches(&f.advisories[1], &pkg("deb", "openssl", "3.0.12")));
+    }
+
+    #[test]
+    fn a_yaml_list_is_a_fluxvm_advisory_file() {
+        let y =
+            "- id: CVE-1\n  package: musl\n  ecosystem: apk\n  severity: low\n  fixed: \"1.2.5\"\n";
+        let f = parse(y.as_bytes(), 1).unwrap();
+        assert_eq!(f.advisories.len(), 1);
+        assert_eq!(f.advisories[0].package, "musl");
+        assert_eq!(f.updated_unix, 1);
     }
 }
