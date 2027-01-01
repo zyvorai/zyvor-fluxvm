@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Pure helpers for the Schedules card of the Mac page: the shape of `GET /v1/mac/schedules`, a check of the add form before it is

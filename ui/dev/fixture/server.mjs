@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // FIXTURE DATA, DEV ONLY. A small stand-in for a FluxVM daemon so Studio can be looked at with charts that have data.

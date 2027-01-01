@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Minimal DHCPv4 client packets (RFC 2131): DISCOVER/REQUEST out, OFFER/ACK/NAK in. The socket and interface

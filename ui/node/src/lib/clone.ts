@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 /** Why Clone is unavailable for a machine in this state, or null when it is allowed. The daemon copies the disk, so it needs a stopped machine. */

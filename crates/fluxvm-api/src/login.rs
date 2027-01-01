@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Studio username/password login: `GET/DELETE /v1/auth/sessions` (own sessions), `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/auth/session`, and the

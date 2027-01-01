@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # Is this host ready for FluxVM? With `fluxctl` on PATH (or built in ./target) this runs `fluxctl doctor --host-only`, so the

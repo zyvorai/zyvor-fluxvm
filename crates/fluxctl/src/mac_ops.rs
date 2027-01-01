@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! The operations layer of `fluxctl mac`: enforced healthchecks, `supervise` (restart policies), TTLs and the reaper, `run --verify`.

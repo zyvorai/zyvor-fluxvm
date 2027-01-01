@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Labels on the Macs of a fleet. A label is `key=value` on a host entry of the inventory (`labels: [zone=lab]`); the scheduler already

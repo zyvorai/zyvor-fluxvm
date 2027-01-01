@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // The shapes and words of the Network observe and capture pages: `GET /v1/netobs/flows`, `/v1/netobs/history`, `/v1/netobs/capture`

@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! What `fluxctl kube certs` and `fluxctl kube secrets ls` show, and what Studio's Secrets and Certificates pages show, worked out

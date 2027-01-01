@@ -1,4 +1,4 @@
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 # The one fluxvm.service: scripts/deploy-remote.sh, the release tarball (share/systemd/) and the Linux

@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! The HPACK static Huffman code (RFC 7541 Appendix B): `(bit length, code)` for symbols 0..=255 and EOS (256).

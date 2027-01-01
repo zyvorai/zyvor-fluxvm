@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Install the guest kernel the firecracker and flux-vm backends boot: an uncompressed vmlinux from Firecracker's CI
 # artifacts, verified against the SHA-256 pinned below. It installs the file only; /etc/fluxvm.toml is not edited.

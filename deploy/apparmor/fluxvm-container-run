@@ -1,4 +1,4 @@
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # AppArmor profile that lets FluxVM's container launcher create user namespaces.

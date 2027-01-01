@@ -70,7 +70,7 @@ index 0000000..1fb5623
 --- /dev/null
 +++ b/crates/fluxvm-container-agent/Cargo.toml
 @@ -0,0 +1,20 @@
-+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +[package]
@@ -96,7 +96,7 @@ index 0000000..1474879
 --- /dev/null
 +++ b/crates/fluxvm-container-agent/src/main.rs
 @@ -0,0 +1,729 @@
-+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +//! Minimal in-guest OCI process supervisor for FluxVM's containerd runtime.
@@ -831,7 +831,7 @@ index 0000000..302b0fe
 --- /dev/null
 +++ b/crates/fluxvm-container-client/Cargo.toml
 @@ -0,0 +1,16 @@
-+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +[package]
@@ -853,7 +853,7 @@ index 0000000..9db08e0
 --- /dev/null
 +++ b/crates/fluxvm-container-client/src/lib.rs
 @@ -0,0 +1,183 @@
-+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +use anyhow::{Context, Result, bail};
@@ -1042,7 +1042,7 @@ index 0000000..15ef8f6
 --- /dev/null
 +++ b/crates/fluxvm-container-protocol/Cargo.toml
 @@ -0,0 +1,13 @@
-+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +[package]
@@ -1061,7 +1061,7 @@ index 0000000..0fdb9c7
 --- /dev/null
 +++ b/crates/fluxvm-container-protocol/src/lib.rs
 @@ -0,0 +1,164 @@
-+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +//! Container lifecycle protocol spoken between `containerd-shim-fluxvm-v2`
@@ -1231,7 +1231,7 @@ index 0000000..1f4b94b
 --- /dev/null
 +++ b/crates/fluxvm-containerd-shim/Cargo.toml
 @@ -0,0 +1,31 @@
-+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +[package]
@@ -1268,7 +1268,7 @@ index 0000000..832eb56
 --- /dev/null
 +++ b/crates/fluxvm-containerd-shim/src/main.rs
 @@ -0,0 +1,600 @@
-+// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
++// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 +// SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 +
 +//! containerd runtime-v2 shim for FluxVM secure containers.

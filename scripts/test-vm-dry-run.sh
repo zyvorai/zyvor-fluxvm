@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Opt-in, root-only lab test: dry-run against a native-KVM VM sandbox reverts
 # BOTH guest memory and disk. Starts its own throwaway daemon (own state dirs,

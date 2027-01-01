@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Enforced `HEALTHCHECK` for `fluxctl mac` instances. The Macfile records a healthcheck in the image config; this module runs it:

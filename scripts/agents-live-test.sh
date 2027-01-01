@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: Apache-2.0
 # Live test of every FluxVM LaunchAgent command on a real Mac: `fluxctl agents` (list, show, logs, restart, stop, repair, repoint) and the `status`
 # command of each agent family (daemon `service`, `kube agent`, `kube agent node`, `node-agent`, `helper-agent vmnet|usb`).

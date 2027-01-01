@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // MOCK DATA, TEST ONLY. The Platform, Network and Host routes of the node mock (e2e/mock-node.mjs): host hardware, storage, mediated

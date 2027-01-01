@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Original 90 s track: 96 bpm, A minor, Am-F-C-G, 36 bars of 2.5 s. Deterministic (seeded noise).

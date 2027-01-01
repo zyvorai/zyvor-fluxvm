@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Gated Windows offline-customize smoke test. Skips unless WINDOWS_IMAGE or
 # KRYTON_WINDOWS_IMAGE is set to a Windows qcow2/raw disk. Does not boot the guest.

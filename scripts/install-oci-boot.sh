@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Install the boot artifacts container sandboxes need on a Mac (`oci-kernel`, `oci-initrd`) into <state_dir>/oci/boot,
 # where `apple.oci_kernel` and `apple.oci_initrd` find them by default. Each file is checked against its .sha256 first.

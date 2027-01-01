@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
-// Copyright 2026 Zyvor AI Labs
+// Copyright 2027 Zyvor AI Labs
 //
 // fluxvm-vz-runner: runs one VM on Apple's Virtualization.framework for FluxVM's `vz` backend.
 // Adapted from Zyvor Velora's verified runner code (Zyvor Production Licence v2.0). Usage:

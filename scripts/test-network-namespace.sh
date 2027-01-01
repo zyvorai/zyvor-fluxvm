@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Real-hardware regression test for per-VM network namespaces
 # (NetworkSpec::Tap { netns: true }, fluxvm_network::netns). Boots a real

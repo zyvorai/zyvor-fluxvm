@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Build the Python, TypeScript and Go SDK packages and use them from the built artifacts. Publishes nothing.
 #   scripts/check-sdk-packages.sh      (needs python3 with venv, node + npm, go)

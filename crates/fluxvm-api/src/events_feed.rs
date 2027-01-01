@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! `GET /v1/events?source=...` and `GET /v1/events/stream?source=...`: the merged feed (VM, Mac, Kubernetes, container,

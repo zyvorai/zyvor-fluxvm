@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Screenshots of Studio for a design review: node shots.cjs http://127.0.0.1:PORT OUT_DIR [prefix] [--quick]

@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! `fluxctl usage [--by vm|day|label:KEY] [--since 7d] [--label SELECTOR] [--json]`: what each VM used (CPU seconds, memory

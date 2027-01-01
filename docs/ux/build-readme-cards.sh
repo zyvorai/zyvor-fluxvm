@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 # Render docs/ux/ebpf-*.html to 3200px-wide JPEGs used by docs/ebpf.md. Needs Google Chrome and macOS `sips`.

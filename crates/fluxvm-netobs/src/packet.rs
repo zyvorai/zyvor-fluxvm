@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! A bounds-checked parser for the frames a guest NIC carries: Ethernet (with 802.1Q/802.1ad tags), ARP, IPv4,

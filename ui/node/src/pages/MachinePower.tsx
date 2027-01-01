@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Machine drawer, "Power and lifecycle": hibernate, freeze, kill, start from a checkpoint, fork, rename and labels, save as template.

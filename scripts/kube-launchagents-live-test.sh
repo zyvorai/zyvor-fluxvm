@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Live check of the macOS LaunchAgent features on a real Apple Silicon Mac with a running k3s cluster that has a worker
 # (`fluxctl kube up --name NAME --workers 1`). Nothing here is run in CI. Each step prints PASS/FAIL; exit 1 on any FAIL.

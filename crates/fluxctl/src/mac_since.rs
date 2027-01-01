@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! `--since` values for `fluxctl mac events` and `mac logs`: a duration back from now (`90s`, `10m`, `2h`, `1d`, `1h30m`), an

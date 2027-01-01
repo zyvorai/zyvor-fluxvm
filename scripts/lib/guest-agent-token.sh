@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 #
 # For tests that boot the hypervisor on a private copy of a guest disk, without `fluxctl create`. The guest agent

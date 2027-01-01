@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Instance TTL, ownership labels and the reaper. `mac run --ttl 2h` stamps `fluxvm.mac.expires` (unix seconds) on the instance;

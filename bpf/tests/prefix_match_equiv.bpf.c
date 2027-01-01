@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor
+// Copyright 2027 Zyvor
 // SPDX-License-Identifier: GPL-2.0-only
 //
 // TEST-ONLY oracle for scripts/test-pod-policy-verdict.py.

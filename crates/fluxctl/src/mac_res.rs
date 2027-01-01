@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 //! Clap surface and dispatch for `fluxctl mac volume ...` and `fluxctl mac network ...` (logic in `mac_volume` and `mac_net`).

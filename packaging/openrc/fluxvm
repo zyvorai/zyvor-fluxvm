@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# Copyright 2026 Zyvor
+# Copyright 2027 Zyvor
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 # The OpenRC counterpart of packaging/systemd/fluxvm.service, for Linux hosts without systemd (Gentoo, Artix, Devuan, ...).

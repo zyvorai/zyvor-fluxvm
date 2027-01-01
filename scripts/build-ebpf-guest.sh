@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 # Build bpf/fluxvm_guest_cgroup.bpf.o (Set 8S) and bpf/fluxvm_guest_lsm.bpf.o
 # (Set 9S) for embedding into fluxvm-container-agent (crates/fluxvm-
