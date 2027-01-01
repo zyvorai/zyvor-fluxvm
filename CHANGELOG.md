@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.41 (2027-01-01)
+
 ### Security
 
 - A tenant-scoped token can no longer reach another tenant's VM or sandbox by percent-encoding the id in the path.
