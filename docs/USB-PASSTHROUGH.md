@@ -3,10 +3,7 @@
 Design for attaching a host USB device to a FluxVM guest.
 
 This is not an implementation. It records what the tree already does, what
-each VMM can realistically support, and a recommended path for Linux. The
-Kiri parity roadmap (`feat/kiri-parity-roadmap`, `docs/KIRI-PARITY.md`) lists
-"attach host USB devices to a guest" as a P3 item and marks it "not a current
-focus." This note is that design.
+each VMM can realistically support, and a recommended path for Linux.
 
 ## What the code supports today
 
@@ -523,5 +520,3 @@ implementation inside Firecracker or `fluxvm-hypervisor`.
 - [NATIVE design (in-tree VMM)](https://github.com/zyvorai/zyvor-fluxvm/blob/main/crates/fluxvm-hypervisor/DESIGN.md) —
   USB is an explicit non-goal of that engine
 - [NEXT-FEATURES.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/NEXT-FEATURES.md) — cross-area backlog pointer
-- Kiri parity roadmap (branch `feat/kiri-parity-roadmap`,
-  `docs/KIRI-PARITY.md`) — P3 USB passthrough

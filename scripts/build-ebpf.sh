@@ -4,7 +4,7 @@
 # Build fluxvm_tc.bpf.o, fluxvm_xdp.bpf.o and runtime-intelligence BPF into dist/bpf/ (or OUT_DIR).
 # Service Fabric objects are also emitted as map-tier variants
 # (fluxvm_service_tier_{S,M,L}.bpf.o and matching xdp/connect ELFs).
-# Docs: docs/network-fabric.md · docs/service-fabric-phase6.md · docs/runtime-intelligence.md
+# Docs: docs/network-fabric.md · docs/internal/service-fabric-phase6.md · docs/runtime-intelligence.md
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

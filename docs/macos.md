@@ -1000,7 +1000,7 @@ Two things seen in the same runs that matter when you write guest-side tooling o
   the volume that holds them.
 - Restoring a snapshot (warm starts, the warm sandbox pool, speculate) needs an unlocked login session; each path falls back to a cold boot
   where it can.
-- Container warm-pool slots are hidden from `fluxctl ls` and `GET /v1/vms` unless you pass `--all` / `?all=true` or select
+- Container warm-pool slots are hidden from `fluxctl list` and `GET /v1/vms` unless you pass `--all` / `?all=true` or select
   `fluxvm.oci-warm`. A sandbox claimed from a warm slot is not hibernated until it restarts, because its root disk is a hot-attached
   USB disk.
 - The Mac's DHCP server keeps one lease per MAC for a day, so a deleted VM's MAC is handed to the next new VM (and with it the old

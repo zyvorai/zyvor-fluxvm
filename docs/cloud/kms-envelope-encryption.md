@@ -34,7 +34,7 @@ The KEK never leaves the KMS. The cloud storage sees ciphertext, the manifest se
 | 3 | The **context is the backup's key directory** (`<prefix>/<chain>/<sequence>-<backup>`), computed from where the object lives | A layer set copied under another backup's manifest does not open; the manifest cannot choose its own context |
 | 4 | **The recorded key id wins on restore** | Rotation: new backups use the configured key, old ones open with the key id/ARN/version in their manifest |
 | 5 | **Manifest version 2 only when a layer has a wrapped key** | Unencrypted and raw-key backups keep writing version 1, byte for byte as before. A build that predates this refuses a version 2 manifest instead of misreading it |
-| 6 | The encryption block rides in the **request** (`encryption.kms`) for backup, restore and synthesize, and in the **target file** (`"encryption": {"kms": ...}`) for `fluxctl doctor --backup-target` and `fluxctl backup-verify check --target` | `Target` stays unchanged; scheduled `backup-verify job`s do not take a KMS block yet (see limits) |
+| 6 | The encryption block rides in the **request** (`encryption.kms`) for backup, restore and synthesize, and in the **target file** (`"encryption": {"kms": ...}`) for `fluxctl doctor --backup-target` and `fluxctl backup-verify verify --target` | `Target` stays unchanged; scheduled `backup-verify job`s do not take a KMS block yet (see limits) |
 | 7 | **No fallback, ever**: a KMS error, a wrong key, a changed context, an unreachable KMS or a missing credential fails the backup or restore | A silent fall back to a plaintext or raw-key path would defeat the point |
 
 ## Configuration
@@ -212,7 +212,7 @@ the identity needs `get`, `wrapKey` and `unwrapKey`. `A256KW` needs a Managed HS
 | SigV4 for `kms` accepted by AWS with `x-amz-content-sha256` signed and sent | KMS does not require that header; AWS may ignore or accept it **[verify]** |
 | Entra, STS, metadata and IMDS responses from real services | Field names and the numeric-or-string `expires_in` are handled from memory of the docs |
 | GCP `crc32c` integrity fields, Key Vault `RSA-OAEP-256` sizes with real keys | Not used |
-| Scheduled `backup-verify job` with a KMS block | Not wired: such jobs report KMS-wrapped layers as unverified. `fluxctl backup-verify check --target` does take the block |
+| Scheduled `backup-verify job` with a KMS block | Not wired: such jobs report KMS-wrapped layers as unverified. `fluxctl backup-verify verify --target` does take the block |
 | REST `CbtEncryption` in Studio or the Terraform provider | The OpenAPI schema is updated; the Studio form and other clients are not |
 | `fluxctl` command to re-wrap existing manifests | The library function exists; no command |
 | End-to-end CBT backup and restore of a real VM with a KMS block | The scheduler paths compile and the key handling is unit-tested; the existing CBT integration tests use raw keys |
