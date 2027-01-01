@@ -244,7 +244,7 @@ All open and recently fixed issues, with what has and has not been re-tested: [k
 | Start | [Install](docs/install.md) · [Getting started](docs/getting-started.md) · Tutorials: [Linux](docs/tutorials/linux/README.md), [Mac](docs/tutorials/mac/README.md) |
 | Use | [Common tasks and upgrading](docs/common-tasks.md) · [Operations](docs/operations.md) · [Troubleshooting](docs/troubleshooting.md) · [Cluster guide](docs/cluster-guide.md) |
 | Reference | [All areas](docs/index.md) · [REST API](docs/api.md) · [Production checklist](docs/PRODUCTION.md) · [Features](FEATURES.md) |
-| <a id="faq"></a><a id="ecosystem"></a><a id="who-does-what-users"></a><a id="using-fluxvm-through-ragnarok"></a>Project | [FAQ](docs/faq.md) · [Ecosystem](docs/ecosystem.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Client overview (PDF)](docs/FluxVM-Client-Overview.pdf) |
+| <a id="faq"></a><a id="ecosystem"></a><a id="who-does-what-users"></a><a id="using-fluxvm-through-ragnarok"></a>Project | [FAQ](docs/faq.md) · [Ecosystem](docs/ecosystem.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) |
 
 <a id="license"></a>
 

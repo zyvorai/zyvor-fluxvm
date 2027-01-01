@@ -19,6 +19,8 @@ pub enum ScanFormat {
     #[default]
     Table,
     Json,
+    /// SARIF 2.1.0, for code-scanning dashboards such as GitHub's.
+    Sarif,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -52,7 +54,7 @@ pub struct ScanArgs {
     #[arg(long, value_name = "FILE")]
     pub advisories: Option<PathBuf>,
 
-    /// How to print findings (`table` or `json`).
+    /// How to print findings (`table`, `json` or `sarif`).
     #[arg(long, value_enum, default_value_t = ScanFormat::Table, ignore_case = true)]
     pub format: ScanFormat,
 
@@ -214,6 +216,138 @@ pub fn render_table(r: &ScanReport) -> String {
     o
 }
 
+/// SARIF level for a severity.
+fn sarif_level(s: Severity) -> &'static str {
+    match s {
+        Severity::Critical | Severity::High => "error",
+        Severity::Medium => "warning",
+        Severity::Low | Severity::Unknown => "note",
+    }
+}
+
+/// The 0-10 `security-severity` score code-scanning dashboards rank rules by.
+fn sarif_score(s: Severity) -> Option<&'static str> {
+    match s {
+        Severity::Critical => Some("9.5"),
+        Severity::High => Some("8.0"),
+        Severity::Medium => Some("5.5"),
+        Severity::Low => Some("2.0"),
+        Severity::Unknown => None,
+    }
+}
+
+/// An image reference or layout path as a relative URI. `:` is escaped so `alpine:3.19` is not
+/// read as a URI with the scheme `alpine`.
+fn sarif_uri(reference: &str) -> String {
+    let mut out = String::new();
+    for b in reference.trim_start_matches("./").trim_matches('/').bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/@".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    if out.is_empty() {
+        out.push_str("image");
+    }
+    out
+}
+
+/// The report as a SARIF 2.1.0 log: one rule per advisory id, one result per affected package.
+/// Without advisory data the run is marked unsuccessful, so it cannot pass for a clean scan.
+pub fn render_sarif(r: &ScanReport) -> serde_json::Value {
+    use serde_json::{Value, json};
+
+    // Rule ids must be unique; an id covering several packages takes its worst severity.
+    let mut rules: Vec<(&str, Severity, &str)> = Vec::new();
+    let mut index = std::collections::HashMap::new();
+    let mut results = Vec::new();
+    for f in &r.findings {
+        let i = *index.entry(f.id.as_str()).or_insert_with(|| {
+            rules.push((&f.id, f.severity, &f.summary));
+            rules.len() - 1
+        });
+        rules[i].1 = rules[i].1.max(f.severity);
+        let fixed = match &f.fixed {
+            Some(v) => format!("fixed in {v}"),
+            None => "no fixed version".into(),
+        };
+        results.push(json!({
+            "ruleId": f.id,
+            "ruleIndex": i,
+            "level": sarif_level(f.severity),
+            "message": {"text": format!(
+                "{} {} is affected by {} ({}; {fixed})",
+                f.package, f.version, f.id, f.severity.as_str()
+            )},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": sarif_uri(&r.reference)},
+                    "region": {"startLine": 1}
+                },
+                "logicalLocations": [{
+                    "name": f.package,
+                    "fullyQualifiedName": format!("{}@{}", f.package, f.version),
+                    "kind": "module"
+                }]
+            }],
+            "partialFingerprints": {
+                "packageAdvisory/v1": format!("{}/{}/{}/{}", f.ecosystem, f.package, f.version, f.id)
+            }
+        }));
+    }
+    let rules: Vec<Value> = rules
+        .into_iter()
+        .map(|(id, severity, summary)| {
+            let text = if summary.is_empty() { id } else { summary };
+            let mut rule = json!({
+                "id": id,
+                "shortDescription": {"text": text},
+                "defaultConfiguration": {"level": sarif_level(severity)}
+            });
+            if let Some(score) = sarif_score(severity) {
+                rule["properties"] = json!({"security-severity": score});
+            }
+            rule
+        })
+        .collect();
+
+    let mut notifications: Vec<Value> = r
+        .notes
+        .iter()
+        .map(|n| json!({"level": "warning", "message": {"text": n}}))
+        .collect();
+    if !r.advisory.present {
+        notifications.push(json!({
+            "level": "error",
+            "message": {"text": capitalize(&r.advisory.describe())}
+        }));
+    }
+
+    json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "fluxctl scan",
+                "version": env!("CARGO_PKG_VERSION"),
+                "informationUri": "https://github.com/zyvorai/zyvor-fluxvm",
+                "rules": rules
+            }},
+            "invocations": [{
+                "executionSuccessful": r.advisory.present,
+                "toolExecutionNotifications": notifications
+            }],
+            "results": results,
+            "properties": {
+                "image": r.reference,
+                "manifestDigest": r.manifest_digest,
+                "packages": r.packages
+            }
+        }]
+    })
+}
+
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -272,6 +406,9 @@ pub fn run(args: &ScanArgs, cfg: &Config) -> Result<i32> {
     match args.format {
         ScanFormat::Json => println!("{}", serde_json::to_string_pretty(&shown)?),
         ScanFormat::Table => print!("{}", render_table(&shown)),
+        ScanFormat::Sarif => {
+            println!("{}", serde_json::to_string_pretty(&render_sarif(&shown))?)
+        }
     }
     let code = exit_code(&report, args.fail_on.map(ScanSeverity::as_advisory));
     if code == 2 {
@@ -359,7 +496,9 @@ mod tests {
         assert_eq!(a.fail_on, Some(ScanSeverity::Critical));
         assert!(a.offline);
         assert_eq!(a.platform.as_deref(), Some("linux/amd64"));
-        let err = parse_args(&["scan", "img", "--format", "sarif"])
+        let s = parse_args(&["scan", "img", "--format", "SARIF"]).unwrap();
+        assert_eq!(s.format, ScanFormat::Sarif);
+        let err = parse_args(&["scan", "img", "--format", "xml"])
             .unwrap_err()
             .to_string();
         assert!(err.contains("table") && err.contains("json"), "{err}");
@@ -553,6 +692,65 @@ advisories:
             err.contains("not an OCI layout") || err.contains("not a known image"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn sarif_has_one_rule_per_id_and_one_result_per_finding() {
+        let mut r = report(vec![
+            (Severity::Low, "CVE-1"),
+            (Severity::Critical, "CVE-1"),
+            (Severity::Medium, "CVE-2"),
+            (Severity::Unknown, "CVE-3"),
+        ]);
+        r.reference = "alpine:3.19".into();
+        r.findings[1].package = "libssl3".into();
+        r.findings[1].fixed = Some("1.1".into());
+        let s = render_sarif(&r);
+        assert_eq!(s["version"], "2.1.0");
+        let run = &s["runs"][0];
+        let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[0]["defaultConfiguration"]["level"], "error");
+        assert_eq!(rules[0]["properties"]["security-severity"], "9.5");
+        assert!(rules[2].get("properties").is_none());
+        let results = run["results"].as_array().unwrap();
+        let levels: Vec<_> = results.iter().map(|x| x["level"].clone()).collect();
+        assert_eq!(levels, ["note", "error", "warning", "note"]);
+        assert_eq!(results[1]["ruleIndex"], 0);
+        assert_eq!(results[2]["ruleIndex"], 1);
+        assert_eq!(
+            results[1]["message"]["text"],
+            "libssl3 1.0 is affected by CVE-1 (critical; fixed in 1.1)"
+        );
+        assert_eq!(
+            results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+            "alpine%3A3.19"
+        );
+        assert_eq!(run["invocations"][0]["executionSuccessful"], true);
+    }
+
+    #[test]
+    fn sarif_without_advisory_data_is_not_a_clean_run() {
+        let mut r = report(vec![]);
+        r.advisory = advisory::status(None, 1);
+        r.notes = vec!["rpm database not parsed".into()];
+        let s = render_sarif(&r);
+        let inv = &s["runs"][0]["invocations"][0];
+        assert_eq!(inv["executionSuccessful"], false);
+        let n = inv["toolExecutionNotifications"].as_array().unwrap();
+        assert_eq!(n.len(), 2);
+        assert_eq!(n[1]["level"], "error");
+        assert!(s["runs"][0]["results"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sarif_uri_is_a_relative_reference() {
+        assert_eq!(sarif_uri("./out/my layout/"), "out/my%20layout");
+        assert_eq!(
+            sarif_uri("ghcr.io/a/b@sha256:ab"),
+            "ghcr.io/a/b@sha256%3Aab"
+        );
+        assert_eq!(sarif_uri(""), "image");
     }
 
     #[test]

@@ -43,8 +43,7 @@ their own plane with their own program; see [virtual-network.md](virtual-network
 
 **Keep / strict sandboxes:** set `deny_udp: true` on `VmNetworkPolicy` so TC
 drops UDP and SCTP after DHCP (WebRTC/QUIC kill switch; drop reason `udp-deny`).
-Pair with gateway-only `allow_ports` for proxy-or-die. See Fabric
-[`docs/keep/confine.md`](https://github.com/zyvorai/fabric/blob/main/docs/keep/confine.md).
+Pair with gateway-only `allow_ports` for proxy-or-die.
 
 For the control-plane/packet-decision diagrams, see
 [Packet-decision and control-plane diagrams](#packet-decision-and-control-plane-diagrams) below.
@@ -608,10 +607,9 @@ in independent docs/PRs:
    dual-stack NAT/DSR/SNAT, forward conntrack, health/drain, VIP ads, HA deltas,
    per-service EDT, FluxScope flows/OTLP, optional host-routing, **identity/L7
    policy maps**, Envoy redirect contract, HA mutation queue —
-   [service-fabric.md](service-fabric.md) · [phase 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) ·
-   [phase 6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md).
+   [service-fabric.md](service-fabric.md) · [phase 6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md).
 2. **BGP speaker** — Fabric FRR/BIRD/File adapters consume FluxVM ads; not embedded
-   in FluxVM ([service-fabric-phase4.md](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase4.md)). Kairon's
+   in FluxVM. Kairon's
    kairon-node has an announce-only speaker for floating IPs and these ads.
 3. **Virtual networks** — VNI-isolated eBPF routing, a collect-metadata Geneve
    overlay, SNAT and floating IPs ([virtual-network.md](virtual-network.md)).
@@ -621,6 +619,6 @@ in independent docs/PRs:
 5. First-class Cilium CNI/launcher identities and Hubble attribution.
 6. Migration transfer of connection/NAT state (service maps via conntrack
    export/import, v5 streaming HA deltas, and v6 mutation queue —
-   [phase 5](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase5.md) · [phase 6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md)).
+   [phase 6](https://github.com/zyvorai/zyvor-fluxvm/blob/main/docs/internal/service-fabric-phase6.md)).
 7. Dedicated libbpf ring-buffer/SSE streaming daemon if sub-second events are
    required at scale.

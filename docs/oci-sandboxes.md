@@ -208,7 +208,7 @@ oci_warm_sizes = ["1x512", "2x1024"]   # VCPUSxMEMORY_MIB
 `oci_warm_slots` defaults to 0 (off) and `oci_warm_sizes` to `["1x512"]`. A size needs at least 1 vCPU (at most 255) and at least
 512 MiB; an invalid entry is ignored with a warning in the daemon log.
 
-- **A slot** is a running VM whose init is in `wait` mode. `fluxctl ls` and `GET /v1/vms` leave slots out unless given `--all`
+- **A slot** is a running VM whose init is in `wait` mode. `fluxctl list` and `GET /v1/vms` leave slots out unless given `--all`
   (`?all=true`) or a selector on `fluxvm.oci-warm`; the sandbox list never shows them. The kernel has booted, the network card holds its DHCP lease, and init
   listens on vsock port 1026 and prints `FLUXVM-WARM-READY`. Its root disk is a 1 MiB placeholder, it has a USB controller, and its
   four volume shares (`fluxvm-vol0..3`) point at an empty directory. Slots are labelled `fluxvm.oci-warm=<size>` and have the

@@ -1,4 +1,4 @@
-/* Shared style for docs/ux/ebpf-*.html (same look as readme-*.html). */
+/* Shared style for docs/ux/ebpf-*.html. */
 :root { --acc:#bf5af2; --blue:#2997ff; --green:#30d158; --red:#ff453a; --amber:#ff9f0a;
   --sans:'SF Pro Display','Helvetica Neue',Helvetica,Arial,sans-serif; --mono:'SF Mono',Menlo,Consolas,monospace; }
 * { box-sizing:border-box; } html,body { margin:0; padding:0; }
