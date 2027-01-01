@@ -15,7 +15,7 @@ directory, and it takes the advisory file on the command line.
 ```bash
 fluxctl scan <image|layout> \
   [--advisories FILE] \
-  [--format table|json] \
+  [--format table|json|sarif] \
   [--severity LOW|MEDIUM|HIGH|CRITICAL] \
   [--fail-on SEV] \
   [--offline] \
@@ -33,6 +33,24 @@ fluxctl scan <image|layout> \
   finding, so a CI gate cannot be silenced by a display filter.
 - `--offline` is accepted for flag compatibility with `fluxctl image scan`.
   This command never pulls.
+
+## SARIF output
+
+`--format sarif` prints a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+log for code-scanning dashboards:
+
+```bash
+fluxctl scan ./oci-layout --advisories examples/scan/advisories.yaml --format sarif > scan.sarif
+```
+
+- One rule per advisory id and one result per affected package. `CRITICAL` and `HIGH` are
+  level `error`, `MEDIUM` is `warning`, `LOW` and unknown are `note`.
+- The location of every result is the image reference or layout path as given (an image has no
+  source line to point at); the package and version are in `logicalLocations`.
+- With no advisory data, `invocations[0].executionSuccessful` is `false` and a notification says
+  nothing was checked, so an empty result list is not read as a clean image.
+- `--severity` and `--fail-on` behave as with the other formats. With `--fail-on` the exit code can
+  be non-zero, so a CI step that uploads the file must run even when the scan step fails.
 
 ## Advisory file
 
@@ -93,7 +111,7 @@ fluxctl scan ./oci-layout --advisories examples/scan/advisories.yaml --fail-on H
 | YAML/JSON advisories, table/JSON output, `--severity`, `--fail-on` | Done in this change |
 | RPM package parsing | Not started (presence is reported) |
 | Pluggable backends (Grype, Trivy, or an OSV database) and scheduled DB refresh | Not started |
-| SARIF output | Not started |
+| SARIF output (`--format sarif`) | Done; not yet uploaded to a real code-scanning service |
 | Scanning a running VM’s rootfs | Not started |
 
 Kiri-style parity for a local `fluxctl scan` is the first phase. A later phase
