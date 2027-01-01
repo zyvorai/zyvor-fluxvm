@@ -218,6 +218,7 @@ mod recipes;
 mod remote;
 mod run;
 mod sandbox_run;
+mod scan_cmd;
 mod self_test_cmd;
 mod setup_doctor_cmd;
 mod share_cmd;
@@ -2127,6 +2128,9 @@ enum Command {
         #[command(subcommand)]
         command: ImageCommand,
     },
+    /// Scan an OCI image (a layout directory, or one already in the local FluxVM store) for known
+    /// vulnerabilities against a local advisory file. See docs/SCAN.md.
+    Scan(scan_cmd::ScanArgs),
     /// Private VM-to-VM networks between `vz` guests (`apple.networks`, `oci.networks`). See docs/macos.md.
     Vznet {
         #[command(subcommand)]
@@ -7396,6 +7400,11 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
     if let Command::Image { command } = cli.command {
         return run_image(command, format, cli.state_dir.clone()).await;
     }
+    if let Command::Scan(a) = &cli.command {
+        let cfg = load_cfg(&cli)?;
+        let code = scan_cmd::run(a, &cfg)?;
+        std::process::exit(code);
+    }
     if !matches!(cli.command, Command::Serve)
         && let Some(r) = remote::endpoint(
             cli.server.clone(),
@@ -7826,6 +7835,7 @@ async fn run(cli: Cli, output_explicit: bool) -> Result<()> {
         | Command::SelfTest(_)
         | Command::SupportBundle(_)
         | Command::Share(_)
+        | Command::Scan(_)
         | Command::Import(_)
         | Command::VmSpec { .. }
         | Command::HostCompat { .. }

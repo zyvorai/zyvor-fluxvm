@@ -1,0 +1,31 @@
+# Sample advisory file for `fluxctl scan --advisories`.
+# Records are illustrative; they are not a vulnerability feed.
+#
+# Schema: id, package, ecosystem (deb|apk|*), severity (LOW..CRITICAL),
+# introduced (inclusive, optional), fixed (exclusive, optional), optional
+# ranges: [{introduced, fixed}], summary.
+format: fluxvm-advisories-v1
+source: examples/scan/advisories.yaml
+advisories:
+  - id: CVE-2023-5363
+    package: openssl
+    ecosystem: deb
+    severity: HIGH
+    introduced: "3.0.0"
+    fixed: "3.0.12"
+    summary: "OpenSSL 3.0 before 3.0.12 (illustrative range for tests and demos)"
+  - id: CVE-2024-example-musl
+    package: musl
+    ecosystem: apk
+    severity: MEDIUM
+    ranges:
+      - introduced: "1.2.0"
+        fixed: "1.2.4-r3"
+    summary: "Illustrative musl range used by the fluxctl scan tests"
+  - id: CVE-2019-1543
+    package: openssl
+    ecosystem: deb
+    severity: HIGH
+    introduced: "1.1.0"
+    fixed: "1.1.1c"
+    summary: "Illustrative OpenSSL 1.1 range"

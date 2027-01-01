@@ -219,3 +219,9 @@ not journaled, delete intent omits nbd and Ceph) are listed in
   [USB-PASSTHROUGH.md](USB-PASSTHROUGH.md). The macOS `vz` path already has
   XHCI, USB disk-image hot-plug, and a written but unverified physical
   Accessory Access path; Linux QEMU has none. Implementation is not started.
+
+## Kiri-style follow-ups
+
+`fluxctl scan` is implemented (first phase): it reads an OCI image layout or the FluxVM image store, inventories
+dpkg/apk packages from the layers, and matches a local advisory file ([SCAN.md](SCAN.md)). Later phases (RPM parsing,
+Grype/Trivy or OSV backends, SARIF, scanning a VM rootfs) are listed there.

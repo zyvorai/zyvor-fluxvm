@@ -692,4 +692,66 @@ mod tests {
         assert_eq!(first.packages, again.packages);
         assert_eq!(again.generated_unix, 5);
     }
+
+    #[test]
+    fn an_oci_layout_is_inventoried_and_matched_against_advisories() {
+        let d = tempfile::tempdir().unwrap();
+        crate::oci_registry::write_test_layout(
+            d.path(),
+            &[
+                ("etc/os-release", "ID=debian\nVERSION_ID=12\n"),
+                ("var/lib/dpkg/status", DPKG),
+                ("lib/apk/db/installed", "P:musl\nV:1.2.4-r2\n"),
+            ],
+            "amd64",
+        );
+        let (store, img) = crate::oci_registry::open_layout(d.path(), Some("linux/amd64")).unwrap();
+        let sbom = collect(&store, &Subject::from(&img), 10).unwrap();
+        let names: Vec<_> = sbom
+            .packages
+            .iter()
+            .map(|p| format!("{}:{}@{}", p.ecosystem, p.name, p.version))
+            .collect();
+        assert!(
+            names.contains(&"deb:openssl@3.0.11-1".to_string()),
+            "{names:?}"
+        );
+        assert!(
+            names.contains(&"apk:musl@1.2.4-r2".to_string()),
+            "{names:?}"
+        );
+
+        let advisories = crate::advisory::parse(
+            br#"
+advisories:
+  - id: CVE-2024-openssl
+    package: openssl
+    ecosystem: deb
+    severity: HIGH
+    introduced: "3.0.0"
+    fixed: "3.0.12"
+    summary: affected 3.0 before 3.0.12
+  - id: CVE-2024-musl
+    package: musl
+    ecosystem: apk
+    severity: low
+    fixed: "1.2.4-r2"
+    summary: fixed already
+  - id: CVE-2024-libc
+    package: libc6
+    ecosystem: deb
+    severity: critical
+    introduced: "2.37"
+    summary: only later versions
+"#,
+            10,
+        )
+        .unwrap();
+        let report = crate::advisory::scan(&sbom, Some(&advisories), 10);
+        let ids: Vec<_> = report.findings.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["CVE-2024-openssl"], "{ids:?}");
+        assert_eq!(report.findings[0].severity, crate::advisory::Severity::High);
+        assert_eq!(report.worst(), Some(crate::advisory::Severity::High));
+        assert_eq!(report.packages, sbom.packages.len());
+    }
 }

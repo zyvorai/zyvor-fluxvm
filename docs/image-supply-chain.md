@@ -13,12 +13,16 @@ verdicts.
 These commands are about container images. A `fluxctl mac` image is a macOS VM disk with no package database inside, so it has no
 SBOM or scan; `fluxctl mac verify` is its signature check.
 
+`fluxctl scan` is the same inventory-and-match path as `image scan`, aimed at an OCI layout directory or a
+stored image and an advisory file you pass on the command line. See [SCAN.md](SCAN.md).
+
 | Command | What it does |
 |---|---|
 | `fluxctl image sbom IMAGE [--sbom-format spdx\|cyclonedx] [--out FILE]` | SPDX 2.3 or CycloneDX 1.5 JSON from the layers |
 | `fluxctl image sign IMAGE` | sign the manifest digest and attach the signature to the registry |
 | `fluxctl image verify IMAGE [--offline]` | signature plus a re-hash of the local layers; one plain verdict; exits 1 unless TRUSTED |
 | `fluxctl image scan [IMAGE] [--update --source FILE_OR_URL] [--fail-on SEV]` | match the SBOM against the cached advisory data |
+| `fluxctl scan LAYOUT_OR_IMAGE [--advisories FILE] [--fail-on SEV]` | the standalone scanner: an OCI layout directory or a stored image, plus an explicit advisory file ([SCAN.md](SCAN.md)) |
 | `fluxctl image policy [show\|init\|check IMAGE\|overrides]` | the allow/deny file |
 | `fluxctl sandbox run IMAGE --policy-override` | start an image against the policy (loud) |
 
