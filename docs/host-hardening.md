@@ -79,8 +79,10 @@ require          = "exec"                      # or "write"
 
 | `require` | Needs a code for |
 |---|---|
-| `exec` (default) | `POST /v1/vms/{id}/agent`, `.../qga/exec`, `.../exec`, agent-session `exec`, `pty-ticket`, and `GET .../pty` |
+| `exec` (default) | Running commands in a guest (`agent`, `qga/exec`, sandbox `process` and `speculate`, agent-session `exec`, `replay`, `jobs`), writing into it (`agent/put-file`, `input`, `guest/password`, `guest/ssh-keys`), interactive access (`console`, `serial`, `tunnel`, `ports`, sandbox `ws`, `pty`, `ssh`), and the `ws-ticket`, `pty-ticket` and `exec-ticket` routes |
 | `write` | everything in `exec`, plus any request that is not GET/HEAD |
+
+A console opened in the browser goes through a ticket route, so a token with a rule needs a client that can send the header.
 
 Client: `fluxctl --server URL --server-token T --totp 123456 exec ID -- id`
 (or `FLUXVM_TOTP`).
