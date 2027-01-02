@@ -166,9 +166,14 @@ async fn dns_over_tcp_forwards_and_applies_policy() {
 
 /// Upstream that answers UDP with TC=1 and serves the full 100-record answer over TCP on the same port.
 async fn truncating_upstream() -> (SocketAddr, Arc<AtomicUsize>) {
-    let u = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let addr = u.local_addr().unwrap();
-    let l = TcpListener::bind(addr).await.unwrap();
+    // The port the system hands out for UDP can already be taken for TCP; ask again until both bind.
+    let (u, addr, l) = loop {
+        let u = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = u.local_addr().unwrap();
+        if let Ok(l) = TcpListener::bind(addr).await {
+            break (u, addr, l);
+        }
+    };
     let tcp_count = Arc::new(AtomicUsize::new(0));
     tokio::spawn(async move {
         let mut b = vec![0u8; 2048];
