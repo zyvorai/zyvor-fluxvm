@@ -56,7 +56,8 @@ want="$(awk -v f="$ktar" '$2 == f { print $1 }' "${WORK}/kernel-sha256sums.asc")
 echo "${want}  ${WORK}/${ktar}" | sha256sum -c --quiet -
 
 ksrc="${WORK}/linux-${KERNEL_VERSION}"
-[ -d "$ksrc" ] || tar -C "$WORK" -xf "${WORK}/${ktar}"
+# A restored CI cache of target/ can leave the source directories with their files pruned.
+[ -f "${ksrc}/Makefile" ] || { rm -rf "$ksrc"; tar -C "$WORK" -xf "${WORK}/${ktar}"; }
 if [ "$KARCH" = arm64 ]; then
   make -C "$ksrc" ARCH=arm64 KCONFIG_ALLCONFIG="$FRAGMENT" allnoconfig >/dev/null
 else
@@ -84,7 +85,7 @@ want="$(awk -v f="$etar" '$2 == f { print $1 }' "${WORK}/e2fsprogs-sha256sums.as
 echo "${want}  ${WORK}/${etar}" | sha256sum -c --quiet -
 esrc="${WORK}/e2fsprogs-${E2FSPROGS_VERSION}"
 if [ ! -x "${esrc}/misc/mke2fs" ]; then
-  [ -d "$esrc" ] || tar -C "$WORK" -xf "${WORK}/${etar}"
+  [ -f "${esrc}/configure" ] || { rm -rf "$esrc"; tar -C "$WORK" -xf "${WORK}/${etar}"; }
   (cd "$esrc" && ./configure --quiet --disable-nls --disable-fuse2fs --disable-elf-shlibs \
       --disable-debugfs --disable-imager --disable-resizer --disable-defrag --disable-e2initrd-helper \
       LDFLAGS=-static >/dev/null && make -j"$JOBS" libs >/dev/null && make -C misc mke2fs >/dev/null)
